@@ -46,7 +46,7 @@ const section = sections(p.pageList).find((s) => s.pages.some((x) => x.route ===
 const hasMermaid = entry.body?.includes("```mermaid") ?? false;
 const crumbs = migas(p.pageList, route, { id: p.id, name: p.name });
 const { prev, next } = anteriorSiguiente(p.pageList, route);
-const editar = urlEditar(p.repo, p.branch, entry.data.path);
+const editar = urlEditar(p.repo ?? "", p.branch ?? "main", entry.data.path);
 const pageRef = { title: entry.data.title, route, path: entry.data.path };
 // Vista previa de las citas de esta página: solo las líneas ya extraídas en el build (tools/citas.mjs).
 const citas = p.repoUrl && p.sha ? citasDe(entry.body ?? "", p.repoUrl, p.sha).flatMap((c) => (p.citas?.[c.key] ? [{ ...c, ...p.citas[c.key] }] : [])) : [];
@@ -133,7 +133,7 @@ const glosario = p.pageList.find((x) => x.path === "glosario.md");
             <button type="button" class="pagina-menu-btn" data-pagina-menu-btn aria-expanded="false" aria-controls="pagina-menu" aria-label="Más acciones de la página: editar, reportar e historial"><span aria-hidden="true">⋯</span></button>
             <div class="pagina-menu" id="pagina-menu" data-pagefind-ignore hidden>
               <a href={editar}>Editar en GitHub</a>
-              <a href={urlReportar(p.repo, pageRef)} data-reportar data-repo={p.repo} data-title={pageRef.title} data-route={pageRef.route} data-path={pageRef.path}>Reportar un error</a>
+              <a href={urlReportar(p.repo ?? "", pageRef)} data-reportar data-repo={p.repo} data-title={pageRef.title} data-route={pageRef.route} data-path={pageRef.path}>Reportar un error</a>
               {historial.length > 0 && (
                 <details class="historial">
                   <summary>Historial</summary>

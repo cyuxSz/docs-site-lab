@@ -68,8 +68,9 @@ export interface ProjectSummary {
   id: string;
   name: string;
   summary: string;
-  repo: string;
-  branch: string;
+  repo?: string;
+  branch?: string;
+  soloHardware?: boolean;
   note?: string;
   // Carátula: descripción propia (si falta, se usa summary).
   descripcionCaratula?: string;
@@ -185,8 +186,10 @@ function disciplinasNav(p: ProjectData): { id: string; etiqueta: string; href: s
 }
 
 export function projectNav(p: ProjectData) {
-  const first = p.pageList.find((x) => x.path === "quickstart.md") ?? p.pageList.find((x) => x.type !== "index" && x.type !== "meta");
-  return { id: p.id, name: p.name, theme: p.theme, wiki: first?.route, diagrams: p.diagramList.length > 0, repoUrl: p.repoUrl, sugerencias: sugerenciasBusqueda(p.pageList), disciplinas: disciplinasNav(p) };
+  const pageList = p.pageList ?? [];
+  const diagramList = p.diagramList ?? [];
+  const first = pageList.find((x) => x.path === "quickstart.md") ?? pageList.find((x) => x.type !== "index" && x.type !== "meta");
+  return { id: p.id, name: p.name, theme: p.theme, wiki: first?.route, diagrams: diagramList.length > 0, repoUrl: p.repoUrl, sugerencias: sugerenciasBusqueda(p.pageList), disciplinas: disciplinasNav(p) };
 }
 
 // Descripción corta de cada tarjeta de la carátula.
@@ -196,17 +199,18 @@ const DESCRIPCION_CARATULA: Record<string, string> = {
   mecanica: "Ensamble, piezas y planos del vehículo.",
 };
 
-// Tarjetas de /<id>/: Software y las disciplinas declaradas, en orden fijo. Nunca editores ni plantilla.
-export function tarjetasCaratula(p: Pick<ProjectSummary, "id" | "disciplinas">): { id: string; titulo: string; href: string; descripcion: string }[] {
+// Tarjetas de /<id>/: Software (si tiene repositorio) y las disciplinas declaradas, en orden fijo. Nunca editores ni plantilla.
+export function tarjetasCaratula(
+  p: Pick<ProjectSummary, "id" | "disciplinas" | "repo" | "soloHardware">,
+): { id: string; titulo: string; href: string; descripcion: string }[] {
   const ids = Object.keys(p.disciplinas ?? {});
   const orden = [...ORDEN_DISCIPLINAS.filter((d) => ids.includes(d)), ...ids.filter((d) => !ORDEN_DISCIPLINAS.includes(d))];
-  return [
-    { id: "software", titulo: "Software", href: `/${p.id}/software/`, descripcion: DESCRIPCION_CARATULA.software },
-    ...orden.map((id) => {
-      const titulo = ETIQUETA_DISCIPLINA[id] ?? id.charAt(0).toUpperCase() + id.slice(1);
-      return { id, titulo, href: `/${p.id}/${id}/`, descripcion: DESCRIPCION_CARATULA[id] ?? `Documentación de ${titulo.toLowerCase()}.` };
-    }),
-  ];
+  const tarjetas = orden.map((id) => {
+    const titulo = ETIQUETA_DISCIPLINA[id] ?? id.charAt(0).toUpperCase() + id.slice(1);
+    return { id, titulo, href: `/${p.id}/${id}/`, descripcion: DESCRIPCION_CARATULA[id] ?? `Documentación de ${titulo.toLowerCase()}.` };
+  });
+  if (p.soloHardware || p.repo === "") return tarjetas;
+  return [{ id: "software", titulo: "Software", href: `/${p.id}/software/`, descripcion: DESCRIPCION_CARATULA.software }, ...tarjetas];
 }
 
 // Dónde entra el portal a un proyecto: la carátula si tiene disciplinas; si no, directo a Software.
