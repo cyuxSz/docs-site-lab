@@ -8,6 +8,7 @@ import { crearHandler as crearArchivos } from "../lib/archivos-core.mjs";
 import { clienteD1 } from "../lib/almacen-d1.mjs";
 import { crearAlmacenR2 } from "../lib/almacen-r2.mjs";
 import { crearHandler as crearHardware } from "../lib/hardware-core.mjs";
+import { crearHandler as crearRoles } from "../lib/roles-core.mjs";
 import PROYECTOS from "../projects.json" with { type: "json" };
 import electronica from "../plantillas/electronica.json" with { type: "json" };
 import mecanica from "../plantillas/mecanica.json" with { type: "json" };
@@ -54,7 +55,9 @@ function crearAtenderApi(restringidos, proyectos) {
           ? crearComentarios({ env, proyectos, redis, restringidos })
           : nombre === "hardware"
             ? crearHardware({ env, proyectos, redis, plantillas: { electronica, mecanica }, restringidos })
-            : crearArchivos({ env, proyectos, redis, blob: env.ARCHIVOS ? crearAlmacenR2(env.ARCHIVOS) : null, restringidos });
+            : nombre === "archivos"
+              ? crearArchivos({ env, proyectos, redis, blob: env.ARCHIVOS ? crearAlmacenR2(env.ARCHIVOS) : null, restringidos })
+              : crearRoles({ env, proyectos, redis });
     }
     return h[nombre];
   }
@@ -63,6 +66,7 @@ function crearAtenderApi(restringidos, proyectos) {
     if (path === "/api/comentarios") return handlerDe(env, "comentarios")(request);
     if (path === "/api/archivos") return handlerDe(env, "archivos")(request);
     if (path === "/api/hardware") return handlerDe(env, "hardware")(request);
+    if (path === "/api/admin/roles") return handlerDe(env, "roles")(request);
     return Response.json({ error: "No encontrado" }, { status: 404 });
   };
 }

@@ -1,0 +1,135 @@
+---
+// Panel de administración de editores y administradores generales (/admin/).
+// El Worker restringe /admin/* y /api/admin/* solo a quienes administran el portal.
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import Base from "../../layouts/Base.astro";
+
+let proyectosIniciales: { id: string; name: string; disciplinas: string[] }[] = [];
+try {
+  const rutaContent = join(process.cwd(), ".content", "projects.json");
+  const rutaRaiz = join(process.cwd(), "projects.json");
+  const crudo = existsSync(rutaContent)
+    ? JSON.parse(readFileSync(rutaContent, "utf8")).projects
+    : existsSync(rutaRaiz)
+      ? JSON.parse(readFileSync(rutaRaiz, "utf8"))
+      : [];
+  if (Array.isArray(crudo)) {
+    proyectosIniciales = crudo
+      .filter((p) => p && typeof p.id === "string")
+      .map((p) => ({
+        id: p.id,
+        name: typeof p.name === "string" ? p.name : p.id,
+        disciplinas: Object.keys(p.disciplinas ?? {}),
+      }));
+  }
+} catch {
+  proyectosIniciales = [];
+}
+---
+<Base title="Panel de editores · Administración" description="Gestión de administradores generales y editores por proyecto y disciplina.">
+  <main id="contenido" tabindex="-1" class="container narrow admin-pagina" data-pagefind-ignore="all" data-admin-roles data-proyectos={JSON.stringify(proyectosIniciales)}>
+    <header class="admin-cabecera">
+      <p class="eyebrow">Administración</p>
+      <h1>Panel de editores</h1>
+      <p class="lead">Gestiona quién administra el portal completo y quién puede editar documentación por proyecto o disciplina. Los permisos definidos por respaldo en entorno o configuración se muestran como solo lectura.</p>
+      <nav class="admin-nav" aria-label="Navegación de administración">
+        <a class="btn" href="/admin/proyectos/">Agregar o gestionar proyectos</a>
+        <a class="btn" href="/guia/agregar-proyecto/">Tutorial: agregar proyecto</a>
+      </nav>
+    </header>
+
+    <p class="admin-estado" data-admin-estado aria-live="polite">Cargando permisos…</p>
+    <p class="admin-error" data-admin-error role="alert" hidden></p>
+    <p class="admin-exito" data-admin-exito role="status" aria-live="polite" hidden></p>
+
+    <div class="admin-contenido" data-admin-contenido hidden>
+      <section class="admin-bloque" aria-labelledby="admin-agregar-titulo">
+        <h2 id="admin-agregar-titulo">Añadir editor o administrador</h2>
+        <p class="hint">Primero busca la cuenta de GitHub para verificar el perfil antes de asignar el permiso.</p>
+
+        <form class="admin-buscar-form" data-admin-buscar-form novalidate>
+          <div class="admin-campo">
+            <label for="admin-login">Usuario de GitHub</label>
+            <div class="admin-buscar-fila">
+              <input type="text" id="admin-login" name="login" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="40" aria-describedby="admin-login-ayuda" />
+              <button type="submit" class="btn" data-admin-buscar-btn>Buscar usuario</button>
+            </div>
+            <p class="hint admin-ayuda" id="admin-login-ayuda">Escribe el usuario de GitHub (por ejemplo <code>cyuxSz</code> o <code>@cyuxSz</code>).</p>
+          </div>
+          <p class="admin-error" data-admin-buscar-error role="alert" hidden></p>
+        </form>
+
+        <div class="admin-preview-zona" data-admin-preview-zona hidden>
+          <div class="admin-preview" aria-live="polite">
+            <div data-admin-preview-avatar></div>
+            <div class="admin-preview-datos">
+              <strong class="admin-nombre" data-admin-preview-nombre></strong>
+              <span class="admin-login" data-admin-preview-login></span>
+            </div>
+          </div>
+
+          <form class="admin-asignar-form" data-admin-asignar-form novalidate>
+            <div class="admin-campos">
+              <div class="admin-campo">
+                <label for="admin-rol">Rol</label>
+                <select id="admin-rol" name="rol">
+                  <option value="editor">Editor de proyecto</option>
+                  <option value="admin">Administrador general</option>
+                </select>
+              </div>
+              <div class="admin-alcance-grupo" data-admin-alcance-grupo>
+                <div class="admin-campo">
+                  <label for="admin-proyecto">Proyecto</label>
+                  <select id="admin-proyecto" name="proyecto"></select>
+                </div>
+                <div class="admin-campo">
+                  <label for="admin-disciplina">Alcance</label>
+                  <select id="admin-disciplina" name="disciplina">
+                    <option value="">Todo el proyecto (software y hardware)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+            <p class="admin-error" data-admin-asignar-error role="alert" hidden></p>
+            <div class="admin-form-acciones">
+              <button type="submit" class="btn btn-primary" data-admin-confirmar>Confirmar permiso</button>
+              <button type="button" class="btn" data-admin-limpiar>Cancelar</button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <section class="admin-bloque" aria-labelledby="admin-admins-titulo">
+        <h2 id="admin-admins-titulo">Administradores generales</h2>
+        <p class="hint">Tienen acceso completo a todos los proyectos y a la gestión de permisos del portal.</p>
+        <ul class="admin-lista" data-admin-lista-admins></ul>
+        <p class="hint admin-vacio" data-admin-admins-vacio hidden>No hay administradores generales registrados.</p>
+      </section>
+
+      <section class="admin-bloque" aria-labelledby="admin-editores-titulo">
+        <h2 id="admin-editores-titulo">Editores por proyecto</h2>
+        <p class="hint">Permisos por proyecto completo o por disciplina concreta.</p>
+        <div class="admin-proyectos" data-admin-lista-proyectos></div>
+      </section>
+    </div>
+
+    <dialog class="atajos-dialog admin-dialogo" id="admin-confirmar-quitar" aria-labelledby="admin-quitar-titulo">
+      <div class="atajos-bar">
+        <h2 id="admin-quitar-titulo">Quitar permiso</h2>
+      </div>
+      <div class="admin-dialogo-cuerpo">
+        <p class="admin-dialogo-texto" data-admin-quitar-texto></p>
+        <p class="admin-error" data-admin-quitar-error role="alert" hidden></p>
+      </div>
+      <div class="admin-dialogo-acciones">
+        <button type="button" class="btn btn-primary" data-admin-quitar-ok>Quitar</button>
+        <button type="button" class="btn" data-admin-quitar-cancelar>Cancelar</button>
+      </div>
+    </dialog>
+  </main>
+
+  <script>
+    import "../../scripts/admin-roles";
+  </script>
+</Base>
