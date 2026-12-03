@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname, join, posix, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { walk, leerDentro } from "./archivos.mjs";
+import { leerEstado } from "./auditoria.mjs";
 import { citasDe, extraerLineas } from "./citas.mjs";
 import { codigoSalida } from "./salida.mjs";
 import { clasificarError, limpiarControl } from "./estado.mjs";
@@ -196,6 +197,11 @@ function buildProject(project) {
     const contenido = leerDentro(dir, file);
     if (contenido === null) continue;
     const { fields, body } = splitFrontmatter(contenido);
+    // Estado de auditoría: solo pasa un valor válido; uno inválido se avisa y la página se publica sin insignia.
+    const auditoria = leerEstado(fields.estado);
+    delete fields.estado;
+    if (auditoria.estado) fields.estado = auditoria.estado;
+    if (auditoria.aviso) console.warn(`⚠ ${project.id}: openwiki/${limpiarControl(rel)}: ${auditoria.aviso}`);
     const links = new Set();
     const title = tituloPagina(fields, body, rel);
     const linked = rewriteLinks(statusBadges(neutralizeHtml(corregirH1(body, title, rel))), project.id, rel, repoUrl, sha, links);
@@ -215,6 +221,7 @@ function buildProject(project) {
       author: author || null,
       commit: commit || null,
       historial: historial(dir, `openwiki/${rel}`, { repoUrl }),
+      ...(auditoria.estado ? { estado: auditoria.estado } : {}),
     };
     pages.push(page);
     for (const to of links) if (to !== rel) edges.push({ source: rel, target: to });

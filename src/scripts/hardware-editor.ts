@@ -3,6 +3,7 @@
 // está en src/lib/hardware-editor.ts. El Markdown se renderiza en el navegador (marked + DOMPurify, carga diferida) y entra al DOM por un único punto.
 import { fechaRelativa } from "../lib/comentarios";
 import { usoDePagina } from "../lib/hw-enlaces";
+import { claseEstado, cuerpoAuditoria, etiquetaEstado } from "../lib/auditoria";
 import { conectarMenuInsertar, conectarPlegable, tomarReferenciaVisual } from "../lib/editor-controles";
 import { bloqueDiagrama, esSvg, insertarBloque, limpiarTitulo, nombresArchivos, type EditorDiagrama } from "../lib/diagramas";
 import {
@@ -95,6 +96,8 @@ async function iniciar(root: HTMLElement) {
   const btnBorrar = $<HTMLButtonElement>("[data-hw-borrar]");
   const btnVerLector = $<HTMLButtonElement>("[data-hw-ver-lector]");
   const btnSalirLector = $<HTMLButtonElement>("[data-hw-salir-lector]");
+  const insigniaAuditoria = $("[data-hw-auditoria-insignia]");
+  const selAuditoria = $<HTMLSelectElement>("[data-hw-auditoria]");
   const btnNueva = $<HTMLButtonElement>("[data-hw-nueva]");
   const btnPapelera = $<HTMLButtonElement>("[data-hw-abrir-papelera]");
   const dlgPapelera = $<HTMLDialogElement>("#hw-papelera");
@@ -157,6 +160,7 @@ async function iniciar(root: HTMLElement) {
   let indice: PaginaIndice[] = [];
   let editable = false;
   let pagina: PaginaHw | null = null;
+  let estadoAuditoria = "sin-auditar";
   let baseMd = "";
   let editando = false;
   let subidasActivas = 0;
@@ -396,6 +400,39 @@ async function iniciar(root: HTMLElement) {
     }
   }
 
+  // ---------- estado de auditoría ----------
+  // Insignia para todos y select para quien puede editar. Un valor que no sea un estado conocido se muestra como sin auditar.
+  function pintarAuditoria(estado: unknown) {
+    estadoAuditoria = etiquetaEstado(estado) ? (estado as string) : "sin-auditar";
+    insigniaAuditoria.className = `${claseEstado(estadoAuditoria)} hw-auditoria-insignia`;
+    insigniaAuditoria.textContent = etiquetaEstado(estadoAuditoria);
+    insigniaAuditoria.hidden = false;
+    selAuditoria.value = estadoAuditoria;
+  }
+  let guardandoAuditoria = false;
+  escuchar(selAuditoria, "change", async () => {
+    const nuevo = selAuditoria.value;
+    const slug = pagina?.slug;
+    if (!slug || !editable || guardandoAuditoria || nuevo === estadoAuditoria) {
+      selAuditoria.value = estadoAuditoria;
+      return;
+    }
+    guardandoAuditoria = true;
+    selAuditoria.setAttribute("aria-busy", "true");
+    mostrarError("");
+    const r = await api("POST", { cuerpo: cuerpoAuditoria(proyecto, disciplina, slug, nuevo) });
+    guardandoAuditoria = false;
+    selAuditoria.removeAttribute("aria-busy");
+    // Si mientras tanto se abrió otra página, su estado ya está pintado: no se toca.
+    if (pagina?.slug !== slug) return;
+    if (r.status !== 200) {
+      selAuditoria.value = estadoAuditoria;
+      mostrarError(msg(r));
+      return;
+    }
+    pintarAuditoria(r.json?.auditoria?.estado ?? nuevo);
+  });
+
   async function pintarPagina(p: PaginaHw) {
     pagina = p;
     if (await pintarMd(lectura, p.md, p.titulo)) await anadirBotonesDiagrama(p.md);
@@ -627,6 +664,7 @@ async function iniciar(root: HTMLElement) {
   async function mostrar() {
     mostrarError("");
     pagina = null;
+    insigniaAuditoria.hidden = true;
     historial.open = false;
     historial.hidden = true;
     pintarMetadatos(null);
@@ -663,6 +701,7 @@ async function iniciar(root: HTMLElement) {
     for (const el of soloEditor) el.hidden = !editable;
     vista("pagina");
     mostrarEstado("");
+    pintarAuditoria(r.json.auditoria?.estado);
     await pintarPagina(r.json.pagina);
     pintarUsadoPor(r.json.pagina.slug);
     historial.hidden = false;

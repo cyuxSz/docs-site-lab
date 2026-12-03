@@ -235,6 +235,22 @@ a.card:hover { border-color: var(--accent); background: var(--glass-strong); tra
 .badge-en_uso { color: var(--ok); border-color: currentColor; }
 .badge-roto { color: var(--danger); border-color: currentColor; }
 .badge-legado, .badge-sin_uso { color: var(--warn); border-color: currentColor; }
+/* Estado de auditoría de una página (src/lib/auditoria.ts): insignia con texto, también cuando es un enlace. */
+.badge-sin-auditar { color: var(--warn); border-color: currentColor; }
+.badge-en-revision { color: var(--plan); border-color: currentColor; }
+.badge-auditada { color: var(--ok); border-color: currentColor; }
+a.badge { text-decoration: none; }
+a.badge:hover { text-decoration: underline; }
+a.badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pagina-meta-linea a.badge-sin-auditar { color: var(--warn); }
+.pagina-meta-linea a.badge-en-revision { color: var(--plan); }
+.pagina-meta-linea a.badge-auditada { color: var(--ok); }
+.auditoria-pagina { max-width: 760px; margin: 0 auto; padding-top: 28px; }
+.auditoria-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.auditoria-lista li { display: grid; gap: 0; padding: 10px 0; border-bottom: 1px solid var(--line); min-width: 0; overflow-wrap: anywhere; }
+.auditoria-lista li > span { font-size: 13px; color: var(--muted); }
+.auditoria-vacio, .auditoria-estado { margin: 0 0 12px; color: var(--muted); }
+.auditoria-error { margin: 0 0 12px; color: var(--danger); overflow-wrap: anywhere; }
 
 /* Página de la wiki: navegación | artículo | metadatos */
 .doc { display: grid; grid-template-columns: 240px minmax(0, 1fr) 220px; gap: 40px; align-items: start; padding-top: 28px; }
@@ -653,11 +669,12 @@ abbr.glosa { text-decoration: underline dotted var(--accent); text-underline-off
 .panel-comentarios .panel-hilos { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .panel-comentarios .panel-hilo { padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--glass); min-width: 0; }
 .panel-comentarios .panel-hilo a { display: inline-block; min-height: 24px; color: var(--accent-strong); }
-.chip-duda, .chip-aclaracion, .chip-sugerencia, .chip-bug, .chip-otro { display: inline-block; padding: 1px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--text); border: 1px solid var(--line); }
+.chip-duda, .chip-aclaracion, .chip-sugerencia, .chip-bug, .chip-revision, .chip-otro { display: inline-block; padding: 1px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--text); border: 1px solid var(--line); }
 .chip-duda { background: color-mix(in srgb, var(--accent) 20%, transparent); }
 .chip-aclaracion { background: color-mix(in srgb, var(--ok) 20%, transparent); }
 .chip-sugerencia { background: color-mix(in srgb, var(--plan) 20%, transparent); }
 .chip-bug { background: color-mix(in srgb, var(--danger) 20%, transparent); }
+.chip-revision { background: color-mix(in srgb, var(--warn) 20%, transparent); }
 .chip-otro { background: var(--glass); }
 
 /* Barras de la wiki: en escritorio se pliegan a un riel con ícono (lote 9a); en móvil son cajones; el enfoque deja los dos rieles. */
@@ -779,6 +796,10 @@ tr[hidden] { display: none; }
 .hw-error { margin: 0 0 12px; color: var(--danger); overflow-wrap: anywhere; }
 .hw-vacio, .hw-no-encontrada { display: grid; justify-items: start; gap: 12px; padding: 16px 0; }
 .hw-barra { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.hw-barra label[for="hw-auditoria"] { align-self: center; margin-inline-start: auto; font-size: 14px; font-weight: 600; }
+.hw-barra select[data-hw-auditoria] { min-height: 36px; min-width: 0; max-width: 100%; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; }
+.hw-barra select[data-hw-auditoria]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hw-auditoria-insignia { margin-bottom: 12px; }
 .hw-item { display: flex; align-items: center; gap: 4px; }
 .hw-item > a { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; padding-inline-end: 10px; }
 .hw-mover { display: inline-flex; flex: none; gap: 2px; }

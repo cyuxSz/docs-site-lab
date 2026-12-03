@@ -1,5 +1,5 @@
 // Interfaz de comentarios: pide la lista al entrar en vista y pinta con nodos DOM (nunca HTML del usuario).
-import { abrirPorHash, acciones, armarHilos, claveCacheNav, contador, contarAbiertos, enfocarComentario, etiquetaComentarios, fechaRelativa, mensajeError, opcionesEscritura, partirMenciones, textoValido, tipoInfo, urlComentarios, type Comentario, type Hilo } from "../lib/comentarios";
+import { abrirPorHash, acciones, armarHilos, claveCacheNav, contador, contarAbiertos, enfocarComentario, etiquetaComentarios, fechaRelativa, mensajeError, opcionesEscritura, partirMenciones, textoValido, tipoInfo, tiposDisponibles, urlComentarios, urlPermisos, type Comentario, type Hilo } from "../lib/comentarios";
 
 const raiz = document.querySelector<HTMLElement>("section.comentarios[data-pagina]");
 if (raiz) iniciar(raiz);
@@ -24,6 +24,8 @@ function iniciar(root: HTMLElement) {
 
   let yo: string | null = null;
   let comentarios: Comentario[] = [];
+  // Editor del proyecto: solo decide qué se ofrece (tipo «Revisión», botón de resolver). El permiso lo comprueba el servidor.
+  let editor = false;
   let aBorrar: { id: string; volver: HTMLElement | null } | null = null;
   // Tras repintar, el botón que abrió una acción ya no existe: se recupera por id y acción.
   // Enlace directo #comentario-<uuid>: se despliega la sección y, al pintar, se enfoca ese comentario.
@@ -81,9 +83,38 @@ function iniciar(root: HTMLElement) {
     return { ok: false, mensaje: mensajeError(res.status, { retryAfter: res.headers.get("Retry-After"), servidor: data?.error }) };
   }
 
+  // Pregunta una vez si quien mira es editor del proyecto; si falla, se queda como lector.
+  let permisosPedidos = false;
+  async function cargarPermisos() {
+    if (permisosPedidos) return;
+    permisosPedidos = true;
+    try {
+      const res = await fetch(urlPermisos(pagina.split("/")[1] ?? ""), { cache: "no-store", credentials: "same-origin" });
+      if (!res.ok) return;
+      const data = await res.json();
+      editor = data?.editor === true;
+    } catch {
+      editor = false;
+    }
+    pintarTipos();
+  }
+
+  // Añade al selector los tipos que falten (para un editor, «Revisión»). El texto entra con textContent.
+  function pintarTipos() {
+    const presentes = new Set([...tipo.options].map((o) => o.value));
+    for (const t of tiposDisponibles(editor)) {
+      if (presentes.has(t.id)) continue;
+      const opcion = document.createElement("option");
+      opcion.value = t.id;
+      opcion.textContent = t.etiqueta;
+      tipo.append(opcion);
+    }
+  }
+
   // El indicador de carga se quita al terminar, con o sin error.
   async function cargar() {
     try {
+      await cargarPermisos();
       await cargarLista();
     } finally {
       estado.removeAttribute("data-cargando");
@@ -170,7 +201,7 @@ function iniciar(root: HTMLElement) {
     if (c.resuelto && !c.padre) cab.append(el("span", undefined, c.resueltoPor ? `Resuelto por ${c.resueltoPor}` : "Resuelto"));
     li.append(cab, textoConMenciones(c.texto));
 
-    const a = acciones(c, yo);
+    const a = acciones(c, yo, { editor });
     const barra = el("div", "comentario-acciones");
     if (a.responder) barra.append(boton("Responder", "responder", c.id));
     if (a.editar) barra.append(boton("Editar", "editar", c.id));

@@ -20,6 +20,11 @@ export const TIPOS_COMENTARIO = [
   { id: "sugerencia", etiqueta: "Sugerencia" },
   { id: "bug", etiqueta: "Bug" },
 ] as const;
+// Tipo que solo ofrecen y resuelven los editores del proyecto (el permiso lo comprueba el servidor).
+export const TIPO_REVISION = { id: "revision", etiqueta: "Revisión" } as const;
+const TODOS_LOS_TIPOS: readonly { id: string; etiqueta: string }[] = [...TIPOS_COMENTARIO, TIPO_REVISION];
+// Tipos que se ofrecen al escribir: «Revisión» solo con el booleano true (respuesta de ?permisos=).
+export const tiposDisponibles = (editor?: unknown): { id: string; etiqueta: string }[] => (editor === true ? [...TODOS_LOS_TIPOS] : [...TIPOS_COMENTARIO]);
 
 const porCreado = (a: Comentario, b: Comentario) => Date.parse(a.creado) - Date.parse(b.creado) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
@@ -52,7 +57,7 @@ export function fechaRelativa(iso: string | null | undefined, ahora: Date | numb
 }
 
 export function tipoInfo(t: unknown): { etiqueta: string; clase: string } {
-  const f = typeof t === "string" ? TIPOS_COMENTARIO.find((x) => x.id === t) : undefined;
+  const f = typeof t === "string" ? TODOS_LOS_TIPOS.find((x) => x.id === t) : undefined;
   return f ? { etiqueta: f.etiqueta, clase: `chip-${f.id}` } : { etiqueta: "Comentario", clase: "chip-otro" };
 }
 
@@ -126,14 +131,18 @@ export function mensajeError(codigo: number | string, opts: { retryAfter?: strin
   }
 }
 
-export function acciones(c: Comentario, yo: string | null | undefined) {
+// En un hilo «revision» solo un editor del proyecto ve el botón de resolver o reabrir (el servidor lo exige igual).
+export function acciones(c: Comentario, yo: string | null | undefined, opts: { editor?: boolean } = {}) {
   if (c.borrado) return { responder: false, editar: false, borrar: false, resolver: null as string | null };
   const raiz = !c.padre;
   const mio = Boolean(yo) && typeof c.autor === "string" && c.autor.toLowerCase() === String(yo).toLowerCase();
-  return { responder: raiz, editar: mio, borrar: mio, resolver: raiz ? (c.resuelto ? "Reabrir" : "Marcar resuelto") : (null as string | null) };
+  const puedeResolver = raiz && (c.tipo !== TIPO_REVISION.id || opts?.editor === true);
+  return { responder: raiz, editar: mio, borrar: mio, resolver: puedeResolver ? (c.resuelto ? "Reabrir" : "Marcar resuelto") : (null as string | null) };
 }
 
 export const urlComentarios = (pagina?: string): string => "/api/comentarios/" + (pagina ? `?pagina=${encodeURIComponent(pagina)}` : "");
+// ¿Es editor del proyecto quien pregunta? Responde { yo, proyecto, editor }.
+export const urlPermisos = (id: string): string => `/api/comentarios/?permisos=${encodeURIComponent(id)}`;
 
 export const opcionesEscritura = (metodo: string, cuerpo: unknown): RequestInit => ({
   method: metodo,
@@ -173,7 +182,7 @@ export interface FiltrosPanel {
 // Valores desconocidos de los filtros equivalen a "todos". No muta la entrada y descarta páginas sin hilos.
 export function filtrarPanel(paginas: PaginaPanel[] | null | undefined, filtros: FiltrosPanel, yo: string | null | undefined): PaginaPanel[] {
   if (!Array.isArray(paginas)) return [];
-  const tipo = TIPOS_COMENTARIO.some((t) => t.id === filtros?.tipo) ? filtros.tipo : null;
+  const tipo = TODOS_LOS_TIPOS.some((t) => t.id === filtros?.tipo) ? filtros.tipo : null;
   const quien = filtros?.quien === "mios" || filtros?.quien === "mencion" ? filtros.quien : null;
   const minuscula = typeof yo === "string" && yo ? yo.toLowerCase() : null;
   const pasa = (h: HiloPanel) => {
