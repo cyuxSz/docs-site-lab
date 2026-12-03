@@ -1,20 +1,28 @@
 # docs-site-lab · portal de documentación
 
-Sitio que junta la documentación de varios repos en un solo portal con login de GitHub. Producción: **https://docs.vanttec.workers.dev** (Worker de Cloudflare), desplegado desde la rama `main`. **No tiene contenido propio**: en cada build trae `openwiki/` y `docs/arch/` de cada repo listado en [`projects.json`](projects.json).
+Sitio que junta la documentación de varios repos en un solo portal con login de GitHub. Producción: **https://docs.vanttec.workers.dev** (Worker de Cloudflare), desplegado desde la rama `main`. **No tiene contenido propio**: en cada build trae `openwiki/` y `docs/arch/` de cada repo listado en [`projects.json`](projects.json) o dado de alta en el registro de proyectos de D1 (`/admin/proyectos/`).
 
 ```
-projects.json                qué repos se publican
+projects.json                qué repos se publican (el registro de D1 suma los dados de alta en /admin/proyectos/)
 access.config.js             proyectos restringidos (RESTRICTED, isRestricted, canAccess)
 worker/index.mjs             Worker de Cloudflare: login, cabeceras, redirecciones y /api/* delante de dist/
 wrangler.jsonc               Worker `docs`: assets de dist/, D1 `DB`, R2 `ARCHIVOS`
 lib/                         login-core.mjs (login con GitHub), almacen-d1.mjs y almacen-r2.mjs (D1 y R2),
+                             roles-core.mjs (roles y administradores), proyectos-core.mjs (registro de proyectos)
                              y el núcleo de las APIs de comentarios, hardware y archivos
-migrations/                  esquema de D1 (0001_almacen.sql, 0002_tokens.sql)
+migrations/                  esquema de D1: 0001 almacén (comentarios, hardware, archivos), 0002 tokens,
+                             0003 roles, 0004 proyectos (registro) y 0005 auditoría de páginas
 plantillas/                  plantillas de Electrónica y Mecánica
+plantillas/kit/              kit que se copia al repo de un proyecto: PROMPT-WIKI.md y skills de Claude Code
 tools/fetch.mjs              paso 1: clona solo openwiki/ y docs/arch/ de cada repo y deja todo en .content/
+tools/registro-proyectos.mjs une los proyectos activos de D1 a projects.json
+tools/kit-proyecto.mjs       instala el kit en un repo mediante un PR
+tools/importar-notion.mjs    exporta páginas de Notion a Markdown o a un .zip de hardware
 src/                         paso 2: sitio Astro estático (páginas ya renderizadas, sin fetch en el navegador)
   pages/index.astro          portada multi-proyecto
-  pages/[project]/           resumen, páginas de la wiki, grafo y sus JSON (ros.json, paginas.json)
+  pages/[project]/           resumen, páginas de la wiki, auditoría, grafo y sus JSON (ros.json, paginas.json)
+  pages/admin/               panel de administración: roles y registro de proyectos
+  pages/guia/                guía «Agregar un proyecto»
   components/RoboticsGraph   grafo con Sigma.js + React (client:visible): filtros, vecindario y panel lateral
   lib/graph.ts               layout ForceAtlas2 calculado en el build, uno por configuración
 tools/postbuild.mjs          paso 3: copia los diagramas de Archify a dist/<id>/arch/
@@ -30,7 +38,21 @@ docs/                        notify-docs-site.cloudflare.yml.example (aviso desd
 
 Un push a `main` (p. ej. al mergear un PR) construye todo y despliega.
 
-Para agregar un proyecto, se suma una entrada a `projects.json` y se le da acceso de lectura al token `DOCS_GITHUB_TOKEN`.
+Para agregar un proyecto, un administrador lo da de alta en `/admin/proyectos/` (los pasos completos están en `/guia/agregar-proyecto/`), o se suma una entrada a `projects.json`. En los dos casos hay que dar acceso de lectura al token `DOCS_GITHUB_TOKEN`.
+
+El registro de proyectos vive en la tabla `proyectos_registro` de D1 (`migrations/0004_proyectos.sql`):
+- Cada proyecto tiene un estado: `borrador` (no se publica) o `activo`. El botón «Publicar» de `/admin/proyectos/` llama a `POST /api/admin/proyectos/publicar`.
+- El despliegue exporta los proyectos `activo` a `.registro-d1.json` y `tools/registro-proyectos.mjs` los une a `projects.json`. Una fila con un id reservado se descarta.
+- Un proyecto solo de hardware no tiene repositorio en GitHub: solo usa las disciplinas de Electrónica y Mecánica.
+- Sin `DEPLOY_DISPATCH_TOKEN`, «Publicar» responde «Se publicará en el próximo despliegue». Con él, lanza `deploy-cloudflare.yml` (`DEPLOY_REPO` y `DEPLOY_REF` son opcionales; por defecto `cyuxSz/docs-site-lab` y `main`).
+
+Para dejar listo el repo de un proyecto de software:
+- `node tools/kit-proyecto.mjs <owner/repo> --id <id>` copia `plantillas/kit/` al repo (`PROMPT-WIKI.md` y las skills `generar-wiki` y `actualizar-docs`) y abre un PR desde la rama `docs/kit-portal`. Necesita `gh` autenticado en tu equipo (`gh auth status`); no acepta tokens. Opciones: `--nombre`, `--rama`, `--ros`, `--seco`, `--forzar` y `--dir`.
+- `node tools/importar-notion.mjs --pagina <id|url> --salida openwiki/importado` exporta Notion a Markdown. Con `--db <id|url> --zip <archivo>.zip` genera un paquete para el importador de hardware. El token va en `NOTION_TOKEN`, solo en el entorno: nunca como argumento.
+
+**Estado de auditoría.** Una página de la wiki puede llevar `estado` en su frontmatter: `sin-auditar`, `en-revision` (sin tilde) o `auditada`. Ejemplo: `estado: sin-auditar`. Un valor inválido da un aviso en el build y la página sale sin insignia. Ningún agente pone `auditada`: la marca un editor. `/<id>/auditoria/` lista las páginas con su estado.
+
+Los comentarios de tipo `revision` los crean y los resuelven solo los editores; cualquiera con acceso responde.
 
 ## Acceso
 Todo pasa por el login del Worker (`lib/login-core.mjs`); los contenidos nunca se sirven sin sesión. Entra quien está en `ALLOWED_USERS` o pertenece a la org `ALLOWED_ORG`.
@@ -41,6 +63,8 @@ Todo pasa por el login del Worker (`lib/login-core.mjs`); los contenidos nunca s
 4. **Cerrar el acceso a la org:** `npx wrangler secret delete ALLOWED_ORG --name docs`. Quedan solo los logins de `ALLOWED_USERS`.
    Las sesiones ya iniciadas siguen valiendo hasta que caduca su cookie firmada (7 días), porque `comprobarAcceso` solo se comprueba en el login. Para cortarlas ya, rota `SESSION_SECRET` con un valor aleatorio nuevo: `npx wrangler secret put SESSION_SECRET --name docs`. Esto cierra todas las sesiones de navegador (las cookies); los de `ALLOWED_USERS` vuelven a entrar con login. No afecta a los tokens de dispositivo: ver «Tokens de dispositivo».
 
+**Administradores y editores.** Los administradores salen del secret `ADMIN_USERS` (logins separados por coma) o del rol «Administrador general» en la tabla `roles` de D1 (`migrations/0003_roles.sql`). Solo ellos entran a `/admin/`, donde asignan el rol «Editor de proyecto», por proyecto o por disciplina, a un usuario de GitHub. Los `editoresDocs` y los `editores` de `projects.json` siguen valiendo.
+
 `ALLOWED_USERS` son logins de GitHub separados por coma (sin distinguir mayúsculas). La org `vanttec` aprobó la OAuth App el 26 de noviembre de 2026, así que ya se puede configurar `ALLOWED_ORG`. Pon en `ALLOWED_ORG` solo una org que tenga la OAuth App aprobada: si la org la restringe, GitHub puede contestar 404 a un miembro con membresía privada, y el callback lo tomaría como «no es miembro» y borraría sus tokens.
 
 ## Cloudflare: Worker, secrets y bindings
@@ -48,7 +72,7 @@ El Worker `docs` (`worker/index.mjs`, `wrangler.jsonc`) sirve los assets de `dis
 
 | Binding | Qué es |
 |---|---|
-| `DB` | D1 `docs-site`: comentarios, páginas de hardware y metadatos de archivos (`migrations/0001_almacen.sql`, adaptador `lib/almacen-d1.mjs`) y tokens de dispositivo (`migrations/0002_tokens.sql`, `lib/dispositivos-core.mjs`) |
+| `DB` | D1 `docs-site`: comentarios, páginas de hardware y metadatos de archivos (`migrations/0001_almacen.sql`, adaptador `lib/almacen-d1.mjs`) tokens de dispositivo (`migrations/0002_tokens.sql`, `lib/dispositivos-core.mjs`), roles (`migrations/0003_roles.sql`), registro de proyectos (`migrations/0004_proyectos.sql`) y estado de auditoría de páginas (`migrations/0005_auditoria.sql`) |
 | `ARCHIVOS` | R2 `docs-hardware`, privado: archivos de hardware (`lib/almacen-r2.mjs`) |
 | `ASSETS` | Static assets de `dist/` |
 
@@ -60,6 +84,9 @@ El Worker `docs` (`worker/index.mjs`, `wrangler.jsonc`) sirve los assets de `dis
 | `SESSION_SECRET` | 32+ caracteres aleatorios para firmar la cookie `docs_session` |
 | `ALLOWED_ORG` | Org cuyos miembros pueden entrar (opcional; ver «Acceso») |
 | `ALLOWED_USERS` | Logins con acceso, separados por coma |
+| `ADMIN_USERS` | Administradores del portal, logins separados por coma (opcional; ver «Acceso») |
+| `GITHUB_API_TOKEN` | Opcional. Solo autentica la consulta `GET https://api.github.com/users/<login>` al buscar un usuario en `/admin/` y da más cuota |
+| `DEPLOY_DISPATCH_TOKEN` | Opcional. Lo usa «Publicar» para lanzar `deploy-cloudflare.yml`; necesita permiso Actions: Read and write. Sin él, la publicación espera al próximo despliegue |
 
 **Secrets de GitHub Actions** (*Settings → Secrets and variables → Actions*, los usa `deploy-cloudflare.yml`):
 
@@ -112,6 +139,7 @@ El Markdown de hardware se renderiza en el navegador con marked + DOMPurify (car
 Cada proyecto puede documentar disciplinas de hardware con contenido guardado solo en la web (no en el GitHub del proyecto). Se activan con la clave opcional `disciplinas` de `projects.json`: `"disciplinas": { "electronica": { "plantilla": "electronica", "editores": ["login"] } }`. `plantilla` es un archivo de `plantillas/` y `editores` son los únicos logins que pueden escribir; todos los que ven el proyecto leen. No se usa `secciones` (es del grafo).
 
 - **Páginas** (`/api/hardware/`): Markdown con versiones, revisiones y papelera, guardado en D1 (binding `DB`).
+- **Auditoría**: la acción `auditoria` de `/api/hardware` (`{ proyecto, disciplina, accion: "auditoria", pagina, estado }`) la usan solo los editores de la disciplina. En la web es el selector «Estado de auditoría» de cada página. El estado se guarda en la tabla `auditoria_paginas` (`migrations/0005_auditoria.sql`).
 - **Archivos** (`/api/archivos/`): se suben directo al Worker (`POST /api/archivos/`, binario) y se guardan en el bucket R2 privado `ARCHIVOS` (`docs-hardware`); sus metadatos van en D1. Sin el binding `ARCHIVOS` responde 503. Se sirven siempre por el portal, con sesión; el bucket no tiene acceso público.
 - **Interfaz**: cada disciplina configurada añade una pestaña (`/<proyecto>/electronica/?p=<pagina>`). Los editores ven Editar, Nueva página, Subir/Bajar, Borrar, Historial y Adjuntar; el resto solo lee.
 - **PDF y BOM (D1a)**: ```` ```pdf ```` (`archivo: <uuid>`, `titulo:` opcional) muestra el PDF en un `<iframe>` del mismo origen (solo `/api/archivos` de tipo PDF responde con `frame-ancestors 'self'` y `X-Frame-Options: SAMEORIGIN`) y siempre deja el enlace "Abrir PDF". ```` ```bom ```` lleva un CSV en línea (referencia, descripcion, cantidad, costo_unitario; opcionales proveedor y enlace) y se ve como tabla con totales y "Exportar CSV" (celdas neutralizadas contra inyección de fórmulas). El editor los inserta con "Insertar PDF" e "Insertar BOM".
@@ -140,6 +168,10 @@ python tools/integrados.py --entrada tools/ejemplos/ne555.csv --salida salida/
 | `/<id>/<ruta>/` | Una página de la wiki (`openwiki/<ruta>.md`; `index.md` → carpeta) |
 | `/<id>/grafo/?config=<id>&node=<id>` | Grafo; los parámetros se pueden compartir |
 | `/<id>/arch/<archivo>.html` | Diagrama de Archify |
+| `/<id>/auditoria/` | Estado de auditoría de las páginas del proyecto |
+| `/admin/` | Administración: roles y editores (solo administradores) |
+| `/admin/proyectos/` | Registro de proyectos y botón «Publicar» (solo administradores) |
+| `/guia/agregar-proyecto/` | Guía para agregar un proyecto |
 
 Los enlaces viejos `/<id>/#/p/<ruta>.md` se redirigen en el navegador; `/<id>/wiki/` y `/<id>/content/*` los redirige el Worker.
 
