@@ -42,6 +42,8 @@ const RESERVADOS_WINDOWS = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/;
 const UUID_GUIONES = /^([0-9a-f]{8})-([0-9a-f]{4})-([0-9a-f]{4})-([0-9a-f]{4})-([0-9a-f]{12})$/i;
 const UUID_HEX = /^([0-9a-f]{8})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{12})$/i;
 const TOKEN_NOTION_RE = /\b(?:secret|ntn)_[A-Za-z0-9_-]{8,}\b/g;
+// Sin /g: .test() con una regex global arrastra lastIndex entre llamadas.
+const TOKEN_NOTION_ARG_RE = /\b(?:secret|ntn)_[A-Za-z0-9_-]{8,}\b/;
 
 const AYUDA = `importar-notion: exporta páginas o bases de datos de Notion a Markdown o .zip de hardware.
 
@@ -1131,7 +1133,7 @@ export async function exportarNotion(opciones = {}) {
 
 function parsearArgumentos(argv) {
   for (const arg of argv) {
-    if (arg === "--token" || arg === "-t" || arg.startsWith("--token=") || TOKEN_NOTION_RE.test(arg)) {
+    if (arg === "--token" || arg === "-t" || arg.startsWith("--token=") || TOKEN_NOTION_ARG_RE.test(arg)) {
       throw new Error("El token no se debe pasar como argumento. Configura NOTION_TOKEN en el entorno.");
     }
   }

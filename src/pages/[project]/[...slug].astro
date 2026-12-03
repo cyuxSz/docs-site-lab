@@ -131,7 +131,7 @@ const estado = etiquetaEstado(entry.data.estado) ? entry.data.estado : null;
               <span>Actualizado {entry.data.updated ? <time datetime={entry.data.updated} data-hace>{fmtDate(entry.data.updated)}</time> : fmtDate(entry.data.updated)}{entry.data.author && <span class="muted"> · {entry.data.author}</span>}</span>
               {entry.data.claims > 0 && <span>{entry.data.claims} afirmaciones verificadas<span class="sr-only"> contra el código</span></span>}
               {entry.data.owner && <span>Responsable: {entry.data.owner}</span>}
-              {estado && <a class={claseEstado(estado)} href={`/${p.id}/auditoria/`} title="Estado de auditoría: ver lo pendiente del proyecto">{etiquetaEstado(estado)}</a>}
+              {estado && <a class={claseEstado(estado)} href={`/${p.id}/auditoria/`} title="Estado de auditoría: ver lo pendiente del proyecto"><span class="sr-only">Estado de auditoría: </span>{etiquetaEstado(estado)}</a>}
               <a href={entry.data.source} aria-label="Ver en GitHub (se abre en otra pestaña)" target="_blank" rel="noopener noreferrer">GitHub <span aria-hidden="true">↗</span></a>
             </p>
             <button type="button" class="pagina-menu-btn" data-pagina-menu-btn aria-expanded="false" aria-controls="pagina-menu" aria-label="Más acciones de la página: editar, reportar e historial"><span aria-hidden="true">⋯</span></button>

@@ -147,14 +147,14 @@ export function idProyectoValido(id: unknown): boolean {
 /** Valida que el repositorio tenga formato owner/nombre sin saltos de ruta. */
 export function repoValido(repo: unknown): boolean {
   if (typeof repo !== "string" || !RE_REPO.test(repo)) return false;
-  const [, nombre] = repo.split("/");
-  return nombre !== "." && nombre !== ".." && !repo.includes("..");
+  const [propietario, nombre] = repo.split("/");
+  return nombre !== "." && nombre !== ".." && !repo.includes("..") && !propietario.startsWith("-") && !nombre.startsWith("-");
 }
 
 /** Valida que el nombre de rama sea seguro para git. */
 export function ramaValida(rama: unknown): boolean {
   if (typeof rama !== "string" || !RE_RAMA.test(rama)) return false;
-  return !rama.startsWith("/") && !rama.endsWith("/") && !rama.includes("..") && !rama.includes("//") && !rama.endsWith(".lock");
+  return !rama.startsWith("-") && !rama.startsWith("/") && !rama.endsWith("/") && !rama.includes("..") && !rama.includes("//") && !rama.endsWith(".lock");
 }
 
 /** Comprueba que la cadena tenga formato hexadecimal exacto #RRGGBB. */

@@ -406,6 +406,7 @@ async function iniciar(root: HTMLElement) {
     estadoAuditoria = etiquetaEstado(estado) ? (estado as string) : "sin-auditar";
     insigniaAuditoria.className = `${claseEstado(estadoAuditoria)} hw-auditoria-insignia`;
     insigniaAuditoria.textContent = etiquetaEstado(estadoAuditoria);
+    insigniaAuditoria.setAttribute("aria-label", `Estado de auditoría: ${etiquetaEstado(estadoAuditoria)}`);
     insigniaAuditoria.hidden = false;
     selAuditoria.value = estadoAuditoria;
   }
@@ -431,6 +432,7 @@ async function iniciar(root: HTMLElement) {
       return;
     }
     pintarAuditoria(r.json?.auditoria?.estado ?? nuevo);
+    mostrarEstado("Estado guardado");
   });
 
   async function pintarPagina(p: PaginaHw) {

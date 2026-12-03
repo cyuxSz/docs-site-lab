@@ -39,6 +39,7 @@ const ramaValida = (r) =>
   RE_RAMA.test(r) &&
   !r.includes("..") &&
   !r.includes("//") &&
+  !r.startsWith("-") &&
   !r.startsWith("/") &&
   !r.endsWith("/");
 
@@ -141,7 +142,7 @@ export function normalizarEntradaRegistro(fila) {
   if (fila.repo !== undefined && fila.repo !== null && fila.repo !== "") {
     if (typeof fila.repo !== "string" || !RE_REPO.test(fila.repo) || fila.repo.includes("..")) return null;
     const [propietario, nombreRepo] = fila.repo.split("/");
-    if (propietario === "." || nombreRepo === ".") return null;
+    if (propietario === "." || nombreRepo === "." || propietario.startsWith("-") || nombreRepo.startsWith("-")) return null;
     repo = fila.repo;
   }
 
