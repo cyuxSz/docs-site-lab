@@ -8,8 +8,14 @@
 //   - Los colores son instancias de la clase Color del bundle: `new Color(r, g, b, a = 1)` con componentes 0–1 y el estático
 //     `Color.from_css("rgb(r, g, b)" | "rgba(r, g, b, a)")`. El visor llama a to_css(), to_array(), with_alpha()… sobre ellos:
 //     la paleta propia tiene que construirse con ESE constructor (p. ej. `viewer.theme.background.constructor`).
+//   - ENMIENDA (visto en Chromium con el bundle real): lo anterior sobre el fondo NO basta en la placa. El visor de placa usa
+//     WebGL2Renderer: setup() hace UNA vez getContext("webgl2",{alpha:!1}) y gl.clearColor(...background_color.to_array()) (negro
+//     en ese momento) y clear_canvas() solo hace gl.clear(...). El setter background_color que usa paint() solo cambia
+//     canvas.style.backgroundColor, invisible con alpha:false. Hay que fijar a mano el color de limpieza del contexto:
+//     viewer.renderer.gl.clearColor(...viewer.theme.background.to_array()) tras paint() y antes de draw(). (C9)
 // Por tanto la paleta clara se aplica así, sin tocar el bundle: v.theme = "kicad"; v.update_theme();
-// v.viewer.theme = <objeto nuevo con las mismas claves>; v.viewer.paint(); v.viewer.draw().
+// v.viewer.theme = <objeto nuevo con las mismas claves>; v.viewer.paint();
+// v.viewer.renderer.gl.clearColor(...v.viewer.theme.background.to_array()); v.viewer.draw().
 // Los dobles siguen a tests/b-kicanvas-claro.test.mjs; aquí el visor de placa además imita el tema: update_theme() asigna
 // viewer.theme y paint() exige colores con to_css() (como el renderer real).
 import { test } from "node:test";
@@ -125,28 +131,52 @@ const temaADatos = (t) => Object.fromEntries(Object.entries(t).map(([k, v]) => [
 //   "real"      → como el bundle: update_theme() asigna viewer.theme y los colores son instancias de Color.
 //   "sinTheme"  → update_theme() no deja viewer.theme (bundle distinto).
 //   "plano"     → viewer.theme existe pero sus colores no tienen constructor utilizable.
+//   "sinRenderer" / "sinGl" / "sinClearColor" / "glLanza" → como "real", pero sin contexto WebGL con clearColor utilizable (C9).
+// El visor de placa expone además viewer.renderer.gl.clearColor (WebGL2Renderer del bundle). Sus llamadas van a
+// registro.limpiezas (argumentos) y registro.orden (secuencia completa); registro.llamadas sigue sin incluirlas.
+// registro.lienzo es el color con el que draw() limpió el lienzo por última vez: [0, 0, 0, 1] (negro, el de setup()) hasta que
+// alguien llame a gl.clearColor.
+const VARIANTES_SIN_GL = ["sinRenderer", "sinGl", "sinClearColor", "glLanza"];
 function crearVisor(win, { pcb = false, variante = "real" } = {}) {
   const el = win.document.createElement(pcb ? "kc-board-viewer" : "kc-schematic-viewer");
-  const registro = { el, pcb, llamadas: [], pintados: [], dibujados: [] };
+  const registro = { el, pcb, llamadas: [], pintados: [], dibujados: [], limpiezas: [], orden: [], lienzo: null };
+  let colorLimpieza = [0, 0, 0, 1];
+  const anotar = (cual) => {
+    registro.llamadas.push(cual);
+    registro.orden.push(cual);
+  };
   const rama = pcb ? "board" : "schematic";
   el.theme = null;
   el.loaded = false;
   el.viewer = {
     paint() {
-      registro.llamadas.push("paint");
+      anotar("paint");
       // Como el renderer real: canvas.style.backgroundColor = theme.background.to_css(), y cada capa usa su color.
       if (this.theme) for (const c of hojasTema(this.theme)) if (typeof c?.to_css !== "function") throw new TypeError("color sin to_css");
       registro.pintados.push(this.theme);
     },
     draw() {
-      registro.llamadas.push("draw");
+      anotar("draw");
       registro.dibujados.push(this.theme);
+      registro.lienzo = [...colorLimpieza];
     },
   };
+  if (pcb && variante !== "sinRenderer") {
+    const gl = {
+      clearColor(...args) {
+        registro.orden.push("clearColor");
+        if (variante === "glLanza") throw new Error("contexto WebGL perdido");
+        registro.limpiezas.push(args);
+        colorLimpieza = args;
+      },
+    };
+    if (variante === "sinClearColor") delete gl.clearColor;
+    el.viewer.renderer = variante === "sinGl" ? {} : { gl };
+  }
   const sinTheme = pcb && variante === "sinTheme";
   if (!sinTheme) el.viewer.theme = win.temas.kicad[rama]; // make_viewer() lo crea con el tema por defecto
   el.update_theme = () => {
-    registro.llamadas.push("update_theme");
+    anotar("update_theme");
     if (!sinTheme) el.viewer.theme = (win.temas[el.theme] ?? win.temas.kicad)[rama];
   };
   return registro;
@@ -694,4 +724,114 @@ test("C8: los internos de KiCanvas siguen aislados en kicad-fondo.ts; hardware-m
   assert.match(modulo, /export function aplicarFondoPcbKicad/);
   assert.match(modulo, /kicad-pcb-claro/, "la paleta se importa del módulo de datos");
   assert.doesNotMatch(modulo, /innerHTML|createElement/);
+});
+
+// ---------- C9 (enmienda). El lienzo de la placa es WebGL con alpha:false: hay que fijar el color de limpieza del contexto ----------
+
+const cerca = (a, b) => Array.isArray(a) && a.length === 4 && b.length === 4 && a.every((x, i) => typeof x === "number" && Math.abs(x - b[i]) < 1e-6);
+const PAPEL_GL = [245 / 255, 244 / 255, 239 / 255, 1];
+const NEGRO_GL = [0, 0, 0, 1];
+const fondoBundleGl = (win, nombre) => win.temas[nombre].board.background.to_array();
+
+test("C9: forma del bundle: el visor de placa usa WebGL2 con alpha:false, fija clearColor una sola vez en setup() y clear_canvas() no lo repite", () => {
+  const js = leer("public/vendor/kicanvas/kicanvas.js");
+  assert.match(js, /getContext\("webgl2",\{alpha:!1\}\)/, "lienzo opaco: canvas.style.backgroundColor no se ve");
+  assert.match(js, /this\.gl=t,[^;]*t\.clearColor\(\.\.\.this\.background_color\.to_array\(\)\)/, "setup() guarda el contexto en renderer.gl y fija ahí el color de limpieza");
+  assert.equal(js.split(".clearColor(").length - 1, 1, "el bundle no vuelve a llamar a clearColor en ningún otro sitio");
+  assert.match(js, /clear_canvas\(\)\{if\(this\.gl==null\)throw new Error\("Uninitialized"\);this\.update_canvas_size\(\),this\.gl\.clear\(/, "clear_canvas() del renderer WebGL solo limpia");
+});
+
+test("C9: en claro, tras paint() y antes de draw(), fija gl.clearColor con los 4 componentes 0–1 del fondo de la paleta propia (el papel)", async () => {
+  const { aplicarFondoPcbKicad } = await fondo();
+  const { v } = placaSuelta();
+  assert.equal(aplicarFondoPcbKicad(v.el, "claro"), true);
+  assert.deepEqual(v.orden, ["update_theme", "paint", "clearColor", "draw"], "update_theme → paint → gl.clearColor → draw");
+  assert.equal(v.limpiezas.length, 1);
+  assert.ok(cerca(v.limpiezas[0], PAPEL_GL), `clearColor(r, g, b, a) con el papel en 0–1; recibió ${JSON.stringify(v.limpiezas[0])}`);
+  assert.ok(cerca(v.limpiezas[0], v.el.viewer.theme.background.to_array()), "es viewer.theme.background.to_array() del tema vigente");
+  assert.ok(cerca(v.lienzo, PAPEL_GL), "el lienzo se dibuja ya sobre el papel, no sobre el negro de setup()");
+});
+
+test("C9: en oscuro fija gl.clearColor con el fondo de «witchhazel», y al volver de claro a oscuro el lienzo no se queda claro", async () => {
+  const { aplicarFondoPcbKicad } = await fondo();
+  const { win, v } = placaSuelta();
+  const bruja = fondoBundleGl(win, OSCURO);
+  assert.equal(aplicarFondoPcbKicad(v.el, "oscuro"), true);
+  assert.deepEqual(v.orden, ["update_theme", "paint", "clearColor", "draw"]);
+  assert.ok(cerca(v.limpiezas[0], bruja), `clearColor con el fondo de witchhazel; recibió ${JSON.stringify(v.limpiezas[0])}`);
+  assert.equal(aplicarFondoPcbKicad(v.el, "claro"), true);
+  assert.ok(cerca(v.lienzo, PAPEL_GL), "claro: lienzo papel");
+  assert.equal(aplicarFondoPcbKicad(v.el, "oscuro"), true);
+  assert.ok(cerca(v.lienzo, bruja), "de vuelta a oscuro: lienzo con el fondo de witchhazel, no el papel");
+  assert.equal(v.limpiezas.length, 3, "una llamada a clearColor por cada cambio de fondo");
+  assert.deepEqual(v.orden.slice(-4), ["update_theme", "paint", "clearColor", "draw"]);
+});
+
+test("C9: sin viewer.renderer.gl.clearColor utilizable (o si lanza) no hay éxito: false, sin propagar, y la placa queda pintada con el tema del bundle, nunca con la paleta propia", async () => {
+  const { aplicarFondoPcbKicad } = await fondo();
+  for (const variante of VARIANTES_SIN_GL) {
+    for (const [f, nombre] of [["claro", CLARO], ["oscuro", OSCURO]]) {
+      const caso = `${variante}, ${f}`;
+      const { win, v } = placaSuelta(variante);
+      let r;
+      assert.doesNotThrow(() => {
+        r = aplicarFondoPcbKicad(v.el, f);
+      }, caso);
+      assert.equal(r, false, `${caso}: sin garantizar el fondo del lienzo no hay «éxito» (no habrá botón)`);
+      assert.equal(v.el.theme, nombre, `${caso}: tema del bundle`);
+      assert.equal(v.el.viewer.theme, win.temas[nombre].board, `${caso}: queda la paleta del bundle, no la propia sobre un lienzo negro`);
+      assert.equal(ultimo(v.pintados), win.temas[nombre].board, `${caso}: lo último pintado es el tema del bundle`);
+      assert.equal(ultimo(v.dibujados), win.temas[nombre].board, `${caso}: y lo último dibujado`);
+      assert.deepEqual(v.limpiezas, [], caso);
+    }
+  }
+});
+
+test("C9: en la página, el lienzo del PCB nace con el papel como color de limpieza y sigue al botón: claro → witchhazel → claro", async () => {
+  const p = await paletaClara();
+  const win = ventana();
+  await montar(win, bloque(`archivo: ${C}`));
+  const [b] = await hasta(() => (botones(win).length ? botones(win) : null), "botón del PCB");
+  const [v] = vivos(win);
+  assert.ok(muestraPropia(win, v, p));
+  assert.ok(cerca(v.lienzo, PAPEL_GL), `cuando aparece el botón el lienzo ya es papel; es ${JSON.stringify(v.lienzo)}`);
+  assert.ok(v.orden.indexOf("clearColor") >= 0 && v.orden.indexOf("clearColor") < v.orden.indexOf("draw"), "ningún dibujado previo sobre negro");
+  b.click();
+  await hasta(() => muestraBundle(win, v, OSCURO), "witchhazel en la placa");
+  assert.equal(b.getAttribute("aria-pressed"), "true");
+  assert.ok(cerca(v.lienzo, fondoBundleGl(win, OSCURO)), "pulsado ⇒ lienzo con el fondo de witchhazel");
+  b.click();
+  await hasta(() => muestraPropia(win, v, p), "paleta clara propia");
+  assert.equal(b.getAttribute("aria-pressed"), "false");
+  assert.ok(cerca(v.lienzo, PAPEL_GL), "sin pulsar ⇒ lienzo papel");
+});
+
+test("C9: con la preferencia oscura guardada el lienzo del PCB nace con el fondo de «witchhazel»", async () => {
+  const { guardarFondoKicad } = await fondo();
+  const win = ventana();
+  guardarFondoKicad(win, "oscuro");
+  await montar(win, bloque(`archivo: ${C}`));
+  await hasta(() => botones(win).length === 1, "botón del PCB");
+  const [v] = vivos(win);
+  assert.ok(muestraBundle(win, v, OSCURO));
+  assert.ok(cerca(v.lienzo, fondoBundleGl(win, OSCURO)), `lienzo con el fondo de witchhazel; es ${JSON.stringify(v.lienzo)}`);
+});
+
+test("C9: en la página, un PCB sin contexto WebGL utilizable queda con el tema «kicad» del bundle, SIN botón y sin aviso, y sigue al botón del esquemático", async () => {
+  for (const variante of ["sinGl", "glLanza"]) {
+    const win = ventana({ doble: { variante } });
+    await montar(win, `${bloque(`archivo: ${A}`)}\n${bloque(`archivo: ${C}`)}`);
+    await hasta(() => botones(win).length >= 1, `${variante}: botón del esquemático`);
+    await hasta(() => vivos(win).length === 2 && muestraBundle(win, vivos(win)[1], CLARO), `${variante}: la placa con el tema kicad del bundle`);
+    await pausa(100);
+    const [, placa] = vivos(win);
+    assert.deepEqual(figuras(win).map((fig) => fig.querySelectorAll("button").length), [1, 0], `${variante}: nunca un botón cuyo estado no coincida con el lienzo`);
+    assert.equal(win.document.querySelector("figure.hw-kicad [role=status]"), null, `${variante}: no es un error para el lector`);
+    assert.ok(cerca(placa.lienzo, NEGRO_GL), `${variante}: el lienzo sigue como lo dejó el bundle`);
+    botones(win)[0].click();
+    await hasta(() => muestraBundle(win, placa, OSCURO), `${variante}: la placa pasa a witchhazel del bundle`);
+    await pausa(100);
+    assert.deepEqual(figuras(win).map((fig) => fig.querySelectorAll("button").length), [1, 0]);
+    assert.deepEqual(pulsados(win), ["true"]);
+  }
 });
