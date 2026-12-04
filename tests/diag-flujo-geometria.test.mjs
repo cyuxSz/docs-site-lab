@@ -71,3 +71,27 @@ test("etiqueta de un cable inclinado: su caja no toca el cable, ni cajas, y cabe
     assert.ok(c.x >= 0 && c.y >= 0 && c.x + c.w <= W && c.y + c.h <= H, "la etiqueta cabe en el viewBox");
   }
 });
+
+// Etiquetas centradas en el hueco, fuera de la franja de la curva: ningún cable del diagrama ni otra etiqueta ni caja la tocan.
+const GRANDE = "Sensor -> Jetson: datos\nJetson -> Motores, Luces, Radio\nRadio -> Estación: telemetría";
+const solapan = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+test("etiquetas: centradas, y su caja no toca ningún cable, caja ni otra etiqueta; el hueco no se ensancha de más", () => {
+  for (const texto of [GRANDE, "Sensor -> Estación\nRadio -> Estación: telemetría", "Radio -> Estación: telemetría\nSensor -> Estación"]) {
+    const svg = svgDe(texto);
+    const [, , W, H] = viewBox(svg);
+    const cables = [...svg.querySelectorAll("path.flujo-cable")].flatMap((c) => muestras(c.getAttribute("d"), 60));
+    const etiquetas = [...svg.querySelectorAll("text.flujo-etiqueta")];
+    const rects = etiquetas.map(caja);
+    etiquetas.forEach((e, i) => {
+      const c = rects[i];
+      for (const p of cables) assert.ok(!dentro(p, c), `la etiqueta «${e.textContent}» pisa un cable en ${p} (${texto.replace(/\n/g, " | ")})`);
+      for (const r of cajas(svg)) assert.ok(!solapan(c, r), `la etiqueta «${e.textContent}» pisa la caja ${r.nombre}`);
+      rects.forEach((o, j) => assert.ok(j === i || !solapan(c, o), "dos etiquetas se pisan"));
+      assert.ok(c.x >= 0 && c.y >= 0 && c.x + c.w <= W && c.y + c.h <= H, "la etiqueta cabe en el viewBox");
+    });
+  }
+  const [, , ancho] = viewBox(svgDe(GRANDE));
+  assert.ok(ancho <= 680, `el diagrama cabe en la columna de lectura: ${ancho}`);
+  const inclinado = svgDe("Sensor -> Estación\nRadio -> Estación: telemetría").querySelector("text.flujo-etiqueta");
+  assert.equal(inclinado.getAttribute("text-anchor"), "middle");
+});
