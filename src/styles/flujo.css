@@ -1,0 +1,40 @@
+/* Diagrama del bloque ```flujo (lo dibuja src/lib/flujo.ts). Solo tokens del tema; la chispa es la de mermaid-chispa.css. */
+figure.hw-flujo,
+.hw-flujo {
+  margin: 1.5em 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.hw-flujo svg {
+  display: block;
+  max-width: none;
+  margin: 0 auto;
+}
+.hw-flujo .flujo-caja rect {
+  fill: var(--bg);
+  stroke: var(--line);
+  stroke-width: 1.5px;
+}
+.hw-flujo .flujo-caja text {
+  fill: var(--text);
+  font-family: inherit;
+  font-size: 14px;
+}
+.hw-flujo .flujo-cable {
+  stroke: var(--muted);
+  stroke-width: 1.5px;
+  fill: none;
+}
+.hw-flujo marker path {
+  fill: var(--muted);
+}
+.hw-flujo .flujo-etiqueta {
+  fill: var(--muted);
+  font-family: inherit;
+  font-size: 12px;
+}

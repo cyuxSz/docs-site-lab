@@ -3,6 +3,7 @@ import createDOMPurify from "dompurify";
 import { aplicarFondoPcbKicad, aplicarTemaVisorKicad, esperarVisorKicad, guardarFondoKicad, leerFondoKicad, temaKicad, visorInternoKicad, type FondoKicad } from "./kicad-fondo.ts";
 import { type Diagrama } from "./diagramas.ts";
 import { localizarBloques } from "./bloques-md.ts";
+import { construirFlujo, type Flujo } from "./flujo.ts";
 export { reemplazarDiagrama, diagramaReemplazable } from "./bloques-md.ts";
 import { csvBom, formatoCantidad, formatoCosto, formatoUnitario, nombreCsvBom, tipoKicad, MAX_KICAD_VISOR, type Bom, type DatosKicad, type DatosModelo, type DatosPdf } from "./visores.ts";
 import { cargarThree, leerArchivoModelo, liberarModelos, montarModelo, soportaWebgl, type OpcionesModelo } from "./modelo-visor.ts";
@@ -31,7 +32,7 @@ const PROYECTO = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
 export const diagramasDe = (md: string): Diagrama[] => localizarBloques(md).filter((x) => x.tipo === "diagrama").map((x) => x.datos as Diagrama);
 
-export type Visor = { tipo: "pdf"; datos: DatosPdf } | { tipo: "kicad"; datos: DatosKicad } | { tipo: "modelo"; datos: DatosModelo } | { tipo: "bom"; datos: Bom };
+export type Visor = { tipo: "pdf"; datos: DatosPdf } | { tipo: "kicad"; datos: DatosKicad } | { tipo: "modelo"; datos: DatosModelo } | { tipo: "bom"; datos: Bom } | { tipo: "flujo"; datos: Flujo };
 export const visoresDe = (md: string): Visor[] => localizarBloques(md).filter((x) => x.tipo !== "diagrama").map((x) => ({ tipo: x.tipo, datos: x.datos }) as Visor);
 
 const urlArchivo = (proyecto: string, id: string) => `/api/archivos/?proyecto=${encodeURIComponent(proyecto)}&id=${id}`;
@@ -85,7 +86,9 @@ export function crearRenderizador(win: any, opciones: { proyecto?: string } = {}
     },
   };
   const bom = { name: "bom", renderer: (t: any) => tablaBom(t.datos as Bom) };
-  const marked = new Marked({ gfm: true, renderer: { html({ text }: any) { return esc(text); } }, extensions: [figura, pdf, kicad, modelo, bom] as any });
+  // Solo el código de respaldo: montarVisores lo cambia por el SVG (construirFlujo) a partir de los datos del bloque.
+  const flujo = { name: "flujo", renderer: (t: any) => `<figure class="hw-flujo"><pre><code class="language-flujo">${esc(String(t.texto ?? ""))}</code></pre></figure>\n` };
+  const marked = new Marked({ gfm: true, renderer: { html({ text }: any) { return esc(text); } }, extensions: [figura, pdf, kicad, modelo, bom, flujo] as any });
   // Solo bloques de primer nivel y con proyecto: el resto de bloques ```diagrama sigue siendo código.
   const analizar = (md: string) => {
     const tokens = marked.lexer(String(md));
@@ -94,7 +97,7 @@ export function crearRenderizador(win: any, opciones: { proyecto?: string } = {}
     if (!buenos.size) return tokens;
     return tokens.map((t: any) => {
       const b = buenos.get(t);
-      return b ? { type: b.tipo, raw: t.raw, datos: b.datos } : t;
+      return b ? { type: b.tipo, raw: t.raw, datos: b.datos, texto: t.text } : t;
     });
   };
   const convertir = (md: string) => marked.parser(analizar(md) as any) as string;
@@ -103,7 +106,7 @@ export function crearRenderizador(win: any, opciones: { proyecto?: string } = {}
     for (const a of ["href", "src"]) if (el.hasAttribute(a)) { const s = urlSegura(el.getAttribute(a), a as any); if (s === null) el.removeAttribute(a); }
     if (el.tagName === "A" && /^https?:/i.test(el.getAttribute("href") ?? "")) el.setAttribute("rel", "noopener noreferrer");
     if (el.tagName === "INPUT") { if (el.getAttribute("type") !== "checkbox") el.remove(); else el.setAttribute("disabled", ""); }
-    if (el.hasAttribute("class") && !(el.tagName === "CODE" && /^language-[\w+#-]+$/.test(el.getAttribute("class"))) && !(el.tagName === "FIGURE" && ["hw-diagrama", "hw-pdf", "hw-kicad", "hw-modelo", "hw-bom"].includes(el.getAttribute("class")))) el.removeAttribute("class");
+    if (el.hasAttribute("class") && !(el.tagName === "CODE" && /^language-[\w+#-]+$/.test(el.getAttribute("class"))) && !(el.tagName === "FIGURE" && ["hw-diagrama", "hw-pdf", "hw-kicad", "hw-modelo", "hw-bom", "hw-flujo"].includes(el.getAttribute("class")))) el.removeAttribute("class");
   });
   const conf = { ALLOWED_TAGS: TAGS, ALLOWED_ATTR: ATTR, ALLOW_DATA_ATTR: false, ALLOW_ARIA_ATTR: false };
   return {
@@ -280,7 +283,7 @@ export function montarVisores(
   liberarModelos(raiz.ownerDocument ?? raiz);
   if (!PROYECTO.test(String(proyecto ?? ""))) return Promise.resolve();
   const visores = visoresDe(md);
-  const figuras: any[] = [...raiz.querySelectorAll("figure.hw-pdf, figure.hw-kicad, figure.hw-modelo, figure.hw-bom")];
+  const figuras: any[] = [...raiz.querySelectorAll("figure.hw-pdf, figure.hw-kicad, figure.hw-modelo, figure.hw-bom, figure.hw-flujo")];
   if (figuras.length !== visores.length) return Promise.resolve();
   if (figuras.some((f, i) => !f.classList.contains(`hw-${visores[i].tipo}`))) return Promise.resolve();
   const doc = raiz.ownerDocument ?? raiz;
@@ -297,6 +300,12 @@ export function montarVisores(
     }
     if (v.tipo === "modelo") {
       if (!vistaPrevia) montajes.push(montarModelo(doc, fig, v.datos, urlArchivo(proyecto, v.datos.archivo), opcModelo));
+      return;
+    }
+    if (v.tipo === "flujo") {
+      // El SVG sale de los datos del bloque; si ya está montado no se rehace (la chispa no se reinicia).
+      if (fig.children.length === 1 && fig.firstElementChild.localName === "svg") return;
+      fig.replaceChildren(construirFlujo(doc, v.datos));
       return;
     }
     if (v.tipo === "pdf") {

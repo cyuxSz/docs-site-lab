@@ -9,15 +9,16 @@ import { listItem } from "@milkdown/crepe/feature/list-item";
 import { placeholder } from "@milkdown/crepe/feature/placeholder";
 import { table } from "@milkdown/crepe/feature/table";
 import { toolbar } from "@milkdown/crepe/feature/toolbar";
-import { editorViewCtx, editorViewOptionsCtx, parserCtx, remarkStringifyOptionsCtx } from "@milkdown/kit/core";
+import { commandsCtx, editorViewCtx, editorViewOptionsCtx, parserCtx, remarkStringifyOptionsCtx } from "@milkdown/kit/core";
 import { indentPlugin } from "@milkdown/kit/plugin/indent";
 import { uploadConfig } from "@milkdown/kit/plugin/upload";
+import { addBlockTypeCommand, clearTextInCurrentBlockCommand, codeBlockSchema } from "@milkdown/kit/preset/commonmark";
 import { Slice } from "@milkdown/kit/prose/model";
 import { TextSelection } from "@milkdown/kit/prose/state";
 import { insert, replaceAll } from "@milkdown/kit/utils";
 import { languages } from "@codemirror/language-data";
 import { defaultHandlers } from "mdast-util-to-markdown";
-import { ETIQUETA_EDITOR, LENGUAJES_CODEMIRROR, OPCIONES_MARKDOWN, TEXTOS } from "./editor-visual.ts";
+import { EJEMPLO_FLUJO, ETIQUETA_EDITOR, LENGUAJES_CODEMIRROR, OPCIONES_MARKDOWN, TEXTOS } from "./editor-visual.ts";
 
 type Manejador = (node: any, parent: any, state: any, info: any) => string;
 
@@ -103,9 +104,26 @@ function botonesSinSubmit(raiz: HTMLElement) {
   );
 }
 
+// Icono del ítem «Diagrama de flujo»: SVG fijo sin xmlns, que hereda el color del menú.
+const ICONO_FLUJO = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="6" rx="1"/><rect x="14" y="15" width="7" height="6" rx="1"/><path d="M10 6h4a3 3 0 0 1 3 3v6"/></svg>';
+
+// Añade «Diagrama de flujo» al final del grupo «Avanzado» del menú «/»: borra la «/» e inserta un bloque ```flujo con el ejemplo.
+export function ampliarMenu(builder: { getGroup(clave: string): { addItem(clave: string, item: any): unknown } }): void {
+  builder.getGroup("advanced").addItem("flujo", {
+    label: TEXTOS.flujo.label,
+    icon: ICONO_FLUJO,
+    onRun: (ctx: any) => {
+      const comandos = ctx.get(commandsCtx);
+      const tipo = codeBlockSchema.type(ctx);
+      comandos.call(clearTextInCurrentBlockCommand.key);
+      comandos.call(addBlockTypeCommand.key, { nodeType: tipo.create({ language: "flujo" }, tipo.schema.text(EJEMPLO_FLUJO)) });
+    },
+  });
+}
+
 export interface OpcionesCrepe {
   // Tarjeta HTML de un bloque de código (pdf, bom, diagrama) o null para dejarlo como código.
-  renderizarBloque?: (lenguaje: string, contenido: string) => string | null;
+  renderizarBloque?: (lenguaje: string, contenido: string) => string | HTMLElement | null;
   alCambiar?: (markdown: string) => void;
 }
 
@@ -116,7 +134,7 @@ export async function montarCrepe(raiz: HTMLElement, md: string, opciones: Opcio
     .addFeature(cursor)
     .addFeature(listItem)
     .addFeature(linkTooltip, TEXTOS.linkTooltip)
-    .addFeature(blockEdit, TEXTOS.blockEdit as any)
+    .addFeature(blockEdit, { ...TEXTOS.blockEdit, buildMenu: ampliarMenu } as any)
     .addFeature(placeholder, TEXTOS.placeholder)
     .addFeature(toolbar, TEXTOS.toolbar)
     .addFeature(codeMirror, {
