@@ -50,11 +50,28 @@ const HUECO_MIN = 72;
 const ANCHO_MIN = 96;
 const ANCHO_MAX = 320;
 const SALIDA = 44;
-const MARGEN_LETRA = 6.6;
+const LETRA = 7;
 let instancias = 0;
 
 const fmt = (n: number) => String(Math.round(n * 10) / 10);
 const anchoCaja = (nombre: string) => Math.min(ANCHO_MAX, Math.max(ANCHO_MIN, cuenta(nombre) * 8 + 28));
+type Bezier = number[];
+const trazo = (p: Bezier) => `M${fmt(p[0])},${fmt(p[1])} C${fmt(p[2])},${fmt(p[3])} ${fmt(p[4])},${fmt(p[5])} ${fmt(p[6])},${fmt(p[7])}`;
+const muestrear = (p: Bezier): number[][] => {
+  const salida: number[][] = [];
+  for (let i = 0; i <= 24; i++) {
+    const t = i / 24;
+    const u = 1 - t;
+    const a = u * u * u;
+    const b = 3 * u * u * t;
+    const c = 3 * u * t * t;
+    const e = t * t * t;
+    salida.push([a * p[0] + b * p[2] + c * p[4] + e * p[6], a * p[1] + b * p[3] + c * p[5] + e * p[7]]);
+  }
+  return salida;
+};
+const cruza = (p: Bezier, cajas: { x: number; y: number; w: number; h: number }[], margen: number) =>
+  muestrear(p).some(([px, py]) => cajas.some((r) => px > r.x - margen && px < r.x + r.w + margen && py > r.y - margen && py < r.y + r.h + margen));
 const segundos = (n: number) => `${+n.toFixed(6)}s`;
 
 export function construirFlujo(doc: Document, datos: Flujo): SVGSVGElement {
@@ -75,12 +92,25 @@ export function construirFlujo(doc: Document, datos: Flujo): SVGSVGElement {
     for (const a of l.a) if (!capaDe.has(a)) colocar(a, (capaDe.get(l.de) as number) + 1);
   }
 
-  // Huecos entre capas: los justos para que quepan las etiquetas de los cables que salen de la capa.
+  // Filas (centradas en vertical por capa) y huecos entre capas: los justos para que quepan las etiquetas de los cables que
+  // salen de la capa (centradas si el cable es horizontal; a un lado del punto medio si está inclinado).
+  const altoCapa = (c: string[]) => c.length * ALTO + (c.length - 1) * SEP;
+  const maximo = Math.max(...capas.map(altoCapa));
+  const y0 = new Map<string, number>();
+  capas.forEach((c) => c.forEach((nombre, fila) => y0.set(nombre, PAD + (maximo - altoCapa(c)) / 2 + fila * (ALTO + SEP))));
   const anchos = capas.map((c) => Math.max(...c.map(anchoCaja)));
   const huecos = capas.map((_, k) => {
-    let mayor = 0;
-    for (const l of datos.lineas) if (l.etiqueta && capaDe.get(l.de) === k) mayor = Math.max(mayor, cuenta(l.etiqueta));
-    return Math.max(HUECO_MIN, Math.ceil(mayor * MARGEN_LETRA) + 28);
+    let necesario = HUECO_MIN;
+    for (const l of datos.lineas) {
+      if (!l.etiqueta || capaDe.get(l.de) !== k) continue;
+      const w = cuenta(l.etiqueta) * LETRA;
+      for (const a of l.a) {
+        const adelante = (capaDe.get(a) as number) > k;
+        const plano = Math.abs((y0.get(a) as number) - (y0.get(l.de) as number)) < 1;
+        necesario = Math.max(necesario, Math.ceil(adelante ? (plano ? w + 12 : 2 * w + 24) : w + 28));
+      }
+    }
+    return necesario;
   });
   const xCapa: number[] = [];
   let x = PAD;
@@ -88,53 +118,72 @@ export function construirFlujo(doc: Document, datos: Flujo): SVGSVGElement {
     xCapa[k] = x;
     x += anchos[k] + huecos[k];
   });
-  const altoCapa = (c: string[]) => c.length * ALTO + (c.length - 1) * SEP;
-  const maximo = Math.max(...capas.map(altoCapa));
-  const caja = new Map<string, { x: number; y: number; w: number; h: number }>();
-  capas.forEach((c, k) => {
-    const y0 = PAD + (maximo - altoCapa(c)) / 2;
-    c.forEach((nombre, fila) => caja.set(nombre, { x: xCapa[k], y: y0 + fila * (ALTO + SEP), w: anchoCaja(nombre), h: ALTO }));
-  });
-  const fondoCajas = PAD + maximo;
+  const finCajas = x - huecos[huecos.length - 1];
 
-  // Cables: hacia delante, curva en S de lado a lado; dentro de la misma capa, curva por la derecha; hacia atrás, por debajo.
+  type Rect = { x: number; y: number; w: number; h: number };
   type Cable = { d: string; linea: number; etiqueta?: { x: number; y: number; ancla: string } };
-  const cables: Cable[] = [];
-  let derecha = 0;
-  let abajo = fondoCajas;
-  let mismas = 0;
-  let atras = 0;
-  datos.lineas.forEach((l, i) => {
-    const o = caja.get(l.de) as { x: number; y: number; w: number; h: number };
-    for (const nombre of l.a) {
-      const t = caja.get(nombre) as { x: number; y: number; w: number; h: number };
-      const co = capaDe.get(l.de) as number;
-      const ct = capaDe.get(nombre) as number;
-      const yo = o.y + o.h / 2;
-      const yt = t.y + t.h / 2;
-      if (ct > co) {
-        const x1 = o.x + o.w;
-        const xm = (x1 + t.x) / 2;
-        cables.push({ d: `M${fmt(x1)},${fmt(yo)} C${fmt(xm)},${fmt(yo)} ${fmt(xm)},${fmt(yt)} ${fmt(t.x)},${fmt(yt)}`, linea: i, etiqueta: { x: xm, y: (yo + yt) / 2 - 7, ancla: "middle" } });
-      } else if (ct === co) {
-        const salida = SALIDA + 14 * mismas++;
-        const x1 = o.x + o.w;
-        const x2 = t.x + t.w;
-        const pico = (x1 + x2) / 2 + (3 * salida) / 4;
-        cables.push({ d: `M${fmt(x1)},${fmt(yo)} C${fmt(x1 + salida)},${fmt(yo)} ${fmt(x2 + salida)},${fmt(yt)} ${fmt(x2)},${fmt(yt)}`, linea: i, etiqueta: { x: pico + 6, y: (yo + yt) / 2 + 4, ancla: "start" } });
-        derecha = Math.max(derecha, pico + 6 + (l.etiqueta ? cuenta(l.etiqueta) * MARGEN_LETRA : 0));
-      } else {
-        const profundo = 22 + 16 * atras++;
-        const x1 = o.x + o.w / 2;
-        const x2 = t.x + t.w / 2;
-        const yb = fondoCajas + profundo * 1.4;
-        const pico = (o.y + o.h + t.y + t.h) / 8 + 0.75 * yb;
-        cables.push({ d: `M${fmt(x1)},${fmt(o.y + o.h)} C${fmt(x1)},${fmt(yb)} ${fmt(x2)},${fmt(yb)} ${fmt(x2)},${fmt(t.y + t.h)}`, linea: i, etiqueta: { x: (x1 + x2) / 2, y: pico - 6, ancla: "middle" } });
-        abajo = Math.max(abajo, pico);
+  // Todo el trazado se calcula con un desplazamiento vertical: si un arco sale por arriba, se vuelve a calcular bajando el dibujo.
+  const disponer = (dy: number) => {
+    const caja = new Map<string, Rect>();
+    capas.forEach((c, k) => c.forEach((nombre) => caja.set(nombre, { x: xCapa[k], y: (y0.get(nombre) as number) + dy, w: anchoCaja(nombre), h: ALTO })));
+    const fondoCajas = PAD + maximo + dy;
+    const cables: Cable[] = [];
+    let derecha = 0;
+    let abajo = fondoCajas;
+    let arriba = Infinity;
+    let mismas = 0;
+    let atras = 0;
+    datos.lineas.forEach((l, i) => {
+      const o = caja.get(l.de) as Rect;
+      for (const nombre of l.a) {
+        const t = caja.get(nombre) as Rect;
+        const co = capaDe.get(l.de) as number;
+        const ct = capaDe.get(nombre) as number;
+        const yo = o.y + o.h / 2;
+        const yt = t.y + t.h / 2;
+        if (ct > co) {
+          const x1 = o.x + o.w;
+          const xm = (x1 + t.x) / 2;
+          const ym = (yo + yt) / 2;
+          let p = [x1, yo, xm, yo, xm, yt, t.x, yt];
+          let etiqueta = Math.abs(yo - yt) < 1 ? { x: xm, y: ym - 7, ancla: "middle" } : yt < yo ? { x: xm - 6, y: ym - 8, ancla: "end" } : { x: xm + 6, y: ym - 8, ancla: "start" };
+          // Un cable que salta capas y cruzaría una caja ajena la rodea por arriba.
+          const ajenas = [...caja.values()].filter((r) => r !== o && r !== t);
+          if (ct - co > 1 && cruza(p, ajenas, 8)) {
+            const k = (t.x - x1) / 3;
+            let yc = Math.min(yo, yt) - 20;
+            p = [x1, yo, x1 + k, yc, t.x - k, yc, t.x, yt];
+            for (let n = 0; n < 60 && cruza(p, ajenas, 8); n++) p = [x1, yo, x1 + k, (yc -= 10), t.x - k, yc, t.x, yt];
+            const pico = muestrear(p).reduce((a, b) => (b[1] < a[1] ? b : a));
+            etiqueta = { x: pico[0], y: pico[1] - 8, ancla: "middle" };
+          }
+          for (const q of muestrear(p)) arriba = Math.min(arriba, q[1]);
+          if (l.etiqueta) arriba = Math.min(arriba, etiqueta.y - 14);
+          cables.push({ d: trazo(p), linea: i, etiqueta });
+        } else if (ct === co) {
+          const salida = SALIDA + 14 * mismas++;
+          const x1 = o.x + o.w;
+          const x2 = t.x + t.w;
+          const pico = (x1 + x2) / 2 + (3 * salida) / 4;
+          cables.push({ d: trazo([x1, yo, x1 + salida, yo, x2 + salida, yt, x2, yt]), linea: i, etiqueta: { x: pico + 6, y: (yo + yt) / 2 + 4, ancla: "start" } });
+          derecha = Math.max(derecha, pico + 6 + (l.etiqueta ? cuenta(l.etiqueta) * LETRA : 0));
+        } else {
+          const profundo = 22 + 16 * atras++;
+          const x1 = o.x + o.w / 2;
+          const x2 = t.x + t.w / 2;
+          const yb = fondoCajas + profundo * 1.4;
+          const pico = (o.y + o.h + t.y + t.h) / 8 + 0.75 * yb;
+          cables.push({ d: trazo([x1, o.y + o.h, x1, yb, x2, yb, x2, t.y + t.h]), linea: i, etiqueta: { x: (x1 + x2) / 2, y: pico - 6, ancla: "middle" } });
+          abajo = Math.max(abajo, pico);
+        }
       }
-    }
-  });
-  const ancho = Math.ceil(Math.max(x - huecos[huecos.length - 1], derecha) + PAD);
+    });
+    return { caja, cables, derecha, abajo, arriba };
+  };
+  let trazado = disponer(0);
+  if (trazado.arriba < PAD) trazado = disponer(PAD - trazado.arriba);
+  const { caja, cables, derecha, abajo } = trazado;
+  const ancho = Math.ceil(Math.max(finCajas, derecha) + PAD);
   const alto = Math.ceil(abajo + PAD);
 
   const svg = doc.createElementNS(NS, "svg") as SVGSVGElement;
