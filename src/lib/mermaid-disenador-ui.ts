@@ -1,6 +1,6 @@
 // Diálogo del diseñador de Mermaid: texto a la izquierda, vista previa en vivo a la derecha y tres botones que escriben el
 // texto. Se construye solo con createElement/textContent; el dibujo llega inyectado (este módulo no importa Mermaid).
-import { FORMAS, MAX_ETIQUETA, PLANTILLA_MERMAID, anadirFlecha, anadirNodo, cambiarForma, esFlowchart, listarNodos } from "./mermaid-disenador.ts";
+import { FORMAS, MAX_ETIQUETA, PLANTILLA_MERMAID, anadirFlecha, anadirNodo, cambiarForma, esFlowchart, listarNodos, mostrarEtiqueta } from "./mermaid-disenador.ts";
 
 export interface OpcionesDisenador {
   doc?: Document;
@@ -132,7 +132,7 @@ export function abrirDisenador(opciones: OpcionesDisenador): Promise<string | nu
       const elegido = s.value;
       s.replaceChildren();
       for (const n of nodos) {
-        const o = el("option", undefined, n.etiqueta === n.id ? n.id : `${n.id} — ${n.etiqueta}`);
+        const o = el("option", undefined, n.etiqueta === n.id ? n.id : `${n.id} — ${mostrarEtiqueta(n.etiqueta)}`);
         o.value = n.id;
         s.append(o);
       }

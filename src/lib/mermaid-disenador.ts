@@ -187,3 +187,9 @@ export function cambiarForma(texto: string, id: string, forma: string): string {
   lineas[i] = lineas[i].slice(0, f.fin) + nueva(f.id) + lineas[i].slice(f.fin);
   return lineas.join("\n");
 }
+
+// Deshace solo las entidades que escribe `limpiarEtiqueta`, en una sola pasada (para mostrar la etiqueta en los selectores).
+const ENTIDADES: Record<string, string> = { "#quot;": '"', "#lt;": "<", "#gt;": ">", "#124;": "|", "#35;": "#" };
+export function mostrarEtiqueta(etiqueta: unknown): string {
+  return (etiqueta === null || etiqueta === undefined ? "" : String(etiqueta)).replace(/#(?:quot|lt|gt|124|35);/g, (m) => ENTIDADES[m]);
+}
