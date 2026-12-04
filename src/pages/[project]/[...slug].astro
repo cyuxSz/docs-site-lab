@@ -15,6 +15,7 @@ import { firmaPagina } from "../../lib/personal.ts";
 import { urlEditar, urlReportar } from "../../lib/acciones.ts";
 import { citasDe } from "../../../tools/citas.mjs";
 import { minutosLectura, nivelPagina } from "../../lib/lectura.ts";
+import { claseEstado, etiquetaEstado } from "../../lib/auditoria.ts";
 
 export async function getStaticPaths() {
   const ok = new Set(builtProjects().map((p) => p.id));
@@ -46,7 +47,7 @@ const section = sections(p.pageList).find((s) => s.pages.some((x) => x.route ===
 const hasMermaid = entry.body?.includes("```mermaid") ?? false;
 const crumbs = migas(p.pageList, route, { id: p.id, name: p.name });
 const { prev, next } = anteriorSiguiente(p.pageList, route);
-const editar = urlEditar(p.repo, p.branch, entry.data.path);
+const editar = urlEditar(p.repo ?? "", p.branch ?? "main", entry.data.path);
 const pageRef = { title: entry.data.title, route, path: entry.data.path };
 // Vista previa de las citas de esta página: solo las líneas ya extraídas en el build (tools/citas.mjs).
 const citas = p.repoUrl && p.sha ? citasDe(entry.body ?? "", p.repoUrl, p.sha).flatMap((c) => (p.citas?.[c.key] ? [{ ...c, ...p.citas[c.key] }] : [])) : [];
@@ -64,6 +65,8 @@ const firma = firmaPagina(entry.data.updated, p.pageList.find((x) => x.path === 
 const minutos = minutosLectura(entry.body ?? "");
 const nivel = nivelPagina({ level: entry.data.level, type: entry.data.type, path: entry.data.path, claims: entry.data.claims, enRuta: esRutas || Boolean(tutorial) || rutasDePagina.length > 0 });
 const glosario = p.pageList.find((x) => x.path === "glosario.md");
+// Estado de auditoría: solo si la página lo declara (y el build lo dio por válido).
+const estado = etiquetaEstado(entry.data.estado) ? entry.data.estado : null;
 ---
 <Base title={`${entry.data.title} · ${p.name}`} description={entry.data.description} project={projectNav(p)} current="wiki">
   <div class="container">
@@ -128,12 +131,13 @@ const glosario = p.pageList.find((x) => x.path === "glosario.md");
               <span>Actualizado {entry.data.updated ? <time datetime={entry.data.updated} data-hace>{fmtDate(entry.data.updated)}</time> : fmtDate(entry.data.updated)}{entry.data.author && <span class="muted"> · {entry.data.author}</span>}</span>
               {entry.data.claims > 0 && <span>{entry.data.claims} afirmaciones verificadas<span class="sr-only"> contra el código</span></span>}
               {entry.data.owner && <span>Responsable: {entry.data.owner}</span>}
+              {estado && <a class={claseEstado(estado)} href={`/${p.id}/auditoria/`} title="Estado de auditoría: ver lo pendiente del proyecto"><span class="sr-only">Estado de auditoría: </span>{etiquetaEstado(estado)}</a>}
               <a href={entry.data.source} aria-label="Ver en GitHub (se abre en otra pestaña)" target="_blank" rel="noopener noreferrer">GitHub <span aria-hidden="true">↗</span></a>
             </p>
             <button type="button" class="pagina-menu-btn" data-pagina-menu-btn aria-expanded="false" aria-controls="pagina-menu" aria-label="Más acciones de la página: editar, reportar e historial"><span aria-hidden="true">⋯</span></button>
             <div class="pagina-menu" id="pagina-menu" data-pagefind-ignore hidden>
               <a href={editar}>Editar en GitHub</a>
-              <a href={urlReportar(p.repo, pageRef)} data-reportar data-repo={p.repo} data-title={pageRef.title} data-route={pageRef.route} data-path={pageRef.path}>Reportar un error</a>
+              <a href={urlReportar(p.repo ?? "", pageRef)} data-reportar data-repo={p.repo} data-title={pageRef.title} data-route={pageRef.route} data-path={pageRef.path}>Reportar un error</a>
               {historial.length > 0 && (
                 <details class="historial">
                   <summary>Historial</summary>

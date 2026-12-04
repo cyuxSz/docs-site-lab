@@ -1,0 +1,232 @@
+---
+// Panel de administración de proyectos (/admin/proyectos/): alta de proyectos, checklist y publicación.
+// El Worker restringe /admin/* y /api/admin/* solo a quienes administran el portal.
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import Base from "../../layouts/Base.astro";
+
+interface ProyectoBaseResumen {
+  id: string;
+  name: string;
+  summary: string;
+  repo?: string;
+  branch?: string;
+  soloHardware?: boolean;
+  kind?: string;
+  disciplinas: string[];
+}
+
+let proyectosBase: ProyectoBaseResumen[] = [];
+try {
+  const rutaRaiz = join(process.cwd(), "projects.json");
+  const rutaContent = join(process.cwd(), ".content", "projects.json");
+  const crudo = existsSync(rutaRaiz)
+    ? JSON.parse(readFileSync(rutaRaiz, "utf8"))
+    : existsSync(rutaContent)
+      ? JSON.parse(readFileSync(rutaContent, "utf8")).projects
+      : [];
+  if (Array.isArray(crudo)) {
+    proyectosBase = crudo
+      .filter((p) => p && typeof p.id === "string")
+      .map((p) => ({
+        id: p.id,
+        name: typeof p.name === "string" ? p.name : p.id,
+        summary: typeof p.summary === "string" ? p.summary : "",
+        ...(typeof p.repo === "string" && p.repo ? { repo: p.repo } : {}),
+        ...(typeof p.branch === "string" && p.branch ? { branch: p.branch } : {}),
+        ...(p.soloHardware ? { soloHardware: true } : {}),
+        ...(typeof p.kind === "string" && p.kind ? { kind: p.kind } : {}),
+        disciplinas: Object.keys(p.disciplinas ?? {}),
+      }));
+  }
+} catch {
+  proyectosBase = [];
+}
+---
+<Base title="Proyectos · Administración" description="Alta, checklist de configuración y gestión de proyectos del portal.">
+  <main id="contenido" tabindex="-1" class="container narrow admin-pagina" data-pagefind-ignore="all" data-admin-proyectos data-proyectos-base={JSON.stringify(proyectosBase)}>
+    <header class="admin-cabecera">
+      <p class="eyebrow">Administración</p>
+      <h1>Proyectos</h1>
+      <p class="lead">Da de alta proyectos nuevos con repositorio en GitHub o proyectos solo de hardware, revisa su checklist y controla su estado de publicación.</p>
+      <nav class="admin-nav" aria-label="Navegación de administración">
+        <a class="btn" href="/admin/">Panel de editores</a>
+        <a class="btn" href="/guia/agregar-proyecto/">Tutorial: agregar proyecto</a>
+      </nav>
+    </header>
+
+    <p class="admin-estado" data-admin-estado aria-live="polite">Cargando proyectos…</p>
+    <p class="admin-error" data-admin-error role="alert" hidden></p>
+    <p class="admin-aviso" data-admin-aviso role="status" aria-live="polite" hidden></p>
+    <p class="admin-exito" data-admin-exito role="status" aria-live="polite" hidden></p>
+
+    <div class="admin-contenido" data-admin-contenido hidden>
+      <section class="admin-bloque" aria-labelledby="admin-proy-nuevo-titulo">
+        <h2 id="admin-proy-nuevo-titulo">Agregar proyecto</h2>
+        <p class="hint">Puedes registrar un proyecto con repositorio en GitHub o marcarlo como solo de hardware.</p>
+
+        <form class="admin-proy-form" data-admin-proy-form novalidate>
+          <div class="admin-proy-grid">
+            <div class="admin-campo-ancho">
+              <label class="admin-check" for="proy-solo-hardware">
+                <input type="checkbox" id="proy-solo-hardware" name="soloHardware" />
+                <span>Proyecto solo de hardware (sin repositorio en GitHub)</span>
+              </label>
+            </div>
+
+            <div class="admin-campo">
+              <label for="proy-repo">Repositorio en GitHub (opcional)</label>
+              <input type="text" id="proy-repo" name="repo" placeholder="vanttec/usv_software" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="proy-repo-ayuda" />
+              <p class="hint admin-ayuda" id="proy-repo-ayuda">Formato <code>owner/nombre</code>. Si se deja vacío, será un proyecto solo de hardware.</p>
+            </div>
+
+            <div class="admin-campo">
+              <label for="proy-rama">Rama</label>
+              <input type="text" id="proy-rama" name="rama" value="main" disabled autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="proy-rama-ayuda" />
+              <p class="hint admin-ayuda" id="proy-rama-ayuda">Por defecto <code>main</code>. Se deshabilita si no hay repositorio.</p>
+            </div>
+
+            <div class="admin-campo">
+              <label for="proy-id">Identificador</label>
+              <input type="text" id="proy-id" name="id" maxlength="64" required autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="proy-id-ayuda" />
+              <p class="hint admin-ayuda" id="proy-id-ayuda">Minúsculas, números y guiones (por ejemplo <code>usv</code> o <code>dron-mecanica</code>).</p>
+            </div>
+
+            <div class="admin-campo">
+              <label for="proy-nombre">Nombre</label>
+              <input type="text" id="proy-nombre" name="nombre" maxlength="100" required autocomplete="off" aria-describedby="proy-nombre-ayuda" />
+              <p class="hint admin-ayuda" id="proy-nombre-ayuda">Por ejemplo <code>USV · usv_software</code> o <code>Dron · mecánica</code>.</p>
+            </div>
+
+            <div class="admin-campo admin-campo-ancho">
+              <label for="proy-resumen">Resumen</label>
+              <textarea id="proy-resumen" name="resumen" rows="2" maxlength="300" required aria-describedby="proy-resumen-ayuda"></textarea>
+              <p class="hint admin-ayuda" id="proy-resumen-ayuda">Descripción corta que aparecerá en la portada y la carátula.</p>
+            </div>
+
+            <div class="admin-campo">
+              <label for="proy-tipo">Tipo de vehículo</label>
+              <select id="proy-tipo" name="kind">
+                <option value="submarino">Submarino</option>
+                <option value="superficie">Superficie</option>
+                <option value="aereo">Aéreo</option>
+                <option value="rover">Rover</option>
+                <option value="generico">Genérico</option>
+              </select>
+            </div>
+
+            <div class="admin-campo">
+              <label for="proy-tagline">Tagline (opcional)</label>
+              <input type="text" id="proy-tagline" name="tagline" maxlength="100" autocomplete="off" placeholder="Vehículo submarino autónomo" />
+            </div>
+
+            <fieldset class="admin-fieldset admin-campo-ancho">
+              <legend>Colores del tema</legend>
+              <div class="admin-swatches">
+                <div class="admin-swatch">
+                  <label for="proy-hex-accent">Accent</label>
+                  <div class="admin-swatch-fila">
+                    <input type="color" class="admin-swatch-color" id="proy-color-accent" value="#49c1d2" aria-label="Selector de color accent" />
+                    <input type="text" class="admin-swatch-hex" id="proy-hex-accent" name="accent" value="#49C1D2" maxlength="7" autocomplete="off" spellcheck="false" />
+                  </div>
+                </div>
+                <div class="admin-swatch">
+                  <label for="proy-hex-deep">Deep</label>
+                  <div class="admin-swatch-fila">
+                    <input type="color" class="admin-swatch-color" id="proy-color-deep" value="#0491ad" aria-label="Selector de color deep" />
+                    <input type="text" class="admin-swatch-hex" id="proy-hex-deep" name="deep" value="#0491AD" maxlength="7" autocomplete="off" spellcheck="false" />
+                  </div>
+                </div>
+                <div class="admin-swatch">
+                  <label for="proy-hex-warm">Warm</label>
+                  <div class="admin-swatch-fila">
+                    <input type="color" class="admin-swatch-color" id="proy-color-warm" value="#f0900d" aria-label="Selector de color warm" />
+                    <input type="text" class="admin-swatch-hex" id="proy-hex-warm" name="warm" value="#F0900D" maxlength="7" autocomplete="off" spellcheck="false" />
+                  </div>
+                </div>
+              </div>
+            </fieldset>
+
+            <fieldset class="admin-fieldset admin-campo-ancho" aria-describedby="proy-disc-ayuda">
+              <legend>Disciplinas de hardware</legend>
+              <div class="admin-checks">
+                <label class="admin-check" for="proy-disc-electronica">
+                  <input type="checkbox" id="proy-disc-electronica" name="disciplina" value="electronica" />
+                  <span>Electrónica</span>
+                </label>
+                <label class="admin-check" for="proy-disc-mecanica">
+                  <input type="checkbox" id="proy-disc-mecanica" name="disciplina" value="mecanica" />
+                  <span>Mecánica</span>
+                </label>
+              </div>
+              <p class="hint admin-ayuda" id="proy-disc-ayuda">Si dejas el repositorio vacío, debes marcar al menos una disciplina.</p>
+            </fieldset>
+
+            <div class="admin-campo">
+              <label for="proy-editores">Editores iniciales</label>
+              <input type="text" id="proy-editores" name="editores" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="ana, beto" aria-describedby="proy-editores-ayuda" />
+              <p class="hint admin-ayuda" id="proy-editores-ayuda">Logins de GitHub separados por coma (p. ej. <code>ana, beto</code>).</p>
+            </div>
+
+            <div class="admin-campo">
+              <label for="proy-estado">Estado</label>
+              <select id="proy-estado" name="estado">
+                <option value="borrador">Borrador</option>
+                <option value="activo">Activo</option>
+              </select>
+            </div>
+          </div>
+
+          <p class="admin-error" data-admin-proy-error role="alert" hidden></p>
+
+          <div class="admin-form-acciones">
+            <button type="submit" class="btn btn-primary" data-admin-proy-guardar>Guardar proyecto</button>
+            <button type="button" class="btn" data-admin-proy-limpiar>Limpiar</button>
+          </div>
+        </form>
+
+        <section class="admin-checklist" data-admin-checklist-zona hidden aria-labelledby="admin-checklist-titulo">
+          <div class="admin-checklist-cab">
+            <h3 id="admin-checklist-titulo" data-admin-checklist-titulo>Siguientes pasos</h3>
+            <button type="button" class="btn" data-admin-checklist-cerrar>Ocultar</button>
+          </div>
+          <p class="hint admin-ayuda" data-admin-checklist-resumen></p>
+          <p class="sr-only" data-admin-copiar-estado role="status" aria-live="polite"></p>
+          <ol class="admin-checklist-pasos" data-admin-checklist-pasos></ol>
+        </section>
+      </section>
+
+      <section class="admin-bloque" aria-labelledby="admin-registro-titulo">
+        <h2 id="admin-registro-titulo">Proyectos registrados</h2>
+        <p class="hint">Proyectos guardados en la base de datos. Puedes activar borradores, consultar su checklist, publicarlos o borrar borradores.</p>
+        <ul class="admin-proy-lista" data-admin-lista-registro></ul>
+        <p class="hint admin-vacio" data-admin-registro-vacio hidden>Todavía no hay proyectos registrados en la base de datos.</p>
+      </section>
+
+      <section class="admin-bloque" aria-labelledby="admin-base-titulo">
+        <h2 id="admin-base-titulo">Proyectos en <code>projects.json</code> (solo lectura)</h2>
+        <p class="hint">Configurados directamente en el repositorio del portal. Se muestran aquí solo como referencia.</p>
+        <ul class="admin-proy-lista" data-admin-lista-base></ul>
+        <p class="hint admin-vacio" data-admin-base-vacio hidden>No hay proyectos configurados en <code>projects.json</code>.</p>
+      </section>
+    </div>
+
+    <dialog class="atajos-dialog admin-dialogo" id="admin-confirmar-borrar" aria-labelledby="admin-borrar-titulo">
+      <div class="atajos-bar">
+        <h2 id="admin-borrar-titulo">Borrar borrador</h2>
+      </div>
+      <div class="admin-dialogo-cuerpo">
+        <p class="admin-dialogo-texto" data-admin-borrar-texto></p>
+        <p class="admin-error" data-admin-borrar-error role="alert" hidden></p>
+      </div>
+      <div class="admin-dialogo-acciones">
+        <button type="button" class="btn btn-primary" data-admin-borrar-ok>Borrar</button>
+        <button type="button" class="btn" data-admin-borrar-cancelar>Cancelar</button>
+      </div>
+    </dialog>
+  </main>
+
+  <script>
+    import "../../scripts/admin-proyectos";
+  </script>
+</Base>

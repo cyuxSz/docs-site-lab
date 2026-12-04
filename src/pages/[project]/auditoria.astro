@@ -1,0 +1,59 @@
+---
+// Auditoría del proyecto: páginas sin auditar, páginas en revisión y revisiones abiertas. No entra al buscador de Pagefind.
+// El software sale del build (frontmatter `estado`). El hardware y las revisiones los pide src/scripts/auditoria.ts
+// con la sesión del usuario.
+import Base from "../../layouts/Base.astro";
+import { builtProjects, project as load, projectNav } from "../../lib/data";
+import { pendientesSoftware } from "../../lib/auditoria.ts";
+
+export function getStaticPaths() {
+  return builtProjects().map((p) => ({ params: { project: p.id } }));
+}
+
+const p = load(Astro.params.project!);
+const nav = projectNav(p);
+const software = pendientesSoftware(p.pageList);
+const disciplinas = JSON.stringify(nav.disciplinas.map((d) => ({ id: d.id, etiqueta: d.etiqueta })));
+---
+<Base title={`Auditoría · ${p.name}`} description={`Páginas de ${p.name} pendientes de auditar y revisiones abiertas.`} project={nav}>
+  <div class="container">
+    <main id="contenido" tabindex="-1" class="auditoria-pagina">
+      <nav class="migas" aria-label="Migas">
+        <ol>
+          <li><a href={`/${p.id}/`} data-astro-prefetch>{p.name}</a></li>
+          <li><span aria-current="page">Auditoría</span></li>
+        </ol>
+      </nav>
+      <section class="prose" data-auditoria data-proyecto={p.id} data-disciplinas={disciplinas}>
+        <p class="eyebrow page-eyebrow">{p.tagline ?? p.name}</p>
+        <h1>Auditoría</h1>
+        <p class="hint">Páginas que falta revisar y revisiones que siguen abiertas. Solo los editores cambian el estado de una página.</p>
+        <p class="auditoria-estado" data-auditoria-estado aria-live="polite">Cargando…</p>
+        <p class="auditoria-error" data-auditoria-error role="alert" hidden></p>
+
+        <h2>Sin auditar</h2>
+        <ul class="auditoria-lista" data-auditoria-lista="sin-auditar">
+          {software.sinAuditar.map((x) => (
+            <li><a href={x.href} data-astro-prefetch>{x.titulo}</a><span>{x.origen}</span></li>
+          ))}
+        </ul>
+        <p class="auditoria-vacio" data-auditoria-vacio="sin-auditar" hidden>No hay páginas pendientes de auditar.</p>
+
+        <h2>En revisión</h2>
+        <ul class="auditoria-lista" data-auditoria-lista="en-revision">
+          {software.enRevision.map((x) => (
+            <li><a href={x.href} data-astro-prefetch>{x.titulo}</a><span>{x.origen}</span></li>
+          ))}
+        </ul>
+        <p class="auditoria-vacio" data-auditoria-vacio="en-revision" hidden>No hay páginas en revisión.</p>
+
+        <h2>Revisiones abiertas</h2>
+        <ul class="auditoria-lista" data-auditoria-lista="revisiones"></ul>
+        <p class="auditoria-vacio" data-auditoria-vacio="revisiones" hidden>No hay revisiones abiertas.</p>
+      </section>
+    </main>
+  </div>
+  <script>
+    import "../../scripts/auditoria";
+  </script>
+</Base>

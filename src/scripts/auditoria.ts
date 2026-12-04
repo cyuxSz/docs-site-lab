@@ -1,0 +1,113 @@
+// Página /<proyecto>/auditoria/: completa en el navegador lo que el build no conoce. Pide el índice de cada disciplina
+// de hardware y los hilos abiertos del proyecto, siempre al mismo origen y con la sesión del usuario.
+// Todo dato se pinta con createElement y textContent, nunca como HTML.
+import { pendientesHardware, revisionesAbiertas, type Pendiente, type RevisionAbierta } from "../lib/auditoria";
+import { fechaRelativa, urlProyecto } from "../lib/comentarios";
+
+const raiz = document.querySelector<HTMLElement>("[data-auditoria][data-proyecto]");
+if (raiz) void iniciar(raiz);
+
+interface Disciplina {
+  id: string;
+  etiqueta: string;
+}
+
+// Disciplinas del proyecto escritas por el build en data-disciplinas; cualquier cosa rara se descarta.
+function leerDisciplinas(crudo: string | undefined): Disciplina[] {
+  try {
+    const v = JSON.parse(crudo ?? "[]");
+    if (!Array.isArray(v)) return [];
+    return v
+      .filter((d) => d && typeof d.id === "string" && /^[a-z0-9-]{1,30}$/.test(d.id))
+      .map((d) => ({ id: d.id, etiqueta: typeof d.etiqueta === "string" && d.etiqueta ? d.etiqueta : d.id }));
+  } catch {
+    return [];
+  }
+}
+
+async function pedirJson(url: string): Promise<{ status: number; json: any }> {
+  try {
+    const res = await fetch(url, { cache: "no-store", credentials: "same-origin" });
+    let json: any = null;
+    try {
+      json = await res.json();
+    } catch {
+      /* sin cuerpo JSON */
+    }
+    return { status: res.status, json };
+  } catch {
+    return { status: 0, json: null };
+  }
+}
+
+async function iniciar(root: HTMLElement) {
+  const proyecto = root.dataset.proyecto ?? "";
+  const disciplinas = leerDisciplinas(root.dataset.disciplinas);
+  const estado = root.querySelector<HTMLElement>("[data-auditoria-estado]")!;
+  const error = root.querySelector<HTMLElement>("[data-auditoria-error]")!;
+  const lista = (clave: string) => root.querySelector<HTMLElement>(`[data-auditoria-lista="${clave}"]`)!;
+  const vacio = (clave: string) => root.querySelector<HTMLElement>(`[data-auditoria-vacio="${clave}"]`)!;
+
+  const el = <K extends keyof HTMLElementTagNameMap>(tag: K, txt?: string) => {
+    const n = document.createElement(tag);
+    if (txt !== undefined) n.textContent = txt;
+    return n;
+  };
+  const enlace = (href: string, txt: string) => {
+    const a = document.createElement("a");
+    a.href = href;
+    a.textContent = txt;
+    return a;
+  };
+  const filaPendiente = (x: Pendiente) => {
+    const li = el("li");
+    li.append(enlace(x.href, x.titulo), el("span", x.origen));
+    return li;
+  };
+  const filaRevision = (x: RevisionAbierta) => {
+    const li = el("li");
+    const datos = [x.pagina, x.autor, fechaRelativa(x.creado)].filter(Boolean).join(" · ");
+    li.append(enlace(x.href, x.extracto || "Ver la revisión"), el("span", datos));
+    return li;
+  };
+
+  const [hardware, comentarios] = await Promise.all([
+    Promise.all(disciplinas.map((d) => pedirJson(`/api/hardware/?${new URLSearchParams({ proyecto, disciplina: d.id })}`))),
+    pedirJson(urlProyecto(proyecto)),
+  ]);
+
+  const fallos: string[] = [];
+  const sinSesion = [...hardware, comentarios].some((r) => r.status === 401);
+
+  // Hardware: una petición por disciplina. Si alguna falla, sus páginas no se listan y se avisa.
+  let hardwareCompleto = true;
+  hardware.forEach((r, i) => {
+    if (r.status !== 200 || !Array.isArray(r.json?.paginas)) {
+      hardwareCompleto = false;
+      return;
+    }
+    const d = disciplinas[i];
+    const pendientes = pendientesHardware(r.json, { proyecto, disciplina: d.id, etiqueta: d.etiqueta });
+    lista("sin-auditar").append(...pendientes.sinAuditar.map(filaPendiente));
+    lista("en-revision").append(...pendientes.enRevision.map(filaPendiente));
+  });
+  if (!hardwareCompleto) fallos.push("No se pudieron cargar las páginas de hardware.");
+
+  // Revisiones abiertas: hilos de tipo revisión del listado del proyecto.
+  const revisionesOk = comentarios.status === 200 && Array.isArray(comentarios.json?.paginas);
+  if (revisionesOk) lista("revisiones").append(...revisionesAbiertas(comentarios.json, disciplinas.map((d) => d.id)).map(filaRevision));
+  else fallos.push("No se pudieron cargar las revisiones.");
+
+  // El texto de vacío solo sale cuando se sabe que la lista está completa.
+  for (const [clave, completo] of [["sin-auditar", hardwareCompleto], ["en-revision", hardwareCompleto], ["revisiones", revisionesOk]] as const) {
+    vacio(clave).hidden = !(completo && lista(clave).childElementCount === 0);
+  }
+
+  const truncado = revisionesOk && comentarios.json.truncado === true;
+  estado.textContent = truncado ? "Hay más comentarios abiertos de los que se muestran: puede faltar alguna revisión." : "";
+  estado.hidden = !truncado;
+  if (fallos.length) {
+    error.textContent = sinSesion ? "Tu sesión caducó. Vuelve a iniciar sesión." : `${fallos.join(" ")} Recarga la página para intentarlo de nuevo.`;
+    error.hidden = false;
+  }
+}

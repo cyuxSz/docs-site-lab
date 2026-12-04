@@ -5,9 +5,10 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { cargarProyectos, RE_ID_PROYECTO } from "./registro-proyectos.mjs";
 
 export function esProyectoValido(id, proyectos) {
-  return typeof id === "string" && /^[a-z0-9][a-z0-9-]{0,63}$/.test(id) && Array.isArray(proyectos) && proyectos.some((p) => p && p.id === id);
+  return typeof id === "string" && RE_ID_PROYECTO.test(id) && Array.isArray(proyectos) && proyectos.some((p) => p && p.id === id);
 }
 
 export function esShaValido(sha) {
@@ -35,13 +36,15 @@ function cli() {
     console.error("Uso: node tools/proyecto-valido.mjs <proyecto> <sha> <remitente> (el sha puede ser \"\").");
     return 1;
   }
-  let proyectos;
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+  let estaticos;
   try {
-    proyectos = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "projects.json"), "utf8"));
+    estaticos = JSON.parse(readFileSync(join(root, "projects.json"), "utf8"));
   } catch {
     console.error("No se pudo leer projects.json.");
     return 1;
   }
+  const proyectos = cargarProyectos(root, estaticos);
   const r = validarDisparo({ proyecto: args[0], sha: args[1], remitente: args[2] }, proyectos);
   if (!r.ok) console.error(r.error);
   return r.ok ? 0 : 1;

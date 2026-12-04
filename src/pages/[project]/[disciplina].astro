@@ -63,7 +63,14 @@ const usado = usadoPor(p.id, p.ros ?? null, enlacesHw, disciplina);
             <button type="button" class="btn" data-hw-ver-lector aria-pressed="false">Ver como lector</button>
             <button type="button" class="btn" data-hw-editar>Editar</button>
             <button type="button" class="btn" data-hw-borrar>Borrar página</button>
+            <label for="hw-auditoria">Estado de auditoría</label>
+            <select id="hw-auditoria" data-hw-auditoria>
+              <option value="sin-auditar">Sin auditar</option>
+              <option value="en-revision">En revisión</option>
+              <option value="auditada">Auditada</option>
+            </select>
           </div>
+          <a class="badge hw-auditoria-insignia" href={`/${p.id}/auditoria/`} title="Estado de auditoría: ver lo pendiente del proyecto" data-hw-auditoria-insignia hidden></a>
           <article class="prose hw-lectura" data-hw-lectura data-pagefind-ignore="all"></article>
 
           <section class="hw-usado-por" data-hw-usado-por-seccion hidden aria-labelledby="hw-usado-por-titulo">
