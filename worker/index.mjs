@@ -10,6 +10,7 @@ import { crearAlmacenR2 } from "../lib/almacen-r2.mjs";
 import { crearHandler as crearHardware } from "../lib/hardware-core.mjs";
 import { crearHandler as crearRoles } from "../lib/roles-core.mjs";
 import { crearHandler as crearProyectos, cargarProyectosRuntime } from "../lib/proyectos-core.mjs";
+import { crearHandler as crearBorrado } from "../lib/borrado-core.mjs";
 import PROYECTOS from "../projects.json" with { type: "json" };
 import electronica from "../plantillas/electronica.json" with { type: "json" };
 import mecanica from "../plantillas/mecanica.json" with { type: "json" };
@@ -62,7 +63,9 @@ function crearAtenderApi(restringidos, proyectos) {
               ? crearArchivos({ env, proyectos: proyectosActivos, redis, blob: env.ARCHIVOS ? crearAlmacenR2(env.ARCHIVOS) : null, restringidos })
               : nombre === "roles"
                 ? crearRoles({ env, proyectos: proyectosTodos, redis })
-                : crearProyectos({ env, estaticos: proyectos, redis });
+                : nombre === "borrado"
+                  ? crearBorrado({ env, estaticos: proyectos, redis })
+                  : crearProyectos({ env, estaticos: proyectos, redis });
     }
     return h[nombre];
   }
@@ -73,6 +76,8 @@ function crearAtenderApi(restringidos, proyectos) {
     if (path === "/api/hardware") return handlerDe(env, "hardware")(request);
     if (path === "/api/admin/roles") return handlerDe(env, "roles")(request);
     if (path === "/api/admin/proyectos" || path === "/api/admin/proyectos/publicar") return handlerDe(env, "proyectos")(request);
+    // Fuera de /api/admin/: también la usan los editores del proyecto. Los permisos los comprueba el propio core.
+    if (path === "/api/borrado") return handlerDe(env, "borrado")(request);
     return Response.json({ error: "No encontrado" }, { status: 404 });
   };
 }

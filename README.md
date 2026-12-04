@@ -11,7 +11,7 @@ lib/                         login-core.mjs (login con GitHub), almacen-d1.mjs y
                              roles-core.mjs (roles y administradores), proyectos-core.mjs (registro de proyectos)
                              y el núcleo de las APIs de comentarios, hardware y archivos
 migrations/                  esquema de D1: 0001 almacén (comentarios, hardware, archivos), 0002 tokens,
-                             0003 roles, 0004 proyectos (registro) y 0005 auditoría de páginas
+                             0003 roles, 0004 proyectos (registro), 0005 auditoría de páginas y 0006 papelera de proyectos
 plantillas/                  plantillas de Electrónica y Mecánica
 plantillas/kit/              kit que se copia al repo de un proyecto: PROMPT-WIKI.md y skills de Claude Code
 tools/fetch.mjs              paso 1: clona solo openwiki/ y docs/arch/ de cada repo y deja todo en .content/
@@ -45,6 +45,14 @@ El registro de proyectos vive en la tabla `proyectos_registro` de D1 (`migration
 - El despliegue exporta los proyectos `activo` a `.registro-d1.json` y `tools/registro-proyectos.mjs` los une a `projects.json`. Una fila con un id reservado se descarta.
 - Un proyecto solo de hardware no tiene repositorio en GitHub: solo usa las disciplinas de Electrónica y Mecánica.
 - Sin `DEPLOY_DISPATCH_TOKEN`, «Publicar» responde «Se publicará en el próximo despliegue». Con él, lanza `deploy-cloudflare.yml` (`DEPLOY_REPO` y `DEPLOY_REF` son opcionales; por defecto `cyuxSz/docs-site-lab` y `main`).
+
+**Papelera de proyectos.** Desde la web ningún proyecto se borra de verdad: `DELETE /api/admin/proyectos` responde 405. Un proyecto del registro, borrador o activo, se manda a una papelera de la que se puede restaurar (`/api/borrado`, `lib/borrado-core.mjs`, `migrations/0006_borrado.sql`). Los proyectos de `projects.json` no pasan por ella.
+- Un administrador abre la solicitud y cuenta como la primera aprobación. Hacen falta 3 aprobaciones de personas distintas, entre administradores y editores de todo el proyecto (un editor de una sola disciplina no cuenta). La solicitud caduca a los 7 días y solo hay una abierta por proyecto.
+- Quien abre o aprueba teclea el identificador exacto del proyecto y el servidor lo comprueba. Si alguien pierde su rol, su aprobación deja de contar.
+- El propietario (`PROPIETARIO_PORTAL`) no necesita a nadie más, pero también teclea el identificador.
+- En la papelera el proyecto queda como `borrador`: no se publica, no se edita ni se activa (`PATCH` responde 409) y `/api/hardware` responde 404. Conserva sus editores, su auditoría y su contenido de hardware, y su id sigue ocupado. Si estaba activo, sus páginas salen de la web en el próximo despliegue.
+- Cualquier administrador lo restaura; vuelve como `borrador`.
+- `/api/borrado` solo acepta la cookie de sesión: con un token (`Authorization: Bearer`) responde 403.
 
 Para dejar listo el repo de un proyecto de software:
 - `node tools/kit-proyecto.mjs <owner/repo> --id <id>` copia `plantillas/kit/` al repo (`PROMPT-WIKI.md` y las skills `generar-wiki` y `actualizar-docs`) y abre un PR desde la rama `docs/kit-portal`. Necesita `gh` autenticado en tu equipo (`gh auth status`); no acepta tokens. Opciones: `--nombre`, `--rama`, `--ros`, `--seco`, `--forzar` y `--dir`.
@@ -85,6 +93,7 @@ El Worker `docs` (`worker/index.mjs`, `wrangler.jsonc`) sirve los assets de `dis
 | `ALLOWED_ORG` | Org cuyos miembros pueden entrar (opcional; ver «Acceso») |
 | `ALLOWED_USERS` | Logins con acceso, separados por coma |
 | `ADMIN_USERS` | Administradores del portal, logins separados por coma (opcional; ver «Acceso») |
+| `PROPIETARIO_PORTAL` | Opcional. Un solo login: el propietario del portal, que manda un proyecto a la papelera sin esperar aprobaciones. No da permisos de administración (tiene que estar además en `ADMIN_USERS` o tener el rol de administrador). Vacío o con un valor que no sea un único login, nadie es propietario |
 | `GITHUB_API_TOKEN` | Opcional. Solo autentica la consulta `GET https://api.github.com/users/<login>` al buscar un usuario en `/admin/` y da más cuota |
 | `DEPLOY_DISPATCH_TOKEN` | Opcional. Lo usa «Publicar» para lanzar `deploy-cloudflare.yml`; necesita permiso Actions: Read and write. Sin él, la publicación espera al próximo despliegue |
 

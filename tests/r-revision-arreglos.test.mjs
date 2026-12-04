@@ -261,9 +261,9 @@ test("DELETE /api/admin/roles: si D1 falla a mitad, ni el rol ni editores_docs c
   assert.deepEqual(rolesDe(env, "asv-2026"), ["Ana:", "beto:"]);
 });
 
-// ---------- 2. Borrar un proyecto limpia su auditoría ----------
+// ---------- 2. DELETE ya no borra nada (R8a): el proyecto, sus roles y su auditoría se conservan ----------
 
-test("DELETE /api/admin/proyectos: borra las filas de auditoria_paginas del proyecto en el mismo batch y solo las suyas", async () => {
+test("DELETE /api/admin/proyectos: responde 405 y no borra ni el proyecto, ni sus roles, ni sus filas de auditoria_paginas, sin ningún batch", async () => {
   const env = crearEnv();
   assert.equal((await llamar(env, "/api/admin/proyectos", "POST", proyectoBase({ id: "p-uno", estado: "borrador" }))).status, 201);
   assert.equal((await llamar(env, "/api/admin/proyectos", "POST", proyectoBase({ id: "p-dos", estado: "activo" }))).status, 201);
@@ -273,19 +273,30 @@ test("DELETE /api/admin/proyectos: borra las filas de auditoria_paginas del proy
   ins.run("p-dos", "electronica", "fuente", T0);
   const cuenta = (id) => sql(env).prepare("SELECT count(*) AS n FROM auditoria_paginas WHERE proyecto = ?").get(id).n;
 
-  // Un proyecto activo no se borra y conserva su auditoría.
-  assert.equal((await llamar(env, "/api/admin/proyectos", "DELETE", { id: "p-dos" })).status, 409);
-  assert.equal(cuenta("p-dos"), 1);
+  const foto = () => ({
+    registro: sql(env).prepare("SELECT * FROM proyectos_registro ORDER BY id").all().map((f) => ({ ...f })),
+    roles: sql(env).prepare("SELECT * FROM roles ORDER BY id").all().map((f) => ({ ...f })),
+    auditoria: sql(env).prepare("SELECT * FROM auditoria_paginas ORDER BY proyecto, disciplina, slug").all().map((f) => ({ ...f })),
+  });
+  const antes = foto();
+  assert.equal(antes.registro.length, 2);
+  assert.ok(antes.roles.length > 0);
 
+  // Ni un activo, ni un borrador, ni uno inexistente: 405 siempre, sin DELETE en Allow y sin tocar D1.
   const lotes = espiarBatches(env);
-  const r = await llamar(env, "/api/admin/proyectos", "DELETE", { id: "p-uno" });
-  assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { ok: true });
-  assert.equal(loteCon(lotes, /^DELETE FROM auditoria_paginas/, /^DELETE FROM proyectos_registro/, /^DELETE FROM roles/), 1, "todo en un solo batch");
-  assert.equal(cuenta("p-uno"), 0);
+  for (const id of ["p-dos", "p-uno", "no-existe"]) {
+    const r = await llamar(env, "/api/admin/proyectos", "DELETE", { id });
+    assert.equal(r.status, 405, id);
+    assert.equal(r.headers.get("allow"), "GET, POST, PATCH");
+    assert.notDeepEqual(await r.json(), { ok: true });
+  }
+  assert.equal(loteCon(lotes, /^DELETE FROM/), 0, "ningún batch borra nada");
+  assert.equal(loteCon(lotes, /auditoria_paginas|proyectos_registro|roles/), 0, "ni toca esas tablas");
+  assert.deepEqual(foto(), antes, "proyecto, roles y auditoría siguen intactos");
+  assert.equal(cuenta("p-uno"), 2);
   assert.equal(cuenta("p-dos"), 1);
-  assert.equal(sql(env).prepare("SELECT id FROM proyectos_registro WHERE id = 'p-uno'").get(), undefined);
-  assert.equal((await llamar(env, "/api/admin/proyectos", "DELETE", { id: "p-uno" })).status, 404);
+  assert.equal(sql(env).prepare("SELECT estado FROM proyectos_registro WHERE id = 'p-uno'").get().estado, "borrador");
+  assert.doesNotMatch(readFileSync(new URL("../lib/proyectos-core.mjs", import.meta.url), "utf8"), /DELETE FROM (proyectos_registro|auditoria_paginas)/, "el core de proyectos ya no borra proyectos ni su auditoría");
 });
 
 // ---------- 3. Ramas y repos que empiezan por «-» ----------

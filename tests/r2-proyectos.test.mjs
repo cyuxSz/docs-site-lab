@@ -398,7 +398,7 @@ test("API /api/admin/proyectos: POST valida todos los campos, duplicados (409), 
   assert.ok(Number(r429.headers.get("retry-after")) > 0);
 });
 
-test("API /api/admin/proyectos: PATCH actualiza estado y campos (404 si no existe) y DELETE solo borra borradores limpiando roles", async () => {
+test("API /api/admin/proyectos: PATCH actualiza estado y campos (404 si no existe) y DELETE ya no borra nada (405, proyecto y roles intactos)", async () => {
   const { env } = crearEnv();
   const llamar = (method, body) =>
     pedirWorker("/api/admin/proyectos", {
@@ -428,22 +428,37 @@ test("API /api/admin/proyectos: PATCH actualiza estado y campos (404 si no exist
   // PATCH inválido: quitar repo dejando disciplinas vacías -> 400
   assert.equal((await llamar("PATCH", { id: "p-borrador", repo: "", disciplinas: [] })).status, 400);
 
-  // DELETE en estado activo -> 409 y conserva proyecto + roles
-  assert.equal((await llamar("DELETE", { id: "p-borrador" })).status, 409);
-  assert.ok(env.DB.sqlite.prepare("SELECT id FROM proyectos_registro WHERE id = 'p-borrador'").get());
-  assert.equal(env.DB.sqlite.prepare("SELECT count(*) AS n FROM roles WHERE proyecto = 'p-borrador'").get().n, 1);
+  // R8a: desde la web ya nada se borra de verdad. DELETE responde 405 (sin DELETE en Allow) y no toca nada,
+  // ni en estado activo ni en borrador; mandar a la papelera va por /api/borrado.
+  const filaDe = (id) => ({ ...env.DB.sqlite.prepare("SELECT * FROM proyectos_registro WHERE id = ?").get(id) });
+  const rolesDe = (id) => env.DB.sqlite.prepare("SELECT login, rol, disciplina FROM roles WHERE proyecto = ? ORDER BY id").all(id).map((f) => ({ ...f }));
+  const intentarBorrar = async (id) => {
+    const r = await llamar("DELETE", { id });
+    assert.equal(r.status, 405, `DELETE ${id}`);
+    assert.equal(r.headers.get("allow"), "GET, POST, PATCH");
+    assert.notDeepEqual(await r.json(), { ok: true });
+  };
 
-  // PATCH activo -> borrador y luego DELETE -> 200, limpia sus roles pero conserva los de p-otro
+  // DELETE en estado activo -> 405 y conserva proyecto + roles
+  const activoAntes = filaDe("p-borrador");
+  assert.equal(activoAntes.estado, "activo");
+  await intentarBorrar("p-borrador");
+  assert.deepEqual(filaDe("p-borrador"), activoAntes);
+  assert.deepEqual(rolesDe("p-borrador"), [{ login: "ana", rol: "editor", disciplina: "" }]);
+
+  // PATCH activo -> borrador y luego DELETE -> 405: el borrador sigue ahí con sus roles, igual que p-otro
   assert.equal((await llamar("PATCH", { id: "p-borrador", estado: "borrador" })).status, 200);
-  const del = await llamar("DELETE", { id: "p-borrador" });
-  assert.equal(del.status, 200);
-  assert.deepEqual(await del.json(), { ok: true });
-  assert.equal(env.DB.sqlite.prepare("SELECT id FROM proyectos_registro WHERE id = 'p-borrador'").get(), undefined);
-  assert.equal(env.DB.sqlite.prepare("SELECT count(*) AS n FROM roles WHERE proyecto = 'p-borrador'").get().n, 0);
+  const borradorAntes = filaDe("p-borrador");
+  assert.equal(borradorAntes.estado, "borrador");
+  await intentarBorrar("p-borrador");
+  assert.deepEqual(filaDe("p-borrador"), borradorAntes);
+  assert.deepEqual(rolesDe("p-borrador"), [{ login: "ana", rol: "editor", disciplina: "" }]);
   assert.equal(env.DB.sqlite.prepare("SELECT count(*) AS n FROM roles WHERE proyecto = 'p-otro'").get().n, 1);
+  assert.equal(env.DB.sqlite.prepare("SELECT count(*) AS n FROM proyectos_registro").get().n, 2);
 
-  // DELETE inexistente -> 404
-  assert.equal((await llamar("DELETE", { id: "p-borrador" })).status, 404);
+  // DELETE inexistente -> 405 también (no revela si el proyecto existe) y el borrador se sigue pudiendo editar
+  await intentarBorrar("no-existe");
+  assert.equal((await llamar("PATCH", { id: "p-borrador", estado: "activo" })).status, 200);
 });
 
 // ---------- 4. API /api/admin/proyectos/publicar ----------
