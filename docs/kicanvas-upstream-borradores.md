@@ -7,14 +7,14 @@ El archivo original de estos borradores se perdió. Estos se reescribieron el 4 
 ## Antes de publicar
 
 - **Versión.** El bundle no trae número de versión ni commit. Es el bundle oficial de kicanvas.org descargado el 2026-04-28 (ver `public/vendor/kicanvas/LICENSE`). Antes de enviar cada issue hay que repetir la prueba con el bundle actual de kicanvas.org y buscar si ya existe un issue igual.
-- **Qué está medido y qué no.** Los borradores 1 a 3 salen de leer el código minificado; nadie los ha reproducido todavía en un navegador. El 4 sí se reprodujo en Chromium con un `.kicad_pcb` pequeño.
+- **Qué está medido y qué no.** Los cuatro borradores salen de leer el código minificado. El 1, el 2 y el 4 se reprodujeron después en Chromium con un `.kicad_pcb` pequeño; el 3 no se ha medido.
 - **Nombres de archivo.** Las rutas de `src/…` son una suposición a partir de los nombres de clase que sobreviven en el bundle. Hay que confirmarlas en el repositorio antes de citarlas.
 - **Idioma.** El repositorio está en inglés, así que el texto de cada issue va en inglés.
 
 | # | Defecto | Estado |
 |---|---------|--------|
-| 1 | Los shaders se guardan por clase y no por contexto WebGL | Leído en el código; una prueba rápida no lo reprodujo |
-| 2 | El zoom con la rueda no se ancla al cursor | Leído en el código, sin reproducir |
+| 1 | Los shaders se guardan por clase y no por contexto WebGL | Reproducido en Chromium |
+| 2 | El zoom con la rueda no se ancla al cursor | Reproducido en Chromium |
 | 3 | La cuadrícula no libera su geometría al regenerarse | Leído en el código, sin reproducir |
 | 4 | El fondo del visor de PCB ignora el tema | Reproducido en Chromium |
 
@@ -34,7 +34,7 @@ static async load_shader(gl) { this.shader = await ShaderProgram.load(gl, "polyg
 
 `WebGL2Renderer.setup()` calls `PrimitiveSet.load_shaders(gl)` for every viewer, so the static is overwritten with the program of whichever context was set up last. Instances then pick it up in their constructor (`this.shader = shader ?? PolygonSet.shader`), and `PrimitiveSet.commit()` creates them without passing a shader. A viewer created earlier can therefore call `useProgram` and set uniforms with a program from a different context.
 
-**To reproduce (not yet confirmed in a browser):**
+**To reproduce (confirmed in Chromium with the bundle from 2026-04-28):**
 
 1. Create a page with two or three `<kicanvas-embed controls="basic">` elements, each with an inline `<kicanvas-source>` containing a different `.kicad_pcb`.
 2. Load the page and wait for all of them to finish.
@@ -42,13 +42,13 @@ static async load_shader(gl) { this.shader = await ShaderProgram.load(gl, "polyg
 
 **Expected:** every viewer keeps drawing correctly.
 
-**Actual (predicted from the code):** the earlier viewers draw blank or incomplete, and the console shows `INVALID_OPERATION: useProgram: object does not belong to this context`.
+**Actual:** in our test (two boards and one schematic on the same page) the first board stayed blank, the last one drew correctly, and the console filled with `WebGL: INVALID_OPERATION: drawArrays: no valid shader program in use`.
 
 **Possible fix:** replace the static `shader` properties with a `WeakMap<WebGL2RenderingContext, ShaderProgram>` filled by `load_shader(gl)`, and have the constructors look up the program for their own `gl`. (`commit()` is synchronous and `ShaderProgram.load()` is async, so it cannot simply call `load()` there.)
 
 Probable source: `src/graphics/webgl/vector.ts`.
 
-**Falta comprobar:** en una prueba rápida en Chromium con dos PCB en la misma página (el segundo creado después de cargar el primero, y luego un repintado del primero) los dos dibujaron bien y la consola no mostró errores de WebGL. O hace falta otra secuencia para que falle, o algo que no vimos en el código lo evita. No publicar este issue sin una reproducción.
+**Falta comprobar:** de qué depende que falle. Con dos PCB que cargan a la vez (una página del portal con dos placas y un esquemático) el primero quedó en blanco. En otra prueba, con el segundo PCB creado cuando el primero ya había cargado, los dos dibujaron bien. Conviene decirlo en el issue y probar también en Firefox.
 
 ## 2. El zoom con la rueda no se ancla al cursor
 
@@ -71,7 +71,7 @@ if (pos != null) {
 }
 ```
 
-**To reproduce (not yet confirmed in a browser):**
+**To reproduce (confirmed in Chromium with the bundle from 2026-04-28):**
 
 1. Open any board in a `<kicanvas-embed>`.
 2. Put the cursor over a pad far from the center of the view.
@@ -79,13 +79,13 @@ if (pos != null) {
 
 **Expected:** the pad stays under the cursor.
 
-**Actual (predicted from the code):** the pad drifts away, because the zoom is centered on the canvas.
+**Actual:** the pad drifts away, because the zoom is centered on the view. In our test, 40 synthetic `wheel` events with `ctrlKey` at a point away from the center took the zoom from 2.18 to 190 and left `camera.center` on the center of the sheet.
 
 **Possible fix:** compute the world position under the cursor before changing `camera.zoom`, compute it again afterwards, and translate by the difference.
 
 Probable source: `src/base/dom/pan-and-zoom.ts`.
 
-**Falta comprobar:** el comportamiento a la vista, y el signo de la traslación una vez corregido el orden.
+**Falta comprobar:** la prueba usó eventos `wheel` sintéticos, no una rueda física; y el signo de la traslación una vez corregido el orden.
 
 ## 3. La cuadrícula no libera su geometría
 
