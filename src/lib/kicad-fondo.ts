@@ -125,22 +125,42 @@ export function aplicarFondoPcbKicad(visor: any, fondo: FondoKicad): boolean {
       visor.viewer.draw();
       return false;
     }
-    let propia = fondo === "oscuro";
+    const gl = visor.viewer.renderer?.gl;
+    const temaBundle = visor.viewer.theme;
+    const fijarLimpieza = (): void => {
+      gl.clearColor(...visor.viewer.theme.background.to_array());
+    };
+    const sinGl = !gl || typeof gl.clearColor !== "function";
+    if (sinGl) {
+      visor.viewer.paint();
+      visor.viewer.draw();
+      return false;
+    }
+    let propio: any = null;
     if (fondo === "claro") {
-      let propio: any;
       try {
         propio = temaDesdePaleta(ctor, PALETA_PCB_CLARA);
       } catch {
         propio = null;
       }
-      if (propio) {
-        visor.viewer.theme = propio;
-        propia = true;
+      if (!propio) {
+        visor.viewer.paint();
+        visor.viewer.draw();
+        return false;
       }
+      visor.viewer.theme = propio;
     }
     visor.viewer.paint();
+    try {
+      fijarLimpieza();
+    } catch {
+      visor.viewer.theme = temaBundle;
+      visor.viewer.paint();
+      visor.viewer.draw();
+      return false;
+    }
     visor.viewer.draw();
-    return propia;
+    return true;
   } catch {
     return false;
   }
