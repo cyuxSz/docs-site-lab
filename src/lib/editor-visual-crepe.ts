@@ -105,7 +105,7 @@ function botonesSinSubmit(raiz: HTMLElement) {
 }
 
 // Icono del ítem «Diagrama de flujo»: SVG fijo sin xmlns, que hereda el color del menú.
-const ICONO_FLUJO = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="6" rx="1"/><rect x="14" y="15" width="7" height="6" rx="1"/><path d="M10 6h4a3 3 0 0 1 3 3v6"/></svg>';
+const ICONO_FLUJO = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="6" rx="1" fill="none"/><rect x="14" y="15" width="7" height="6" rx="1" fill="none"/><path d="M10 6h4a3 3 0 0 1 3 3v6" fill="none"/></svg>';
 
 // Añade «Diagrama de flujo» al final del grupo «Avanzado» del menú «/»: borra la «/» e inserta un bloque ```flujo con el ejemplo.
 export function ampliarMenu(builder: { getGroup(clave: string): { addItem(clave: string, item: any): unknown } }): void {

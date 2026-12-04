@@ -10,6 +10,10 @@ figure.hw-flujo,
   max-width: 100%;
   overflow-x: auto;
 }
+.hw-flujo:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .hw-flujo svg {
   display: block;
   max-width: none;
@@ -18,6 +22,7 @@ figure.hw-flujo,
 .hw-flujo .flujo-caja rect {
   fill: var(--bg);
   stroke: var(--line);
+  stroke: color-mix(in srgb, var(--line) 45%, var(--text));
   stroke-width: 1.5px;
 }
 .hw-flujo .flujo-caja text {

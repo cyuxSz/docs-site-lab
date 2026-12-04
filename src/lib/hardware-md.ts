@@ -303,6 +303,10 @@ export function montarVisores(
       return;
     }
     if (v.tipo === "flujo") {
+      // La figura es la región desplazable: se puede mover con el teclado.
+      fig.setAttribute("tabindex", "0");
+      fig.setAttribute("role", "region");
+      fig.setAttribute("aria-label", "Diagrama de flujo");
       // El SVG sale de los datos del bloque; si ya está montado no se rehace (la chispa no se reinicia).
       if (fig.children.length === 1 && fig.firstElementChild.localName === "svg") return;
       fig.replaceChildren(construirFlujo(doc, v.datos));

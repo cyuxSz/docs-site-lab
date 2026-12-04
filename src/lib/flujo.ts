@@ -54,7 +54,7 @@ const LETRA = 7;
 let instancias = 0;
 
 const fmt = (n: number) => String(Math.round(n * 10) / 10);
-const anchoCaja = (nombre: string) => Math.min(ANCHO_MAX, Math.max(ANCHO_MIN, cuenta(nombre) * 8 + 28));
+const anchoCaja = (nombre: string) => Math.min(ANCHO_MAX, Math.max(ANCHO_MIN, cuenta(nombre) * 9 + 28));
 type Bezier = number[];
 const trazo = (p: Bezier) => `M${fmt(p[0])},${fmt(p[1])} C${fmt(p[2])},${fmt(p[3])} ${fmt(p[4])},${fmt(p[5])} ${fmt(p[6])},${fmt(p[7])}`;
 const muestrear = (p: Bezier, n = 24): number[][] => {

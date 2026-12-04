@@ -68,6 +68,9 @@ export function vistaBloque(html: (md: string) => string, lenguaje: string, cont
     try {
       const figura = d.createElement("figure");
       figura.className = "hw-flujo";
+      figura.setAttribute("tabindex", "0");
+      figura.setAttribute("role", "region");
+      figura.setAttribute("aria-label", "Diagrama de flujo");
       figura.append(construirFlujo(d, datos));
       return figura;
     } catch {
