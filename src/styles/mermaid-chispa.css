@@ -11,17 +11,17 @@ svg path.chispa:not(#_) {
   /* Guion de 6 sobre pathLength=100 y un hueco mayor que todo el recorrido (126 × 16 aristas): no se repite sobre el trazo. */
   stroke-dasharray: 6 2400;
   /* Reposo: el guion queda aparcado antes del origen, con margen para el extremo redondeado. */
-  stroke-dashoffset: 20;
+  stroke-dashoffset: 20px;
   animation: chispa-viaje var(--chispa-ciclo) linear var(--chispa-retardo) infinite backwards;
 }
 
 /* El guion cruza la arista en ciclo / n y pasa el resto del ciclo fuera del trazo. */
 @keyframes chispa-viaje {
   from {
-    stroke-dashoffset: 20;
+    stroke-dashoffset: 20px;
   }
   to {
-    stroke-dashoffset: calc(20 - 126 * var(--chispa-aristas));
+    stroke-dashoffset: calc(20px - 126px * var(--chispa-aristas));
   }
 }
 
