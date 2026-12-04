@@ -70,11 +70,16 @@ export interface RespuestaProyectos {
 }
 
 export interface PasoChecklist {
+  clave: string;
   titulo: string;
   descripcion: string;
   comando?: string;
   enlaces?: { texto: string; href: string }[];
+  guia?: string;
 }
+
+/** Almacén con la forma de localStorage; siempre llega por parámetro. */
+export type AlmacenAvance = Pick<Storage, "getItem" | "setItem" | "removeItem"> | null | undefined;
 
 export interface ChecklistProyecto {
   id: string;
@@ -89,6 +94,9 @@ export const RE_REPO = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100
 export const RE_RAMA = /^[A-Za-z0-9._/-]{1,100}$/;
 export const RE_HEX = /^#[0-9a-fA-F]{6}$/;
 export const IDS_RESERVADOS = new Set(["admin", "acerca", "guia", "auth", "api", "pagefind", "_astro", "vendor", "excalidraw", "404"]);
+
+export const PREFIJO_AVANCE = "admin-proyectos:pasos:";
+const RUTA_GUIA = "/guia/agregar-proyecto/";
 
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/u;
 const MAX_EDITORES = 50;
@@ -417,6 +425,94 @@ export function etiquetaDisciplinaProyecto(disciplina: string): string {
   return ETIQUETA_DISCIPLINA[d] ?? (d ? d.charAt(0).toUpperCase() + d.slice(1) : "");
 }
 
+/** Propone identificador y nombre a partir del nombre del repositorio (owner/nombre); null si el repositorio no valida. */
+export function sugerirDesdeRepo(repo: unknown): { id: string; nombre: string } | null {
+  if (typeof repo !== "string") return null;
+  const limpio = repo.trim();
+  if (!repoValido(limpio)) return null;
+  const base = limpio.slice(limpio.indexOf("/") + 1);
+
+  let id = base
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 64)
+    .replace(/-+$/, "");
+  if (!RE_PROYECTO_ID.test(id) || IDS_RESERVADOS.has(id)) id = "";
+
+  const nombre = base
+    .split(/[_.-]+/)
+    .filter(Boolean)
+    .map((palabra) => palabra.charAt(0).toUpperCase() + palabra.slice(1))
+    .join(" ");
+
+  return { id, nombre };
+}
+
+/** Clave del almacén donde se guarda el avance de un proyecto; null si el id no valida. */
+export function claveAvance(id: unknown): string | null {
+  return idProyectoValido(id) ? `${PREFIJO_AVANCE}${id as string}` : null;
+}
+
+function filtrarHechas(claves: readonly string[], hechas: readonly unknown[]): string[] {
+  const vistas = new Set<string>();
+  const salida: string[] = [];
+  for (const c of claves) {
+    if (!vistas.has(c) && hechas.includes(c)) {
+      vistas.add(c);
+      salida.push(c);
+    }
+  }
+  return salida;
+}
+
+/** Lee los pasos hechos de un proyecto, en el orden de la checklist; ante cualquier fallo devuelve []. */
+export function leerAvance(almacen: AlmacenAvance, id: unknown, claves: readonly string[]): string[] {
+  const clave = claveAvance(id);
+  if (!clave || !almacen) return [];
+  try {
+    const crudo = almacen.getItem(clave);
+    if (typeof crudo !== "string" || crudo === "") return [];
+    const parsed: unknown = JSON.parse(crudo);
+    return Array.isArray(parsed) ? filtrarHechas(claves, parsed) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Guarda los pasos hechos de un proyecto; sin pasos hechos quita la clave. Devuelve false si no se pudo guardar. */
+export function guardarAvance(almacen: AlmacenAvance, id: unknown, hechas: readonly unknown[], claves: readonly string[]): boolean {
+  const clave = claveAvance(id);
+  if (!clave || !almacen) return false;
+  try {
+    const lista = filtrarHechas(claves, Array.isArray(hechas) ? hechas : []);
+    if (lista.length === 0) almacen.removeItem(clave);
+    else almacen.setItem(clave, JSON.stringify(lista));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Quita el avance guardado de un proyecto y solo el suyo. */
+export function borrarAvance(almacen: AlmacenAvance, id: unknown): boolean {
+  const clave = claveAvance(id);
+  if (!clave || !almacen) return false;
+  try {
+    almacen.removeItem(clave);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Cuenta los pasos hechos que existen en la checklist y da el texto para el resumen. */
+export function resumenAvance(claves: readonly string[], hechas: readonly unknown[]): { hechos: number; total: number; texto: string } {
+  const total = new Set(claves).size;
+  const hechos = filtrarHechas(claves, Array.isArray(hechas) ? hechas : []).length;
+  return { hechos, total, texto: `${hechos} de ${total} pasos hechos` };
+}
+
 /** Genera la checklist de siguientes pasos y comandos exactos según si el proyecto tiene repositorio o es solo-hardware. */
 export function checklistProyecto(proyecto: {
   id: string;
@@ -438,6 +534,11 @@ export function checklistProyecto(proyecto: {
   const activo = proyecto.estado === "activo";
   const enlaceAuditoria = id && idProyectoValido(id) ? { texto: `/${id}/auditoria/`, href: `/${id}/auditoria/` } : null;
   const enlaceAdmin = { texto: "/admin/", href: "/admin/" };
+  // En un comando copiable solo entran datos validados; lo demás va como marcador.
+  const idCmd = idProyectoValido(id) ? id : "<id>";
+  const repoCmd = repoValido(repo) ? repo : "<owner/repo>";
+  const ramaCmd = ramaValida(rama) ? rama : "<rama>";
+  const guia = (ancla: string) => `${RUTA_GUIA}#${ancla}`;
 
   if (soloHardware) {
     const enlacesDisc =
@@ -446,24 +547,32 @@ export function checklistProyecto(proyecto: {
         : [];
     const pasos: PasoChecklist[] = [
       {
+        clave: "editores",
+        guia: guia("editores"),
         titulo: "1. Confirmar editores de hardware",
         descripcion: "Verifica o asigna editores por disciplina en el panel de editores.",
         enlaces: [enlaceAdmin],
       },
       {
+        clave: "paginas",
+        guia: guia("notion"),
         titulo: "2. Redactar o importar páginas de hardware",
         descripcion:
           "Una vez publicado el proyecto, abre cada pestaña de disciplina para editar o importar páginas (o importa desde Notion con tools/importar-notion.mjs).",
-        comando: "node tools/importar-notion.mjs",
+        comando: `node tools/importar-notion.mjs --db <url> --zip ${idCmd}.zip`,
         ...(enlacesDisc.length > 0 ? { enlaces: enlacesDisc } : {}),
       },
       {
+        clave: "publicar",
+        guia: guia("publicar"),
         titulo: "3. Activar y pulsar Publicar",
         descripcion: activo
           ? "El proyecto está activo: pulsa «Publicar» en su tarjeta para generar la carátula y sus pestañas."
           : "Cambia el estado de Borrador a Activo en la lista de abajo y pulsa «Publicar».",
       },
       {
+        clave: "auditoria",
+        guia: guia("auditar"),
         titulo: "4. Revisar auditoría del proyecto",
         descripcion: "Tras el despliegue, comprueba el estado y cobertura del proyecto.",
         ...(enlaceAuditoria ? { enlaces: [enlaceAuditoria] } : {}),
@@ -474,27 +583,37 @@ export function checklistProyecto(proyecto: {
 
   const pasos: PasoChecklist[] = [
     {
+      clave: "kit",
+      guia: guia("kit"),
       titulo: "1. Instalar el kit de documentación en el repositorio",
       descripcion: `Clona el repositorio (${rama}) y ejecuta este comando para crear openwiki/, PROMPT-WIKI.md y el workflow de notificación.`,
-      comando: `node tools/kit-proyecto.mjs ${repo} --id ${id}`,
+      comando: `node tools/kit-proyecto.mjs ${repoCmd} --id ${idCmd}${ramaCmd === "main" ? "" : ` --rama ${ramaCmd}`}`,
     },
     {
+      clave: "wiki",
+      guia: guia("wiki"),
       titulo: "2. Generar la wiki local",
       descripcion: `En el clon local del repositorio, ejecuta /generar-wiki o sigue PROMPT-WIKI.md para generar openwiki/ y haz push a ${rama}.`,
       comando: "/generar-wiki",
     },
     {
+      clave: "notion",
+      guia: guia("notion"),
       titulo: "3. Importar páginas desde Notion (opcional)",
       descripcion: "Si el equipo tiene notas previas en Notion, impórtalas con tools/importar-notion.mjs.",
-      comando: "node tools/importar-notion.mjs",
+      comando: "node tools/importar-notion.mjs --pagina <url> --salida openwiki/importado",
     },
     {
+      clave: "publicar",
+      guia: guia("publicar"),
       titulo: "4. Activar y pulsar Publicar",
       descripcion: activo
         ? "El proyecto ya está activo: pulsa «Publicar» en su tarjeta para iniciar el despliegue."
         : "Cambia el estado del proyecto a Activo en la lista de abajo y pulsa «Publicar».",
     },
     {
+      clave: "auditoria",
+      guia: guia("auditar"),
       titulo: "5. Revisar auditoría y permisos",
       descripcion: "Al terminar el despliegue, comprueba la cobertura y afina los permisos por disciplina.",
       enlaces: [...(enlaceAuditoria ? [enlaceAuditoria] : []), enlaceAdmin],

@@ -1,6 +1,7 @@
 // Controlador DOM del panel /admin/proyectos/: alta de proyectos, checklist, publicación y gestión de borradores.
 import {
   THEME_POR_DEFECTO,
+  borrarAvance,
   checklistProyecto,
   cuerpoEliminarProyecto,
   cuerpoEstadoProyecto,
@@ -11,14 +12,18 @@ import {
   etiquetaTipoProyecto,
   fechaIsoRol,
   formatearFechaRol,
+  guardarAvance,
   hexParaColorInput,
   idProyectoValido,
+  leerAvance,
   limpiarLogin,
   mensajeErrorProyectos,
   normalizarHex,
   normalizarProyectoRegistro,
   normalizarRespuestaProyectos,
   opcionesEscrituraProyecto,
+  resumenAvance,
+  sugerirDesdeRepo,
   urlProyectos,
   urlPublicarProyecto,
   validarFormularioProyecto,
@@ -174,6 +179,41 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
   let borrando = false;
   let ocupados = new Set<string>();
 
+  // El acceso mismo a localStorage puede lanzar (modo privado, permisos): sin él, el avance vive solo en memoria.
+  let almacen: Storage | null = null;
+  try {
+    almacen = doc.defaultView?.localStorage ?? null;
+  } catch {
+    almacen = null;
+  }
+  // Avance tocado en esta sesión, por proyecto: manda sobre lo guardado y sirve cuando no se puede guardar.
+  const avanceEnMemoria = new Map<string, string[]>();
+
+  // Campos que el formulario propone a partir del repositorio, con su seguimiento.
+  const camposSugeridos: Array<{ input: HTMLInputElement; clave: "id" | "nombre"; tocado: boolean; ultima: string }> = [
+    { input: inputId, clave: "id", tocado: false, ultima: "" },
+    { input: inputNombre, clave: "nombre", tocado: false, ultima: "" },
+  ];
+
+  const reiniciarSugerencias = () => {
+    for (const c of camposSugeridos) {
+      c.tocado = false;
+      c.ultima = "";
+    }
+  };
+
+  const proponerDesdeRepo = () => {
+    const sugerencia = sugerirDesdeRepo(inputRepo.value);
+    for (const c of camposSugeridos) {
+      const actual = c.input.value;
+      const rellenable = !c.tocado && (actual === "" || actual === c.ultima);
+      if (!rellenable) continue;
+      const valor = sugerencia?.[c.clave] ?? "";
+      c.input.value = valor;
+      c.ultima = valor;
+    }
+  };
+
   const mostrarAlerta = (el: HTMLElement, texto: string) => {
     el.textContent = texto;
     el.hidden = !texto;
@@ -202,6 +242,7 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
       c.hex.value = c.defecto;
       c.color.value = hexParaColorInput(c.defecto);
     }
+    reiniciarSugerencias();
     sincronizarRepoRama();
     mostrarAlerta(errForm, "");
   };
@@ -218,9 +259,20 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
     const chk = checklistProyecto(proyecto);
     checklistActualId = chk.id;
     checklistTitulo.textContent = `Siguientes pasos · ${chk.nombre}`;
-    checklistResumen.textContent = chk.soloHardware
+    const fraseResumen = chk.soloHardware
       ? `Proyecto solo de hardware (${chk.id}). Completa los permisos, documenta las disciplinas y publica.`
       : `Proyecto con repositorio ${chk.repo} (${chk.id}). Ejecuta los comandos en tu clon local antes de publicar.`;
+
+    const claves = chk.pasos.map((paso) => paso.clave);
+    // Lo marcado en esta sesión manda; si no hay, se lee lo guardado. Ver la checklist no escribe nada.
+    const previas = avanceEnMemoria.get(chk.id) ?? leerAvance(almacen, chk.id, claves);
+    let hechas = claves.filter((c) => previas.includes(c));
+    const pintarResumen = (): string => {
+      const r = resumenAvance(claves, hechas);
+      checklistResumen.textContent = `${fraseResumen} ${r.texto}.`;
+      return r.texto;
+    };
+    pintarResumen();
 
     const nodos = chk.pasos.map((paso) => {
       const li = doc.createElement("li");
@@ -229,6 +281,28 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
       const h4 = doc.createElement("h4");
       h4.textContent = paso.titulo;
       li.append(h4);
+
+      const etiqueta = doc.createElement("label");
+      etiqueta.className = "admin-check";
+      const casilla = doc.createElement("input");
+      casilla.type = "checkbox";
+      casilla.dataset.adminPaso = paso.clave;
+      casilla.checked = hechas.includes(paso.clave);
+      casilla.setAttribute("aria-label", `Hecho: ${paso.titulo}`);
+      const textoCasilla = doc.createElement("span");
+      textoCasilla.textContent = "Hecho";
+      etiqueta.append(casilla, textoCasilla);
+      casilla.addEventListener(
+        "change",
+        () => {
+          hechas = claves.filter((c) => (c === paso.clave ? casilla.checked : hechas.includes(c)));
+          avanceEnMemoria.set(chk.id, hechas);
+          guardarAvance(almacen, chk.id, hechas, claves);
+          lblCopiarEstado.textContent = pintarResumen();
+        },
+        { signal },
+      );
+      li.append(etiqueta);
 
       const desc = doc.createElement("p");
       desc.textContent = paso.descripcion;
@@ -281,19 +355,25 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
         li.append(cmdWrap);
       }
 
-      if (paso.enlaces && paso.enlaces.length > 0) {
-        const enlacesWrap = doc.createElement("div");
-        enlacesWrap.className = "admin-checklist-enlaces";
-        for (const en of paso.enlaces) {
-          if (!esRutaInternaSegura(en.href)) continue;
-          const a = doc.createElement("a");
-          a.className = "btn";
-          a.href = en.href;
-          a.textContent = en.texto;
-          enlacesWrap.append(a);
-        }
-        if (enlacesWrap.childNodes.length > 0) li.append(enlacesWrap);
+      const enlacesWrap = doc.createElement("div");
+      enlacesWrap.className = "admin-checklist-enlaces";
+      for (const en of paso.enlaces ?? []) {
+        if (!esRutaInternaSegura(en.href)) continue;
+        const a = doc.createElement("a");
+        a.className = "btn";
+        a.href = en.href;
+        a.textContent = en.texto;
+        enlacesWrap.append(a);
       }
+      if (esRutaInternaSegura(paso.guia)) {
+        const aGuia = doc.createElement("a");
+        aGuia.className = "btn";
+        aGuia.href = paso.guia;
+        aGuia.textContent = "Ver en la guía";
+        aGuia.setAttribute("aria-label", `Ver en la guía: ${paso.titulo}`);
+        enlacesWrap.append(aGuia);
+      }
+      if (enlacesWrap.childNodes.length > 0) li.append(enlacesWrap);
 
       return li;
     });
@@ -691,9 +771,22 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
     () => {
       mostrarAlerta(errForm, "");
       sincronizarRepoRama();
+      proponerDesdeRepo();
     },
     { signal },
   );
+
+  // Lo que la persona escribe en un campo propuesto ya es suyo; si lo vacía, vuelve a proponerse.
+  for (const c of camposSugeridos) {
+    c.input.addEventListener(
+      "input",
+      () => {
+        c.tocado = c.input.value !== "";
+        if (!c.tocado) c.ultima = "";
+      },
+      { signal },
+    );
+  }
 
   for (const c of colorCampos) {
     const syncDesdeColor = () => {
@@ -861,6 +954,8 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
         if (dlgBorrar.open) dlgBorrar.close();
         proyectoPendienteBorrar = null;
         ultimoFoco = null;
+        avanceEnMemoria.delete(objetivo.id);
+        borrarAvance(almacen, objetivo.id);
         if (checklistActualId === objetivo.id) ocultarChecklist();
         await cargarProyectos(true);
         mostrarAlerta(lblExito, `Borrador «${objetivo.nombre}» eliminado.`);
