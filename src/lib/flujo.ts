@@ -57,10 +57,10 @@ const fmt = (n: number) => String(Math.round(n * 10) / 10);
 const anchoCaja = (nombre: string) => Math.min(ANCHO_MAX, Math.max(ANCHO_MIN, cuenta(nombre) * 8 + 28));
 type Bezier = number[];
 const trazo = (p: Bezier) => `M${fmt(p[0])},${fmt(p[1])} C${fmt(p[2])},${fmt(p[3])} ${fmt(p[4])},${fmt(p[5])} ${fmt(p[6])},${fmt(p[7])}`;
-const muestrear = (p: Bezier): number[][] => {
+const muestrear = (p: Bezier, n = 24): number[][] => {
   const salida: number[][] = [];
-  for (let i = 0; i <= 24; i++) {
-    const t = i / 24;
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
     const u = 1 - t;
     const a = u * u * u;
     const b = 3 * u * u * t;
@@ -93,7 +93,7 @@ export function construirFlujo(doc: Document, datos: Flujo): SVGSVGElement {
   }
 
   // Filas (centradas en vertical por capa) y huecos entre capas: los justos para que quepan las etiquetas de los cables que
-  // salen de la capa (centradas si el cable es horizontal; a un lado del punto medio si está inclinado).
+  // salen de la capa (siempre centradas en el hueco).
   const altoCapa = (c: string[]) => c.length * ALTO + (c.length - 1) * SEP;
   const maximo = Math.max(...capas.map(altoCapa));
   const y0 = new Map<string, number>();
@@ -107,7 +107,7 @@ export function construirFlujo(doc: Document, datos: Flujo): SVGSVGElement {
       for (const a of l.a) {
         const adelante = (capaDe.get(a) as number) > k;
         const plano = Math.abs((y0.get(a) as number) - (y0.get(l.de) as number)) < 1;
-        necesario = Math.max(necesario, Math.ceil(adelante ? (plano ? w + 12 : 2 * w + 24) : w + 28));
+        necesario = Math.max(necesario, Math.ceil(adelante ? (plano ? w + 12 : w + 24) : w + 28));
       }
     }
     return necesario;
@@ -121,7 +121,8 @@ export function construirFlujo(doc: Document, datos: Flujo): SVGSVGElement {
   const finCajas = x - huecos[huecos.length - 1];
 
   type Rect = { x: number; y: number; w: number; h: number };
-  type Cable = { d: string; linea: number; etiqueta?: { x: number; y: number; ancla: string } };
+  type Etiqueta = { x: number; y: number; ancla: string };
+  type Cable = { d: string; p: number[]; linea: number; etiqueta?: Etiqueta; inclinado?: boolean };
   // Todo el trazado se calcula con un desplazamiento vertical: si un arco sale por arriba, se vuelve a calcular bajando el dibujo.
   const disponer = (dy: number) => {
     const caja = new Map<string, Rect>();
@@ -146,7 +147,7 @@ export function construirFlujo(doc: Document, datos: Flujo): SVGSVGElement {
           const xm = (x1 + t.x) / 2;
           const ym = (yo + yt) / 2;
           let p = [x1, yo, xm, yo, xm, yt, t.x, yt];
-          let etiqueta = Math.abs(yo - yt) < 1 ? { x: xm, y: ym - 7, ancla: "middle" } : yt < yo ? { x: xm - 6, y: ym - 8, ancla: "end" } : { x: xm + 6, y: ym - 8, ancla: "start" };
+          let etiqueta: Etiqueta | undefined = Math.abs(yo - yt) < 1 ? { x: xm, y: ym - 7, ancla: "middle" } : undefined;
           // Un cable que salta capas y cruzaría una caja ajena la rodea por arriba.
           const ajenas = [...caja.values()].filter((r) => r !== o && r !== t);
           if (ct - co > 1 && cruza(p, ajenas, 8)) {
@@ -158,14 +159,14 @@ export function construirFlujo(doc: Document, datos: Flujo): SVGSVGElement {
             etiqueta = { x: pico[0], y: pico[1] - 8, ancla: "middle" };
           }
           for (const q of muestrear(p)) arriba = Math.min(arriba, q[1]);
-          if (l.etiqueta) arriba = Math.min(arriba, etiqueta.y - 14);
-          cables.push({ d: trazo(p), linea: i, etiqueta });
+          cables.push({ d: trazo(p), p, linea: i, etiqueta, inclinado: !etiqueta });
         } else if (ct === co) {
           const salida = SALIDA + 14 * mismas++;
           const x1 = o.x + o.w;
           const x2 = t.x + t.w;
           const pico = (x1 + x2) / 2 + (3 * salida) / 4;
-          cables.push({ d: trazo([x1, yo, x1 + salida, yo, x2 + salida, yt, x2, yt]), linea: i, etiqueta: { x: pico + 6, y: (yo + yt) / 2 + 4, ancla: "start" } });
+          const p = [x1, yo, x1 + salida, yo, x2 + salida, yt, x2, yt];
+          cables.push({ d: trazo(p), p, linea: i, etiqueta: { x: pico + 6, y: (yo + yt) / 2 + 4, ancla: "start" } });
           derecha = Math.max(derecha, pico + 6 + (l.etiqueta ? cuenta(l.etiqueta) * LETRA : 0));
         } else {
           const profundo = 22 + 16 * atras++;
@@ -173,11 +174,44 @@ export function construirFlujo(doc: Document, datos: Flujo): SVGSVGElement {
           const x2 = t.x + t.w / 2;
           const yb = fondoCajas + profundo * 1.4;
           const pico = (o.y + o.h + t.y + t.h) / 8 + 0.75 * yb;
-          cables.push({ d: trazo([x1, o.y + o.h, x1, yb, x2, yb, x2, t.y + t.h]), linea: i, etiqueta: { x: (x1 + x2) / 2, y: pico - 6, ancla: "middle" } });
+          const p = [x1, o.y + o.h, x1, yb, x2, yb, x2, t.y + t.h];
+          cables.push({ d: trazo(p), p, linea: i, etiqueta: { x: (x1 + x2) / 2, y: pico - 6, ancla: "middle" } });
           abajo = Math.max(abajo, pico);
         }
       }
     });
+    // Etiquetas de los cables inclinados: centradas en el hueco y fuera de la franja vertical de la curva. Primero el lado exterior
+    // del destino, después el del origen; vale el primero que no toque ningún cable, caja ni etiqueta y quepa; si no, el del destino.
+    const rectDe = (e: Etiqueta, texto: string): Rect => {
+      const w = cuenta(texto) * LETRA;
+      return { x: e.ancla === "start" ? e.x : e.ancla === "end" ? e.x - w : e.x - w / 2, y: e.y - 14, w, h: 16 };
+    };
+    const choca = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    const puntos = cables.flatMap((c) => muestrear(c.p, 48));
+    const otras = [...caja.values()];
+    const puestas: Rect[] = [];
+    for (const c of cables) {
+      const texto = datos.lineas[c.linea].etiqueta;
+      if (texto && c.etiqueta) puestas.push(rectDe(c.etiqueta, texto));
+    }
+    for (const c of cables) {
+      const texto = datos.lineas[c.linea].etiqueta;
+      if (!c.inclinado || !texto) continue;
+      const [x1, yo, , , , , x2, yt] = c.p;
+      const xm = (x1 + x2) / 2;
+      const sube = yt < yo;
+      const candidatos: Etiqueta[] = [
+        { x: xm, y: sube ? yt - 6 : yt + 14, ancla: "middle" },
+        { x: xm, y: sube ? yo + 14 : yo - 6, ancla: "middle" },
+      ];
+      const valida = (r: Rect) =>
+        r.x >= 0 && r.y >= 0 && r.y + r.h <= fondoCajas + PAD &&
+        !puntos.some(([px, py]) => px > r.x && px < r.x + r.w && py > r.y && py < r.y + r.h) &&
+        !otras.some((b) => choca(r, b)) && !puestas.some((b) => choca(r, b));
+      c.etiqueta = candidatos.find((e) => valida(rectDe(e, texto))) ?? candidatos[0];
+      puestas.push(rectDe(c.etiqueta, texto));
+    }
+    for (const c of cables) if (c.etiqueta && datos.lineas[c.linea].etiqueta) arriba = Math.min(arriba, c.etiqueta.y - 14);
     return { caja, cables, derecha, abajo, arriba };
   };
   let trazado = disponer(0);
