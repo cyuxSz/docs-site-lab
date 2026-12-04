@@ -159,4 +159,4 @@ Probable source: `src/graphics/webgl/renderer.ts`.
 
 - La cruz del origen de la cuadrícula solo se dibuja si `origin.x != 0 && origin.y != 0`. Probablemente debería ser `||`. Sin verificar.
 - Los nombres de red sobre los pads y el resaltado de red usan blanco fijo, sin pasar por el tema. Sobre un fondo claro se leen mal. Conviene mencionarlo en el issue 4 o abrir uno aparte, según lo que digan los mantenedores.
-- El bundle original pedía `$:0:$` y recibía un 404 inofensivo. En la copia del portal ya no ocurre: el marcador se quitó con un segundo parche (lo fija `tests/d1b-kicanvas.test.mjs`). Con el bundle sin parchear se puede reportar aparte.
+- El bundle original pedía `$$:0:$$` y recibía un 404 inofensivo. En la copia del portal ya no ocurre: el marcador se quitó con un segundo parche (lo comprueba U6 en `tests/sueltos-ui.test.mjs`). Con el bundle sin parchear se puede reportar aparte.
