@@ -64,7 +64,7 @@ function crearAtenderApi(restringidos, proyectos) {
               : nombre === "roles"
                 ? crearRoles({ env, proyectos: proyectosTodos, redis })
                 : nombre === "borrado"
-                  ? crearBorrado({ env, estaticos: proyectos, redis })
+                  ? crearBorrado({ env, estaticos: proyectos, redis, restringidos })
                   : crearProyectos({ env, estaticos: proyectos, redis });
     }
     return h[nombre];

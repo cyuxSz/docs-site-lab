@@ -6,6 +6,7 @@ import { test, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { crearD1, archivosMigracion } from "./fixtures/d1-sqlite.mjs";
+import { ADMIN_DEMO, ID_DEMO } from "./fixtures/acceso-demo.mjs";
 import { insertarToken } from "./fixtures/subida.mjs";
 import { emitir } from "./fixtures/tokens-app.mjs";
 import {
@@ -534,6 +535,67 @@ test("c16 · PROPIETARIO_PORTAL no da permisos de administración: si ese login 
   assert.ok(nadaEscrito(env));
 });
 
+test("c16 · si PROPIETARIO_PORTAL apunta a un editor de todo el proyecto que no es admin, su aprobación es una más: sin solicitud responde 409 y con solicitud no la ejecuta sola", async () => {
+  // «ana» es editora de todo p-uno (la da de alta el proyecto) y no está en ADMIN_USERS.
+  const env = crearEnv({ PROPIETARIO_PORTAL: "Ana" });
+  await alta(env);
+  assert.equal((await estadoDe(env, "ana", "p-uno")).esPropietario, false);
+
+  const sinSolicitud = await aprobar(env, "ana", "p-uno");
+  assert.equal(sinSolicitud.status, 409, "sin solicitud abierta no hay nada que aprobar");
+  assert.match((await sinSolicitud.json()).error, /solicitud/i);
+  assert.ok(nadaEscrito(env), "nada va a la papelera sin solicitud ni quórum");
+  assert.equal(filaRegistro(env, "p-uno").estado, "activo");
+  assert.equal((await solicitar(env, "ana", "p-uno")).status, 403, "tampoco abre solicitudes");
+  assert.ok(nadaEscrito(env));
+
+  assert.equal((await solicitar(env, "jefe", "p-uno")).status, 201);
+  const r = await aprobar(env, "ana", "p-uno");
+  assert.equal(r.status, 200);
+  const j = await r.json();
+  assert.equal(j.papelera, false, "con 2 de 3 no se ejecuta el envío");
+  assert.equal(j.solicitud.validas, 2);
+  assert.equal(enPapelera(env, "p-uno"), false);
+  assert.deepEqual(filasPapelera(env, "p-uno"), []);
+  assert.equal(filaRegistro(env, "p-uno").estado, "activo");
+  assert.equal(solicitudes(env, "p-uno")[0].estado, "abierta");
+
+  // La tercera aprobación sigue la vía normal.
+  const tercera = await aprobar(env, "admina", "p-uno");
+  assert.equal((await tercera.json()).papelera, true);
+  assert.equal(filasPapelera(env, "p-uno")[0].via, "aprobaciones");
+
+  // Con la solicitud caducada tampoco hay envío: quien no es propietario necesita una solicitud abierta y vigente.
+  await alta(env, { id: "p-dos" });
+  assert.equal((await solicitar(env, "jefe", "p-dos")).status, 201);
+  mock.timers.setTime(T0 + SIETE_DIAS + 1);
+  assert.equal((await aprobar(env, "ana", "p-dos")).status, 409, "solicitud caducada");
+  assert.equal(enPapelera(env, "p-dos"), false);
+  assert.equal(filaRegistro(env, "p-dos").estado, "activo");
+});
+
+test("c2 · proyecto restringido: quien no está en su lista de acceso recibe 403 al leer y al escribir, aunque sea admin o editor del proyecto", async () => {
+  // La tabla de restringidos de los tests solo deja entrar a ADMIN_DEMO en ID_DEMO.
+  const env = crearEnv({ ADMIN_USERS: `jefe,admina,adminb,${ADMIN_DEMO}` });
+  await alta(env, { id: ID_DEMO, editores: ["ana", "beto"] });
+
+  for (const login of ["jefe", "ana"]) {
+    assert.equal((await consultar(env, login, ID_DEMO)).status, 403, `${login} no lee el estado de un proyecto al que no entra`);
+    assert.equal((await aprobar(env, login, ID_DEMO)).status, 403, `${login} no aprueba`);
+    assert.equal((await cancelar(env, login, ID_DEMO)).status, 403, `${login} no cancela`);
+  }
+  assert.equal((await solicitar(env, "jefe", ID_DEMO)).status, 403, "un admin sin acceso no abre la solicitud");
+  assert.equal((await restaurar(env, "jefe", ID_DEMO)).status, 403);
+  assert.ok(nadaEscrito(env));
+  assert.equal(filaRegistro(env, ID_DEMO).estado, "activo");
+
+  // Quien sí tiene acceso sigue el flujo de siempre, y los proyectos sin restricción no cambian.
+  assert.equal((await consultar(env, ADMIN_DEMO, ID_DEMO)).status, 200);
+  assert.equal((await solicitar(env, ADMIN_DEMO, ID_DEMO)).status, 201);
+  assert.equal((await aprobar(env, "ana", ID_DEMO)).status, 403, "con la solicitud abierta, el editor sin acceso sigue fuera");
+  assert.equal((await estadoDe(env, ADMIN_DEMO, ID_DEMO)).solicitud.validas, 1);
+});
+
 // ---------- 7. Papelera: listar y restaurar ----------
 
 test("c17 · restaurar: cualquier admin; el proyecto vuelve como borrador (nunca activo), queda quién lo restauró y se puede volver a solicitar", async () => {
@@ -563,6 +625,37 @@ test("c17 · restaurar: cualquier admin; el proyecto vuelve como borrador (nunca
   assert.equal((await restaurar(env, "admina", "p-uno")).status, 409, "ya no está en la papelera");
   assert.equal((await restaurar(env, "admina", "no-existe")).status, 404);
   assert.equal((await solicitar(env, "jefe", "p-uno")).status, 201, "restaurado, se puede volver a pedir su borrado");
+});
+
+test("c17 · restaurar en carrera: si otro restaurar y una activación se cuelan antes del batch, responde 409 y el proyecto sigue activo", async () => {
+  const env = envConPropietario();
+  await alta(env);
+  await mandarAPapelera(env, "p-uno");
+
+  // Justo antes del batch de este restaurar, otro administrador ya restauró el proyecto y lo volvió a activar.
+  const original = env.DB.batch;
+  let colado = false;
+  env.DB.batch = async (sentencias) => {
+    if (!colado && sentencias.some((x) => /UPDATE proyectos_papelera SET restaurado/.test(x.sql))) {
+      colado = true;
+      sql(env).prepare("UPDATE proyectos_papelera SET restaurado = ?, restaurado_por = 'admina' WHERE proyecto = 'p-uno' AND restaurado IS NULL").run(T0 + 1);
+      sql(env).prepare("UPDATE proyectos_registro SET estado = 'activo' WHERE id = 'p-uno'").run();
+    }
+    return original.call(env.DB, sentencias);
+  };
+
+  mock.timers.setTime(T0 + 5);
+  const r = await restaurar(env, "jefe", "p-uno");
+  assert.equal(colado, true, "el test llegó al batch de restaurar");
+  assert.equal(r.status, 409, "ya no estaba en la papelera");
+  assert.equal(filaRegistro(env, "p-uno").estado, "activo", "un restaurar que no restauró nada no degrada el proyecto");
+  const [fila] = filasPapelera(env, "p-uno");
+  assert.deepEqual({ por: fila.restaurado_por, cuando: fila.restaurado }, { por: "admina", cuando: T0 + 1 });
+
+  // Sin carrera: ya fuera de la papelera y activo, restaurar responde 409 y no lo toca.
+  env.DB.batch = original;
+  assert.equal((await restaurar(env, "jefe", "p-uno")).status, 409);
+  assert.equal(filaRegistro(env, "p-uno").estado, "activo");
 });
 
 test("c18 · GET /api/borrado sin proyecto (solo admins): lista la papelera y las solicitudes abiertas; las caducadas y cerradas no salen", async () => {
