@@ -14,6 +14,7 @@ const IDS_RESERVADOS = new Set([
   "admin",
   "acerca",
   "guia",
+  "borrado",
   "auth",
   "api",
   "pagefind",

@@ -1,5 +1,5 @@
 ---
-// Panel de administración de proyectos (/admin/proyectos/): alta de proyectos, checklist y publicación.
+// Panel de administración de proyectos (/admin/proyectos/): alta de proyectos, checklist, publicación y papelera.
 // El Worker restringe /admin/* y /api/admin/* solo a quienes administran el portal.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -198,9 +198,17 @@ try {
 
       <section class="admin-bloque" aria-labelledby="admin-registro-titulo">
         <h2 id="admin-registro-titulo">Proyectos registrados</h2>
-        <p class="hint">Proyectos guardados en la base de datos. Puedes activar borradores, consultar su checklist, publicarlos o borrar borradores.</p>
+        <p class="hint">Proyectos guardados en la base de datos. Puedes activar borradores, consultar su checklist, publicarlos o mandarlos a la papelera.</p>
         <ul class="admin-proy-lista" data-admin-lista-registro></ul>
         <p class="hint admin-vacio" data-admin-registro-vacio hidden>Todavía no hay proyectos registrados en la base de datos.</p>
+      </section>
+
+      <section class="admin-bloque" aria-labelledby="admin-papelera-titulo">
+        <h2 id="admin-papelera-titulo" tabindex="-1">Papelera</h2>
+        <p class="hint">Proyectos que salieron del registro. No se publican, conservan sus editores y su contenido, y se pueden restaurar como borrador.</p>
+        <ul class="admin-proy-lista" data-admin-lista-papelera></ul>
+        <p class="hint admin-vacio" data-admin-papelera-vacio hidden>La papelera está vacía.</p>
+        <p class="hint" data-admin-papelera-error role="status" hidden></p>
       </section>
 
       <section class="admin-bloque" aria-labelledby="admin-base-titulo">
@@ -211,17 +219,37 @@ try {
       </section>
     </div>
 
-    <dialog class="atajos-dialog admin-dialogo" id="admin-confirmar-borrar" aria-labelledby="admin-borrar-titulo">
+    <dialog class="atajos-dialog admin-dialogo" id="borrado-dialogo" aria-labelledby="borrado-dialogo-titulo">
       <div class="atajos-bar">
-        <h2 id="admin-borrar-titulo">Borrar borrador</h2>
+        <h2 id="borrado-dialogo-titulo" tabindex="-1" data-borrado-titulo></h2>
       </div>
       <div class="admin-dialogo-cuerpo">
-        <p class="admin-dialogo-texto" data-admin-borrar-texto></p>
-        <p class="admin-error" data-admin-borrar-error role="alert" hidden></p>
+        <p class="hint" data-borrado-progreso role="status" aria-live="polite"></p>
+        <p class="admin-dialogo-texto" data-borrado-texto></p>
+        <div class="admin-campo" data-borrado-campo hidden>
+          <label for="borrado-confirmacion" data-borrado-etiqueta></label>
+          <input type="text" id="borrado-confirmacion" data-borrado-input autocomplete="off" autocapitalize="none" spellcheck="false" />
+        </div>
+        <p class="admin-error" data-borrado-error role="alert" hidden></p>
       </div>
       <div class="admin-dialogo-acciones">
-        <button type="button" class="btn btn-primary" data-admin-borrar-ok>Borrar</button>
-        <button type="button" class="btn" data-admin-borrar-cancelar>Cancelar</button>
+        <button type="button" class="btn btn-primary" data-borrado-seguir>Continuar</button>
+        <button type="button" class="btn admin-btn-peligro" data-borrado-final hidden></button>
+        <button type="button" class="btn" data-borrado-cancelar>Cancelar</button>
+      </div>
+    </dialog>
+
+    <dialog class="atajos-dialog admin-dialogo" id="borrado-confirmar" aria-labelledby="borrado-confirmar-titulo">
+      <div class="atajos-bar">
+        <h2 id="borrado-confirmar-titulo" tabindex="-1" data-confirmar-titulo></h2>
+      </div>
+      <div class="admin-dialogo-cuerpo">
+        <p class="admin-dialogo-texto" data-confirmar-texto></p>
+        <p class="admin-error" data-confirmar-error role="alert" hidden></p>
+      </div>
+      <div class="admin-dialogo-acciones">
+        <button type="button" class="btn btn-primary" data-confirmar-ok></button>
+        <button type="button" class="btn" data-confirmar-cancelar>Volver</button>
       </div>
     </dialog>
   </main>

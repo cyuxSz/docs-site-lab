@@ -68,13 +68,27 @@ function montar({ registro = [], almacen = {}, prepararVentana } = {}) {
   prepararVentana?.(w);
 
   let datos = registro.map((p) => ({ ...p }));
+  // Papelera del servidor de mentira: quien mira es propietario, así que su solicitud manda el proyecto directo.
+  let papelera = [];
   const llamadas = [];
   const json = (cuerpo, status = 200) => new Response(JSON.stringify(cuerpo), { status, headers: { "content-type": "application/json" } });
   const fetchFn = async (url, init = {}) => {
     const method = init.method || "GET";
     llamadas.push({ url: String(url), method, init });
+    if (String(url) === "/api/borrado") {
+      if (method === "GET") return json({ yo: "cyuxSz", esPropietario: true, necesarias: 3, papelera, solicitudes: [] });
+      if (method !== "POST") return json({ error: "Método no permitido" }, 405);
+      const c = JSON.parse(init.body);
+      const p = datos.find((x) => x.id === c.proyecto);
+      if (!p) return json({ error: "Proyecto no encontrado" }, 404);
+      if (c.accion !== "solicitar" || c.confirmacion !== c.proyecto) return json({ error: "Escribe el identificador exacto del proyecto para confirmar" }, 400);
+      papelera = [...papelera, { proyecto: p.id, nombre: p.nombre, estadoPrevio: p.estado, enviadoPor: "cyuxSz", enviado: Date.now(), via: "propietario" }];
+      return json({ papelera: true, estadoPrevio: p.estado, saleEnProximoDespliegue: false });
+    }
     if (String(url) !== "/api/admin/proyectos") return json({ error: "No encontrado" }, 404);
-    if (method === "GET") return json({ yo: "cyuxSz", proyectosRegistro: datos, proyectosJson: [] });
+    if (method === "GET") {
+      return json({ yo: "cyuxSz", proyectosRegistro: datos.map((p) => (papelera.some((x) => x.proyecto === p.id) ? { ...p, estado: "papelera" } : p)), proyectosJson: [] });
+    }
     const b = JSON.parse(init.body);
     if (method === "POST") {
       const creado = { ...b, creadoPor: "cyuxSz", creado: "2026-12-01T12:00:00Z" };
@@ -84,10 +98,6 @@ function montar({ registro = [], almacen = {}, prepararVentana } = {}) {
     if (method === "PATCH") {
       datos = datos.map((p) => (p.id === b.id ? { ...p, estado: b.estado } : p));
       return json({ proyecto: datos.find((p) => p.id === b.id) });
-    }
-    if (method === "DELETE") {
-      datos = datos.filter((p) => p.id !== b.id);
-      return json({ ok: true });
     }
     return json({ error: "No encontrado" }, 404);
   };
@@ -302,7 +312,7 @@ test("c12 · cada paso lleva un único enlace «Ver en la guía» a su sección"
   assert.deepEqual(enlacesDe(ctx.verChecklist("dron-hw")), [`${G}#editores`, `${G}#notion`, `${G}#publicar`, `${G}#auditar`]);
 });
 
-// ---------- 3. Avance: marcar, guardar, recuperar y borrar ----------
+// ---------- 3. Avance: marcar, guardar, recuperar y conservar al mandar a la papelera ----------
 
 test("c9 · marcar y desmarcar un paso guarda el avance del proyecto, actualiza «N de M pasos hechos» y lo anuncia", async () => {
   const ctx = await iniciar(montar({ registro: [USV, DRON] }));
@@ -392,34 +402,61 @@ test("c10 · si localStorage no está disponible, la checklist sigue funcionando
   assert.deepEqual(ctx.errores, [], "ningún error sin capturar");
 });
 
-test("c11 · al borrar un borrador se borra su avance, y solo el suyo", async () => {
+// Recorre los tres pasos del diálogo tecleando el identificador y pulsa el botón final.
+function tresPasos(ctx, id) {
+  const dlg = ctx.$("#borrado-dialogo");
+  assert.equal(dlg.open, true, "se abre el diálogo de tres pasos");
+  assert.equal(dlg.dataset.paso, "1");
+  ctx.$("[data-borrado-seguir]").click();
+  assert.equal(dlg.dataset.paso, "2");
+  assert.equal(ctx.$("[data-borrado-seguir]").disabled, true, "sin identificador no se continúa");
+  const campo = ctx.$("[data-borrado-input]");
+  campo.value = id;
+  campo.dispatchEvent(new ctx.w.Event("input", { bubbles: true }));
+  ctx.$("[data-borrado-seguir]").click();
+  assert.equal(dlg.dataset.paso, "3");
+  ctx.$("[data-borrado-final]").click();
+}
+const escriturasBorrado = (ctx) => ctx.llamadas.filter((c) => c.url === "/api/borrado" && c.method !== "GET");
+
+test("c11 · al mandar un borrador a la papelera se conserva su avance", async () => {
   const ctx = await iniciar(
     montar({
       registro: [USV, DRON],
       almacen: { [K("usv")]: '["kit","wiki"]', [K("dron-hw")]: '["editores"]', tema: "dark" },
     }),
   );
-  ctx.$('[data-admin-proy-id="usv"] [data-admin-borrar-btn]').click();
-  assert.equal(ctx.$("#admin-confirmar-borrar").open, true);
-  assert.notEqual(ctx.w.localStorage.getItem(K("usv")), null, "abrir el diálogo todavía no borra nada");
-  ctx.$("[data-admin-borrar-ok]").click();
+  ctx.$('[data-admin-proy-id="usv"] [data-admin-papelera-btn]').click();
+  assert.equal(ctx.$("#borrado-dialogo").open, true);
+  assert.equal(ctx.w.localStorage.getItem(K("usv")), '["kit","wiki"]', "abrir el diálogo no cambia nada");
+  assert.deepEqual(escriturasBorrado(ctx), [], "ni envía nada");
+  tresPasos(ctx, "usv");
   await espera();
-  assert.ok(ctx.llamadas.some((c) => c.method === "DELETE"));
-  assert.equal(ctx.w.localStorage.getItem(K("usv")), null);
+  const posts = escriturasBorrado(ctx);
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].method, "POST");
+  assert.deepEqual(JSON.parse(posts[0].init.body), { proyecto: "usv", accion: "solicitar", confirmacion: "usv" });
+  assert.equal(ctx.llamadas.some((c) => c.method === "DELETE"), false, "ningún DELETE");
+  assert.equal(ctx.$("#borrado-dialogo").open, false);
+  assert.equal(ctx.$('[data-admin-lista-registro] [data-admin-proy-id="usv"]'), null, "el proyecto sale de los registrados");
+  assert.equal(ctx.w.localStorage.getItem(K("usv")), '["kit","wiki"]', "en la papelera se puede restaurar: el avance se conserva");
   assert.equal(ctx.w.localStorage.getItem(K("dron-hw")), '["editores"]');
   assert.equal(ctx.w.localStorage.getItem("tema"), "dark");
 });
 
-test("c11 · si el servidor rechaza el borrado, el avance se conserva", async () => {
+test("c11 · si el servidor rechaza el envío a la papelera, el avance se conserva", async () => {
   const ctx = montar({ registro: [USV], almacen: { [K("usv")]: '["kit"]' } });
   const original = ctx.fetchFn;
   ctx.fetchFn = async (url, init = {}) =>
-    init.method === "DELETE" ? new Response(JSON.stringify({ error: "No se pudo" }), { status: 500 }) : original(url, init);
+    String(url) === "/api/borrado" && init.method === "POST" ? new Response(JSON.stringify({ error: "No se pudo" }), { status: 500 }) : original(url, init);
   await iniciar(ctx);
-  ctx.$('[data-admin-proy-id="usv"] [data-admin-borrar-btn]').click();
-  ctx.$("[data-admin-borrar-ok]").click();
+  ctx.$('[data-admin-proy-id="usv"] [data-admin-papelera-btn]').click();
+  tresPasos(ctx, "usv");
   await espera();
   assert.equal(ctx.w.localStorage.getItem(K("usv")), '["kit"]');
+  assert.equal(ctx.$("#borrado-dialogo").open, true, "el diálogo sigue abierto");
+  assert.equal(ctx.$("[data-borrado-error]").hidden, false, "con el error a la vista");
+  assert.ok(ctx.$('[data-admin-lista-registro] [data-admin-proy-id="usv"]'), "y el proyecto sigue en la lista");
 });
 
 // ---------- 4. Pintado seguro y sin ruido ----------

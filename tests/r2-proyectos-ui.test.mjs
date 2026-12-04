@@ -162,10 +162,10 @@ test("validarFormularioProyecto y cuerpoCrearProyecto: validan repo, solo-hardwa
   assert.deepEqual(payload.editores, ["ana", "beto"]);
 });
 
-test("helpers de escritura y mensajes de error: cubren PATCH, DELETE, publicar, 409, 429, 503 y red", () => {
+test("helpers de escritura y mensajes de error: cubren POST, PATCH, publicar, 409, 429, 503 y red", () => {
   const opts = fn(lib, "opcionesEscrituraProyecto", LIB_PATH);
   const estado = fn(lib, "cuerpoEstadoProyecto", LIB_PATH);
-  const borrar = fn(lib, "cuerpoEliminarProyecto", LIB_PATH);
+  assert.equal(lib.cuerpoEliminarProyecto, undefined, "el panel ya no arma un DELETE: no existe cuerpoEliminarProyecto");
   const publicar = fn(lib, "cuerpoPublicarProyecto", LIB_PATH);
   const err = fn(lib, "mensajeErrorProyectos", LIB_PATH);
 
@@ -173,9 +173,13 @@ test("helpers de escritura y mensajes de error: cubren PATCH, DELETE, publicar, 
   assert.equal(init.method, "PATCH");
   assert.equal(init.credentials, "same-origin");
   assert.equal(init.cache, "no-store");
+  const initPost = opts("POST", { proyecto: "usv" });
+  assert.equal(initPost.method, "POST");
+  assert.equal(initPost.credentials, "same-origin");
+  assert.equal(initPost.cache, "no-store");
+  assert.deepEqual(JSON.parse(initPost.body), { proyecto: "usv" });
 
   assert.deepEqual(estado("usv", "activo"), { id: "usv", estado: "activo" });
-  assert.deepEqual(borrar("usv"), { id: "usv" });
   assert.deepEqual(publicar("usv"), { proyecto: "usv" });
 
   assert.match(err(401), /sesión/i);
@@ -333,7 +337,8 @@ test("src/pages/admin/proyectos.astro: estructura Base, main#contenido, enlaces,
   assert.match(src, /<option value="borrador"/);
   assert.match(src, /<option value="activo"/);
   assert.match(src, /class="btn btn-primary"/);
-  assert.match(src, /<dialog\b[^>]*class="[^"]*\batajos-dialog\b[^"]*"[^>]*id="admin-confirmar-borrar"/);
+  assert.match(src, /<dialog\b[^>]*class="[^"]*\batajos-dialog\b[^"]*"[^>]*id="borrado-dialogo"/);
+  assert.match(src, /<dialog\b[^>]*class="[^"]*\batajos-dialog\b[^"]*"[^>]*id="borrado-confirmar"/);
   assert.match(src, /import\s+["']\.\.\/\.\.\/scripts\/admin-proyectos["']/);
 
   assert.doesNotMatch(src, /is:inline|set:html|\bstyle=/);
@@ -456,7 +461,7 @@ test("DOM admin-proyectos.ts: crear con repo muestra checklist con kit-proyecto 
   const baseItems = [...doc.querySelectorAll("[data-admin-lista-base] > li")];
   assert.equal(baseItems.length, 1);
   assert.match(baseItems[0].textContent, /UUV · uuv_software/);
-  assert.equal(baseItems[0].querySelector("[data-admin-borrar-btn]"), null);
+  assert.equal(baseItems[0].querySelector("[data-admin-papelera-btn]"), null);
   assert.equal(baseItems[0].querySelector("[data-admin-estado-btn]"), null);
 
   // Estado inicial: rama deshabilitada cuando repo está vacío; al escribir repo se habilita; solo-hw la deshabilita
@@ -533,7 +538,7 @@ test("DOM admin-proyectos.ts: crear con repo muestra checklist con kit-proyecto 
   assert.equal(copiados[0], "node tools/kit-proyecto.mjs vanttec/usv_software --id usv");
 });
 
-test("DOM admin-proyectos.ts: Publicar (sin/con token), PATCH estado, borrar borrador con <dialog> y fallback Copiar sin clipboard", async () => {
+test("DOM admin-proyectos.ts: Publicar (sin/con token), PATCH estado, mandar a la papelera con el diálogo de tres pasos y fallback Copiar sin clipboard", async () => {
   const mod = await import("../src/scripts/admin-proyectos.ts");
   const iniciar = fn(mod, "iniciarAdminProyectos", SCRIPT_PATH);
   const { w, doc, root } = montarProyectosDom();
@@ -564,10 +569,26 @@ test("DOM admin-proyectos.ts: Publicar (sin/con token), PATCH estado, borrar bor
     },
   ];
 
+  // El servidor de mentira trata a quien mira como propietario: su solicitud manda el proyecto directo a la papelera.
+  let papelera = [];
   const fetchMock = async (url, init = {}) => {
     llamadas.push({ url: String(url), method: init.method || "GET", init });
     if (String(url) === "/api/admin/proyectos" && (!init.method || init.method === "GET")) {
-      return new Response(JSON.stringify({ yo: "cyuxSz", proyectosRegistro: registro, proyectosJson: PROYECTOS_BASE_DEMO }), { status: 200 });
+      const proyectosRegistro = registro.map((p) => (papelera.some((x) => x.proyecto === p.id) ? { ...p, estado: "papelera" } : p));
+      return new Response(JSON.stringify({ yo: "cyuxSz", proyectosRegistro, proyectosJson: PROYECTOS_BASE_DEMO }), { status: 200 });
+    }
+    if (String(url) === "/api/borrado" && (!init.method || init.method === "GET")) {
+      return new Response(JSON.stringify({ yo: "cyuxSz", esPropietario: true, necesarias: 3, papelera, solicitudes: [] }), { status: 200 });
+    }
+    if (String(url) === "/api/borrado" && init.method === "POST") {
+      const b = JSON.parse(init.body);
+      const p = registro.find((x) => x.id === b.proyecto);
+      if (!p) return new Response(JSON.stringify({ error: "Proyecto no encontrado" }), { status: 404 });
+      if (b.accion !== "solicitar" || b.confirmacion !== b.proyecto) {
+        return new Response(JSON.stringify({ error: "Escribe el identificador exacto del proyecto para confirmar" }), { status: 400 });
+      }
+      papelera = [...papelera, { proyecto: p.id, nombre: p.nombre, estadoPrevio: p.estado, enviadoPor: "cyuxSz", enviado: Date.now(), via: "propietario" }];
+      return new Response(JSON.stringify({ papelera: true, estadoPrevio: p.estado, saleEnProximoDespliegue: false }), { status: 200 });
     }
     if (String(url) === "/api/admin/proyectos" && init.method === "PATCH") {
       const b = JSON.parse(init.body);
@@ -577,19 +598,17 @@ test("DOM admin-proyectos.ts: Publicar (sin/con token), PATCH estado, borrar bor
     if (String(url) === "/api/admin/proyectos/publicar" && init.method === "POST") {
       return new Response(JSON.stringify(respuestaPublicar), { status: 200 });
     }
-    if (String(url) === "/api/admin/proyectos" && init.method === "DELETE") {
-      const b = JSON.parse(init.body);
-      registro = registro.filter((p) => p.id !== b.id);
-      return new Response(JSON.stringify({ ok: true }), { status: 200 });
-    }
     return new Response(JSON.stringify({ error: "No encontrado" }), { status: 404 });
   };
 
   await iniciar(root, { fetchFn: fetchMock });
 
-  // Borrador: no tiene Publicar, sí tiene Activar, Ver checklist y Borrar
+  // Borrador: no tiene Publicar, sí tiene Activar, Ver checklist y Mandar a la papelera
   assert.equal(doc.querySelector("[data-admin-publicar-btn]"), null, "un borrador no muestra Publicar");
-  assert.ok(doc.querySelector("[data-admin-borrar-btn]"), "un borrador muestra Borrar");
+  const btnPapeleraBorrador = doc.querySelector("[data-admin-papelera-btn]");
+  assert.ok(btnPapeleraBorrador, "un borrador muestra Mandar a la papelera");
+  assert.equal(btnPapeleraBorrador.textContent.trim(), "Mandar a la papelera");
+  assert.equal(doc.querySelector("[data-admin-borrar-btn]"), null, "el botón Borrar ya no existe");
 
   // Ver checklist y probar fallback Copiar sin navigator.clipboard
   doc.querySelector("[data-admin-checklist-btn]").click();
@@ -606,8 +625,11 @@ test("DOM admin-proyectos.ts: Publicar (sin/con token), PATCH estado, borrar bor
   assert.ok(patchActivo);
   assert.deepEqual(JSON.parse(patchActivo.init.body), { id: "usv", estado: "activo" });
 
-  // Activo: ahora muestra Publicar y oculta Borrar
-  assert.equal(doc.querySelector("[data-admin-borrar-btn]"), null, "un activo no se borra directo");
+  // Activo: ahora muestra Publicar y conserva Mandar a la papelera
+  const btnPapeleraActivo = doc.querySelector("[data-admin-papelera-btn]");
+  assert.ok(btnPapeleraActivo, "un activo también se puede mandar a la papelera");
+  assert.equal(btnPapeleraActivo.textContent.trim(), "Mandar a la papelera");
+  assert.equal(doc.querySelector("[data-admin-borrar-btn]"), null);
   const btnPublicar = doc.querySelector("[data-admin-publicar-btn]");
   assert.ok(btnPublicar, "un activo muestra Publicar");
 
@@ -626,19 +648,42 @@ test("DOM admin-proyectos.ts: Publicar (sin/con token), PATCH estado, borrar bor
   assert.equal(doc.querySelector("[data-admin-exito]").hidden, false);
   assert.match(doc.querySelector("[data-admin-exito]").textContent, /publicad|despliegue/i);
 
-  // Pasar de vuelta a borrador y borrar tras <dialog>
+  // Pasar de vuelta a borrador y mandar a la papelera con el diálogo de tres pasos
   doc.querySelector("[data-admin-estado-btn]").click();
   await new Promise((r) => setTimeout(r, 25));
-  doc.querySelector("[data-admin-borrar-btn]").click();
-  const dlg = doc.querySelector("#admin-confirmar-borrar");
+  const escriturasBorrado = () => llamadas.filter((c) => c.url === "/api/borrado" && c.method !== "GET");
+  doc.querySelector("[data-admin-papelera-btn]").click();
+  const dlg = doc.querySelector("#borrado-dialogo");
   assert.equal(dlg.open, true);
-  assert.match(doc.querySelector("[data-admin-borrar-texto]").textContent, /usv/);
+  assert.equal(dlg.dataset.paso, "1", "se abre en el paso 1");
+  assert.match(doc.querySelector("[data-borrado-texto]").textContent, /usv/);
+  assert.deepEqual(escriturasBorrado(), [], "abrir el diálogo no envía nada");
 
-  doc.querySelector("[data-admin-borrar-ok]").click();
+  const seguir = doc.querySelector("[data-borrado-seguir]");
+  const final = doc.querySelector("[data-borrado-final]");
+  assert.equal(final.hidden, true, "en el paso 1 no hay botón final");
+  seguir.click();
+  assert.equal(dlg.dataset.paso, "2");
+  assert.equal(seguir.disabled, true, "sin el identificador tecleado no se continúa");
+  const campo = doc.querySelector("[data-borrado-input]");
+  assert.equal(campo.value, "", "el identificador no viene escrito");
+  campo.value = "usv";
+  campo.dispatchEvent(new w.Event("input", { bubbles: true }));
+  assert.equal(seguir.disabled, false);
+  seguir.click();
+  assert.equal(dlg.dataset.paso, "3");
+  assert.equal(final.hidden, false);
   await new Promise((r) => setTimeout(r, 25));
-  const delCall = llamadas.find((c) => c.method === "DELETE");
-  assert.ok(delCall);
-  assert.deepEqual(JSON.parse(delCall.init.body), { id: "usv" });
+  assert.deepEqual(escriturasBorrado(), [], "hasta el botón final no sale ninguna petición");
+
+  final.click();
+  await new Promise((r) => setTimeout(r, 25));
+  const posts = escriturasBorrado();
+  assert.equal(posts.length, 1, "una sola petición");
+  assert.equal(posts[0].method, "POST");
+  assert.deepEqual(JSON.parse(posts[0].init.body), { proyecto: "usv", accion: "solicitar", confirmacion: "usv" });
+  assert.equal(llamadas.some((c) => c.method === "DELETE"), false, "ninguna llamada DELETE");
   assert.equal(dlg.open, false);
   assert.equal(doc.querySelectorAll("[data-admin-lista-registro] > li").length, 0);
+  assert.equal(doc.querySelectorAll("[data-admin-lista-papelera] > li").length, 1, "el proyecto pasa a la sección Papelera");
 });

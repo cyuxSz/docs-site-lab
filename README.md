@@ -52,6 +52,7 @@ El registro de proyectos vive en la tabla `proyectos_registro` de D1 (`migration
 - El propietario (`PROPIETARIO_PORTAL`) no necesita a nadie más, pero también teclea el identificador.
 - En la papelera el proyecto queda como `borrador`: no se publica, no se edita ni se activa (`PATCH` responde 409) y `/api/hardware` responde 404. Conserva sus editores, su auditoría y su contenido de hardware, y su id sigue ocupado. Si estaba activo, sus páginas salen de la web en el próximo despliegue.
 - Cualquier administrador lo restaura; vuelve como `borrador`.
+- En `/admin/proyectos/` cada proyecto del registro tiene «Mandar a la papelera» (tres pasos: aviso, identificador tecleado y botón final), la tarjeta muestra cómo va la solicitud y la sección «Papelera» tiene «Restaurar». Los editores no entran a `/admin`: aprueban en `/borrado/?proyecto=<id>`, y `/<id>/auditoria/` les avisa con un enlace cuando hay una solicitud abierta. Para un borrador, el enlace está en la línea de la solicitud de su tarjeta.
 - `/api/borrado` solo acepta la cookie de sesión: con un token (`Authorization: Bearer`) responde 403.
 
 Para dejar listo el repo de un proyecto de software:
@@ -179,7 +180,8 @@ python tools/integrados.py --entrada tools/ejemplos/ne555.csv --salida salida/
 | `/<id>/arch/<archivo>.html` | Diagrama de Archify |
 | `/<id>/auditoria/` | Estado de auditoría de las páginas del proyecto |
 | `/admin/` | Administración: roles y editores (solo administradores) |
-| `/admin/proyectos/` | Registro de proyectos y botón «Publicar» (solo administradores) |
+| `/admin/proyectos/` | Registro de proyectos, botón «Publicar» y papelera (solo administradores) |
+| `/borrado/` | Solicitud de borrado de un proyecto: quien puede aprobarla la ve y la aprueba en `/borrado/?proyecto=<id>` |
 | `/guia/agregar-proyecto/` | Guía para agregar un proyecto |
 
 Los enlaces viejos `/<id>/#/p/<ruta>.md` se redirigen en el navegador; `/<id>/wiki/` y `/<id>/content/*` los redirige el Worker.

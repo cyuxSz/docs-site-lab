@@ -30,6 +30,7 @@ const disciplinas = JSON.stringify(nav.disciplinas.map((d) => ({ id: d.id, etiqu
         <p class="hint">Páginas que falta revisar y revisiones que siguen abiertas. Solo los editores cambian el estado de una página.</p>
         <p class="auditoria-estado" data-auditoria-estado aria-live="polite">Cargando…</p>
         <p class="auditoria-error" data-auditoria-error role="alert" hidden></p>
+        <p class="admin-aviso" data-auditoria-borrado role="status" hidden></p>
 
         <h2>Sin auditar</h2>
         <ul class="auditoria-lista" data-auditoria-lista="sin-auditar">

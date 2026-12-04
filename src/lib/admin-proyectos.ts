@@ -11,6 +11,8 @@ export { RE_LOGIN, fechaIsoRol, formatearFechaRol, limpiarLogin, loginValido };
 
 export type TipoProyecto = "submarino" | "superficie" | "aereo" | "rover" | "generico";
 export type EstadoProyecto = "borrador" | "activo";
+/** Estado con el que llega un proyecto del registro: los de la papelera se listan aparte. */
+export type EstadoRegistro = EstadoProyecto | "papelera";
 
 export interface ThemeProyecto {
   accent: string;
@@ -46,7 +48,7 @@ export interface ProyectoRegistro {
   theme: ThemeProyecto;
   disciplinas: string[];
   editores: string[];
-  estado: EstadoProyecto;
+  estado: EstadoRegistro;
   creadoPor?: string | null;
   creado?: string | number | null;
   actualizado?: string | number | null;
@@ -66,6 +68,7 @@ export interface ProyectoBaseItem {
 export interface RespuestaProyectos {
   yo: string | null;
   registro: ProyectoRegistro[];
+  papelera: ProyectoRegistro[];
   base: ProyectoBaseItem[];
 }
 
@@ -93,7 +96,7 @@ export const RE_PROYECTO_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export const RE_REPO = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
 export const RE_RAMA = /^[A-Za-z0-9._/-]{1,100}$/;
 export const RE_HEX = /^#[0-9a-fA-F]{6}$/;
-export const IDS_RESERVADOS = new Set(["admin", "acerca", "guia", "auth", "api", "pagefind", "_astro", "vendor", "excalidraw", "404"]);
+export const IDS_RESERVADOS = new Set(["admin", "acerca", "guia", "borrado", "auth", "api", "pagefind", "_astro", "vendor", "excalidraw", "404"]);
 
 export const PREFIJO_AVANCE = "admin-proyectos:pasos:";
 const RUTA_GUIA = "/guia/agregar-proyecto/";
@@ -387,18 +390,13 @@ export function cuerpoEstadoProyecto(id: string, estado: EstadoProyecto): Record
   return { id: id.trim(), estado };
 }
 
-/** Construye el cuerpo JSON para borrar un borrador mediante DELETE /api/admin/proyectos. */
-export function cuerpoEliminarProyecto(id: string): Record<string, unknown> {
-  return { id: id.trim() };
-}
-
 /** Construye el cuerpo JSON para publicar un proyecto mediante POST /api/admin/proyectos/publicar. */
 export function cuerpoPublicarProyecto(id: string): Record<string, unknown> {
   return { proyecto: id.trim() };
 }
 
 /** Opciones estándar de fetch para escrituras same-origin sin caché. */
-export function opcionesEscrituraProyecto(metodo: "POST" | "PATCH" | "DELETE", cuerpo: unknown): RequestInit {
+export function opcionesEscrituraProyecto(metodo: "POST" | "PATCH", cuerpo: unknown): RequestInit {
   return {
     method: metodo,
     credentials: "same-origin",
@@ -416,6 +414,7 @@ export function etiquetaTipoProyecto(kind: unknown): string {
 
 /** Etiqueta legible del estado en registro. */
 export function etiquetaEstadoProyecto(estado: unknown): string {
+  if (estado === "papelera") return "En la papelera";
   return estado === "activo" ? "Activo" : "Borrador";
 }
 
@@ -648,7 +647,7 @@ export function normalizarProyectoRegistro(raw: unknown): ProyectoRegistro | nul
     theme: normalizarTheme(r.theme),
     disciplinas: normalizarDisciplinasLista(r.disciplinas),
     editores: editoresParsed.ok ? editoresParsed.editores : [],
-    estado: r.estado === "activo" ? "activo" : "borrador",
+    estado: r.estado === "activo" ? "activo" : r.estado === "papelera" ? "papelera" : "borrador",
     creadoPor: typeof r.creadoPor === "string" ? r.creadoPor : typeof r.creado_por === "string" ? r.creado_por : null,
     creado: typeof r.creado === "string" || typeof r.creado === "number" ? r.creado : null,
     actualizado: typeof r.actualizado === "string" || typeof r.actualizado === "number" ? r.actualizado : null,
@@ -687,12 +686,13 @@ export function normalizarRespuestaProyectos(data: unknown, proyectosBase: unkno
       ? d.registro
       : [];
   const registro: ProyectoRegistro[] = [];
+  const papelera: ProyectoRegistro[] = [];
   const idsRegistro = new Set<string>();
   for (const x of crudoRegistro) {
     const item = normalizarProyectoRegistro(x);
     if (item && !idsRegistro.has(item.id)) {
       idsRegistro.add(item.id);
-      registro.push(item);
+      (item.estado === "papelera" ? papelera : registro).push(item);
     }
   }
 
@@ -710,7 +710,7 @@ export function normalizarRespuestaProyectos(data: unknown, proyectosBase: unkno
       if (!x || typeof x !== "object" || Array.isArray(x)) return false;
       const item = x as Record<string, unknown>;
       if (item.origen === "d1") return false;
-      if (item.estado === "borrador" || item.estado === "activo") return false;
+      if (item.estado === "borrador" || item.estado === "activo" || item.estado === "papelera") return false;
       return true;
     });
   } else {
@@ -730,6 +730,7 @@ export function normalizarRespuestaProyectos(data: unknown, proyectosBase: unkno
   return {
     yo: typeof d.yo === "string" ? d.yo : null,
     registro,
+    papelera,
     base,
   };
 }

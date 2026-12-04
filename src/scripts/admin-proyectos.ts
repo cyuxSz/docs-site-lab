@@ -1,9 +1,7 @@
-// Controlador DOM del panel /admin/proyectos/: alta de proyectos, checklist, publicación y gestión de borradores.
+// Controlador DOM del panel /admin/proyectos/: alta de proyectos, checklist, publicación y papelera.
 import {
   THEME_POR_DEFECTO,
-  borrarAvance,
   checklistProyecto,
-  cuerpoEliminarProyecto,
   cuerpoEstadoProyecto,
   cuerpoPublicarProyecto,
   esRutaInternaSegura,
@@ -31,6 +29,23 @@ import {
   type ProyectoRegistro,
   type ThemeProyecto,
 } from "../lib/admin-proyectos.ts";
+import {
+  accionesBorrado,
+  cuerpoCancelarBorrado,
+  cuerpoRestaurarProyecto,
+  enlaceBorrado,
+  mensajeErrorBorrado,
+  mensajeResultadoBorrado,
+  normalizarListadoBorrado,
+  opcionesEscrituraBorrado,
+  pasoConfirmarBorrado,
+  textoAprobaciones,
+  urlBorrado,
+  type ListadoBorrado,
+  type ProyectoEnPapelera,
+  type SolicitudBorrado,
+} from "../lib/borrado.ts";
+import { crearDialogoBorrado } from "./borrado-dialogo.ts";
 
 const controladores = new WeakMap<HTMLElement, AbortController>();
 
@@ -52,6 +67,12 @@ async function leerJsonSeguro(res: Response): Promise<Record<string, unknown> | 
   } catch {
     return null;
   }
+}
+
+// Fecha corta y legible para la caducidad de una solicitud.
+function fechaCorta(ms: number): string {
+  const d = new Date(ms);
+  return Number.isFinite(d.getTime()) ? d.toLocaleDateString("es-MX", { day: "numeric", month: "short", year: "numeric" }) : "";
 }
 
 async function copiarAlPortapapeles(doc: Document, texto: string): Promise<"clipboard" | "execCommand" | "ninguno"> {
@@ -163,20 +184,29 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
   const listaBase = $("[data-admin-lista-base]");
   const vacioBase = $("[data-admin-base-vacio]");
 
-  const dlgBorrar = $<HTMLDialogElement>("#admin-confirmar-borrar");
-  const txtBorrar = $("[data-admin-borrar-texto]");
-  const errBorrar = $("[data-admin-borrar-error]");
-  const btnBorrarOk = $<HTMLButtonElement>("[data-admin-borrar-ok]");
-  const btnBorrarCancelar = $<HTMLButtonElement>("[data-admin-borrar-cancelar]");
+  const listaPapelera = $("[data-admin-lista-papelera]");
+  const vacioPapelera = $("[data-admin-papelera-vacio]");
+  const errorPapelera = $("[data-admin-papelera-error]");
+  const tituloPapelera = $("#admin-papelera-titulo");
+
+  const dlgConfirmar = $<HTMLDialogElement>("#borrado-confirmar");
+  const tituloConfirmar = $("[data-confirmar-titulo]");
+  const txtConfirmar = $("[data-confirmar-texto]");
+  const errConfirmar = $("[data-confirmar-error]");
+  const btnConfirmarOk = $<HTMLButtonElement>("[data-confirmar-ok]");
+  const btnConfirmarCancelar = $<HTMLButtonElement>("[data-confirmar-cancelar]");
 
   const proyectosBaseCrudos = leerProyectosBase(root);
   let registro: ProyectoRegistro[] = [];
+  let enPapelera: ProyectoRegistro[] = [];
   let base: ProyectoBaseItem[] = [];
+  let yo: string | null = null;
+  // Respuesta de la segunda lectura (papelera y solicitudes); null si no cargó: el panel sigue sin esos datos.
+  let listado: ListadoBorrado | null = null;
   let checklistActualId: string | null = null;
-  let proyectoPendienteBorrar: ProyectoRegistro | null = null;
-  let ultimoFoco: HTMLElement | null = null;
+  let confirmacionPendiente: { accion: "restaurar" | "cancelar"; id: string; nombre: string; disparador: HTMLElement } | null = null;
   let guardando = false;
-  let borrando = false;
+  let confirmando = false;
   let ocupados = new Set<string>();
 
   // El acceso mismo a localStorage puede lanzar (modo privado, permisos): sin él, el avance vive solo en memoria.
@@ -383,24 +413,96 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
     checklistZona.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
   };
 
-  const abrirConfirmacionBorrar = (item: ProyectoRegistro, disparador: HTMLElement) => {
-    proyectoPendienteBorrar = item;
-    ultimoFoco = disparador;
-    txtBorrar.textContent = `¿Borrar el borrador «${item.nombre}» (${item.id})? Esta acción eliminará su registro de la base de datos.`;
-    mostrarAlerta(errBorrar, "");
-    btnBorrarOk.disabled = false;
-    btnBorrarOk.textContent = "Borrar";
-    btnBorrarCancelar.disabled = false;
-    if (!dlgBorrar.open) dlgBorrar.showModal();
-    btnBorrarCancelar.focus();
+  // Tras una acción de papelera el foco va a la tarjeta del proyecto si sigue en la lista, o al título «Papelera».
+  const enfocarProyecto = (id: string) => {
+    const tarjeta = [...listaRegistro.querySelectorAll<HTMLElement>("[data-admin-proy-id]")].find((li) => li.dataset.adminProyId === id);
+    const destino = tarjeta?.querySelector<HTMLElement>("button") ?? tituloPapelera;
+    destino.focus();
   };
 
-  const cerrarDialogo = () => {
-    if (dlgBorrar.open) dlgBorrar.close();
-    proyectoPendienteBorrar = null;
-    mostrarAlerta(errBorrar, "");
-    if (ultimoFoco && ultimoFoco.isConnected) ultimoFoco.focus();
-    ultimoFoco = null;
+  const dialogoBorrado = crearDialogoBorrado($<HTMLDialogElement>("#borrado-dialogo"), {
+    pedir,
+    signal,
+    alTerminar: async (data, peticion) => {
+      limpiarBanners();
+      // El avance de la checklist se conserva: el proyecto se puede restaurar.
+      if (data?.papelera === true && checklistActualId === peticion.id) ocultarChecklist();
+      await cargarProyectos(true);
+      const resultado = mensajeResultadoBorrado(data, { nombre: peticion.nombre });
+      mostrarAlerta(resultado.tipo === "aviso" ? lblAviso : lblExito, resultado.texto);
+      enfocarProyecto(peticion.id);
+    },
+  });
+
+  const solicitudDe = (id: string): SolicitudBorrado | null => listado?.solicitudes.find((s) => s.proyecto === id) ?? null;
+
+  const abrirDialogoBorrado = (modo: "solicitar" | "aprobar", item: ProyectoRegistro, disparador: HTMLElement) => {
+    dialogoBorrado.abrir({
+      modo,
+      id: item.id,
+      nombre: item.nombre,
+      estado: item.estado,
+      esPropietario: listado?.esPropietario === true,
+      solicitud: solicitudDe(item.id),
+      disparador,
+    });
+  };
+
+  // Diálogo de un paso: restaurar un proyecto de la papelera o cancelar una solicitud abierta.
+  const abrirConfirmacion = (accion: "restaurar" | "cancelar", id: string, nombre: string, disparador: HTMLElement) => {
+    const textos = pasoConfirmarBorrado(accion, { id, nombre });
+    confirmacionPendiente = { accion, id, nombre, disparador };
+    tituloConfirmar.textContent = textos.titulo;
+    txtConfirmar.textContent = textos.texto;
+    mostrarAlerta(errConfirmar, "");
+    btnConfirmarOk.disabled = false;
+    btnConfirmarOk.textContent = textos.boton;
+    btnConfirmarCancelar.disabled = false;
+    if (!dlgConfirmar.open) dlgConfirmar.showModal();
+    tituloConfirmar.focus();
+  };
+
+  const cerrarConfirmacion = (devolverFoco: boolean) => {
+    const disparador = confirmacionPendiente?.disparador ?? null;
+    if (dlgConfirmar.open) dlgConfirmar.close();
+    confirmacionPendiente = null;
+    mostrarAlerta(errConfirmar, "");
+    if (devolverFoco && disparador && disparador.isConnected) disparador.focus();
+  };
+
+  const confirmar = async () => {
+    if (confirmando || !confirmacionPendiente) return;
+    const objetivo = confirmacionPendiente;
+    confirmando = true;
+    btnConfirmarOk.disabled = true;
+    btnConfirmarCancelar.disabled = true;
+    mostrarAlerta(errConfirmar, "");
+
+    try {
+      const cuerpo = objetivo.accion === "restaurar" ? cuerpoRestaurarProyecto(objetivo.id) : cuerpoCancelarBorrado(objetivo.id);
+      const res = await pedir(urlBorrado(), { ...opcionesEscrituraBorrado(cuerpo), signal });
+      const data = await leerJsonSeguro(res);
+      if (!res.ok) {
+        mostrarAlerta(errConfirmar, mensajeErrorBorrado(res.status, { servidor: data?.error, retryAfter: res.headers.get("Retry-After") }));
+        return;
+      }
+      cerrarConfirmacion(false);
+      limpiarBanners();
+      await cargarProyectos(true);
+      mostrarAlerta(
+        lblExito,
+        objetivo.accion === "restaurar"
+          ? `Proyecto «${objetivo.nombre}» restaurado como borrador.`
+          : `Solicitud de borrado de «${objetivo.nombre}» cancelada.`,
+      );
+      enfocarProyecto(objetivo.id);
+    } catch {
+      if (!signal.aborted) mostrarAlerta(errConfirmar, mensajeErrorBorrado("red"));
+    } finally {
+      confirmando = false;
+      btnConfirmarOk.disabled = false;
+      btnConfirmarCancelar.disabled = false;
+    }
   };
 
   const alternarEstado = async (item: ProyectoRegistro) => {
@@ -585,6 +687,38 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
     }
     cuerpo.append(pMeta);
 
+    const solicitud = solicitudDe(item.id);
+    const ofrece = accionesBorrado({
+      yo,
+      esAdmin: true,
+      esPropietario: listado?.esPropietario === true,
+      origen: "registro",
+      estado: item.estado,
+      solicitud,
+      ahora: Date.now(),
+    });
+    // Una solicitud que ya caducó cuenta como si no existiera: tampoco se pinta.
+    if (solicitud && !ofrece.mandar) {
+      const pSol = doc.createElement("p");
+      pSol.className = "admin-meta";
+      pSol.dataset.borradoSolicitud = "";
+      const abiertaPor = solicitud.solicitadoPor ? ` · Abierta por @${solicitud.solicitadoPor}` : "";
+      pSol.append(doc.createTextNode(`${textoAprobaciones(solicitud)}${abiertaPor} · caduca `));
+      const caduca = doc.createElement("time");
+      const caducaIso = fechaIsoRol(solicitud.caduca);
+      if (caducaIso) caduca.dateTime = caducaIso;
+      caduca.textContent = fechaCorta(solicitud.caduca);
+      pSol.append(caduca);
+      const hrefAprobar = enlaceBorrado(item.id);
+      if (hrefAprobar && esRutaInternaSegura(hrefAprobar)) {
+        const aAprobar = doc.createElement("a");
+        aAprobar.href = hrefAprobar;
+        aAprobar.textContent = "Enlace para aprobar";
+        pSol.append(doc.createTextNode(" · "), aAprobar);
+      }
+      cuerpo.append(pSol);
+    }
+
     const acciones = doc.createElement("div");
     acciones.className = "admin-proy-acciones";
 
@@ -616,16 +750,88 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
       btnPublicar.textContent = "Publicar";
       btnPublicar.addEventListener("click", () => void publicarProyecto(item, btnPublicar), { signal });
       acciones.append(btnPublicar);
-    } else {
-      const btnBorrar = doc.createElement("button");
-      btnBorrar.type = "button";
-      btnBorrar.className = "btn admin-btn-peligro";
-      btnBorrar.dataset.adminBorrarBtn = "";
-      btnBorrar.textContent = "Borrar";
-      btnBorrar.setAttribute("aria-label", `Borrar borrador ${item.nombre}`);
-      btnBorrar.addEventListener("click", () => abrirConfirmacionBorrar(item, btnBorrar), { signal });
-      acciones.append(btnBorrar);
     }
+
+    if (ofrece.mandar) {
+      const btnPapelera = doc.createElement("button");
+      btnPapelera.type = "button";
+      btnPapelera.className = "btn admin-btn-peligro";
+      btnPapelera.dataset.adminPapeleraBtn = "";
+      btnPapelera.textContent = "Mandar a la papelera";
+      btnPapelera.setAttribute("aria-label", `Mandar a la papelera ${item.nombre}`);
+      btnPapelera.addEventListener("click", () => abrirDialogoBorrado("solicitar", item, btnPapelera), { signal });
+      acciones.append(btnPapelera);
+    }
+    if (ofrece.aprobar) {
+      const btnAprobar = doc.createElement("button");
+      btnAprobar.type = "button";
+      btnAprobar.className = "btn admin-btn-peligro";
+      btnAprobar.dataset.borradoAprobarBtn = "";
+      btnAprobar.textContent = "Aprobar";
+      btnAprobar.setAttribute("aria-label", `Aprobar el envío a la papelera de ${item.nombre}`);
+      btnAprobar.addEventListener("click", () => abrirDialogoBorrado("aprobar", item, btnAprobar), { signal });
+      acciones.append(btnAprobar);
+    }
+    if (ofrece.cancelar) {
+      const btnCancelarSol = doc.createElement("button");
+      btnCancelarSol.type = "button";
+      btnCancelarSol.className = "btn";
+      btnCancelarSol.dataset.borradoCancelarBtn = "";
+      btnCancelarSol.textContent = "Cancelar solicitud";
+      btnCancelarSol.setAttribute("aria-label", `Cancelar solicitud de borrado de ${item.nombre}`);
+      btnCancelarSol.addEventListener("click", () => abrirConfirmacion("cancelar", item.id, item.nombre, btnCancelarSol), { signal });
+      acciones.append(btnCancelarSol);
+    }
+
+    li.append(cuerpo, acciones);
+    return li;
+  };
+
+  // Tarjeta de un proyecto en la papelera: quién lo mandó, cuándo, y un único botón para restaurarlo.
+  const crearTarjetaPapelera = (item: ProyectoRegistro, dato: ProyectoEnPapelera | null): HTMLLIElement => {
+    const li = doc.createElement("li");
+    li.className = "admin-proy-tarjeta";
+    li.dataset.adminPapeleraId = item.id;
+
+    const cuerpo = doc.createElement("div");
+    cuerpo.className = "admin-proy-cuerpo";
+
+    const cab = doc.createElement("div");
+    cab.className = "admin-proy-cab";
+    const strong = doc.createElement("strong");
+    strong.className = "admin-nombre";
+    strong.textContent = item.nombre;
+    const codeId = doc.createElement("code");
+    codeId.className = "admin-proy-id";
+    codeId.textContent = item.id;
+    cab.append(strong, codeId);
+    cuerpo.append(cab);
+
+    if (dato && (dato.enviadoPor || dato.enviado > 0)) {
+      const pMeta = doc.createElement("p");
+      pMeta.className = "admin-meta";
+      pMeta.append(doc.createTextNode(dato.enviadoPor ? `Enviado por @${dato.enviadoPor}` : "Enviado"));
+      const fechaTxt = dato.enviado > 0 ? formatearFechaRol(dato.enviado) : "";
+      if (fechaTxt) {
+        const time = doc.createElement("time");
+        const iso = fechaIsoRol(dato.enviado);
+        if (iso) time.dateTime = iso;
+        time.textContent = fechaTxt;
+        pMeta.append(doc.createTextNode(" "), time);
+      }
+      cuerpo.append(pMeta);
+    }
+
+    const acciones = doc.createElement("div");
+    acciones.className = "admin-proy-acciones";
+    const btnRestaurar = doc.createElement("button");
+    btnRestaurar.type = "button";
+    btnRestaurar.className = "btn";
+    btnRestaurar.dataset.papeleraRestaurarBtn = "";
+    btnRestaurar.textContent = "Restaurar";
+    btnRestaurar.setAttribute("aria-label", `Restaurar ${item.nombre}`);
+    btnRestaurar.addEventListener("click", () => abrirConfirmacion("restaurar", item.id, item.nombre, btnRestaurar), { signal });
+    acciones.append(btnRestaurar);
 
     li.append(cuerpo, acciones);
     return li;
@@ -706,6 +912,23 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
     const nodosBase = base.map((item) => crearTarjetaBase(item));
     listaBase.replaceChildren(...nodosBase);
     vacioBase.hidden = nodosBase.length > 0;
+
+    const nodosPapelera = enPapelera.map((item) => crearTarjetaPapelera(item, listado?.papelera.find((p) => p.proyecto === item.id) ?? null));
+    listaPapelera.replaceChildren(...nodosPapelera);
+    // Sin la segunda lectura no se sabe quién mandó cada proyecto ni qué solicitudes hay: se dice, y no se afirma que está vacía.
+    vacioPapelera.hidden = nodosPapelera.length > 0 || listado === null;
+    mostrarAlerta(errorPapelera, listado === null ? "No se pudieron cargar la papelera ni las solicitudes de borrado. Recarga la página para intentarlo de nuevo." : "");
+  };
+
+  // Segunda lectura: papelera, solicitudes abiertas y si quien mira es el propietario. Si falla, devuelve null.
+  const cargarListadoBorrado = async (): Promise<ListadoBorrado | null> => {
+    try {
+      const res = await pedir(urlBorrado(), { method: "GET", credentials: "same-origin", cache: "no-store", signal });
+      const data = await leerJsonSeguro(res);
+      return res.ok ? normalizarListadoBorrado(data) : null;
+    } catch {
+      return null;
+    }
   };
 
   const cargarProyectos = async (silencioso = false): Promise<boolean> => {
@@ -746,8 +969,14 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
       return false;
     }
 
+    const nuevoListado = await cargarListadoBorrado();
+    if (signal.aborted) return false;
+
     registro = norm.registro;
+    enPapelera = norm.papelera;
     base = norm.base;
+    listado = nuevoListado;
+    yo = norm.yo ?? nuevoListado?.yo ?? null;
     lblEstado.textContent = "";
     lblEstado.hidden = true;
     mostrarAlerta(lblError, "");
@@ -911,64 +1140,20 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
     { signal },
   );
 
-  // Diálogo de borrado de borradores
-  btnBorrarCancelar.addEventListener("click", cerrarDialogo, { signal });
-  dlgBorrar.addEventListener(
-    "cancel",
-    (e) => {
-      e.preventDefault();
-      if (!borrando) cerrarDialogo();
+  // Diálogo de un paso (restaurar y cancelar solicitud)
+  btnConfirmarOk.addEventListener("click", () => void confirmar(), { signal });
+  btnConfirmarCancelar.addEventListener(
+    "click",
+    () => {
+      if (!confirmando) cerrarConfirmacion(true);
     },
     { signal },
   );
-
-  btnBorrarOk.addEventListener(
-    "click",
-    async () => {
-      if (borrando || !proyectoPendienteBorrar) return;
-      const objetivo = proyectoPendienteBorrar;
-      borrando = true;
-      btnBorrarOk.disabled = true;
-      btnBorrarCancelar.disabled = true;
-      btnBorrarOk.textContent = "Borrando…";
-      mostrarAlerta(errBorrar, "");
-      limpiarBanners();
-
-      try {
-        const res = await pedir(urlProyectos(), {
-          ...opcionesEscrituraProyecto("DELETE", cuerpoEliminarProyecto(objetivo.id)),
-          signal,
-        });
-        const data = await leerJsonSeguro(res);
-        if (!res.ok) {
-          mostrarAlerta(
-            errBorrar,
-            mensajeErrorProyectos(res.status, {
-              retryAfter: res.headers.get("Retry-After"),
-              servidor: data?.error,
-              contexto: "borrar",
-            }),
-          );
-          return;
-        }
-        if (dlgBorrar.open) dlgBorrar.close();
-        proyectoPendienteBorrar = null;
-        ultimoFoco = null;
-        avanceEnMemoria.delete(objetivo.id);
-        borrarAvance(almacen, objetivo.id);
-        if (checklistActualId === objetivo.id) ocultarChecklist();
-        await cargarProyectos(true);
-        mostrarAlerta(lblExito, `Borrador «${objetivo.nombre}» eliminado.`);
-      } catch {
-        if (!signal.aborted) {
-          mostrarAlerta(errBorrar, mensajeErrorProyectos("red", { contexto: "borrar" }));
-        }
-      } finally {
-        borrando = false;
-        btnBorrarOk.disabled = false;
-        btnBorrarCancelar.disabled = false;
-        btnBorrarOk.textContent = "Borrar";
-      }
+  dlgConfirmar.addEventListener(
+    "cancel",
+    (e) => {
+      e.preventDefault();
+      if (!confirmando) cerrarConfirmacion(true);
     },
     { signal },
   );

@@ -30,6 +30,7 @@ export const IDS_RESERVADOS = Object.freeze([
   "admin",
   "acerca",
   "guia",
+  "borrado",
   "auth",
   "api",
   "pagefind",

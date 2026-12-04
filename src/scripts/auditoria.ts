@@ -2,6 +2,7 @@
 // de hardware y los hilos abiertos del proyecto, siempre al mismo origen y con la sesión del usuario.
 // Todo dato se pinta con createElement y textContent, nunca como HTML.
 import { pendientesHardware, revisionesAbiertas, type Pendiente, type RevisionAbierta } from "../lib/auditoria";
+import { avisoAuditoriaBorrado, normalizarEstadoBorrado, urlBorrado } from "../lib/borrado";
 import { fechaRelativa, urlProyecto } from "../lib/comentarios";
 
 const raiz = document.querySelector<HTMLElement>("[data-auditoria][data-proyecto]");
@@ -40,8 +41,25 @@ async function pedirJson(url: string): Promise<{ status: number; json: any }> {
   }
 }
 
+// Aviso de solicitud de borrado abierta ([data-auditoria-borrado]). El servidor solo responde 200 a quien puede
+// aprobar; con cualquier otra respuesta la línea sigue oculta y no se añade ningún error a la página.
+async function avisarBorrado(root: HTMLElement, proyecto: string) {
+  const linea = root.querySelector<HTMLElement>("[data-auditoria-borrado]");
+  if (!linea || !proyecto) return;
+  const r = await pedirJson(urlBorrado(proyecto));
+  if (r.status !== 200) return;
+  const aviso = avisoAuditoriaBorrado(normalizarEstadoBorrado(r.json));
+  if (!aviso) return;
+  const a = document.createElement("a");
+  a.href = aviso.href;
+  a.textContent = aviso.enlace;
+  linea.replaceChildren(document.createTextNode(`${aviso.texto} `), a);
+  linea.hidden = false;
+}
+
 async function iniciar(root: HTMLElement) {
   const proyecto = root.dataset.proyecto ?? "";
+  void avisarBorrado(root, proyecto);
   const disciplinas = leerDisciplinas(root.dataset.disciplinas);
   const estado = root.querySelector<HTMLElement>("[data-auditoria-estado]")!;
   const error = root.querySelector<HTMLElement>("[data-auditoria-error]")!;
