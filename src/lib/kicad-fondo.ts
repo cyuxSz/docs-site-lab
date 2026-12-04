@@ -1,3 +1,5 @@
+import { PALETA_PCB_CLARA } from "./kicad-pcb-claro.ts";
+
 // Preferencia del fondo del visor KiCanvas (clave propia; "kc:prefs" es de KiCanvas). Tolerante a localStorage roto.
 export const CLAVE_FONDO_KICAD = "vt:kicad-fondo";
 export type FondoKicad = "claro" | "oscuro";
@@ -79,4 +81,67 @@ export function esperarVisorKicad(embed: any, win: any, ms: number): Promise<any
     sondeo = win.setInterval(comprobar, 200);
     plazo = win.setTimeout(() => terminar(null), ms);
   });
+}
+
+// Constructor de color del bundle (se toma de un color existente del tema de la placa). null si no hay uno utilizable.
+function constructorColor(tema: any): any | null {
+  try {
+    const ctor = tema?.background?.constructor;
+    if (typeof ctor !== "function" || ctor === Object) return null;
+    const prueba = new ctor(0, 0, 0, 1);
+    if (!prueba || typeof prueba.to_css !== "function" || typeof prueba.to_array !== "function") return null;
+    return ctor;
+  } catch {
+    return null;
+  }
+}
+// Construye un tema NUEVO (sin tocar los del bundle) con las claves de la paleta; lanza si algo no se puede crear.
+function temaDesdePaleta(ctor: any, paleta: any): any {
+  const color = (c: any) => new ctor(c[0] / 255, c[1] / 255, c[2] / 255, c.length > 3 ? c[3] : 1);
+  const tema: any = {};
+  for (const clave of Object.keys(paleta)) {
+    const v = paleta[clave];
+    if (Array.isArray(v)) tema[clave] = color(v);
+    else {
+      const grupo: any = {};
+      for (const k of Object.keys(v)) grupo[k] = color(v[k]);
+      tema[clave] = grupo;
+    }
+  }
+  return tema;
+}
+// Fondo del visor de PCB: en claro, paleta propia (PALETA_PCB_CLARA); en oscuro, «witchhazel» del bundle.
+// true solo si el fondo pedido quedó pintado y el visor admite la paleta propia; si no, la placa queda con el tema del bundle.
+export function aplicarFondoPcbKicad(visor: any, fondo: FondoKicad): boolean {
+  try {
+    if (!visor || !visor.loaded) return false;
+    if (typeof visor.update_theme !== "function") return false;
+    if (typeof visor.viewer?.paint !== "function" || typeof visor.viewer?.draw !== "function") return false;
+    visor.theme = temaKicad(fondo);
+    visor.update_theme();
+    const ctor = constructorColor(visor.viewer.theme);
+    if (!ctor) {
+      visor.viewer.paint();
+      visor.viewer.draw();
+      return false;
+    }
+    let propia = fondo === "oscuro";
+    if (fondo === "claro") {
+      let propio: any;
+      try {
+        propio = temaDesdePaleta(ctor, PALETA_PCB_CLARA);
+      } catch {
+        propio = null;
+      }
+      if (propio) {
+        visor.viewer.theme = propio;
+        propia = true;
+      }
+    }
+    visor.viewer.paint();
+    visor.viewer.draw();
+    return propia;
+  } catch {
+    return false;
+  }
 }
