@@ -44,7 +44,7 @@ static async load_shader(gl) { this.shader = await ShaderProgram.load(gl, "polyg
 
 **Actual (predicted from the code):** the earlier viewers draw blank or incomplete, and the console shows `INVALID_OPERATION: useProgram: object does not belong to this context`.
 
-**Possible fix:** in `PrimitiveSet.commit()`, get the shader for `this.gl` through `ShaderProgram.load()` (the per-context cache already exists) and pass it to the constructors. Alternatively, replace the static `shader` properties with a `WeakMap<WebGL2RenderingContext, ShaderProgram>`.
+**Possible fix:** replace the static `shader` properties with a `WeakMap<WebGL2RenderingContext, ShaderProgram>` filled by `load_shader(gl)`, and have the constructors look up the program for their own `gl`. (`commit()` is synchronous and `ShaderProgram.load()` is async, so it cannot simply call `load()` there.)
 
 Probable source: `src/graphics/webgl/vector.ts`.
 
@@ -159,4 +159,4 @@ Probable source: `src/graphics/webgl/renderer.ts`.
 
 - La cruz del origen de la cuadrícula solo se dibuja si `origin.x != 0 && origin.y != 0`. Probablemente debería ser `||`. Sin verificar.
 - Los nombres de red sobre los pads y el resaltado de red usan blanco fijo, sin pasar por el tema. Sobre un fondo claro se leen mal. Conviene mencionarlo en el issue 4 o abrir uno aparte, según lo que digan los mantenedores.
-- El visor pide `$$:0:$$` y recibe un 404. Es inofensivo.
+- El bundle original pedía `$:0:$` y recibía un 404 inofensivo. En la copia del portal ya no ocurre: el marcador se quitó con un parche (ver `public/vendor/kicanvas/LICENSE`). Con el bundle sin parchear se puede reportar aparte.
