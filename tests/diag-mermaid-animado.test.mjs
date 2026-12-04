@@ -512,6 +512,22 @@ test("C7: la animación es un @keyframes de stroke-dashoffset gobernado por las 
   assert.match(todo, /animation(-delay)?:[^;]*var\(--chispa-retardo\b/, "y cada una espera su turno");
 });
 
+test("C7: el calc del recorrido de la chispa lleva unidades (un calc() de números sin unidad no vale para stroke-dashoffset)", () => {
+  const css = leerCss();
+  const declaraciones = [...css.matchAll(/stroke-dashoffset:\s*([^;}]+)/g)].map((m) => m[1].trim());
+  assert.ok(declaraciones.length >= 3, "reposo, from y to declaran stroke-dashoffset");
+  for (const valor of declaraciones) {
+    const sinVariables = valor.replace(/var\([^)]*\)/g, "");
+    const numeros = sinVariables.match(/(?<![\w.-])-?\d*\.?\d+(?![\w.%])/g) ?? [];
+    const conUnidad = sinVariables.match(/-?\d*\.?\d+px\b/g) ?? [];
+    assert.deepEqual(numeros.filter((n) => Number(n) !== 0), [], `«${valor}» tiene números sin unidad`);
+    assert.ok(conUnidad.length >= 1, `«${valor}» usa px`);
+  }
+  const fotogramas = cuerpoDe(css, /@keyframes\s+[\w-]+/);
+  assert.match(fotogramas, /from\s*\{[^}]*stroke-dashoffset:\s*20px/, "el from usa px");
+  assert.match(fotogramas, /to\s*\{[^}]*stroke-dashoffset:\s*calc\(\s*20px\s*-\s*126px\s*\*\s*var\(--chispa-aristas\)\s*\)/, "el to usa calc con px");
+});
+
 // ---------- C8. Movimiento reducido e impresión ----------
 
 test("C8: con prefers-reduced-motion: reduce no hay animación y la chispa no se ve (no queda un guion parado)", () => {
