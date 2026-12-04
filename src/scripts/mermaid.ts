@@ -138,6 +138,30 @@ async function dibujaHardware(mermaid: Mermaid, todos: HTMLElement[], doc: Docum
 // Código fuente de cada diagrama, para poder dibujarlo otra vez al cambiar de tema.
 const fuentes = new WeakMap<HTMLElement, string>();
 
+// Una «chispa» (solo CSS, ver src/styles/mermaid-chispa.css) recorre una a una las aristas de un flowchart ya dibujado.
+// Es un <path> decorativo hermano de cada arista (hereda las transformaciones de los subgrafos) del que solo se copia `d`.
+const MAX_CHISPAS = 16;
+export function ponerChispas(svg: SVGSVGElement): void {
+  if (svg.getAttribute("aria-roledescription") !== "flowchart-v2") return;
+  if (svg.querySelector("path.chispa")) return;
+  const aristas = [...svg.querySelectorAll("g.edgePaths path.flowchart-link")].filter((a) => (a.getAttribute("d") ?? "").trim() !== "");
+  const n = aristas.length;
+  if (n === 0 || n > MAX_CHISPAS) return;
+  const ciclo = Math.max(4.8, n * 0.6);
+  const doc = svg.ownerDocument;
+  aristas.forEach((arista, i) => {
+    const chispa = doc.createElementNS("http://www.w3.org/2000/svg", "path");
+    chispa.setAttribute("class", "chispa");
+    chispa.setAttribute("d", arista.getAttribute("d") ?? "");
+    chispa.setAttribute("pathLength", "100");
+    chispa.setAttribute("aria-hidden", "true");
+    chispa.style.setProperty("--chispa-aristas", String(n));
+    chispa.style.setProperty("--chispa-ciclo", `${+ciclo.toFixed(6)}s`);
+    chispa.style.setProperty("--chispa-retardo", `${+((i * ciclo) / n).toFixed(6)}s`);
+    arista.after(chispa);
+  });
+}
+
 async function dibuja(mermaid: Mermaid, nodes: HTMLElement[], doc: Document, hardware = false) {
   // Colores del portal (tokens de global.css) en lugar del gris del tema por defecto.
   const css = doc.defaultView!.getComputedStyle(doc.documentElement);
@@ -170,7 +194,10 @@ async function dibuja(mermaid: Mermaid, nodes: HTMLElement[], doc: Document, har
     n.removeAttribute("data-processed");
   }
   await mermaid.run({ nodes, suppressErrors: true });
-  nodes.forEach(addZoom);
+  nodes.forEach((n) => {
+    const svg = n.querySelector("svg");
+    if (svg) ponerChispas(svg);
+  });  nodes.forEach(addZoom);
 }
 
 let dialog: HTMLDialogElement | null = null;
