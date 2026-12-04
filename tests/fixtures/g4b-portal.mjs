@@ -92,13 +92,14 @@ export function usarPortal(prefijo = "g4b-dibujo-") {
     writeFileSync(ruta, contenido);
     return ruta;
   };
-  ctx.ejecutar = (args, { stdin = "", env = {}, portal = ctx.portal } = {}) => {
+  ctx.ejecutar = (args, { stdin = "", env = {}, portal = ctx.portal, nodeArgs = [] } = {}) => {
     const base = { ...process.env };
     for (const k of Object.keys(base)) if (k.startsWith("VANTTEC_DIBUJO_")) delete base[k];
-    const entorno = { ...base, APPDATA: ctx.dir, HOME: ctx.dir, USERPROFILE: ctx.dir, XDG_CONFIG_HOME: ctx.dir, ...env };
+    // G5: por omisión ni draw.io Desktop ni la app del sistema (nunca se abre nada real en los tests); cada test los sustituye.
+    const entorno = { ...base, APPDATA: ctx.dir, HOME: ctx.dir, USERPROFILE: ctx.dir, XDG_CONFIG_HOME: ctx.dir, VANTTEC_DIBUJO_DRAWIO: "ninguno", VANTTEC_DIBUJO_ABRIR: "ninguno", ...env };
     if (portal !== null && !("VANTTEC_DIBUJO_PORTAL" in env)) entorno.VANTTEC_DIBUJO_PORTAL = portal;
     return new Promise((ok, mal) => {
-      const hijo = spawn(process.execPath, [CLI, ...args], { cwd: ctx.dir, env: entorno, stdio: ["pipe", "pipe", "pipe"] });
+      const hijo = spawn(process.execPath, [...nodeArgs, CLI, ...args], { cwd: ctx.dir, env: entorno, stdio: ["pipe", "pipe", "pipe"] });
       let stdout = "";
       let stderr = "";
       hijo.stdout.setEncoding("utf8").on("data", (d) => (stdout += d));
