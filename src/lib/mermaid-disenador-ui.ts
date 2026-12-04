@@ -97,11 +97,13 @@ export function abrirDisenador(opciones: OpcionesDisenador): Promise<string | nu
   nota.hidden = true;
   colTexto.append(nota);
   const colVista = el("div", "mdis-col");
+  const rotuloVista = el("p", "mdis-rotulo", "Vista previa");
+  rotuloVista.id = `${prefijo}-rotulo`;
   const vista = el("div", "mdis-vista");
   vista.setAttribute("aria-label", "Vista previa");
   const aviso = el("p", "mdis-aviso");
   aviso.setAttribute("role", "status");
-  colVista.append(vista, aviso);
+  colVista.append(rotuloVista, vista, aviso);
   cuerpo.append(colTexto, colVista);
 
   const pie = el("div", "mdis-pie");
@@ -151,8 +153,7 @@ export function abrirDisenador(opciones: OpcionesDisenador): Promise<string | nu
     if (hecho || texto === ultimoPedido) return;
     ultimoPedido = texto;
     const mio = ++numero;
-    const destino = el("div");
-    destino.hidden = true;
+    const destino = el("div", "mdis-trabajo");
     vista.append(destino);
     let ok = false;
     try {
@@ -167,7 +168,7 @@ export function abrirDisenador(opciones: OpcionesDisenador): Promise<string | nu
     if (ok) {
       valido?.remove();
       valido = destino;
-      destino.hidden = false;
+      destino.classList.remove("mdis-trabajo");
       aviso.textContent = "";
     } else {
       destino.remove();

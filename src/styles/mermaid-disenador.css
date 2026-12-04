@@ -29,6 +29,7 @@ dialog.mermaid-disenador[open] {
 .mermaid-disenador .mdis-barra {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-start;
   gap: 10px;
 }
 .mermaid-disenador .mdis-grupo {
@@ -49,7 +50,8 @@ dialog.mermaid-disenador[open] {
   gap: 4px;
   min-width: 0;
 }
-.mermaid-disenador label {
+.mermaid-disenador label,
+.mermaid-disenador .mdis-rotulo {
   font-size: 13px;
   color: var(--muted);
 }
@@ -117,6 +119,17 @@ dialog.mermaid-disenador[open] {
 .mermaid-disenador .mdis-vista > div {
   max-width: 100%;
   margin: 0 auto;
+}
+.mermaid-disenador .mdis-vista {
+  position: relative;
+}
+.mermaid-disenador .mdis-trabajo {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+}
+.mermaid-disenador .mdis-rotulo {
+  margin: 0;
 }
 .mermaid-disenador .mdis-vista svg {
   display: block;
