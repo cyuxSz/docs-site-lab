@@ -101,3 +101,44 @@ test("la vista previa lleva un rótulo visible (no un label) y la zona se llama 
   d.querySelector('button[data-cerrar="cancelar"]').click();
   await p;
 });
+
+// ---------- segunda revisión: 375 px y etiquetas legibles ----------
+const ops = await import("../src/lib/mermaid-disenador.ts");
+
+test("css: cada grupo envuelve, los campos encogen y por debajo de 720 px el grupo ocupa todo el ancho", () => {
+  const grupo = /\.mdis-grupo\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+  assert.match(grupo, /flex-wrap:\s*wrap/);
+  assert.match(grupo, /box-sizing:\s*border-box/);
+  const campo = /\.mdis-campo\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+  assert.match(campo, /flex:\s*1\s+1\s+8rem/);
+  assert.match(campo, /min-width:\s*0/);
+  assert.match(css, /select[^{}]*\{[^{}]*max-width:\s*100%/, "los selects no pasan del ancho de su campo");
+  const medio = /@media\s*\(max-width:\s*\d+px\)\s*\{((?:[^{}]*\{[^{}]*\})+)\s*\}/.exec(css)?.[1] ?? "";
+  assert.match(medio, /\.mdis-grupo\s*\{[^}]*flex:\s*1\s+1\s+100%/, "grupo a ancho completo en pantallas estrechas");
+});
+
+test("mostrarEtiqueta deshace solo las entidades de limpiarEtiqueta, en una pasada", () => {
+  assert.equal(typeof ops.mostrarEtiqueta, "function");
+  for (const x of ["Motor <b>x</b>", 'di "hola"', "a|b", "Motor #1; #quot;", "#35;quot;", "#lt;", "100% ñandú (24 V)", "a > b < c", "#", "##quot;"]) {
+    assert.equal(ops.mostrarEtiqueta(ops.limpiarEtiqueta(x)), x, x);
+  }
+  assert.equal(ops.mostrarEtiqueta("#35;quot;"), "#quot;", "no se deshace dos veces");
+  assert.equal(ops.mostrarEtiqueta("#amp; #x;"), "#amp; #x;", "otras entidades no se tocan");
+  assert.equal(ops.mostrarEtiqueta(undefined), "");
+});
+
+test("los selects de nodos muestran la etiqueta legible, como texto, y el value sigue siendo el id", async () => {
+  const win = ventana();
+  const texto = ops.anadirNodo("flowchart LR\n  a --> b", "Motor <b>x</b>");
+  const p = abrirDisenador({ doc: win.document, dibujar: async () => true, texto, retardo: 10 });
+  const d = win.document.querySelector("dialog");
+  for (const n of ["flecha-de", "flecha-a", "forma-nodo"]) {
+    const o = [...d.querySelector(`[name="${n}"]`).options].find((x) => x.value === "n1");
+    assert.ok(o, n);
+    assert.ok(o.textContent.includes("Motor <b>x</b>"), o.textContent);
+    assert.ok(!o.textContent.includes("#lt;"));
+  }
+  assert.equal(d.querySelector("b"), null, "sigue siendo texto, no marcado");
+  d.querySelector('button[data-cerrar="cancelar"]').click();
+  await p;
+});
