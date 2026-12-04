@@ -658,6 +658,75 @@ test("c17 · restaurar en carrera: si otro restaurar y una activación se cuelan
   assert.equal(filaRegistro(env, "p-uno").estado, "activo");
 });
 
+test("c17 · restaurar en carrera con el mismo login y el mismo milisegundo: el que no restauró nada tampoco degrada el proyecto", async () => {
+  const env = envConPropietario();
+  await alta(env);
+  await mandarAPapelera(env, "p-uno");
+
+  // Otra petición del mismo administrador, en el mismo milisegundo, ya restauró el proyecto; después alguien lo activó.
+  const AHORA = T0 + 5;
+  const original = env.DB.batch;
+  let colado = false;
+  env.DB.batch = async (sentencias) => {
+    if (!colado && sentencias.some((x) => /UPDATE proyectos_papelera SET restaurado/.test(x.sql))) {
+      colado = true;
+      sql(env).prepare("UPDATE proyectos_papelera SET restaurado = ?, restaurado_por = 'jefe' WHERE proyecto = 'p-uno' AND restaurado IS NULL").run(AHORA);
+      sql(env).prepare("UPDATE proyectos_registro SET estado = 'activo' WHERE id = 'p-uno'").run();
+    }
+    return original.call(env.DB, sentencias);
+  };
+
+  mock.timers.setTime(AHORA);
+  const r = await restaurar(env, "jefe", "p-uno");
+  assert.equal(colado, true, "el test llegó al batch de restaurar");
+  assert.equal(r.status, 409, "ya no estaba en la papelera");
+  assert.equal(filaRegistro(env, "p-uno").estado, "activo", "la marca de la otra petición (mismo login, mismo instante) no cuenta como propia");
+  const [fila] = filasPapelera(env, "p-uno");
+  assert.deepEqual({ por: fila.restaurado_por, cuando: fila.restaurado }, { por: "jefe", cuando: AHORA });
+});
+
+test("c18 · GET /api/borrado sin proyecto: un admin fuera de la lista de un proyecto restringido no lo ve ni en las solicitudes ni en la papelera", async () => {
+  // La tabla de restringidos de los tests solo deja entrar a ADMIN_DEMO en ID_DEMO, que aquí hace además de propietario.
+  const env = crearEnv({ ADMIN_USERS: `jefe,admina,adminb,${ADMIN_DEMO}`, PROPIETARIO_PORTAL: ADMIN_DEMO });
+  await alta(env, { id: ID_DEMO });
+  await alta(env, { id: "p-dos" });
+  await alta(env, { id: "p-tres" });
+  const listado = async (login) => {
+    const r = await pedir(env, API, { login });
+    assert.equal(r.status, 200, `GET ${API} como ${login}`);
+    return r.json();
+  };
+  const ids = (lista) => lista.map((x) => x.proyecto).sort();
+
+  // Restringido con solicitud abierta. Se escribe directa en D1: por la API, el único con acceso es el propietario
+  // y lo mandaría a la papelera sin dejar solicitud.
+  assert.equal((await solicitar(env, "jefe", "p-dos")).status, 201);
+  sql(env)
+    .prepare("INSERT INTO borrado_solicitudes (proyecto, solicitado_por, creado, caduca, estado) VALUES (?, ?, ?, ?, 'abierta')")
+    .run(ID_DEMO, ADMIN_DEMO, T0, T0 + SIETE_DIAS);
+  const idSolicitud = solicitudes(env, ID_DEMO)[0].id;
+  sql(env).prepare("INSERT INTO borrado_aprobaciones (solicitud, login, creado) VALUES (?, ?, ?)").run(idSolicitud, ADMIN_DEMO, T0);
+
+  const fuera = await listado("jefe");
+  assert.deepEqual(ids(fuera.solicitudes), ["p-dos"], "la solicitud del restringido no sale para quien no entra en él");
+  assert.ok(!JSON.stringify(fuera).includes(ID_DEMO), "ni su id");
+  assert.ok(!JSON.stringify(fuera.solicitudes).includes(ADMIN_DEMO), "ni los logins de quien la abrió o aprobó");
+  assert.deepEqual(ids((await listado(ADMIN_DEMO)).solicitudes), [ID_DEMO, "p-dos"].sort(), "con acceso sí la ve");
+
+  // Restringido en la papelera, junto a uno sin restricción.
+  assert.equal((await solicitar(env, ADMIN_DEMO, ID_DEMO)).status, 200, "el propietario con acceso lo manda a la papelera");
+  assert.equal((await solicitar(env, ADMIN_DEMO, "p-tres")).status, 200);
+  assert.equal(enPapelera(env, ID_DEMO), true);
+
+  const fuera2 = await listado("jefe");
+  assert.deepEqual(ids(fuera2.papelera), ["p-tres"], "el restringido en la papelera no sale para quien no entra en él");
+  assert.deepEqual(ids(fuera2.solicitudes), ["p-dos"]);
+  assert.ok(!JSON.stringify(fuera2).includes(ID_DEMO), "ni su id ni su nombre");
+  const dentro = await listado(ADMIN_DEMO);
+  assert.deepEqual(ids(dentro.papelera), [ID_DEMO, "p-tres"].sort(), "con acceso sí lo ve");
+  assert.deepEqual(ids(dentro.solicitudes), ["p-dos"]);
+});
+
 test("c18 · GET /api/borrado sin proyecto (solo admins): lista la papelera y las solicitudes abiertas; las caducadas y cerradas no salen", async () => {
   const env = envConPropietario();
   await alta(env);
