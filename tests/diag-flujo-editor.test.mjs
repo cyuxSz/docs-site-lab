@@ -138,11 +138,12 @@ test("textos: el ítem se llama «Diagrama de flujo» y el ejemplo son dos líne
   assert.equal(TEXTOS.blockEdit.advancedGroup.table.label, "Tabla");
 });
 
-test("ampliarMenu: añade un solo ítem al grupo «advanced», con icono SVG fijo, sin borrar ni crear grupos", () => {
+test("ampliarMenu: el ítem de flujo va primero en el grupo «advanced», con icono SVG fijo, sin borrar ni crear grupos", () => {
   assert.equal(typeof crepe.ampliarMenu, "function", "editor-visual-crepe.ts exporta ampliarMenu");
   const b = constructorFalso();
   crepe.ampliarMenu(b);
-  assert.equal(b.llamadas.length, 1, `una sola operación sobre el menú: ${JSON.stringify(b.llamadas.map((l) => Object.keys(l)))}`);
+  // El lote diag-disenador-mermaid añade un segundo ítem («mermaid») detrás de este: solo se añaden ítems, y el de flujo sigue primero.
+  assert.deepEqual(b.llamadas.map((l) => [l.grupo, l.key]), [["advanced", "flujo"], ["advanced", "mermaid"]], `solo se añaden ítems a «advanced»: ${JSON.stringify(b.llamadas.map((l) => Object.keys(l)))}`);
   const [{ grupo, key, item }] = b.llamadas;
   assert.equal(grupo, "advanced");
   assert.equal(key, "flujo");
@@ -156,16 +157,17 @@ test("ampliarMenu: añade un solo ítem al grupo «advanced», con icono SVG fij
   assert.doesNotMatch(item.icon, /#[0-9a-f]{3,8}\b|rgb\(/i, "sin color fijo: hereda el del menú (currentColor)");
 });
 
-test("menú /: «Diagrama de flujo» aparece al final de «Avanzado», con icono, y lo demás sigue igual", async () => {
+test("menú /: «Diagrama de flujo» y «Diagrama Mermaid» aparecen al final de «Avanzado», con icono, y lo demás sigue igual", async () => {
   const { raiz, ed } = await montar("Texto.\n");
   try {
     const items = avanzado(raiz);
-    assert.deepEqual(items.map((li) => li.textContent.trim()), ["Código", "Tabla", "Diagrama de flujo"]);
+    assert.deepEqual(items.map((li) => li.textContent.trim()), ["Código", "Tabla", "Diagrama de flujo", "Diagrama Mermaid"]);
     assert.ok(items[2].querySelector("svg"), "el ítem lleva su icono");
+    assert.ok(items[3]?.querySelector("svg"), "y el de Mermaid, el suyo");
     const titulos = [...raiz.querySelectorAll(".menu-group h6")].map((h) => h.textContent.trim());
     assert.deepEqual(titulos, ["Texto", "Listas", "Avanzado"], "sin grupos nuevos");
     const todos = [...raiz.querySelectorAll(".menu-group li")].map((li) => li.textContent.trim());
-    assert.deepEqual(todos, ["Párrafo", "Título 1", "Título 2", "Título 3", "Título 4", "Título 5", "Título 6", "Cita", "Separador", "Lista", "Lista numerada", "Tareas", "Código", "Tabla", "Diagrama de flujo"]);
+    assert.deepEqual(todos, ["Párrafo", "Título 1", "Título 2", "Título 3", "Título 4", "Título 5", "Título 6", "Cita", "Separador", "Lista", "Lista numerada", "Tareas", "Código", "Tabla", "Diagrama de flujo", "Diagrama Mermaid"]);
   } finally {
     await ed.destruir();
   }
