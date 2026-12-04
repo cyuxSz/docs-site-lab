@@ -40,6 +40,7 @@ export const TEXTOS = {
     advancedGroup: { label: "Avanzado", codeBlock: { label: "Código" }, table: { label: "Tabla" } },
   },
   flujo: { label: "Diagrama de flujo" },
+  mermaid: { label: "Diagrama Mermaid" },
   codeMirror: {
     searchPlaceholder: "Buscar lenguaje",
     noResultText: "Sin resultados",

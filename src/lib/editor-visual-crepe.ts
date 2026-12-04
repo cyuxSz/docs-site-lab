@@ -18,6 +18,9 @@ import { TextSelection } from "@milkdown/kit/prose/state";
 import { insert, replaceAll } from "@milkdown/kit/utils";
 import { languages } from "@codemirror/language-data";
 import { defaultHandlers } from "mdast-util-to-markdown";
+import { abrirDisenador } from "./mermaid-disenador-ui.ts";
+import { PLANTILLA_MERMAID } from "./mermaid-disenador.ts";
+import { dibujarMermaidTexto } from "../scripts/mermaid.ts";
 import { EJEMPLO_FLUJO, ETIQUETA_EDITOR, LENGUAJES_CODEMIRROR, OPCIONES_MARKDOWN, TEXTOS } from "./editor-visual.ts";
 
 type Manejador = (node: any, parent: any, state: any, info: any) => string;
@@ -107,9 +110,22 @@ function botonesSinSubmit(raiz: HTMLElement) {
 // Icono del ítem «Diagrama de flujo»: SVG fijo sin xmlns, que hereda el color del menú.
 const ICONO_FLUJO = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="6" rx="1" fill="none"/><rect x="14" y="15" width="7" height="6" rx="1" fill="none"/><path d="M10 6h4a3 3 0 0 1 3 3v6" fill="none"/></svg>';
 
-// Añade «Diagrama de flujo» al final del grupo «Avanzado» del menú «/»: borra la «/» e inserta un bloque ```flujo con el ejemplo.
-export function ampliarMenu(builder: { getGroup(clave: string): { addItem(clave: string, item: any): unknown } }): void {
-  builder.getGroup("advanced").addItem("flujo", {
+// Icono del ítem «Diagrama Mermaid»: SVG fijo sin xmlns, que hereda el color del menú.
+const ICONO_MERMAID = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3" fill="none"/><path d="M12 18l3-6 3 6z" fill="none"/><path d="M8.5 8.5l3 3M15 12V9a3 3 0 0 0-3-3h-3" fill="none"/></svg>';
+
+type Constructor = { getGroup(clave: string): { addItem(clave: string, item: any): unknown } };
+export interface OpcionesMenu {
+  abrirDisenador?: (texto: string) => Promise<string | null>;
+}
+
+// Diseñador real: el panel del portal con el dibujo strict de scripts/mermaid.ts.
+const disenadorPorDefecto = (texto: string) => abrirDisenador({ texto, dibujar: dibujarMermaidTexto });
+
+// Añade «Diagrama de flujo» y «Diagrama Mermaid» al final del grupo «Avanzado» del menú «/».
+// El segundo parámetro es solo para pruebas: Crepe llama a `buildMenu` con un único argumento.
+export function ampliarMenu(builder: Constructor, opciones: OpcionesMenu = {}): void {
+  const grupo = builder.getGroup("advanced");
+  grupo.addItem("flujo", {
     label: TEXTOS.flujo.label,
     icon: ICONO_FLUJO,
     onRun: (ctx: any) => {
@@ -117,6 +133,35 @@ export function ampliarMenu(builder: { getGroup(clave: string): { addItem(clave:
       const tipo = codeBlockSchema.type(ctx);
       comandos.call(clearTextInCurrentBlockCommand.key);
       comandos.call(addBlockTypeCommand.key, { nodeType: tipo.create({ language: "flujo" }, tipo.schema.text(EJEMPLO_FLUJO)) });
+    },
+  });
+  grupo.addItem("mermaid", {
+    label: TEXTOS.mermaid.label,
+    icon: ICONO_MERMAID,
+    onRun: (ctx: any) => {
+      const abrir = opciones.abrirDisenador ?? disenadorPorDefecto;
+      const comandos = ctx.get(commandsCtx);
+      comandos.call(clearTextInCurrentBlockCommand.key);
+      const vista = ctx.get(editorViewCtx);
+      // Bloque (ya vacío) donde estaba la «/»: ahí entra el diagrama.
+      const { $from } = vista.state.selection;
+      const inicio = $from.depth > 0 ? $from.before() : -1;
+      void (async () => {
+        try {
+          const texto = await abrir(PLANTILLA_MERMAID);
+          if (typeof texto !== "string" || texto.trim() === "") return;
+          if (vista.isDestroyed) return;
+          const tipo = codeBlockSchema.type(ctx);
+          const nodo = tipo.create({ language: "mermaid" }, tipo.schema.text(texto));
+          const actual = inicio >= 0 ? vista.state.doc.nodeAt(inicio) : null;
+          const tr = vista.state.tr;
+          if (actual?.isTextblock && actual.content.size === 0) tr.replaceWith(inicio, inicio + actual.nodeSize, nodo);
+          else tr.insert(Math.min(Math.max(inicio, 0), vista.state.doc.content.size), nodo);
+          vista.dispatch(tr);
+        } catch {
+          /* sin diseñador, editor destruido o posición ya inválida: no se inserta nada */
+        }
+      })();
     },
   });
 }
