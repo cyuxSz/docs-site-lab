@@ -6,6 +6,7 @@ import {
   limpiarLogin,
   loginValido,
 } from "./admin-roles.ts";
+import { RE_RAMA, ramaGitValida } from "../../tools/rama-git.mjs";
 
 export { RE_LOGIN, fechaIsoRol, formatearFechaRol, limpiarLogin, loginValido };
 
@@ -94,7 +95,7 @@ export interface ChecklistProyecto {
 
 export const RE_PROYECTO_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export const RE_REPO = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
-export const RE_RAMA = /^[A-Za-z0-9._/-]{1,100}$/;
+export { RE_RAMA };
 export const RE_HEX = /^#[0-9a-fA-F]{6}$/;
 export const IDS_RESERVADOS = new Set(["admin", "acerca", "guia", "borrado", "auth", "api", "pagefind", "_astro", "vendor", "excalidraw", "404"]);
 
@@ -164,8 +165,7 @@ export function repoValido(repo: unknown): boolean {
 
 /** Valida que el nombre de rama sea seguro para git. */
 export function ramaValida(rama: unknown): boolean {
-  if (typeof rama !== "string" || !RE_RAMA.test(rama)) return false;
-  return !rama.startsWith("-") && !rama.startsWith("/") && !rama.endsWith("/") && !rama.includes("..") && !rama.includes("//") && !rama.endsWith(".lock");
+  return ramaGitValida(rama);
 }
 
 /** Comprueba que la cadena tenga formato hexadecimal exacto #RRGGBB. */
