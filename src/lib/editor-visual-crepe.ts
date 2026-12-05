@@ -170,6 +170,129 @@ export interface OpcionesCrepe {
   // Tarjeta HTML de un bloque de código (pdf, bom, diagrama) o null para dejarlo como código.
   renderizarBloque?: (lenguaje: string, contenido: string) => string | HTMLElement | null;
   alCambiar?: (markdown: string) => void;
+  // Solo para pruebas: dibujo de las figuras de Mermaid (por defecto el strict del portal) y diseñador que abre «Editar diagrama».
+  dibujarMermaid?: (destino: HTMLElement, texto: string) => Promise<boolean>;
+  abrirDisenador?: (texto: string) => Promise<string | null>;
+}
+
+const RETARDO_DIBUJO = 40;
+const FIGURA_MERMAID = "figure.hw-mermaid-previa";
+
+// Dibuja las figuras de Mermaid que Crepe inserta (una vez cada una), redibuja las dibujadas al cambiar el tema y atiende el botón
+// «Editar diagrama» con un único clic delegado. Devuelve la función que suelta observadores y oyentes.
+function vistaMermaid(raiz: HTMLElement, vista: any, opciones: OpcionesCrepe): () => void {
+  const doc = raiz.ownerDocument;
+  const dibujar = opciones.dibujarMermaid ?? ((destino: HTMLElement, texto: string) => dibujarMermaidTexto(destino, texto));
+  const abrir = opciones.abrirDisenador ?? disenadorPorDefecto;
+  const vistas = new WeakSet<Element>();
+  const dibujadas = new WeakMap<Element, HTMLElement>();
+  let destruido = false;
+  let temporizador: ReturnType<typeof setTimeout> | undefined;
+
+  const dibujarEn = async (figura: Element, destino: HTMLElement, texto: string): Promise<boolean> => {
+    try {
+      return (await dibujar(destino, texto)) === true;
+    } catch {
+      return false;
+    }
+  };
+  const textoDe = (figura: Element) => figura.querySelector("pre > code")?.textContent ?? "";
+
+  const dibujarFigura = async (figura: HTMLElement) => {
+    const texto = textoDe(figura);
+    if (texto.trim() === "") return;
+    const destino = doc.createElement("div");
+    figura.append(destino);
+    const ok = await dibujarEn(figura, destino, texto);
+    if (!ok || destruido || !figura.isConnected) {
+      destino.remove();
+      return;
+    }
+    const pre = figura.querySelector("pre");
+    if (pre) pre.hidden = true;
+    dibujadas.set(figura, destino);
+  };
+  const buscar = () => {
+    temporizador = undefined;
+    if (destruido) return;
+    for (const figura of Array.from(raiz.querySelectorAll<HTMLElement>(FIGURA_MERMAID))) {
+      if (vistas.has(figura)) continue;
+      vistas.add(figura);
+      void dibujarFigura(figura);
+    }
+  };
+  const programar = () => {
+    if (destruido || temporizador !== undefined) return;
+    temporizador = setTimeout(buscar, RETARDO_DIBUJO);
+  };
+  const observador = new MutationObserver(programar);
+  observador.observe(raiz, { childList: true, subtree: true });
+
+  // Tema: las figuras ya dibujadas se vuelven a dibujar una vez; si falla, se queda el dibujo anterior.
+  const redibujar = async (figura: HTMLElement, anterior: HTMLElement) => {
+    const destino = doc.createElement("div");
+    figura.append(destino);
+    const ok = await dibujarEn(figura, destino, textoDe(figura));
+    if (!ok || destruido || !figura.isConnected || dibujadas.get(figura) !== anterior) {
+      destino.remove();
+      return;
+    }
+    anterior.remove();
+    dibujadas.set(figura, destino);
+  };
+  const observadorTema = new MutationObserver(() => {
+    if (destruido) return;
+    for (const figura of Array.from(raiz.querySelectorAll<HTMLElement>(FIGURA_MERMAID))) {
+      const anterior = dibujadas.get(figura);
+      if (anterior) void redibujar(figura, anterior);
+    }
+  });
+  observadorTema.observe(doc.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+  // Bloque de código que contiene al botón (posAtDOM cae dentro del nodo: se sube hasta el code_block).
+  const bloqueDe = (boton: Element): { pos: number; nodo: any } | null => {
+    try {
+      const $pos = vista.state.doc.resolve(vista.posAtDOM(boton, 0));
+      for (let d = $pos.depth; d > 0; d--) {
+        if ($pos.node(d).type.name === "code_block") return { pos: $pos.before(d), nodo: $pos.node(d) };
+      }
+      const despues = $pos.nodeAfter;
+      if (despues?.type.name === "code_block") return { pos: $pos.pos, nodo: despues };
+    } catch {
+      /* posición fuera del documento */
+    }
+    return null;
+  };
+  const alClic = (e: Event) => {
+    const boton = (e.target as Element | null)?.closest?.("button[data-mermaid-editar]");
+    if (!boton || !raiz.contains(boton) || destruido || !vista.editable) return;
+    const bloque = bloqueDe(boton);
+    if (!bloque || bloque.nodo.attrs.language !== "mermaid") return;
+    const { pos, nodo } = bloque;
+    const texto: string = nodo.textContent;
+    void (async () => {
+      try {
+        const nuevo = await abrir(texto);
+        if (typeof nuevo !== "string" || nuevo.trim() === "") return;
+        if (destruido || vista.isDestroyed || !vista.editable) return;
+        const actual = vista.state.doc.nodeAt(pos);
+        if (!actual || actual.type.name !== "code_block" || actual.attrs.language !== "mermaid" || actual.textContent !== texto) return;
+        vista.dispatch(vista.state.tr.replaceWith(pos + 1, pos + actual.nodeSize - 1, vista.state.schema.text(nuevo)));
+      } catch {
+        /* sin diseñador, editor destruido o posición ya inválida: no se cambia nada */
+      }
+    })();
+  };
+  raiz.addEventListener("click", alClic);
+
+  programar();
+  return () => {
+    destruido = true;
+    if (temporizador !== undefined) clearTimeout(temporizador);
+    observador.disconnect();
+    observadorTema.disconnect();
+    raiz.removeEventListener("click", alClic);
+  };
 }
 
 export async function montarCrepe(raiz: HTMLElement, md: string, opciones: OpcionesCrepe = {}) {
@@ -218,6 +341,7 @@ export async function montarCrepe(raiz: HTMLElement, md: string, opciones: Opcio
   vista.dom.addEventListener("keydown", (e) => tabFueraDelEditor(e as KeyboardEvent, vista, raiz));
   escLuegoTab(raiz);
   botonesSinSubmit(raiz);
+  const soltarMermaid = vistaMermaid(raiz, vista, opciones);
   return {
     editor,
     vista,
@@ -251,7 +375,10 @@ export async function montarCrepe(raiz: HTMLElement, md: string, opciones: Opcio
     reemplazarTodo: (texto: string) => void editor.action(replaceAll(texto)),
     enfocar: () => vista.focus(),
     setSoloLectura: (v: boolean) => void crepe.setReadonly(v),
-    destruir: async () => void (await crepe.destroy()),
+    destruir: async () => {
+      soltarMermaid();
+      await crepe.destroy();
+    },
   };
 }
 export type EditorVisual = Awaited<ReturnType<typeof montarCrepe>>;

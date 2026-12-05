@@ -79,6 +79,7 @@ dialog.mermaid-disenador[open] {
   justify-content: center;
 }
 .mermaid-disenador .btn:disabled,
+.mermaid-disenador .btn[aria-disabled="true"],
 .mermaid-disenador input:disabled,
 .mermaid-disenador select:disabled {
   opacity: 0.6;
@@ -104,6 +105,7 @@ dialog.mermaid-disenador[open] {
   min-height: 14rem;
   resize: vertical;
   font-family: var(--mono);
+  font-variant-ligatures: none;
   font-size: 14px;
   line-height: 1.5;
   tab-size: 2;
@@ -117,13 +119,11 @@ dialog.mermaid-disenador[open] {
   border-radius: 8px;
   background: var(--surface);
   overflow: auto;
+  position: relative;
 }
 .mermaid-disenador .mdis-vista > div {
   max-width: 100%;
   margin: 0 auto;
-}
-.mermaid-disenador .mdis-vista {
-  position: relative;
 }
 .mermaid-disenador .mdis-trabajo {
   position: absolute;
@@ -171,6 +171,11 @@ dialog.mermaid-disenador[open] {
   .mermaid-disenador textarea,
   .mermaid-disenador .mdis-vista {
     height: 32vh;
+  }
+  .mermaid-disenador .mdis-pie {
+    position: sticky;
+    bottom: 0;
+    background: var(--surface);
   }
   .mermaid-disenador .mdis-pie .btn {
     flex: 1 1 auto;

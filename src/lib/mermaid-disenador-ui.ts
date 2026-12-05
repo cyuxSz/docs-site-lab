@@ -100,9 +100,12 @@ export function abrirDisenador(opciones: OpcionesDisenador): Promise<string | nu
   const rotuloVista = el("p", "mdis-rotulo", "Vista previa");
   rotuloVista.id = `${prefijo}-rotulo`;
   const vista = el("div", "mdis-vista");
+  vista.setAttribute("role", "group");
   vista.setAttribute("aria-label", "Vista previa");
+  vista.setAttribute("aria-labelledby", rotuloVista.id);
   const aviso = el("p", "mdis-aviso");
   aviso.setAttribute("role", "status");
+  aviso.textContent = "Cargando vista previa…";
   colVista.append(rotuloVista, vista, aviso);
   cuerpo.append(colTexto, colVista);
 
@@ -125,6 +128,8 @@ export function abrirDisenador(opciones: OpcionesDisenador): Promise<string | nu
     for (const c of controlesBarra) c.disabled = !flow;
     nota.hidden = flow;
     const nodos = listarNodos(texto);
+    if (flow && nodos.length === 0) botonFlecha.disabled = botonForma.disabled = true;
+    botonNodo.setAttribute("aria-disabled", nodoTexto.value.trim() === "" ? "true" : "false");
     const nueva = JSON.stringify(nodos);
     if (nueva === firma) return;
     firma = nueva;
@@ -185,6 +190,7 @@ export function abrirDisenador(opciones: OpcionesDisenador): Promise<string | nu
   };
 
   area.addEventListener("input", cambio);
+  nodoTexto.addEventListener("input", sincronizar);
   const aplicar = (nuevo: string, limpiar: HTMLInputElement | null) => {
     if (nuevo === area.value) return;
     area.value = nuevo;
@@ -192,7 +198,7 @@ export function abrirDisenador(opciones: OpcionesDisenador): Promise<string | nu
     cambio();
   };
   botonNodo.addEventListener("click", () => {
-    if (botonNodo.disabled) return;
+    if (botonNodo.disabled || nodoTexto.value.trim() === "") return;
     aplicar(anadirNodo(area.value, nodoTexto.value), nodoTexto);
   });
   botonFlecha.addEventListener("click", () => {
