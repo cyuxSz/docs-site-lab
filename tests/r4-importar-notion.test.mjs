@@ -31,6 +31,8 @@ function fn(nombre) {
 
 const PNG_MINIMO = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]);
 const TOKEN_PRUEBA = "secret_TestTokenNoDebeFiltrarseNunca123456";
+// Lote F1: las descargas de imágenes nunca tocan la red en estas pruebas; la resolución de nombres y el transporte van inyectados.
+const resolverPublico = async () => [{ address: "93.184.216.34", family: 4 }];
 
 function rt(texto, { bold = false, italic = false, code = false, strikethrough = false, href = null, type = "text", mention = null, equation = null } = {}) {
   return {
@@ -383,6 +385,8 @@ test("exportarNotion: página única a carpeta temporal (--salida) con frontmatt
       token: TOKEN_PRUEBA,
       salidaDir: dir,
       fetchFn: fetchMock,
+      resolverFn: resolverPublico,
+      pedirImagenFn: fetchMock,
     });
 
     assert.equal(res.paginas.length, 1);
@@ -619,6 +623,8 @@ test("integración real: el .zip generado por exportarNotion se lee con leerZip 
       token: TOKEN_PRUEBA,
       rutaZip,
       fetchFn: fetchMock,
+      resolverFn: resolverPublico,
+      pedirImagenFn: fetchMock,
     });
 
     assert.equal(existsSync(rutaZip), true);
@@ -726,6 +732,8 @@ test("robustez: child_page dentro de column_list, reintento en 429, protección 
     paginas: [raizId],
     token: TOKEN_PRUEBA,
     fetchFn: fetchMock,
+    resolverFn: resolverPublico,
+    pedirImagenFn: fetchMock,
     esperarFn: async (ms) => {
       esperas.push(ms);
     },
