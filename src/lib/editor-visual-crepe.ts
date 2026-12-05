@@ -202,12 +202,14 @@ function vistaMermaid(raiz: HTMLElement, vista: any, opciones: OpcionesCrepe): (
     const texto = textoDe(figura);
     if (texto.trim() === "") return;
     const destino = doc.createElement("div");
+    destino.className = "hw-mermaid-trabajo";
     figura.append(destino);
     const ok = await dibujarEn(figura, destino, texto);
     if (!ok || destruido || !figura.isConnected) {
       destino.remove();
       return;
     }
+    destino.classList.remove("hw-mermaid-trabajo");
     const pre = figura.querySelector("pre");
     if (pre) pre.hidden = true;
     dibujadas.set(figura, destino);
@@ -231,12 +233,14 @@ function vistaMermaid(raiz: HTMLElement, vista: any, opciones: OpcionesCrepe): (
   // Tema: las figuras ya dibujadas se vuelven a dibujar una vez; si falla, se queda el dibujo anterior.
   const redibujar = async (figura: HTMLElement, anterior: HTMLElement) => {
     const destino = doc.createElement("div");
+    destino.className = "hw-mermaid-trabajo";
     figura.append(destino);
     const ok = await dibujarEn(figura, destino, textoDe(figura));
     if (!ok || destruido || !figura.isConnected || dibujadas.get(figura) !== anterior) {
       destino.remove();
       return;
     }
+    destino.classList.remove("hw-mermaid-trabajo");
     anterior.remove();
     dibujadas.set(figura, destino);
   };
@@ -263,6 +267,23 @@ function vistaMermaid(raiz: HTMLElement, vista: any, opciones: OpcionesCrepe): (
     }
     return null;
   };
+  // Crepe inserta una figura nueva al cambiar el bloque y el botón enfocado sale del DOM: el foco pasa al botón de la figura nueva
+  // de ese bloque o, si no aparece pronto, al editor.
+  const devolverFoco = async (pos: number, texto: string) => {
+    for (let i = 0; i < 25; i++) {
+      await new Promise((r) => setTimeout(r, 40));
+      if (destruido || vista.isDestroyed) return;
+      if (doc.activeElement && doc.activeElement !== doc.body && raiz.contains(doc.activeElement)) return;
+      for (const figura of Array.from(raiz.querySelectorAll<HTMLElement>(FIGURA_MERMAID))) {
+        const b = figura.querySelector<HTMLElement>("button[data-mermaid-editar]");
+        if (b && textoDe(figura) === texto && bloqueDe(b)?.pos === pos) {
+          b.focus();
+          return;
+        }
+      }
+    }
+    if (!destruido && !vista.isDestroyed) vista.focus();
+  };
   const alClic = (e: Event) => {
     const boton = (e.target as Element | null)?.closest?.("button[data-mermaid-editar]");
     if (!boton || !raiz.contains(boton) || destruido || !vista.editable) return;
@@ -277,7 +298,9 @@ function vistaMermaid(raiz: HTMLElement, vista: any, opciones: OpcionesCrepe): (
         if (destruido || vista.isDestroyed || !vista.editable) return;
         const actual = vista.state.doc.nodeAt(pos);
         if (!actual || actual.type.name !== "code_block" || actual.attrs.language !== "mermaid" || actual.textContent !== texto) return;
+        const teniaFoco = boton.isConnected && doc.activeElement === boton;
         vista.dispatch(vista.state.tr.replaceWith(pos + 1, pos + actual.nodeSize - 1, vista.state.schema.text(nuevo)));
+        if (teniaFoco) void devolverFoco(pos, nuevo);
       } catch {
         /* sin diseñador, editor destruido o posición ya inválida: no se cambia nada */
       }

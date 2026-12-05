@@ -129,6 +129,13 @@ html .hw-visual .milkdown {
   min-width: 0;
   max-width: 100%;
   overflow-x: auto;
+  position: relative;
+}
+/* Dibujo en curso: fuera del flujo y sin verse hasta que sustituye al anterior. */
+.hw-visual .milkdown figure.hw-mermaid-previa .hw-mermaid-trabajo {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
 }
 .hw-visual .milkdown figure.hw-mermaid-previa svg {
   display: block;
@@ -156,6 +163,12 @@ html .hw-visual .milkdown {
 .hw-visual .milkdown figure.hw-mermaid-previa .hw-mermaid-editar:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+@media (max-width: 720px) {
+  .hw-visual .milkdown figure.hw-mermaid-previa .hw-mermaid-editar {
+    min-height: 44px;
+  }
 }
 
 /* C16: mismos tokens --hw-* (global.css) que la lectura de hardware */
