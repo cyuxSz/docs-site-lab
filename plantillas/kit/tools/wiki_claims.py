@@ -9,7 +9,7 @@ openwiki/.claims/claims.json y luego avisa si cambiaron.
 Uso:
   python3 tools/wiki_claims.py check              # falla (exit 1) si hay citas rotas, cambiadas o sin registrar
   python3 tools/wiki_claims.py check --fix-moved  # reescribe citas cuyo código solo se movió (sin ambigüedad)
-  python3 tools/wiki_claims.py stamp              # registra los hashes; se niega si hay citas CAMBIADA/FALTA/FUERA
+  python3 tools/wiki_claims.py stamp              # registra los hashes; se niega si hay citas CAMBIADA/FALTA/FUERA/MOVIDA
   python3 tools/wiki_claims.py stamp --revisado   # registra también las CAMBIADA, tras confirmar que siguen siendo ciertas
 """
 import argparse
@@ -26,7 +26,9 @@ README = ROOT / "README.md"
 CLAIMS = WIKI / ".claims" / "claims.json"
 LINK = re.compile(r"\[([^\]]*)\]\(([^)#\s]+)#L(\d+)(?:-L(\d+))?\)")
 EXTERNAL_SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
-BLOCKING = ("CAMBIADA", "FALTA", "FUERA", "ILEGIBLE")
+BLOCKING = ("CAMBIADA", "FALTA", "FUERA", "ILEGIBLE", "MOVIDA")
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+TICKS = re.compile(r"`+")
 
 
 def read_text(path):
@@ -55,6 +57,21 @@ def pages():
     return ([README] if README.exists() else []) + md_files
 
 
+def code_spans(line):
+    """Intervalos [inicio, fin) de code spans: cada racha de N comillas se empareja con la siguiente de N exactas."""
+    runs = [(m.start(), m.end()) for m in TICKS.finditer(line)]
+    spans, i = [], 0
+    while i < len(runs):
+        size = runs[i][1] - runs[i][0]
+        j = next((k for k in range(i + 1, len(runs)) if runs[k][1] - runs[k][0] == size), None)
+        if j is None:
+            i += 1
+            continue
+        spans.append((runs[i][0], runs[j][1]))
+        i = j + 1
+    return spans
+
+
 def scan():
     """Devuelve (citas encontradas, páginas ilegibles)."""
     found, unreadable = [], []
@@ -63,8 +80,20 @@ def scan():
         if lines is None:
             unreadable.append(md.relative_to(ROOT).as_posix())
             continue
+        fence = None
         for n, line in enumerate(lines, 1):
+            fm = FENCE.match(line)
+            if fence:
+                if fm and fm.group(1)[0] == fence[0] and len(fm.group(1)) >= len(fence) and not line.strip().strip(fence[0]):
+                    fence = None
+                continue
+            if fm:
+                fence = fm.group(1)
+                continue
+            spans = code_spans(line)
             for m in LINK.finditer(line):
+                if any(a <= m.start() < b for a, b in spans):
+                    continue
                 raw_target = m.group(2)
                 if EXTERNAL_SCHEME.match(raw_target):
                     continue
@@ -175,6 +204,8 @@ def stamp(args):
     if blocking:
         for kind, _, msg, _ in blocking:
             print(f"{kind:<9} {msg}")
+        if any(p[0] == "MOVIDA" for p in blocking):
+            print("Hay citas MOVIDA: corre primero check --fix-moved para reescribirlas.")
         print("No se registró nada. Corrige la wiki o, si revisaste las CAMBIADA y siguen siendo ciertas, usa stamp --revisado.")
         return 1
     records = []
