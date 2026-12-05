@@ -529,7 +529,8 @@ test("vistaBloque: flujo inválido o sin documento da null; los demás lenguajes
   assert.equal(typeof bom, "string");
   assert.ok(bom.startsWith('<figure class="hw-bom">'));
   assert.equal(vistaBloque(html, "python", "print(1)", { editable: true, doc: win.document }), null);
-  assert.equal(vistaBloque(html, "mermaid", "flowchart LR\nA-->B", { editable: true, doc: win.document }), null);
+  // Desde el lote diag-disenador-reabrir «mermaid» también tiene vista previa: su figura marcador (antes era null).
+  assert.equal(vistaBloque(html, "mermaid", "flowchart LR\nA-->B", { editable: true, doc: win.document })?.className, "hw-mermaid-previa");
 });
 
 // ---------- 8. estilos y archivos vetados ----------
