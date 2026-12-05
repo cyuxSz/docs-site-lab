@@ -1,10 +1,15 @@
 #!/usr/bin/env node
 // Importador local de Notion a Markdown (openwiki/importado/) y/o paquete .zip para hardware.
 // Autónomo dentro de tools/ (solo módulos estándar de Node). Nunca acepta el token por CLI ni lo imprime.
+import dns from "node:dns";
 import { mkdirSync, writeFileSync } from "node:fs";
+import http from "node:http";
+import https from "node:https";
+import { BlockList, isIP } from "node:net";
 import { dirname, posix, resolve, sep } from "node:path";
+import { pipeline } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { crc32, deflateRawSync } from "node:zlib";
+import { constants as zlibConstantes, crc32, createBrotliDecompress, createGunzip, createInflate, deflateRawSync } from "node:zlib";
 
 export const NOTION_API_BASE = "https://api.notion.com/v1";
 export const NOTION_VERSION = "2022-06-28";
@@ -36,6 +41,46 @@ const MIME_A_EXT = new Map([
   ["image/webp", "webp"],
   ["image/svg+xml", "svg"],
 ]);
+
+// Descarga de imágenes: solo http/https hacia direcciones de alcance global, con el socket fijado a la dirección validada.
+const ESTADOS_REDIRECCION = new Set([301, 302, 303, 307, 308]);
+const MAX_REDIRECCIONES_IMAGEN = 20; // el mismo tope que aplicaba fetch al seguirlas por su cuenta
+const ESPERA_IMAGEN_MS = 300_000; // el mismo margen de inactividad que daba fetch
+// Redes IPv4 que no son de alcance global (loopback, privadas, enlace local, CGNAT, documentación, multidifusión…).
+const REDES_IPV4_NO_PUBLICAS = [
+  ["0.0.0.0", 8],
+  ["10.0.0.0", 8],
+  ["100.64.0.0", 10],
+  ["127.0.0.0", 8],
+  ["169.254.0.0", 16],
+  ["172.16.0.0", 12],
+  ["192.0.0.0", 24],
+  ["192.0.2.0", 24],
+  ["192.88.99.0", 24],
+  ["192.168.0.0", 16],
+  ["198.18.0.0", 15],
+  ["198.51.100.0", 24],
+  ["203.0.113.0", 24],
+  ["224.0.0.0", 4],
+  ["240.0.0.0", 4],
+];
+const REDES_NO_PUBLICAS = new BlockList();
+for (const [red, bits] of REDES_IPV4_NO_PUBLICAS) {
+  REDES_NO_PUBLICAS.addSubnet(red, bits, "ipv4");
+  // La misma red dentro de IPv6: NAT64 (64:ff9b::/96, IPv4 en los últimos 32 bits) y 6to4 (2002::/16, IPv4 tras el prefijo).
+  const [a, b, c, d] = red.split(".").map(Number);
+  const hex = `${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  REDES_NO_PUBLICAS.addSubnet(`64:ff9b::${hex}`, 96 + bits, "ipv6");
+  REDES_NO_PUBLICAS.addSubnet(`2002:${hex}::`, 16 + bits, "ipv6");
+}
+// Bloques de 2000::/3 que no son de alcance global: asignaciones IETF (Teredo…) y documentación.
+for (const [red, bits] of [["2001::", 23], ["2001:db8::", 32], ["3fff::", 20]]) {
+  REDES_NO_PUBLICAS.addSubnet(red, bits, "ipv6");
+}
+// En IPv6 solo se admite lo que está aquí: unicast global y NAT64 (::1, ::, fc00::/7, fe80::/10, ff00::/8, ::ffff:… quedan fuera).
+const REDES_IPV6_PUBLICAS = new BlockList();
+REDES_IPV6_PUBLICAS.addSubnet("2000::", 3, "ipv6");
+REDES_IPV6_PUBLICAS.addSubnet("64:ff9b::", 96, "ipv6");
 
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
 const RESERVADOS_WINDOWS = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/;
@@ -772,6 +817,163 @@ function extensionImagenDe(contentType, url) {
   return null;
 }
 
+/** La imagen no se descarga por su destino (`no-permitida`) o por exceso de saltos (`redirecciones`). */
+class ImagenRechazadaError extends Error {
+  constructor(motivo) {
+    super(motivo);
+    this.motivo = motivo;
+  }
+}
+
+function esDireccionPublica(direccion, familia) {
+  try {
+    if (familia === 4) return !REDES_NO_PUBLICAS.check(direccion, "ipv4");
+    if (familia === 6 && !direccion.includes("%")) {
+      return REDES_IPV6_PUBLICAS.check(direccion, "ipv6") && !REDES_NO_PUBLICAS.check(direccion, "ipv6");
+    }
+  } catch {}
+  return false;
+}
+
+/**
+ * Direcciones públicas a las que se puede conectar para pedir `url` (un objeto URL): exige http/https sin
+ * credenciales y descarta loopback, redes privadas, de enlace local y demás rangos no globales, tanto si el host
+ * es una IP literal (no se consulta al DNS) como si es un nombre (se resuelve una sola vez).
+ */
+async function direccionesPublicasDe(url, resolverFn) {
+  if ((url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password) {
+    throw new ImagenRechazadaError("no-permitida");
+  }
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  const resueltas = isIP(host) ? [{ address: host }] : await resolverFn(host);
+  const publicas = [];
+  for (const d of Array.isArray(resueltas) ? resueltas : []) {
+    const address = typeof d?.address === "string" ? d.address : "";
+    const family = isIP(address);
+    if (esDireccionPublica(address, family)) publicas.push({ address, family });
+  }
+  if (!publicas.length) throw new ImagenRechazadaError("no-permitida");
+  return publicas;
+}
+
+/** Cuerpo de la respuesta ya decodificado según `Content-Encoding` (gzip, deflate, br), como lo entregaba fetch. */
+function decodificarCuerpo(res) {
+  const codificaciones = String(res.headers["content-encoding"] ?? "")
+    .split(",")
+    .map((c) => c.trim().toLowerCase())
+    .filter(Boolean);
+  const pasos = [];
+  for (const c of codificaciones.reverse()) {
+    if (c === "gzip" || c === "x-gzip") {
+      pasos.push(createGunzip({ flush: zlibConstantes.Z_SYNC_FLUSH, finishFlush: zlibConstantes.Z_SYNC_FLUSH }));
+    } else if (c === "deflate") {
+      pasos.push(createInflate({ flush: zlibConstantes.Z_SYNC_FLUSH, finishFlush: zlibConstantes.Z_SYNC_FLUSH }));
+    } else if (c === "br") {
+      pasos.push(createBrotliDecompress({ flush: zlibConstantes.BROTLI_OPERATION_FLUSH, finishFlush: zlibConstantes.BROTLI_OPERATION_FLUSH }));
+    } else {
+      // Codificación desconocida: se entrega tal cual, igual que fetch.
+      for (const paso of pasos) paso.destroy();
+      return res;
+    }
+  }
+  return pasos.length ? pipeline(res, ...pasos, () => {}) : res;
+}
+
+/**
+ * Transporte real de las imágenes: un solo GET por http o https que no sigue redirecciones y cuyo socket solo puede
+ * conectarse a `direcciones` (ya validadas). El nombre del host no se vuelve a resolver: solo se usa para la
+ * cabecera Host, el SNI y el certificado. Nunca envía Authorization, cabeceras de Notion ni cookies.
+ * Devuelve lo que `exportarNotion` usa de un Response: `status`, `ok`, `headers.get()` y `arrayBuffer()`.
+ */
+export async function pedirImagenFijada(url, { direcciones, signal } = {}) {
+  const destino = new URL(url);
+  const pedir = destino.protocol === "https:" ? https.request : destino.protocol === "http:" ? http.request : null;
+  if (!pedir) throw new Error("La imagen solo se puede pedir por http o https.");
+  if (destino.username || destino.password) throw new Error("La URL de la imagen no puede llevar credenciales.");
+  const fijadas = (Array.isArray(direcciones) ? direcciones : [])
+    .filter((d) => d && (d.family === 4 || d.family === 6) && isIP(d.address) === d.family)
+    .map((d) => ({ address: d.address, family: d.family }));
+  if (!fijadas.length) throw new Error("Falta la dirección validada del host.");
+  // A una IP literal se conecta sin pasar por `lookup`: tiene que ser una de las validadas.
+  const host = destino.hostname.replace(/^\[|\]$/g, "");
+  const familiaHost = isIP(host);
+  if (familiaHost) {
+    const validadas = new BlockList();
+    for (const d of fijadas) validadas.addAddress(d.address, d.family === 6 ? "ipv6" : "ipv4");
+    if (!validadas.check(host, familiaHost === 6 ? "ipv6" : "ipv4")) {
+      throw new Error("El host de la URL no es una dirección validada.");
+    }
+  }
+  return new Promise((resolver, rechazar) => {
+    const req = pedir(destino, {
+      method: "GET",
+      agent: false, // sin reutilizar sockets abiertos por otra petición
+      signal,
+      timeout: ESPERA_IMAGEN_MS,
+      // Las cabeceras básicas de fetch; nunca Authorization, cabeceras de Notion ni cookies.
+      headers: { accept: "*/*", "accept-encoding": "br, gzip, deflate", "user-agent": "node" },
+      // Resolución fijada: sea cual sea el nombre, solo se entregan las direcciones ya validadas.
+      lookup: (_nombre, opciones, retorno) => {
+        const entregar = typeof opciones === "function" ? opciones : retorno;
+        process.nextTick(() =>
+          opciones?.all
+            ? entregar(null, fijadas.map((d) => ({ address: d.address, family: d.family })))
+            : entregar(null, fijadas[0].address, fijadas[0].family),
+        );
+      },
+    });
+    req.on("error", rechazar);
+    req.on("timeout", () => req.destroy(new Error("Tiempo de espera agotado al descargar la imagen.")));
+    // Si el servidor corta sin dar una respuesta, que la promesa no se quede esperando.
+    req.on("close", () => rechazar(new Error("La conexión se cerró sin una respuesta.")));
+    req.on("response", (res) => {
+      const status = res.statusCode ?? 0;
+      const ok = status >= 200 && status <= 299;
+      res.on("error", () => {});
+      // El cuerpo solo se entrega en respuestas 2xx; el de una redirección o un error se suelta sin leerlo.
+      const cuerpo = ok ? decodificarCuerpo(res) : res;
+      if (!ok) res.destroy();
+      resolver({
+        status,
+        ok,
+        headers: {
+          get: (nombre) => {
+            const valor = res.headers[String(nombre).toLowerCase()];
+            return valor === undefined ? null : String(valor);
+          },
+        },
+        arrayBuffer: async () => {
+          const partes = [];
+          for await (const parte of cuerpo) partes.push(parte);
+          const todo = Buffer.concat(partes);
+          return todo.buffer.slice(todo.byteOffset, todo.byteOffset + todo.byteLength);
+        },
+      });
+    });
+    req.end();
+  });
+}
+
+/**
+ * Pide una imagen validando cada salto: resuelve el host una vez, exige que la dirección sea pública, fija la
+ * conexión a esa dirección y repite lo mismo con cada redirección en lugar de dejar que el cliente las siga solo.
+ */
+async function pedirImagenValidada(urlInicial, { resolverFn, pedirImagenFn, signal }) {
+  let actual = new URL(urlInicial);
+  for (let saltos = 0; ; saltos++) {
+    const direcciones = await direccionesPublicasDe(actual, resolverFn);
+    const resp = await pedirImagenFn(actual.toString(), { direcciones, signal });
+    const destino = ESTADOS_REDIRECCION.has(resp.status) ? resp.headers?.get?.("location") : null;
+    if (!destino) return resp;
+    if (saltos >= MAX_REDIRECCIONES_IMAGEN) throw new ImagenRechazadaError("redirecciones");
+    try {
+      actual = new URL(destino, actual);
+    } catch {
+      throw new ImagenRechazadaError("no-permitida");
+    }
+  }
+}
+
 function crearClienteNotion({ token, fetchFn, esperarFn, apiBase }) {
   let solicitudes = 0;
 
@@ -934,6 +1136,9 @@ export async function exportarNotion(opciones = {}) {
   if (typeof fetchFn !== "function") throw new Error("fetch no está disponible en este entorno.");
   const esperarFn = opciones.esperarFn ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   const apiBase = String(opciones.apiBase ?? NOTION_API_BASE).replace(/\/+$/, "");
+  // Las imágenes no pasan por fetchFn: se resuelve el host y se pide con el socket fijado a la dirección validada.
+  const resolverFn = opciones.resolverFn ?? ((nombre) => dns.promises.lookup(nombre, { all: true }));
+  const pedirImagenFn = opciones.pedirImagenFn ?? pedirImagenFijada;
 
   const maxProfundidad = Math.min(
     LIMITES.maxProfundidad,
@@ -1019,14 +1224,18 @@ export async function exportarNotion(opciones = {}) {
       for (const rawUrl of urls) {
         if (imagenesPorUrl.has(rawUrl)) continue;
         const segura = validarUrlSegura(rawUrl);
-        if (!segura) continue;
+        if (!segura) {
+          avisos.push(`Se omitió una imagen que apunta a una dirección interna o no permitida en «${r.titulo}».`);
+          continue;
+        }
         if (imagenes.length + registros.length >= LIMITES.entradasZip && opciones.rutaZip) {
           avisos.push("Se alcanzó el límite de entradas para el archivo .zip; algunas imágenes quedaron con enlace externo.");
           break;
         }
+        const descarga = new AbortController();
         try {
           // Nunca enviar Authorization ni cabeceras de Notion al descargar imágenes externas / S3.
-          const resp = await fetchFn(segura, { method: "GET" });
+          const resp = await pedirImagenValidada(segura, { resolverFn, pedirImagenFn, signal: descarga.signal });
           if (!resp.ok) {
             avisos.push(`No se pudo descargar la imagen (${resp.status}) en «${r.titulo}».`);
             continue;
@@ -1055,8 +1264,17 @@ export async function exportarNotion(opciones = {}) {
             bytes,
             origenUrl: segura,
           });
-        } catch {
-          avisos.push(`No se pudo descargar una imagen en «${r.titulo}».`);
+        } catch (err) {
+          if (err instanceof ImagenRechazadaError && err.motivo === "redirecciones") {
+            avisos.push(`Se omitió una imagen con más de ${MAX_REDIRECCIONES_IMAGEN} redirecciones en «${r.titulo}».`);
+          } else if (err instanceof ImagenRechazadaError) {
+            avisos.push(`Se omitió una imagen que apunta a una dirección interna o no permitida en «${r.titulo}».`);
+          } else {
+            avisos.push(`No se pudo descargar una imagen en «${r.titulo}».`);
+          }
+        } finally {
+          // Suelta las conexiones de esta imagen que hayan quedado sin leer.
+          descarga.abort();
         }
       }
     }
@@ -1251,6 +1469,8 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
       fetchFn: deps.fetchFn ?? globalThis.fetch,
       esperarFn: deps.esperarFn,
       apiBase: deps.apiBase,
+      resolverFn: deps.resolverFn,
+      pedirImagenFn: deps.pedirImagenFn,
     });
 
     const prefijo = res.seco ? "[seco] " : "";
