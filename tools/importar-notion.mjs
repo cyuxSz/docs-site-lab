@@ -862,6 +862,11 @@ function decodificarCuerpo(res) {
     .split(",")
     .map((c) => c.trim().toLowerCase())
     .filter(Boolean);
+  // Mismo tope que fetch; se comprueba antes de crear ningún descompresor.
+  if (codificaciones.length > 5) {
+    res.destroy();
+    throw new Error("La imagen trae demasiadas capas de Content-Encoding.");
+  }
   const pasos = [];
   for (const c of codificaciones.reverse()) {
     if (c === "gzip" || c === "x-gzip") {
@@ -915,11 +920,18 @@ export async function pedirImagenFijada(url, { direcciones, signal } = {}) {
       // Resolución fijada: sea cual sea el nombre, solo se entregan las direcciones ya validadas.
       lookup: (_nombre, opciones, retorno) => {
         const entregar = typeof opciones === "function" ? opciones : retorno;
-        process.nextTick(() =>
-          opciones?.all
-            ? entregar(null, fijadas.map((d) => ({ address: d.address, family: d.family })))
-            : entregar(null, fijadas[0].address, fijadas[0].family),
-        );
+        const familiaPedida = typeof opciones === "number" ? opciones : opciones?.family;
+        const familia = familiaPedida === 4 || familiaPedida === "IPv4" ? 4 : familiaPedida === 6 || familiaPedida === "IPv6" ? 6 : 0;
+        const validas = fijadas.filter((d) => !familia || d.family === familia);
+        process.nextTick(() => {
+          if (!validas.length) {
+            entregar(Object.assign(new Error("No hay una dirección validada de la familia pedida."), { code: "ENOTFOUND" }));
+          } else if (typeof opciones === "object" && opciones?.all) {
+            entregar(null, validas.map((d) => ({ address: d.address, family: d.family })));
+          } else {
+            entregar(null, validas[0].address, validas[0].family);
+          }
+        });
       },
     });
     req.on("error", rechazar);
@@ -931,8 +943,18 @@ export async function pedirImagenFijada(url, { direcciones, signal } = {}) {
       const ok = status >= 200 && status <= 299;
       res.on("error", () => {});
       // El cuerpo solo se entrega en respuestas 2xx; el de una redirección o un error se suelta sin leerlo.
-      const cuerpo = ok ? decodificarCuerpo(res) : res;
-      if (!ok) res.destroy();
+      let cuerpo = res;
+      if (ok) {
+        try {
+          cuerpo = decodificarCuerpo(res);
+        } catch (err) {
+          res.destroy();
+          rechazar(err);
+          return;
+        }
+      } else {
+        res.destroy();
+      }
       resolver({
         status,
         ok,
@@ -944,7 +966,17 @@ export async function pedirImagenFijada(url, { direcciones, signal } = {}) {
         },
         arrayBuffer: async () => {
           const partes = [];
-          for await (const parte of cuerpo) partes.push(parte);
+          let total = 0;
+          for await (const parte of cuerpo) {
+            total += parte.length;
+            if (total > LIMITES.imagen) {
+              // Se corta la lectura: se destruye la respuesta y con ella toda la cadena de descompresión.
+              cuerpo.destroy();
+              res.destroy();
+              throw Object.assign(new Error("La imagen pasa del límite de tamaño."), { code: "IMAGEN_GRANDE" });
+            }
+            partes.push(parte);
+          }
           const todo = Buffer.concat(partes);
           return todo.buffer.slice(todo.byteOffset, todo.byteOffset + todo.byteLength);
         },
@@ -1265,7 +1297,9 @@ export async function exportarNotion(opciones = {}) {
             origenUrl: segura,
           });
         } catch (err) {
-          if (err instanceof ImagenRechazadaError && err.motivo === "redirecciones") {
+          if (err?.code === "IMAGEN_GRANDE") {
+            avisos.push(`Se omitió una imagen mayor a 10 MB en «${r.titulo}».`);
+          } else if (err instanceof ImagenRechazadaError && err.motivo === "redirecciones") {
             avisos.push(`Se omitió una imagen con más de ${MAX_REDIRECCIONES_IMAGEN} redirecciones en «${r.titulo}».`);
           } else if (err instanceof ImagenRechazadaError) {
             avisos.push(`Se omitió una imagen que apunta a una dirección interna o no permitida en «${r.titulo}».`);
