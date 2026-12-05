@@ -169,6 +169,8 @@ test("c5 · ramas: la API (alta y edición), el formulario, el lector del regist
     // El kit además reserva su propia rama de trabajo (docs/kit-portal): la regla común la acepta y el kit la sigue rechazando.
     assert.equal(kitAcepta, esperado && r !== "docs/kit-portal", `kit (--rama) con ${r}`);
 
+    // Este bucle hace dos escrituras por rama: sin limpiar el contador, el límite de escrituras por minuto corta el test con 429.
+    env.DB.sqlite.prepare("DELETE FROM claves WHERE k LIKE 'proyectos:rl:%'").run();
     const post = await pedir(env, "/api/admin/proyectos", { login: "jefe", method: "POST", body: altaProyecto(r, { id: `p-${RAMAS_MALAS.concat(RAMAS_BUENAS).indexOf(r)}` }) });
     assert.equal(post.status, esperado ? 201 : 400, `POST con rama ${r}`);
     const patch = await pedir(env, "/api/admin/proyectos", { login: "jefe", method: "PATCH", body: { id: "p-uno", rama: r } });
