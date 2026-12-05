@@ -288,18 +288,35 @@ export function renderizarPlantilla(contenido, vars = {}) {
   return contenido.replace(/\{\{(PROYECTO_ID|PROYECTO_NOMBRE|REPO|RAMA)\}\}/g, (_, clave) => mapa[clave]);
 }
 
+function esEnlace(ruta) {
+  return lstatSync(ruta, { throwIfNoEntry: false })?.isSymbolicLink() === true;
+}
+
+/**
+ * Indica si la URL de push de origin corresponde a github.com/<owner/repo> (SSH o HTTPS).
+ */
+export function urlOrigenEsRepo(url, repo) {
+  if (typeof url !== "string" || typeof repo !== "string") return false;
+  const limpia = url.trim();
+  const m =
+    limpia.match(/^git@github\.com:([^/\s:]+\/[^/\s:]+?)(?:\.git)?\/?$/i) ??
+    limpia.match(/^ssh:\/\/git@github\.com\/([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/i) ??
+    limpia.match(/^https:\/\/github\.com\/([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/i);
+  return Boolean(m) && m[1].toLowerCase() === repo.toLowerCase();
+}
+
 function verificarDestinoSeguro(raizDestino, rutaRelativa) {
   const raizResuelta = resolve(raizDestino);
   const segmentos = rutaRelativa.split("/");
   let actual = raizDestino;
 
-  if (existsSync(actual) && lstatSync(actual).isSymbolicLink()) {
+  if (esEnlace(actual)) {
     throw new Error("Se detectó un enlace simbólico inseguro en la ruta de destino.");
   }
 
   for (const seg of segmentos) {
     actual = join(actual, seg);
-    if (existsSync(actual) && lstatSync(actual).isSymbolicLink()) {
+    if (esEnlace(actual)) {
       throw new Error(`Se detectó un enlace simbólico inseguro en el destino: ${rutaRelativa}`);
     }
   }
@@ -333,8 +350,8 @@ export function aplicarKitEnDir(
   const ramaValida = validarRama(rama);
 
   if (dirDestino !== null && dirDestino !== undefined) {
-    if (existsSync(dirDestino)) {
-      const lst = lstatSync(dirDestino);
+    const lst = lstatSync(dirDestino, { throwIfNoEntry: false });
+    if (lst) {
       if (lst.isSymbolicLink()) {
         throw new Error("Se detectó un enlace simbólico inseguro en la ruta de destino.");
       }
@@ -494,6 +511,61 @@ async function prepararRamaKit(ejecutar, repoDir, ramaBase) {
   }
 }
 
+async function contarCommits(ejecutar, repoDir, desde, hasta) {
+  const r = await intentarEjecutar(ejecutar, "git", ["-C", repoDir, "rev-list", "--count", `${desde}..${hasta}`]);
+  return r.ok ? Number(r.salida) || 0 : 0;
+}
+
+async function existeRef(ejecutar, repoDir, ref) {
+  return (await intentarEjecutar(ejecutar, "git", ["-C", repoDir, "show-ref", "--verify", "--quiet", ref])).ok;
+}
+
+// Reanuda push y PR pendientes de un intento anterior. Devuelve null si el kit no lleva commits sobre la base.
+async function resolverPublicacionPendiente(ejecutar, workDir, repo, rama, id) {
+  const refBase = (await existeRef(ejecutar, workDir, `refs/heads/${rama}`))
+    ? `refs/heads/${rama}`
+    : (await existeRef(ejecutar, workDir, `refs/remotes/origin/${rama}`))
+      ? `refs/remotes/origin/${rama}`
+      : null;
+  if (!refBase) return null;
+  if ((await contarCommits(ejecutar, workDir, refBase, `refs/heads/${RAMA_KIT}`)) === 0) return null;
+
+  const refRemota = `refs/remotes/origin/${RAMA_KIT}`;
+  const hayRemota = await existeRef(ejecutar, workDir, refRemota);
+  const sinSubir = !hayRemota || (await contarCommits(ejecutar, workDir, refRemota, `refs/heads/${RAMA_KIT}`)) > 0;
+  if (sinSubir) {
+    await ejecutar("git", ["-C", workDir, "push", "-u", "origin", RAMA_KIT]);
+  }
+
+  const listado = String(
+    await ejecutar(
+      "gh",
+      ["pr", "list", "--repo", repo, "--head", RAMA_KIT, "--state", "open", "--json", "url"],
+      { cwd: workDir }
+    )
+  ).trim();
+  let abierto = null;
+  try {
+    const datos = JSON.parse(listado || "[]");
+    if (Array.isArray(datos) && typeof datos[0]?.url === "string") abierto = datos[0].url;
+  } catch {}
+
+  if (abierto) {
+    return { prUrl: abierto, prExistente: true, reanudado: sinSubir, sinCambiosRepo: !sinSubir };
+  }
+
+  const tituloPr = `docs: instalar kit de documentación del portal (${id})`;
+  const cuerpo = `Este PR instala el kit inicial del portal para \`${id}\` desde \`${repo}\` apuntando a la rama base \`${rama}\`.`;
+  const salida = String(
+    await ejecutar(
+      "gh",
+      ["pr", "create", "--repo", repo, "--base", rama, "--head", RAMA_KIT, "--title", tituloPr, "--body", cuerpo],
+      { cwd: workDir }
+    )
+  ).trim();
+  return { prUrl: salida || null, prExistente: false, reanudado: true, sinCambiosRepo: false };
+}
+
 function construirCuerpoPr({ id, nombre, repo, rama, ros, resultadoKit }) {
   const instalados = [...resultadoKit.creados, ...resultadoKit.sobrescritos];
   const lineasArchivos = instalados.map((r) => `- \`${r}\``).join("\n");
@@ -555,8 +627,9 @@ export async function instalarKitProyecto(opcionesCrudas, deps = {}) {
   if (seco) {
     let rama = ramaSolicitada ?? "main";
     let destinoSeco = null;
-    if (dir && existsSync(dir)) {
-      if (lstatSync(dir).isSymbolicLink() || !lstatSync(dir).isDirectory()) {
+    const lstSeco = dir ? lstatSync(dir, { throwIfNoEntry: false }) : undefined;
+    if (dir && lstSeco) {
+      if (lstSeco.isSymbolicLink() || !lstSeco.isDirectory()) {
         throw new Error("La ruta indicada en --dir no es un directorio válido.");
       }
       if (!ramaSolicitada && existsSync(join(dir, ".git"))) {
@@ -603,8 +676,8 @@ export async function instalarKitProyecto(opcionesCrudas, deps = {}) {
   let necesitaClone = false;
 
   if (dir) {
-    if (existsSync(dir)) {
-      const lst = lstatSync(dir);
+    const lst = lstatSync(dir, { throwIfNoEntry: false });
+    if (lst) {
       if (lst.isSymbolicLink() || !lst.isDirectory()) {
         throw new Error("La ruta indicada en --dir no es un directorio válido.");
       }
@@ -628,6 +701,31 @@ export async function instalarKitProyecto(opcionesCrudas, deps = {}) {
       await ejecutar("gh", ["repo", "clone", repo, workDir]);
     }
 
+    if (dir && !necesitaClone) {
+      const origen = await intentarEjecutar(ejecutar, "git", ["-C", workDir, "remote", "get-url", "--push", "origin"]);
+      if (!origen.ok || !origen.salida) {
+        throw new Error(
+          `El clon indicado en --dir no tiene remoto origin. Usa un clon de ${repo} o quita --dir para que la herramienta lo clone en un directorio temporal.`
+        );
+      }
+      if (!urlOrigenEsRepo(origen.salida, repo)) {
+        throw new Error(
+          `El clon indicado en --dir no es de ${repo}: su remoto origin apunta a otro repositorio. Usa un clon de ${repo} o quita --dir para que la herramienta lo clone en un directorio temporal.`
+        );
+      }
+      const preparados = String(await ejecutar("git", ["-C", workDir, "diff", "--cached", "--name-only"]))
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+      if (preparados.length > 0) {
+        const lista = preparados.slice(0, 5).join(", ");
+        const resto = preparados.length > 5 ? ` y ${preparados.length - 5} más` : "";
+        throw new Error(
+          `El clon indicado en --dir tiene cambios preparados (git add) que no son del kit: ${lista}${resto}. Haz commit de ellos o sácalos del índice con 'git restore --staged <ruta>' y vuelve a intentarlo.`
+        );
+      }
+    }
+
     const rama = ramaSolicitada ?? (await detectarRamaPrincipal(ejecutar, workDir));
     await prepararRamaKit(ejecutar, workDir, rama);
 
@@ -644,6 +742,21 @@ export async function instalarKitProyecto(opcionesCrudas, deps = {}) {
 
     const rutasTocadas = [...resultadoKit.creados, ...resultadoKit.sobrescritos];
     if (rutasTocadas.length === 0) {
+      const pendiente = await resolverPublicacionPendiente(ejecutar, workDir, repo, rama, id);
+      if (pendiente) {
+        return {
+          seco: false,
+          repo,
+          id,
+          nombre,
+          rama,
+          ramaKit: RAMA_KIT,
+          ros,
+          forzar,
+          ...pendiente,
+          ...resultadoKit,
+        };
+      }
       return {
         seco: false,
         repo,
@@ -735,9 +848,11 @@ function formatearResumen(res) {
     lineas.push(`Proyecto: ${res.nombre} (${res.id}) · Repo: ${res.repo} · Rama base: ${res.rama} · Rama PR: ${res.ramaKit}`);
   } else if (res.sinCambiosRepo) {
     lineas.push(`Sin cambios por publicar para ${res.nombre} (${res.id}) en ${res.ramaKit}.`);
+    if (res.prUrl) lineas.push(`PR ya abierto: ${res.prUrl}`);
   } else {
-    lineas.push(`Kit aplicado en ${res.repo} (rama ${res.ramaKit} -> ${res.rama}).`);
-    if (res.prUrl) lineas.push(`PR creado: ${res.prUrl}`);
+    if (res.reanudado) lineas.push(`Se reanudó la publicación pendiente en ${res.ramaKit}.`);
+    else lineas.push(`Kit aplicado en ${res.repo} (rama ${res.ramaKit} -> ${res.rama}).`);
+    if (res.prUrl) lineas.push(`${res.prExistente ? "PR ya abierto" : "PR creado"}: ${res.prUrl}`);
   }
   if (res.creados.length > 0) lineas.push(`Creados (${res.creados.length}): ${res.creados.join(", ")}`);
   if (res.sobrescritos.length > 0) lineas.push(`Sobrescritos (${res.sobrescritos.length}): ${res.sobrescritos.join(", ")}`);

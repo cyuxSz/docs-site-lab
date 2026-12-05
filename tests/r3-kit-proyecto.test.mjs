@@ -725,7 +725,7 @@ test("instalarKitProyecto: si todos los archivos ya existen iguales o protegidos
     assert.equal(prs, 1, "no debe crear PR si no hubo cambios");
     assert.equal(r2.sinCambiosRepo, true);
     // prUrl en este caso pasa a ser la URL del PR ya abierto (cr83 #12); lo fija tests/cr83-kit.test.mjs.
-    assert.ok(r2.prUrl === null || r2.prUrl === "https://github.com/vanttec/x/pull/1");
+    assert.equal(r2.prUrl, "https://github.com/vanttec/x/pull/1");
   } finally {
     rmSync(repo.base, { recursive: true, force: true });
   }
