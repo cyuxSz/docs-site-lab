@@ -166,8 +166,8 @@ test("c5 · ramas: la API (alta y edición), el formulario, el lector del regist
     } catch {
       kitAcepta = false;
     }
-    // El kit además reserva su propia rama de trabajo; aquí ninguna de la tabla lo es.
-    assert.equal(kitAcepta, esperado, `kit (--rama) con ${r}`);
+    // El kit además reserva su propia rama de trabajo (docs/kit-portal): la regla común la acepta y el kit la sigue rechazando.
+    assert.equal(kitAcepta, esperado && r !== "docs/kit-portal", `kit (--rama) con ${r}`);
 
     const post = await pedir(env, "/api/admin/proyectos", { login: "jefe", method: "POST", body: altaProyecto(r, { id: `p-${RAMAS_MALAS.concat(RAMAS_BUENAS).indexOf(r)}` }) });
     assert.equal(post.status, esperado ? 201 : 400, `POST con rama ${r}`);
