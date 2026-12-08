@@ -1,11 +1,13 @@
 // Service worker del portal. Script clásico y autocontenido (sin import/export). Guarda en el dispositivo las páginas ya
 // visitadas para abrirlas sin red. Nunca intercepta /auth, /api, /admin*, peticiones con Authorization, de otro origen
 // ni que no sean GET: esas van a la red tal cual. Una versión nueva toma el control en la siguiente navegación.
-const VERSION = "1";
+const VERSION = "2";
 const PREFIJO = "vtdocs-";
 const CACHE_BASE = PREFIJO + "base-" + VERSION;
 const CACHE_PAGINAS = PREFIJO + "paginas-" + VERSION;
 const RUTA_SIN_CONEXION = "/sin-conexion/";
+// Rutas públicas de la PWA (comparación exacta): no se interceptan ni se guardan.
+const RUTAS_PUBLICAS = ["/sw.js", "/manifest.webmanifest", "/icono-192.png", "/icono-512.png", "/icono-maskable-512.png"];
 // Tras «Salir» el service worker deja de guardar hasta que se complete un login (/auth/callback).
 let saliendo = false;
 
@@ -43,6 +45,7 @@ function estrategiaPara(peticion, origen) {
   }
   if (url.origin !== origen) return "red";
   if (peticion.headers && peticion.headers.get("authorization") !== null) return "red";
+  if (RUTAS_PUBLICAS.indexOf(url.pathname) !== -1) return "red";
   if (esRutaPrivada(url.pathname)) return "red";
   if (peticion.mode === "navigate") return "navegacion";
   if (url.pathname.startsWith("/_astro/") || url.pathname.startsWith("/vendor/")) return "estatico";
