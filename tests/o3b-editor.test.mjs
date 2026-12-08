@@ -42,7 +42,13 @@ test("o3b · el PUT manual del editor manda el usuario de la sesión (solo si se
   const auto = src.slice(src.indexOf("crearAutoguardado({"), src.indexOf("crearAutoguardado({") + 600);
   assert.match(auto, /locks:\s*navigator\.locks/, "crearAutoguardado recibe navigator.locks");
   assert.match(src, /abrirAlmacen\([^)]*alCerrar/s, "abrirAlmacen con alCerrar para avisar si otra pestaña cierra la base");
-  assert.match(src, /MENSAJE_ALMACEN_CERRADO/);
+  // O4c r1: el aviso sale de mensajeCierreAlmacen (cerrada → MENSAJE_ALMACEN_CERRADO, borrada → MENSAJE_ALMACEN_BORRADO).
+  assert.match(src, /MENSAJE_ALMACEN_CERRADO|avisar\(avisoBorradores,\s*mensajeCierreAlmacen\(/, "el cierre del almacén avisa al usuario");
+});
+
+test("o3b · (O4c r1) mensajeCierreAlmacen da MENSAJE_ALMACEN_CERRADO cuando otra pestaña cierra la base sin borrarla", async () => {
+  const ui = await import("../src/lib/borradores-ui.ts");
+  assert.equal(ui.mensajeCierreAlmacen({ borrada: false }), ui.MENSAJE_ALMACEN_CERRADO);
 });
 
 test("o3b · la cola conectada al editor pinta su aviso y el contador después de cada ejecución", () => {
