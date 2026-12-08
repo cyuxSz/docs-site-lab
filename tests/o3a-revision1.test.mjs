@@ -487,7 +487,8 @@ test("o3a r1 · abrirAlmacen cierra la conexión con versionchange: el deleteDat
   assert.ok(a);
   await a.guardar(nuevoBorrador({ id: "s1", usuario: "edi", proyecto: "uuv", disciplina: "electronica", pagina: "pcb", md: "x", versionOrigen: 1 }, T0));
   const [, db] = idb.abiertas[0];
-  assert.ok(typeof db.onversionchange === "function" || db.cerrada === false, "hay conexión abierta");
+  assert.equal(typeof db.onversionchange, "function", "abrirAlmacen registra onversionchange en la conexión");
+  assert.equal(db.cerrada, false, "hay conexión abierta");
   assert.equal(await borrarBd(idb, BD_BORRADORES), "borrada", "la conexión se cerró sola con versionchange");
   assert.equal(db.cierres, 1);
   assert.equal(idb.bases.has(BD_BORRADORES), false);
