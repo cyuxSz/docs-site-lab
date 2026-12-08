@@ -298,6 +298,8 @@ a.badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .prose pre code { overflow-wrap: normal; }
 .prose li { margin: 4px 0; }
 .prose img { max-width: 100%; height: auto; }
+:root:not([data-theme="light"]) .prose img { background: #fff; padding: 4px; border-radius: 4px; }
+:root:not([data-theme="light"]) .prose figure.hw-diagrama img { background: none; padding: 0; border-radius: 0; }
 .prose strong { color: var(--warn); }
 .prose a[href^="https://github.com/"] code { color: var(--accent); }
 .prose .mermaid { display: flex; justify-content: center; overflow-x: auto; margin: 16px 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }

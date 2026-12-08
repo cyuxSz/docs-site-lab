@@ -139,13 +139,19 @@ function leerCitas(dir, sha, citas) {
   return out;
 }
 
+// Texto literal en markdown: escapa la puntuación ASCII que marked podría interpretar (énfasis, código, HTML, enlaces).
+const escaparMarkdown = (s) => s.replace(/[\\`*_{}\[\]()#+\-.!|~<>&"']/g, "\\$&");
+
 // Enlaces de la wiki: .md -> ruta del portal; código -> GitHub en el commit construido. Las imágenes relativas
-// (`![alt](ruta)`) las resuelve `imagen`: devuelve la URL pública o null, y entonces queda solo el texto alternativo.
+// (`![alt](ruta)`) las resuelve `imagen`: devuelve la URL pública o null, y entonces queda el marcador
+// `*[imagen: alt]*` con el alt escapado (o nada si no hay alt).
 function rewriteLinks(body, id, rel, repoUrl, sha, links, imagen) {
   return body.replace(/(!\[([^\]]*))?\]\((?!https?:|mailto:|#)([^)\s]+?)(#[^)\s]*)?\)/g, (all, img, alt, target, anchor = "") => {
     if (img !== undefined) {
-      const url = imagen(target);
-      return url ? `![${alt}](${url})` : alt;
+      const url = imagen(target, alt);
+      if (url) return `![${alt}](${url})`;
+      const texto = alt.trim();
+      return texto ? `*\\[imagen: ${escaparMarkdown(texto)}\\]*` : "";
     }
     const abs = posix.normalize(posix.join(posix.dirname(`openwiki/${rel}`), target));
     if (abs.startsWith("..")) return all;
@@ -200,7 +206,7 @@ function buildProject(project) {
   // Imágenes publicadas: ruta en el repo -> nombre público (una copia por archivo de origen).
   const imagenes = new Map();
   const imgDir = join(OUT, "img", project.id);
-  const imagenDe = (rel) => (target) => {
+  const imagenDe = (rel) => (target, alt) => {
     const omitir = (motivo) => {
       console.warn(`⚠ ${project.id}: openwiki/${limpiarControl(rel)}: imagen omitida (${motivo}): ${limpiarControl(target).slice(0, 160)}`);
       return null;
@@ -216,6 +222,7 @@ function buildProject(project) {
       writeFileSync(join(imgDir, nombre), bytes);
       imagenes.set(r.ruta, { nombre, kb: Math.round(bytes.length / 1024) });
     }
+    if (!alt.trim()) console.warn(`⚠ ${project.id}: openwiki/${limpiarControl(rel)}: imagen sin texto alternativo: ${limpiarControl(target)}`);
     return `/${project.id}/img/${imagenes.get(r.ruta).nombre}`;
   };
   const citas = [];

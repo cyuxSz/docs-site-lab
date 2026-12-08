@@ -61,7 +61,7 @@ export function contenidoValido(ext, bytes) {
   }
 }
 
-// Nombre público plano y determinista: <base saneada>-<hash8 de la ruta en el repo>.<ext en minúsculas>.
+// Nombre público plano y determinista: <base saneada>-<hash16 de la ruta en el repo>.<ext en minúsculas>.
 export function nombrePublico(ruta) {
   const ext = extension(ruta);
   const archivo = ruta.split("/").pop() ?? "";
@@ -74,7 +74,7 @@ export function nombrePublico(ruta) {
       .replace(/^[^A-Za-z0-9]+/, "")
       .slice(0, 60)
       .replace(/[^A-Za-z0-9]+$/, "") || "imagen";
-  const hash = createHash("sha256").update(ruta).digest("hex").slice(0, 8);
+  const hash = createHash("sha256").update(ruta).digest("hex").slice(0, 16);
   return `${base}-${hash}.${ext}`;
 }
 
