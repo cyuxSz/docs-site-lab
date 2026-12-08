@@ -577,9 +577,12 @@ test("o1a · sin red no se purga nada: la copia se sigue sirviendo", async () =>
 
 // ---------- revisión 1, arreglo 4: tras «Salir» el service worker deja de guardar ----------
 
+// Devuelve una promesa que resuelve cuando terminan los waitUntil del mensaje (p. ej. la purga de salida).
 function mensaje(sw, data) {
   assert.equal(typeof sw.manejadores.message, "function", "el service worker escucha mensajes");
-  sw.manejadores.message({ data, origin: ORIGEN, source: { id: "pestana" } });
+  const pendientes = [];
+  sw.manejadores.message({ data, origin: ORIGEN, source: { id: "pestana" }, waitUntil: (p) => pendientes.push(Promise.resolve(p)) });
+  return Promise.all(pendientes);
 }
 
 test("o1a · el mensaje {tipo: \"salir\"} hace que el service worker no vuelva a guardar (navegación, red primero y estáticos)", async () => {
@@ -615,19 +618,38 @@ test("o1a · otros mensajes no cambian nada: el service worker sigue guardando",
   assert.equal(sw.caches.puts.length, 1);
 });
 
-test("o1a · navegar a /auth/logout o /auth/signed-out purga las páginas y deja de guardar, sin interceptar la petición", async () => {
-  for (const ruta of ["/auth/logout", "/auth/logout/", "/auth/signed-out"]) {
+// Criterio 18 (cambia la decisión del 14): una URL la puede abrir cualquiera, también un enlace de otro sitio. Ver una
+// navegación a /auth/logout o /auth/signed-out ya no purga ni deja de guardar; solo el mensaje de la propia página.
+test("o1a · navegar a /auth/logout o /auth/signed-out no purga ni deja de guardar, y no intercepta la petición", async () => {
+  for (const ruta of ["/auth/logout", "/auth/logout/", "/auth/signed-out", "/auth/signed-out/"]) {
     const sw = cargarSW({ red: async () => respuesta(200, { cuerpo: "privado" }) });
     await sembrar(sw, ["/uuv/", "/uuv/software/"]);
-    const { respondio } = await disparar(sw, nav(ruta));
+    const { respondio } = await disparar(sw, nav(ruta, { headers: { "sec-fetch-site": "cross-site" } }));
     assert.equal(respondio, false, `${ruta}: va a la red tal cual`);
     assert.equal(sw.llamadasRed.length, 0, `${ruta}: sin fetch propio`);
-    assert.equal(await copiaDe(sw, "/uuv/"), undefined, ruta);
-    assert.equal(await copiaDe(sw, "/uuv/software/"), undefined, ruta);
-    assert.ok(await sw.caches.api.match(peticion("/sin-conexion/")), `${ruta}: la base se conserva`);
-    await disparar(sw, nav("/uuv/"));
-    assert.equal(sw.caches.puts.length, 0, `${ruta}: tras salir no se guarda`);
+    assert.ok(await copiaDe(sw, "/uuv/"), `${ruta}: la copia sigue`);
+    assert.ok(await copiaDe(sw, "/uuv/software/"), `${ruta}: la copia sigue`);
+    await disparar(sw, nav("/uuv/otra/"));
+    assert.equal(sw.caches.puts.length, 1, `${ruta}: el service worker sigue guardando`);
   }
+});
+
+test("o1a · el mensaje {tipo: \"salir\"} purga las páginas guardadas (no la base) y deja de guardar", async () => {
+  const sw = cargarSW({ red: async () => respuesta(200, { cuerpo: "privado" }) });
+  await sembrar(sw, ["/uuv/", "/uuv/software/"]);
+  await mensaje(sw, { tipo: "salir" });
+  assert.equal(await copiaDe(sw, "/uuv/"), undefined);
+  assert.equal(await copiaDe(sw, "/uuv/software/"), undefined);
+  assert.ok(await sw.caches.api.match(peticion("/sin-conexion/")), "la base se conserva");
+  await disparar(sw, nav("/uuv/"));
+  assert.equal(sw.caches.puts.length, 0, "tras el mensaje no se guarda");
+});
+
+test("o1a · otros mensajes no purgan nada", async () => {
+  const sw = cargarSW({ red: async () => respuesta(200) });
+  await sembrar(sw, ["/uuv/"]);
+  for (const data of [null, "salir", { tipo: "otro" }, { tipo: "SALIR" }, { tipo: "salir", extra: 1 }]) await mensaje(sw, data);
+  assert.ok(await copiaDe(sw, "/uuv/"));
 });
 
 test("o1a · una petición que no es navegación a /auth/logout no purga nada", async () => {

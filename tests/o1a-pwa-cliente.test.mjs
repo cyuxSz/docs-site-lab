@@ -364,19 +364,64 @@ test("o1a · conectarSalir: el clic espera a la limpieza antes de navegar, al hr
   assert.equal(almacen.getItem("tema"), "light");
 });
 
-test("o1a · conectarSalir: Ctrl, Cmd, Shift, Alt, clic medio o un clic ya cancelado no se interceptan", async () => {
+// Criterio 18 (cambia la decisión del 15): el service worker ya no purga al ver /auth/logout, así que la salida con
+// modificador o clic medio (que no se intercepta) también limpia desde la página, sin preventDefault ni navegar.
+// El clic medio llega como auxclick en los navegadores actuales; se acepta también como click con button 1.
+function evento(enlace, tipo, mods = {}) {
+  const e = {
+    type: tipo,
+    button: 0,
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+    altKey: false,
+    defaultPrevented: false,
+    currentTarget: enlace,
+    target: enlace,
+    preventDefault() {
+      this.defaultPrevented = true;
+    },
+    ...mods,
+  };
+  const resultados = (enlace.oyentes[tipo] ?? []).map((fn) => fn(e));
+  return { e, hecho: Promise.all(resultados) };
+}
+
+test("o1a · conectarSalir: Ctrl, Cmd, Shift, Alt o clic medio limpian sin preventDefault y sin navegar por su cuenta", async () => {
+  const { conectarSalir, CLAVE_USUARIO } = await cargar();
+  const casos = [["click", { ctrlKey: true }], ["click", { metaKey: true }], ["click", { shiftKey: true }], ["click", { altKey: true }], ["click", { button: 1 }], ["auxclick", { button: 1 }]];
+  for (const [tipo, mods] of casos) {
+    const doc = docFalso();
+    const caches = cachesFalsas(TODAS);
+    const almacen = almacenFalso({ [CLAVE_USUARIO]: "ana", tema: "light" });
+    const nav = navFalso();
+    const destinos = [];
+    conectarSalir(doc, { caches, almacen, nav, navegar: (u) => destinos.push(u) });
+    const { e, hecho } = evento(doc.enlace, tipo, mods);
+    assert.equal(e.defaultPrevented, false, `${tipo} ${JSON.stringify(mods)}: el navegador sigue el enlace`);
+    await hecho;
+    const clave = `${tipo} ${JSON.stringify(mods)}`;
+    assert.deepEqual([...caches.vivas].sort(), ["otra-app", "pagefind"], `${clave}: limpia lo guardado`);
+    assert.equal(almacen.getItem(CLAVE_USUARIO), null, clave);
+    assert.equal(almacen.getItem("tema"), "light", clave);
+    assert.deepEqual(nav.mensajes, [{ tipo: "salir" }], `${clave}: avisa al service worker`);
+    assert.deepEqual(destinos, [], `${clave}: no navega por su cuenta`);
+    assert.notEqual(doc.enlace.getAttribute("aria-disabled"), "true", `${clave}: la pestaña actual no queda bloqueada`);
+  }
+});
+
+test("o1a · conectarSalir: un clic ya cancelado o con el botón derecho no limpia ni navega", async () => {
   const { conectarSalir } = await cargar();
-  for (const mods of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }, { defaultPrevented: true }]) {
+  for (const [tipo, mods] of [["click", { defaultPrevented: true }], ["auxclick", { button: 2 }], ["auxclick", { button: 1, defaultPrevented: true }]]) {
     const doc = docFalso();
     const caches = cachesFalsas(TODAS);
     const destinos = [];
     conectarSalir(doc, { caches, almacen: almacenFalso(), nav: navFalso(), navegar: (u) => destinos.push(u) });
-    const { e, hecho } = clic(doc.enlace, mods);
+    const { hecho } = evento(doc.enlace, tipo, mods);
     await hecho;
-    const clave = JSON.stringify(mods);
-    if (!mods.defaultPrevented) assert.equal(e.defaultPrevented, false, `${clave}: el navegador sigue el enlace`);
+    const clave = `${tipo} ${JSON.stringify(mods)}`;
     assert.deepEqual(caches.borradas, [], `${clave}: no limpia`);
-    assert.deepEqual(destinos, [], `${clave}: no navega por su cuenta`);
+    assert.deepEqual(destinos, [], `${clave}: no navega`);
   }
 });
 
@@ -450,4 +495,61 @@ test("o1a · alCargarUsuario sin sesión, sin red o con una respuesta rara no pu
   }
   const sinCabecera = { querySelector: () => null, getElementById: () => null };
   await assert.doesNotReject(alCargarUsuario({ login: "beto" }, { doc: sinCabecera, caches: cachesFalsas(TODAS), almacen: almacenFalso() }));
+});
+
+// ---------- revisión 1, criterio 18: localStorage bloqueado no rompe «Salir» ni /auth/me ----------
+
+// Con el almacenamiento bloqueado, leer `localStorage` lanza SecurityError. Base.astro pasa un acceso perezoso
+// (`almacen: () => localStorage`) y pwa.ts lo resuelve dentro de try/catch.
+const bloqueado = () => {
+  throw Object.assign(new Error("The operation is insecure."), { name: "SecurityError" });
+};
+
+function almacenQueLanza() {
+  return { getItem: bloqueado, setItem: bloqueado, removeItem: bloqueado };
+}
+
+test("o1a · pwa.ts acepta el almacén como función (acceso perezoso) y lo usa", async () => {
+  const { conectarSalir, alCargarUsuario, CLAVE_USUARIO } = await cargar();
+  const almacen = almacenFalso({ [CLAVE_USUARIO]: "ana", tema: "light" });
+  const doc = docFalso();
+  const destinos = [];
+  conectarSalir(doc, { caches: cachesFalsas(TODAS), almacen: () => almacen, nav: navFalso(), navegar: (u) => destinos.push(u) });
+  await clic(doc.enlace).hecho;
+  assert.equal(almacen.getItem(CLAVE_USUARIO), null, "olvida el login");
+  assert.equal(almacen.getItem("tema"), "light");
+  assert.deepEqual(destinos, ["https://docs.ejemplo.dev/auth/logout"]);
+
+  const otro = almacenFalso({ [CLAVE_USUARIO]: "ana" });
+  const caches = cachesFalsas(TODAS);
+  assert.equal(await alCargarUsuario({ login: "beto" }, { doc: docFalso(), caches, almacen: () => otro }), true);
+  assert.equal(otro.getItem(CLAVE_USUARIO), "beto");
+  assert.deepEqual(caches.borradas.sort(), ["vtdocs-paginas-0", "vtdocs-paginas-1"]);
+});
+
+test("o1a · con localStorage bloqueado, «Salir» limpia las cachés y navega, y alCargarUsuario no lanza", async () => {
+  const { conectarSalir, alCargarUsuario } = await cargar();
+  for (const almacen of [bloqueado, () => almacenQueLanza(), almacenQueLanza()]) {
+    const doc = docFalso();
+    const caches = cachesFalsas(TODAS);
+    const destinos = [];
+    assert.doesNotThrow(() => conectarSalir(doc, { caches, almacen, nav: navFalso(), navegar: (u) => destinos.push(u) }));
+    const { e, hecho } = clic(doc.enlace);
+    await hecho;
+    assert.equal(e.defaultPrevented, true);
+    assert.deepEqual([...caches.vivas].sort(), ["otra-app", "pagefind"], "las cachés se borran igual");
+    assert.deepEqual(destinos, ["https://docs.ejemplo.dev/auth/logout"]);
+
+    const doc2 = docFalso();
+    const r = await alCargarUsuario({ login: "beto" }, { doc: doc2, caches: cachesFalsas(TODAS), almacen });
+    assert.equal(typeof r, "boolean");
+    assert.equal(doc2.usuario.textContent, "@beto", "la cabecera muestra el login igual");
+  }
+});
+
+test("o1a · Base.astro pasa localStorage de forma perezosa (no lo evalúa al llamar)", () => {
+  const base = leer("src/layouts/Base.astro");
+  assert.ok(!/almacen\s*:\s*(window\.)?localStorage\b/.test(base), "almacen: localStorage lanza antes de entrar en pwa.ts si está bloqueado");
+  const perezosos = base.match(/almacen\s*:\s*\(\)\s*=>\s*(window\.)?localStorage\b/g) ?? [];
+  assert.equal(perezosos.length, 2, "conectarSalir y alCargarUsuario reciben () => localStorage");
 });

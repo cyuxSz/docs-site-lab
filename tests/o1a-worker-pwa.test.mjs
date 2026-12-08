@@ -196,3 +196,76 @@ test("o1a · la CSP de las páginas y de /sw.js no bloquea el service worker ni 
     assert.deepEqual(d.get("object-src"), ["'none'"], path);
   }
 });
+
+// ---------- revisión 1, criterio 18: /auth/logout solo cierra la sesión si la petición no viene de otro sitio ----------
+
+// Un enlace de otro sitio no debe poder cerrar la sesión (y con ella vaciar la caché offline). Sec-Fetch-Site lo dice el
+// navegador y una página no lo puede falsificar. Sin la cabecera (navegadores que no la envían) se conserva lo de hoy.
+const CSP_PAGINA = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'";
+
+test("o1a · /auth/logout con Sec-Fetch-Site same-origin, none o sin la cabecera: cierra la sesión como hoy", async () => {
+  for (const cookie of [sesion("ana"), undefined]) {
+    for (const sfs of ["same-origin", "none", undefined]) {
+      for (const path of ["/auth/logout", "/auth/logout/"]) {
+        const clave = `${path} ${sfs ?? "(sin cabecera)"} ${cookie ? "con" : "sin"} sesión`;
+        const res = await pedir(path, { cookie, headers: sfs ? { "sec-fetch-site": sfs } : {} });
+        assert.equal(res.status, 302, clave);
+        assert.equal(res.headers.get("location"), "/auth/signed-out", clave);
+        assert.deepEqual(res.headers.getSetCookie(), ["docs_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0"], clave);
+        assert.equal(res.headers.get("clear-site-data"), '"cache"', clave);
+        assert.equal(res.headers.get("cache-control"), "no-store", clave);
+      }
+    }
+  }
+});
+
+test("o1a · /auth/logout desde otro sitio (cross-site, same-site u otro valor): pide confirmación y no toca la sesión", async () => {
+  for (const cookie of [sesion("ana"), undefined]) {
+    for (const sfs of ["cross-site", "same-site", "otro-valor"]) {
+      for (const path of ["/auth/logout", "/auth/logout/"]) {
+        const clave = `${path} ${sfs} ${cookie ? "con" : "sin"} sesión`;
+        const res = await pedir(path, { cookie, headers: { "sec-fetch-site": sfs } });
+        assert.equal(res.status, 200, clave);
+        assert.match(res.headers.get("content-type") ?? "", /^text\/html/, clave);
+        assert.deepEqual(res.headers.getSetCookie(), [], `${clave}: no borra la cookie`);
+        assert.equal(res.headers.get("clear-site-data"), null, `${clave}: no vacía nada`);
+        assert.equal(res.headers.get("location"), null, clave);
+        assert.equal(res.headers.get("cache-control"), "no-store", clave);
+        assert.equal(res.headers.get("content-security-policy"), CSP_PAGINA, `${clave}: la CSP de las páginas del login`);
+        const html = await res.text();
+        assert.match(html, /cerrar (la )?sesión/i, `${clave}: pregunta si se quiere cerrar la sesión`);
+        assert.match(html, /<a href="\/auth\/logout">Cerrar sesión<\/a>/, `${clave}: enlace para confirmar`);
+        assert.match(html, /<a href="\/">Volver al portal<\/a>/, `${clave}: enlace para volver`);
+        assert.ok(!/<script|<form|\son[a-z]+=/i.test(html), `${clave}: sin script ni formulario`);
+        if (cookie) {
+          const me = await pedir("/auth/me", { cookie });
+          assert.equal(me.status, 200, `${clave}: la sesión sigue válida`);
+          assert.equal((await me.json()).login, "ana", clave);
+        }
+      }
+    }
+  }
+});
+
+test("o1a · la página de confirmación de /auth/logout no refleja nada de la petición", async () => {
+  const marca = "zq9marca";
+  const res = await pedir(`/auth/logout?next=%3Cb%3E${marca}&${marca}=1`, {
+    cookie: sesion("ana"),
+    headers: { "sec-fetch-site": "cross-site", referer: `https://evil.example/${marca}`, origin: "https://evil.example", "user-agent": marca },
+  });
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  assert.ok(!html.includes(marca), "ni la consulta, ni Referer, ni User-Agent aparecen en la página");
+  assert.ok(!html.includes("evil.example"));
+  assert.ok(!html.includes("@ana") && !html.includes(">ana<"), "tampoco el login de la sesión");
+});
+
+test("o1a · /auth/logout con Bearer sigue respondiendo 400 aunque venga de otro sitio", async () => {
+  // Sin token válido, un Bearer inválido da 401; lo importante es que nunca se devuelve la página ni se borra la cookie.
+  for (const sfs of ["cross-site", "same-origin"]) {
+    const res = await pedir("/auth/logout", { headers: { "sec-fetch-site": sfs, authorization: "Bearer no-existe" } });
+    assert.ok([400, 401].includes(res.status), `${sfs}: ${res.status}`);
+    assert.deepEqual(res.headers.getSetCookie(), [], sfs);
+    assert.equal(res.headers.get("clear-site-data"), null, sfs);
+  }
+});
