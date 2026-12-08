@@ -211,7 +211,7 @@ test("api: POST /auth/app/revocar borra solo el token de la petición; la siguie
 test("api: POST /auth/app/revocar no exige Origin, pero un Origin ajeno se rechaza (403) sin revocar", async () => {
   const { env } = crearEnv();
   const { token } = await emitir(env, { login: "ana" });
-  for (const origin of ["https://evil.example", "tauri://localhost", "null"]) {
+  for (const origin of ["https://evil.example", "x-cliente://localhost", "null"]) {
     const res = await pedir(API_REVOCAR, { env, method: "POST", bearer: token, headers: { origin } });
     assert.equal(res.status, 403, origin);
     esJson(res);
