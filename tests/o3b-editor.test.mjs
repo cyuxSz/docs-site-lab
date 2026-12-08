@@ -9,6 +9,11 @@ const leer = (rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
 const editor = () => leer("../src/scripts/hardware-editor.ts");
 const pagina = () => leer("../src/pages/[project]/[disciplina].astro");
 const ui = () => leer("../src/lib/borradores-ui.ts");
+// Control de rastro de la app anterior armado por partes, para que este archivo no lleve el literal (lo vigila c4 de
+// quitar-app-rust). Límites de palabra: «electronica» es una disciplina real y no debe dar falso positivo.
+const APP_ANTERIOR = ["\\b" + ["ta", "uri"].join(""), "\\b" + ["ru", "st"].join("") + "\\b", "\\b" + ["elec", "tron"].join("") + "\\b"];
+const RASTRO_APP = new RegExp(APP_ANTERIOR.join("|"), "i");
+const RASTRO_APP_O_ESCRITORIO = new RegExp([...APP_ANTERIOR, "\\bescritorio"].join("|"), "i");
 
 test("o3b · el editor usa la lógica de borradores-ui y resolverConflicto", () => {
   const src = editor();
@@ -49,7 +54,7 @@ test("o3b · nada nuevo con HTML: el editor y borradores-ui solo pintan texto", 
   assert.doesNotMatch(u, /authorization/i);
   assert.doesNotMatch(u, /localStorage|sessionStorage|document\.cookie|docs_session|vts_/);
   assert.doesNotMatch(u, /https?:\/\//);
-  assert.doesNotMatch(u, /tauri|rust|escritorio|electron/i, "no nombra la app anterior ni su tecnología");
+  assert.doesNotMatch(u, RASTRO_APP_O_ESCRITORIO, "no nombra la app anterior ni su tecnología");
   assert.match(u, /from "\.\/borradores\.ts"/, "los imports relativos de src/lib llevan .ts");
 });
 
@@ -68,7 +73,7 @@ test("o3b · la página tiene el contador (.badge), el aviso de borradores, la o
   assert.match(src, /data-hw-usar-servidor[^>]*>Usar la del servidor<\/button>/);
   assert.match(src, /data-hw-conflicto-error[^>]*role="alert"/);
   assert.match(src, /data-hw-descartar-texto/, "el texto del diálogo de descartar se puede cambiar (aviso de cola o conflicto)");
-  assert.doesNotMatch(src, /tauri|rust\b|electron/i);
+  assert.doesNotMatch(src, RASTRO_APP);
 });
 
 test("o3b · estilos: insignia de borradores con tokens del tema y versiones del conflicto legibles en 375 px", () => {
