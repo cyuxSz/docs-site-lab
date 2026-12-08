@@ -56,6 +56,7 @@ const pestanasSoftware = !esDisciplina && current !== "caratula";
         </button>
         <span class="user" id="user"></span>
         <a href="/auth/logout" data-salir>Salir</a>
+        <span class="salir-aviso" role="status" data-salir-aviso></span>
       </nav>
     </header>
 
@@ -123,7 +124,7 @@ const pestanasSoftware = !esDisciplina && current !== "caratula";
       import "../scripts/busqueda";
       import { pestanaActiva } from "../lib/caratula.ts";
       import { fondoCabecera } from "../lib/cabecera";
-      import { registrarServiceWorker, comprobarUsuario, limpiarAlSalir } from "../lib/pwa";
+      import { registrarServiceWorker, conectarSalir, alCargarUsuario } from "../lib/pwa";
       // En pantallas estrechas las pestañas desbordan: la activa se acerca a la vista (sin animar si se pidió menos movimiento).
       // Solo se desplaza .ptabs en horizontal (scrollIntoView podía mover también ancestros verticales).
       // Diagramas es un ancla de /<id>/software/: con #diagramas, aria-current pasa de Resumen a Diagramas (y vuelve).
@@ -225,26 +226,14 @@ const pestanasSoftware = !esDisciplina && current !== "caratula";
         if (typeof ResizeObserver !== "undefined") new ResizeObserver(medirCabecera).observe(cabecera);
       }
 
-      // Salir: borra lo guardado en el dispositivo antes de navegar (respaldo de Clear-Site-Data). Con teclas
-      // modificadoras o clic medio no se intercepta.
-      document.querySelector<HTMLAnchorElement>("a[data-salir]")?.addEventListener("click", async (e) => {
-        if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-        e.preventDefault();
-        const destino = (e.currentTarget as HTMLAnchorElement).href;
-        try {
-          await limpiarAlSalir({ caches: window.caches, almacen: localStorage });
-        } catch {}
-        location.assign(destino);
-      });
+      // Salir: borra lo guardado en el dispositivo antes de navegar (la lógica y sus casos están en src/lib/pwa.ts).
+      conectarSalir(document, { caches: window.caches, almacen: localStorage, nav: navigator, navegar: (u) => location.assign(u) });
 
       registrarServiceWorker(navigator);
 
       fetch("/auth/me")
         .then((r) => (r.ok ? r.json() : null))
-        .then((me) => {
-          if (me?.login) document.getElementById("user")!.textContent = `@${me.login}`;
-          return comprobarUsuario(me?.login ?? null, { caches: window.caches, almacen: localStorage });
-        })
+        .then((me) => alCargarUsuario(me, { doc: document, caches: window.caches, almacen: localStorage }))
         .catch(() => {});
     </script>
   </body>

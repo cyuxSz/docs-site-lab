@@ -111,6 +111,8 @@ a.ext::after { content: "↗"; margin-left: 2px; font-size: .75em; opacity: .7; 
 .topnav a:hover, .topnav a[aria-current="page"] { color: var(--text); }
 .topnav a[aria-current="page"] { text-decoration: underline 2px var(--accent); text-underline-offset: 6px; }
 .topnav .user { color: var(--muted); font-size: 13px; }
+.topnav .salir-aviso { color: var(--muted); font-size: 13px; }
+.topnav .salir-aviso:empty { margin-left: -16px; }
 .search-btn {
   display: inline-flex; align-items: center; gap: 8px;
   padding: 6px 12px; border-radius: 999px; border: 1px solid rgba(184, 205, 233, .18);
