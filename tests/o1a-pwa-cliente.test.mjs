@@ -387,7 +387,10 @@ function evento(enlace, tipo, mods = {}) {
   return { e, hecho: Promise.all(resultados) };
 }
 
-test("o1a · conectarSalir: Ctrl, Cmd, Shift, Alt o clic medio limpian sin preventDefault y sin navegar por su cuenta", async () => {
+// O4b revisión 1 (cambia este criterio): «Salir» siempre lo borra todo o no sale (decisión del 8-dic-2026). Con
+// modificador o clic medio ya no se deja abrir otra pestaña: se toma el clic y sigue el mismo flujo (aviso si hay
+// cambios sin enviar, limpieza completa y navegación en esta pestaña).
+test("o1a · conectarSalir: Ctrl, Cmd, Shift, Alt o clic medio también se toman: limpian y navegan en esta pestaña", async () => {
   const { conectarSalir, CLAVE_USUARIO } = await cargar();
   const casos = [["click", { ctrlKey: true }], ["click", { metaKey: true }], ["click", { shiftKey: true }], ["click", { altKey: true }], ["click", { button: 1 }], ["auxclick", { button: 1 }]];
   for (const [tipo, mods] of casos) {
@@ -398,15 +401,14 @@ test("o1a · conectarSalir: Ctrl, Cmd, Shift, Alt o clic medio limpian sin preve
     const destinos = [];
     conectarSalir(doc, { caches, almacen, nav, navegar: (u) => destinos.push(u) });
     const { e, hecho } = evento(doc.enlace, tipo, mods);
-    assert.equal(e.defaultPrevented, false, `${tipo} ${JSON.stringify(mods)}: el navegador sigue el enlace`);
+    assert.equal(e.defaultPrevented, true, `${tipo} ${JSON.stringify(mods)}: la página toma el clic (no abre otra pestaña)`);
     await hecho;
     const clave = `${tipo} ${JSON.stringify(mods)}`;
     assert.deepEqual([...caches.vivas].sort(), ["otra-app", "pagefind"], `${clave}: limpia lo guardado`);
     assert.equal(almacen.getItem(CLAVE_USUARIO), null, clave);
     assert.equal(almacen.getItem("tema"), "light", clave);
     assert.deepEqual(nav.mensajes, [{ tipo: "salir" }], `${clave}: avisa al service worker`);
-    assert.deepEqual(destinos, [], `${clave}: no navega por su cuenta`);
-    assert.notEqual(doc.enlace.getAttribute("aria-disabled"), "true", `${clave}: la pestaña actual no queda bloqueada`);
+    assert.deepEqual(destinos, ["https://docs.ejemplo.dev/auth/logout"], `${clave}: navega una vez, en esta pestaña`);
   }
 });
 

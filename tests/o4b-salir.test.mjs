@@ -297,16 +297,20 @@ test("o4b c2 · contarBorradoresAConservar cuenta pendiente, conflicto y no-envi
   assert.equal(await contarBorradoresAConservar(vacia), 0);
 });
 
-test("o4b c2 · contarBorradoresAConservar da 0 sin IndexedDB, si falla o si tarda más del tope, y nunca lanza", async () => {
+// Revisión 1 (cambia): si hay IndexedDB pero falla o tarda, ya no es 0 sino null («no se sabe»), y «Salir» pregunta.
+test("o4b c2 · contarBorradoresAConservar da 0 sin IndexedDB, null si falla o si tarda más del tope, y nunca lanza", async () => {
   const { contarBorradoresAConservar } = await cargar();
   const lanzaAlPedir = () => {
     throw new DOMException("aislado", "SecurityError");
   };
-  for (const idb of [undefined, null, {}, lanzaAlPedir, idbFalsa({ abrir: "lanza" }), idbFalsa({ abrir: "error" })]) {
+  for (const idb of [undefined, null, {}, lanzaAlPedir]) {
     assert.equal(await contarBorradoresAConservar(idb), 0);
   }
+  for (const idb of [idbFalsa({ abrir: "lanza" }), idbFalsa({ abrir: "error" })]) {
+    assert.equal(await contarBorradoresAConservar(idb), null);
+  }
   const t0 = Date.now();
-  assert.equal(await contarBorradoresAConservar(idbFalsa({ abrir: "cuelga" }), { maxMs: 30 }), 0);
+  assert.equal(await contarBorradoresAConservar(idbFalsa({ abrir: "cuelga" }), { maxMs: 30 }), null);
   assert.ok(Date.now() - t0 < 1000, "respeta el tope");
   const perezosa = idbFalsa();
   perezosa.sembrar(BD, MIXTOS);
@@ -331,24 +335,28 @@ test("o4b c3 · limpiarAlSalir borra descarga, visitado, marca de sesión y la b
   assert.ok(!idb.borradas.includes("otra-bd"));
 });
 
-test("o4b c3 · limpiarAlSalir({ borradores: \"sobrantes\" }) borra solo lo que no está pendiente, en conflicto o no-enviable", async () => {
+// Revisión 1 (cambia): «Salir» siempre lo borra todo; la opción para conservar los cambios sin enviar desaparece.
+test("o4b c3 · limpiarAlSalir no tiene forma de conservar borradores: con borradores: \"sobrantes\" borra igual la base", async () => {
   const { limpiarAlSalir } = await cargar();
   const caches = cachesFalsas(TODAS);
   const idb = idbFalsa();
   idb.sembrar(BD, MIXTOS);
   await limpiarAlSalir({ caches, almacen: almacenFalso(), nav: navFalso(), idb, borradores: "sobrantes" });
-  assert.deepEqual(idb.ids(), ["c1", "n1", "p1", "p2"]);
+  assert.equal(idb.bases.has(BD), false);
   assert.deepEqual([...caches.vivas].sort(), AJENAS, "las cachés se borran igual");
 });
 
-test("o4b c3 · borrarBorradores: sin conservar borra la base; conservando, solo los sobrantes; nunca lanza", async () => {
+// Revisión 1 (cambia): sin opción para conservar; siempre borra la base entera.
+test("o4b c3 · borrarBorradores borra la base entera (sin opción para conservar) y nunca lanza", async () => {
   const { borrarBorradores } = await cargar();
   const a = idbFalsa();
   a.sembrar(BD, MIXTOS);
   assert.equal(await borrarBorradores(a, { conservar: true }), true);
-  assert.deepEqual(a.ids(), ["c1", "n1", "p1", "p2"]);
-  assert.equal(await borrarBorradores(a), true);
-  assert.equal(a.bases.has(BD), false);
+  assert.equal(a.bases.has(BD), false, "conservar ya no existe: borra igual");
+  const b = idbFalsa();
+  b.sembrar(BD, MIXTOS);
+  assert.equal(await borrarBorradores(b), true);
+  assert.equal(b.bases.has(BD), false);
   for (const idb of [undefined, null, {}, idbFalsa({ borrarBd: "lanza" }), idbFalsa({ borrarBd: "error" })]) {
     assert.equal(await borrarBorradores(idb), false);
   }
@@ -392,7 +400,8 @@ test("o4b c4 · textoAvisoSalir: dice cuántos, en singular y plural, y que se b
     assert.ok(t.split(/\s+/).length <= 30, "una frase corta");
     assert.doesNotMatch(t, /[<>]/);
   }
-  for (const n of [0, -1, 1.5, NaN, "2", null, undefined]) assert.equal(textoAvisoSalir(n), "", String(n));
+  // Revisión 1: null («no se pudo comprobar») tiene su propio texto; ver tests/o4b-revision1.test.mjs.
+  for (const n of [0, -1, 1.5, NaN, "2", undefined]) assert.equal(textoAvisoSalir(n), "", String(n));
 });
 
 // ---------- 5. El enlace «Salir» con el diálogo ----------
@@ -481,12 +490,13 @@ test("o4b c5 · sin red y con borradores: tras confirmar borra todo, no navega y
   assert.equal(s.idb.bases.has(BD), false);
 });
 
-test("o4b c5 · si IndexedDB falla o no existe, «Salir» sale directo y borra las cachés", async () => {
+// Revisión 1 (cambia): si IndexedDB existe pero falla, ahora pregunta (tests/o4b-revision1.test.mjs); sin IndexedDB sale directo.
+test("o4b c5 · si IndexedDB no existe, «Salir» sale directo y borra las cachés", async () => {
   const { conectarSalir } = await cargar();
   const lanzaAlPedir = () => {
     throw new DOMException("aislado", "SecurityError");
   };
-  for (const [i, idb] of [undefined, lanzaAlPedir, idbFalsa({ abrir: "error" }), idbFalsa({ abrir: "lanza" })].entries()) {
+  for (const [i, idb] of [undefined, lanzaAlPedir].entries()) {
     const s = escenario();
     conectarSalir(s.d.doc, { ...s.deps, idb });
     clic(s.d);
@@ -509,26 +519,24 @@ test("o4b c5 · si el diálogo no está o no se puede abrir, cuenta como «Cance
   }
 });
 
-test("o4b c5 · con Ctrl/clic medio (el navegador abre otra pestaña) no hay diálogo: borra cachés y sobrantes y conserva los cambios sin enviar", async () => {
+// Revisión 1 (cambia): con modificador o clic medio también se toma el clic y se pregunta; nada se conserva.
+test("o4b c5 · con Ctrl/clic medio también se toma el clic y, con cambios sin enviar, se pregunta antes de borrar", async () => {
   const { conectarSalir } = await cargar();
   for (const mods of [{ ctrlKey: true }, { metaKey: true }]) {
     const s = escenario({ registros: MIXTOS });
     conectarSalir(s.d.doc, s.deps);
     const e = clic(s.d, mods);
-    assert.equal(e.defaultPrevented, false, "el navegador sigue el enlace");
-    await esperar(() => s.idb.ids().length === 4);
-    await esperar(() => s.caches.vivas.size === AJENAS.length);
-    assert.equal(s.d.aperturas(), 0);
-    assert.deepEqual(s.idb.ids(), ["c1", "n1", "p1", "p2"]);
+    assert.equal(e.defaultPrevented, true, "no abre otra pestaña");
+    await esperar(() => s.d.dlg.open);
+    assert.deepEqual(s.idb.ids(), ["c1", "l1", "n1", "p1", "p2", "s1"], "no borra nada antes de confirmar");
     assert.deepEqual(s.destinos, []);
   }
   const s = escenario({ registros: MIXTOS });
   conectarSalir(s.d.doc, s.deps);
   const aux = new s.d.w.MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 });
   s.d.enlace.dispatchEvent(aux);
-  assert.equal(aux.defaultPrevented, false);
-  await esperar(() => s.idb.ids().length === 4);
-  assert.deepEqual(s.idb.ids(), ["c1", "n1", "p1", "p2"]);
+  assert.equal(aux.defaultPrevented, true);
+  await esperar(() => s.d.dlg.open);
 });
 
 test("o4b c5 · un segundo clic mientras el diálogo está abierto no abre otro ni sale", async () => {
