@@ -55,7 +55,7 @@ const pestanasSoftware = !esDisciplina && current !== "caratula";
           <svg class="ico-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z"></path></svg>
         </button>
         <span class="user" id="user"></span>
-        <a href="/auth/logout">Salir</a>
+        <a href="/auth/logout" data-salir>Salir</a>
       </nav>
     </header>
 
@@ -123,6 +123,7 @@ const pestanasSoftware = !esDisciplina && current !== "caratula";
       import "../scripts/busqueda";
       import { pestanaActiva } from "../lib/caratula.ts";
       import { fondoCabecera } from "../lib/cabecera";
+      import { registrarServiceWorker, comprobarUsuario, limpiarAlSalir } from "../lib/pwa";
       // En pantallas estrechas las pestañas desbordan: la activa se acerca a la vista (sin animar si se pidió menos movimiento).
       // Solo se desplaza .ptabs en horizontal (scrollIntoView podía mover también ancestros verticales).
       // Diagramas es un ancla de /<id>/software/: con #diagramas, aria-current pasa de Resumen a Diagramas (y vuelve).
@@ -224,10 +225,25 @@ const pestanasSoftware = !esDisciplina && current !== "caratula";
         if (typeof ResizeObserver !== "undefined") new ResizeObserver(medirCabecera).observe(cabecera);
       }
 
+      // Salir: borra lo guardado en el dispositivo antes de navegar (respaldo de Clear-Site-Data). Con teclas
+      // modificadoras o clic medio no se intercepta.
+      document.querySelector<HTMLAnchorElement>("a[data-salir]")?.addEventListener("click", async (e) => {
+        if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        const destino = (e.currentTarget as HTMLAnchorElement).href;
+        try {
+          await limpiarAlSalir({ caches: window.caches, almacen: localStorage });
+        } catch {}
+        location.assign(destino);
+      });
+
+      registrarServiceWorker(navigator);
+
       fetch("/auth/me")
         .then((r) => (r.ok ? r.json() : null))
         .then((me) => {
           if (me?.login) document.getElementById("user")!.textContent = `@${me.login}`;
+          return comprobarUsuario(me?.login ?? null, { caches: window.caches, almacen: localStorage });
         })
         .catch(() => {});
     </script>
