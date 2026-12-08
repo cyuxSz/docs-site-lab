@@ -59,8 +59,9 @@ async function paginaConLimpieza(headers = { "sec-fetch-site": "same-origin" }) 
 
 // ---------- la respuesta ----------
 
-test("o4c c1 · /auth/signed-out tras cerrar sesión (same-origin, none o sin cabecera): 200 con un único script en línea autorizado por su hash", async () => {
-  for (const sfs of ["same-origin", "none", undefined, "Same-Origin", " NONE "]) {
+// Revisión 1: sin la cabecera Sec-Fetch-Site ya no hay script (ver tests/o4c-revision1.test.mjs).
+test("o4c c1 · /auth/signed-out tras cerrar sesión (Sec-Fetch-Site same-origin o none): 200 con un único script en línea autorizado por su hash", async () => {
+  for (const sfs of ["same-origin", "none", "Same-Origin", " NONE "]) {
     for (const path of ["/auth/signed-out", "/auth/signed-out/"]) {
       const clave = `${path} ${JSON.stringify(sfs)}`;
       const res = await pedir(path, { headers: sfs === undefined ? {} : { "sec-fetch-site": sfs } });
@@ -187,7 +188,7 @@ test("o4c c4 · el script borra cachés vtdocs-*, vtdocs-usuario y la base de bo
 });
 
 test("o4c c4 · sin IndexedDB, con indexedDB que lanza o sin Cache API: no lanza y da por borrado lo que no existe", async () => {
-  const { html, script } = await paginaConLimpieza({});
+  const { html, script } = await paginaConLimpieza({ "sec-fetch-site": "none" });
   for (const [que, opts] of [
     ["sin IndexedDB", { sinIdb: true }],
     ["indexedDB lanza", { idbLanza: true }],
