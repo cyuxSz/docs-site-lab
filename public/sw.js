@@ -2,8 +2,9 @@
 // visitadas para abrirlas sin red y sirve sin red la descarga que hace la página (src/lib/descarga.ts). Nunca intercepta
 // /auth, /api, /admin*, peticiones con Authorization, de otro origen ni que no sean GET: esas van a la red tal cual. La
 // única excepción son las lecturas exactas de /api/hardware/ (esLecturaHardware), que nunca se guardan aquí: sin red
-// salen solo de la descarga. Una versión nueva toma el control en la siguiente navegación.
-const VERSION = "3";
+// salen solo de la descarga. Las copias caducan: sin red solo se sirven si la marca de la última comprobación de sesión
+// (que escribe la página, src/lib/caducidad.ts) sigue vigente. Una versión nueva toma el control en la siguiente navegación.
+const VERSION = "4";
 const PREFIJO = "vtdocs-";
 const CACHE_BASE = PREFIJO + "base-" + VERSION;
 const CACHE_PAGINAS = PREFIJO + "paginas-" + VERSION;
@@ -14,6 +15,14 @@ const RUTA_LISTA = "/descarga.json";
 const PREFIJO_INTERNO = "/__vtdocs/";
 // Cabecera que llevan las peticiones de la propia descarga: van a la red sin pasar por aquí (no se guardan dos veces).
 const CABECERA_DESCARGA = "x-vtdocs-descarga";
+// Marca de la última comprobación de sesión con éxito. Sin versión (sobrevive a las actualizaciones); solo la escribe la
+// página. Igual que en src/lib/caducidad.ts.
+const CACHE_SESION = PREFIJO + "sesion";
+const CLAVE_SESION = PREFIJO_INTERNO + "sesion";
+// Días que duran sin comprobar la sesión lo visitado (SESSION_DAYS de lib/login-core.mjs) y la descarga.
+const DIAS_PAGINAS = 7;
+const DIAS_DESCARGA = 30;
+const PREFIJO_PAGINAS = PREFIJO + "paginas-";
 const ID_PROYECTO = /^[A-Za-z0-9_-]+$/;
 const DISCIPLINA = /^[a-z0-9-]{1,30}$/;
 const SLUG = /^[a-z0-9-]{1,60}$/;
@@ -107,7 +116,75 @@ function decidirNavegacion(red, copia) {
 }
 
 function cachesViejas(nombres) {
-  return Array.from(nombres).filter((n) => n.startsWith(PREFIJO) && !n.startsWith(PREFIJO_DESCARGA) && n !== CACHE_BASE && n !== CACHE_PAGINAS);
+  return Array.from(nombres).filter((n) => n.startsWith(PREFIJO) && !n.startsWith(PREFIJO_DESCARGA) && n !== CACHE_SESION && n !== CACHE_BASE && n !== CACHE_PAGINAS);
+}
+
+// Vigente solo con una marca numérica finita, no futura y dentro del plazo (el plazo exacto ya venció). Pura. Igual que
+// en src/lib/caducidad.ts.
+function vigencia(marca, ahora) {
+  if (typeof marca !== "number" || !Number.isFinite(marca) || !(marca <= ahora)) return { paginas: false, descarga: false };
+  const pasado = ahora - marca;
+  return { paginas: pasado < DIAS_PAGINAS * 864e5, descarga: pasado < DIAS_DESCARGA * 864e5 };
+}
+
+// La marca guardada o null. Nunca la escribe ni crea vtdocs-sesion (has antes de open).
+async function leerMarca() {
+  try {
+    if (!(await caches.has(CACHE_SESION))) return null;
+    const res = await (await caches.open(CACHE_SESION)).match(CLAVE_SESION);
+    if (!res) return null;
+    const json = await res.json();
+    const ms = json && typeof json === "object" ? json.ms : undefined;
+    return typeof ms === "number" && Number.isFinite(ms) ? ms : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// Vigencia con el reloj de esta petición (nunca el de la carga del script).
+async function vigenciaActual() {
+  return vigencia(await leerMarca(), Date.now());
+}
+
+// Nombres de las cachés que ya vencieron según `vig` (todas las versiones de las páginas, todas las descargas).
+async function cachesVencidas(vig) {
+  const nombres = await caches.keys();
+  return nombres.filter((n) => (!vig.paginas && n.startsWith(PREFIJO_PAGINAS)) || (!vig.descarga && n.startsWith(PREFIJO_DESCARGA)));
+}
+
+// Borra lo vencido; nunca la base, la marca ni cachés ajenas.
+async function borrarVencidas(vig) {
+  if (vig.paginas && vig.descarga) return;
+  const vencidas = await cachesVencidas(vig);
+  await Promise.all(vencidas.map((n) => caches.delete(n)));
+}
+
+// Si hay cachés vencidas, las borra en segundo plano. Devuelve si había alguna.
+async function atenderVencidas(event, vig) {
+  if (vig.paginas && vig.descarga) return false;
+  const vencidas = await cachesVencidas(vig);
+  if (!vencidas.length) return false;
+  event.waitUntil(borrarVencidas(vig).catch(() => {}));
+  return true;
+}
+
+async function deLaBase(url) {
+  if (!(await caches.has(CACHE_BASE))) return undefined;
+  return (await caches.open(CACHE_BASE)).match(url);
+}
+
+// Copia vigente de la URL: lo visitado (si vigente), las descargas (si vigentes, la más reciente primero) y la base.
+// Nunca de cachés ajenas ni de otra versión de las páginas.
+async function copiaVigente(url, vig) {
+  if (vig.paginas && (await caches.has(CACHE_PAGINAS))) {
+    const copia = await (await caches.open(CACHE_PAGINAS)).match(url);
+    if (copia) return copia;
+  }
+  if (vig.descarga) {
+    const copia = await copiaDeDescarga(url);
+    if (copia) return copia;
+  }
+  return deLaBase(url);
 }
 
 // Nombres de las cachés de descarga, la más reciente primero (sufijo -<ms>).
@@ -227,6 +304,12 @@ function sinConexionMinima() {
   return new Response(html, { status: 503, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
 }
 
+// Lo guardado en el dispositivo venció: página mínima sin scripts ni datos.
+function copiaVencida() {
+  const html = '<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><style>body{margin:0}main{margin:0 auto;padding:48px 24px;max-width:36rem;font-family:system-ui,sans-serif;line-height:1.5}</style><title>Sin conexión</title><main><h1>Sin conexión</h1><p>Lo que guardaste en este dispositivo venció. Entra de nuevo cuando tengas conexión.</p></main></html>';
+  return new Response(html, { status: 503, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+}
+
 async function guardar(peticion, respuesta) {
   if (saliendo) return;
   const cache = await caches.open(CACHE_PAGINAS);
@@ -242,7 +325,12 @@ async function navegar(event) {
   } catch (e) {
     red = null;
   }
-  const copia = red ? null : await caches.match(peticion.url);
+  let vig = null;
+  let copia = null;
+  if (!red) {
+    vig = await vigenciaActual();
+    copia = (await copiaVigente(peticion.url, vig)) || null;
+  }
   const decision = decidirNavegacion(red, copia);
   if (decision === "red") {
     const purga = purgaPara(red);
@@ -251,7 +339,8 @@ async function navegar(event) {
     return red;
   }
   if (decision === "copia") return copia;
-  return (await caches.match(RUTA_SIN_CONEXION)) || sinConexionMinima();
+  if (await atenderVencidas(event, vig)) return copiaVencida();
+  return (await deLaBase(RUTA_SIN_CONEXION)) || sinConexionMinima();
 }
 
 async function actualizar(peticion) {
@@ -262,12 +351,15 @@ async function actualizar(peticion) {
 async function estatico(event) {
   const peticion = event.request;
   // Copia en las páginas: se sirve y se refresca (O1a). Solo en la descarga: se sirve sin refrescar (nombres con hash).
-  const enPaginas = (await caches.has(CACHE_PAGINAS)) ? await (await caches.open(CACHE_PAGINAS)).match(peticion.url) : undefined;
-  if (!enPaginas) {
+  // Solo copias vigentes; lo vencido se borra y la petición va a la red como si no hubiera copia.
+  const vig = await vigenciaActual();
+  await atenderVencidas(event, vig);
+  const enPaginas = vig.paginas && (await caches.has(CACHE_PAGINAS)) ? await (await caches.open(CACHE_PAGINAS)).match(peticion.url) : undefined;
+  if (!enPaginas && vig.descarga) {
     const deDescarga = await copiaDeDescarga(peticion.url);
     if (deDescarga) return deDescarga;
   }
-  const copia = enPaginas || (await caches.match(peticion.url));
+  const copia = enPaginas || (await deLaBase(peticion.url));
   if (copia) {
     event.waitUntil(actualizar(peticion).catch(() => {}));
     return copia;
@@ -286,7 +378,9 @@ async function redPrimero(event) {
     else if (sePuedeGuardar(peticion, res, self.location.origin)) event.waitUntil(guardar(peticion, res.clone()));
     return res;
   } catch (e) {
-    return (await caches.match(peticion.url)) || Response.error();
+    const vig = await vigenciaActual();
+    await atenderVencidas(event, vig);
+    return (await copiaVigente(peticion.url, vig)) || Response.error();
   }
 }
 
@@ -298,7 +392,9 @@ async function hardware(event) {
   try {
     res = await fetch(peticion);
   } catch (e) {
-    return (await copiaDeDescarga(peticion.url)) || Response.error();
+    const vig = await vigenciaActual();
+    await atenderVencidas(event, vig);
+    return (vig.descarga && (await copiaDeDescarga(peticion.url))) || Response.error();
   }
   const purga = purgaPara(res);
   if (purga !== "nada") aplicarPurga(event, peticion, purga);
@@ -326,6 +422,7 @@ async function instalar() {
 async function limpiar() {
   const nombres = await caches.keys();
   await Promise.all(cachesViejas(nombres).map((n) => caches.delete(n)));
+  await borrarVencidas(await vigenciaActual());
 }
 
 self.addEventListener("install", (event) => {

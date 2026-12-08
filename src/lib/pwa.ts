@@ -1,5 +1,7 @@
 // Parte de la página de la PWA: registro del service worker, borrado de lo guardado al salir y al cambiar de usuario.
 // Los prefijos deben coincidir con public/sw.js. Nada aquí lanza: la salida y la navegación no dependen de la caché.
+import { renovarMarca } from "./caducidad.ts";
+
 export const PREFIJO_CACHE = "vtdocs-";
 export const PREFIJO_PAGINAS = "vtdocs-paginas-";
 // Descarga para leer sin conexión (src/lib/descarga.ts): mismo prefijo que en descarga.ts y sw.js.
@@ -156,15 +158,30 @@ export function conectarSalir(doc: any, { caches, almacen, nav, navegar, maxMs }
   } catch {}
 }
 
-// Muestra @login en la cabecera y comprueba si cambió el usuario. Nunca lanza.
-export async function alCargarUsuario(me: any, { doc, caches, almacen }: { doc: any; caches: CachesLike; almacen: AlmacenOFn }): Promise<boolean> {
+// Muestra @login en la cabecera, comprueba si cambió el usuario y, si el login guardado es el de la sesión, renueva la
+// marca de caducidad de las copias (src/lib/caducidad.ts). Nunca lanza.
+export async function alCargarUsuario(
+  me: any,
+  { doc, caches, almacen, ahora = Date.now }: { doc: any; caches: CachesLike; almacen: AlmacenOFn; ahora?: () => number },
+): Promise<boolean> {
   try {
     const login = typeof me?.login === "string" && me.login ? me.login : null;
     if (login) {
       const el = doc?.getElementById?.("user");
       if (el) el.textContent = `@${login}`;
     }
-    return await comprobarUsuario(login, { caches, almacen });
+    const resultado = await comprobarUsuario(login, { caches, almacen });
+    if (login) {
+      let guardado: string | null = null;
+      try {
+        guardado = resolverAlmacen(almacen).getItem(CLAVE_USUARIO);
+      } catch {
+        guardado = null;
+      }
+      // Solo con el mismo usuario guardado: si la purga por cambio de usuario falló, las copias no se renuevan.
+      if (typeof guardado === "string" && guardado.toLowerCase() === login.toLowerCase()) await renovarMarca({ caches, ahora });
+    }
+    return resultado;
   } catch {
     return false;
   }
