@@ -54,10 +54,16 @@ import {
   avisoDescartar,
   avisoTrasGuardar,
   borradorParaOfrecer,
+  cuerpoGuardar,
+  efectoConflicto,
   MENSAJE_ALMACEN_CERRADO,
+  MENSAJE_BORRADOR_PUBLICADO,
+  MENSAJE_CARGANDO_SERVIDOR,
   MENSAJE_CONFLICTO,
+  MENSAJE_SERVIDOR_NO_CARGO,
   pintarComparacion,
   pintarContador,
+  puedeOfrecer,
   resumenBorradores,
   textoBotonOferta,
   textoMotivo,
@@ -220,10 +226,13 @@ async function iniciar(root: HTMLElement) {
     return modVisual.markdownParaGuardar({ actual: visual.getMarkdown(), inicialEditor, origen });
   }
   const enfocarActivo = () => (modoMarkdown || !visual ? textarea.focus() : visual.enfocar());
+  // Borrador ofrecido al reabrir el editor (se oculta en cuanto hay cambios: ya no se puede recuperar sin pisarlos).
+  let ofertaActual: Borrador | null = null;
   // «Cambios sin guardar» en la barra fija: solo se escribe si el texto cambia, para no repetir el anuncio de la región viva.
   function actualizarSinGuardar() {
     const t = textoSinGuardar({ editando, actual: contenidoActivo(), base: baseMd });
     if (lblSinGuardar.textContent !== t) lblSinGuardar.textContent = t;
+    if (t && ofertaActual) ocultarOferta();
   }
   const menuInsertarCtl = conectarMenuInsertar(btnMenuInsertar, menuInsertarEl, senal);
   conectarPlegable(btnAtajos, senal);
@@ -806,7 +815,6 @@ async function iniciar(root: HTMLElement) {
   escuchar(globalThis, "pagehide", () => void auto?.guardarYa());
 
   // ---------- borradores: oferta al reabrir ----------
-  let ofertaActual: Borrador | null = null;
   function ocultarOferta() {
     ofertaActual = null;
     oferta.hidden = true;
@@ -820,6 +828,8 @@ async function iniciar(root: HTMLElement) {
     const sesion = sesionEdicion;
     const lista = await borradoresDe(almacen, usuarioSesion);
     if (sesion !== sesionEdicion || !editando || !pagina || !auto) return;
+    // Con cambios o con algo de la sesión en cola o en conflicto no se ofrece: «Recuperar» los pisaría.
+    if (!puedeOfrecer({ hayCambios: hayCambios(), congelados: auto.congelados() })) return;
     const b = borradorParaOfrecer(lista, { usuario: usuarioSesion, proyecto, disciplina, pagina: pagina.slug, excluir: auto.ids(), mdActual: pagina.md });
     if (!b) return;
     ofertaActual = b;
@@ -841,12 +851,19 @@ async function iniciar(root: HTMLElement) {
     } else visual!.reemplazarTodo(md);
     actualizarSinGuardar();
   }
-  escuchar(btnOfertaRecuperar, "click", () => {
+  escuchar(btnOfertaRecuperar, "click", async () => {
     const b = ofertaActual;
     if (!b || !pagina || !editando || guardando) return;
     ocultarOferta();
+    // Con cambios o con algo en cola o en conflicto, recuperar pisaría lo de la sesión: no se hace nada.
+    if (!puedeOfrecer({ hayCambios: hayCambios(), congelados: auto ? auto.congelados() : [] })) return;
     if (accionRecuperar(b, pagina.version) === "editar" && auto) {
-      auto.iniciar({ pagina: pagina.slug, version: pagina.version, base: pagina.md, leer: contenidoActivo, desde: b });
+      const p = pagina;
+      const sesion = sesionEdicion;
+      // Lo de la sesión actual queda guardado antes de retomar el borrador (y sus congelados se heredan).
+      await auto.guardarYa();
+      if (!auto || pagina !== p || sesion !== sesionEdicion || !editando || guardando) return;
+      auto.iniciar({ pagina: p.slug, version: p.version, base: p.md, leer: contenidoActivo, desde: b });
       ponerEnEditor(b.md);
       enfocarActivo();
     } else void abrirConflicto(b);
@@ -867,6 +884,8 @@ async function iniciar(root: HTMLElement) {
   let conflictoOcupado = false;
   function ocuparConflicto(v: boolean) {
     conflictoOcupado = v;
+    // El foco pasa a la nota antes de deshabilitar los botones: el lector de pantalla no lo pierde.
+    if (v && dlgConflicto.open) conflictoNota.focus();
     btnUsarMia.disabled = v || !conflicto?.version;
     btnUsarServidor.disabled = v;
     btnConflictoNo.disabled = v;
@@ -875,12 +894,14 @@ async function iniciar(root: HTMLElement) {
     const c = conflicto;
     if (!c) return false;
     ocuparConflicto(true);
+    pintarComparacion({ mia: conflictoMia, servidor: conflictoServidor }, c.b.md, MENSAJE_CARGANDO_SERVIDOR);
     const r = await api("GET", { query: { pagina: c.b.pagina } });
     if (conflicto !== c) return false;
     const p = r.status === 200 ? (r.json?.pagina as PaginaHw | undefined) : undefined;
     if (!p || typeof p.md !== "string" || !Number.isInteger(p.version) || p.version < 1) {
       c.version = 0;
       c.servidor = null;
+      pintarComparacion({ mia: conflictoMia, servidor: conflictoServidor }, c.b.md, MENSAJE_SERVIDOR_NO_CARGO);
       ocuparConflicto(false);
       pintarTexto(conflictoError, msg(r));
       return false;
@@ -895,15 +916,13 @@ async function iniciar(root: HTMLElement) {
     conflicto = { b, version: 0, servidor: null };
     pintarTexto(conflictoError, "");
     pintarTexto(conflictoNota, b.estado === "conflicto" ? MENSAJE_CONFLICTO : "La página cambió desde tu borrador. Compara las dos versiones y elige cuál se queda.");
-    pintarComparacion({ mia: conflictoMia, servidor: conflictoServidor }, b.md, "");
-    ocuparConflicto(true);
+    pintarComparacion({ mia: conflictoMia, servidor: conflictoServidor }, b.md, MENSAJE_CARGANDO_SERVIDOR);
     try {
       if (!dlgConflicto.open) dlgConflicto.showModal();
     } catch {
       conflicto = null;
       return;
     }
-    conflictoMia.focus();
     await cargarServidorConflicto();
   }
   // Cierra el diálogo y el editor (si sigue abierto) tras una elección que termina la sesión.
@@ -911,6 +930,17 @@ async function iniciar(root: HTMLElement) {
     conflicto = null;
     if (dlgConflicto.open) dlgConflicto.close();
     if (editando) cerrarEditor();
+  }
+  // Aplica lo que decidió efectoConflicto: solo el conflicto de esta sesión la termina y cierra el editor; el de la
+  // oferta al reabrir cierra el diálogo y deja el editor y lo escrito como están.
+  async function aplicarEfectoConflicto(ef: ReturnType<typeof efectoConflicto>) {
+    if (ef.terminar === "borrar") await terminarSesion(true);
+    else if (ef.terminar === "conservar") await terminarSesion(false);
+    if (ef.cerrarEditor) await cerrarConflictoYEditor();
+    else if (ef.cerrarDialogo) {
+      conflicto = null;
+      if (dlgConflicto.open) dlgConflicto.close();
+    }
   }
   async function aplicarPaginaServidor(p: unknown) {
     const nueva = p as PaginaHw | null;
@@ -933,18 +963,21 @@ async function iniciar(root: HTMLElement) {
       fetch: (url, init) => fetch(url, init),
       enLinea: () => navigator.onLine !== false,
     });
-    if (conflicto !== c) return;
+    // El resultado se aplica aunque el diálogo se haya cerrado mientras tanto: un envío nunca se descarta.
+    const ef = efectoConflicto({ id: c.b.id, idsSesion: auto?.ids() ?? [], resultado: r });
     void refrescarBorradores();
     if (r.tipo === "enviado") {
-      await terminarSesion(true);
-      await cerrarConflictoYEditor();
-      await aplicarPaginaServidor(r.pagina);
-      mostrarEstado("Guardado");
+      await aplicarEfectoConflicto(ef);
+      if (ef.cerrarEditor) {
+        await aplicarPaginaServidor(r.pagina);
+        mostrarEstado("Guardado");
+      } else avisar(avisoBorradores, MENSAJE_BORRADOR_PUBLICADO);
       if (historial.open) void cargarHistorial();
     } else if (r.tipo === "en-cola") {
-      await terminarSesion(false);
-      await cerrarConflictoYEditor();
+      await aplicarEfectoConflicto(ef);
       avisar(avisoBorradores, MENSAJE_EN_COLA);
+    } else if (conflicto !== c) {
+      // El diálogo ya se cerró: no hay dónde pintar el error; el borrador queda como lo dejó resolverConflicto.
     } else if (r.tipo === "conflicto") {
       c.b = { ...c.b, estado: "conflicto" };
       if (await cargarServidorConflicto()) pintarTexto(conflictoError, MENSAJE_CONFLICTO);
@@ -961,16 +994,19 @@ async function iniciar(root: HTMLElement) {
     pintarTexto(conflictoError, "");
     ocuparConflicto(true);
     const r = await resolverConflicto({ almacen: almacenBorradores, usuario: usuarioSesion, id: c.b.id, eleccion: "servidor" });
-    if (conflicto !== c) return;
+    // El resultado se aplica aunque el diálogo se haya cerrado mientras tanto.
+    const ef = efectoConflicto({ id: c.b.id, idsSesion: auto?.ids() ?? [], resultado: r });
     if (r.tipo !== "descartado") {
-      ocuparConflicto(false);
-      pintarTexto(conflictoError, "No se pudo borrar tu borrador. Cierra y vuelve a intentarlo.");
+      if (conflicto === c) {
+        ocuparConflicto(false);
+        pintarTexto(conflictoError, "No se pudo borrar tu borrador. Cierra y vuelve a intentarlo.");
+      }
       return;
     }
     const servidor = c.servidor;
-    await terminarSesion(true);
-    await cerrarConflictoYEditor();
-    await aplicarPaginaServidor(servidor);
+    await aplicarEfectoConflicto(ef);
+    void refrescarBorradores();
+    if (ef.cerrarEditor) await aplicarPaginaServidor(servidor);
   });
   escuchar(btnConflictoNo, "click", () => {
     if (!conflictoOcupado) dlgConflicto.close();
@@ -1365,7 +1401,9 @@ async function iniciar(root: HTMLElement) {
       guardando = true;
       actualizarGuardar();
       // Con el usuario de la sesión (si se conoce): si en otra pestaña se entró con otra cuenta, el servidor no escribe.
-      const r = await api("PUT", { cuerpo: { pagina: actual.slug, md: md, version: actual.version, ...(usuarioSesion ? { usuario: usuarioSesion } : {}) } });
+      // Equivale a api("PUT", { cuerpo: { pagina: actual.slug, md: md, version: actual.version, ...(usuarioSesion ? { usuario: usuarioSesion } : {}) } }):
+      // cuerpoGuardar pone el usuario solo si se conoce (sin él, el servidor respondería 400).
+      const r = await api("PUT", { cuerpo: cuerpoGuardar({ pagina: actual.slug, md, version: actual.version, usuario: usuarioSesion }) });
       guardando = false;
       actualizarGuardar();
       return r;
@@ -1377,6 +1415,7 @@ async function iniciar(root: HTMLElement) {
       mostrarEstado("");
       // Sin red o con el tiempo agotado: queda en cola en este dispositivo y se sube solo al volver la red.
       const enCola = r.status === 0 && auto ? await auto.marcarPendiente() : false;
+      if (enCola) ocultarOferta();
       const aviso = avisoTrasGuardar({ status: r.status, json: r.json, enCola });
       if (aviso.tipo === "cola") {
         errorEditor(aviso.mensaje);
@@ -1384,6 +1423,7 @@ async function iniciar(root: HTMLElement) {
       } else if (aviso.tipo === "conflicto") {
         // 409 de versión: lo escrito queda en conflicto y se abre al momento la comparación con la página actual.
         const congelado = auto && (await auto.marcarConflicto(r.json?.version)) ? auto.congelados().filter((c) => c.estado === "conflicto").pop() : undefined;
+        if (congelado) ocultarOferta();
         void refrescarBorradores();
         let b: Borrador | null = null;
         try {

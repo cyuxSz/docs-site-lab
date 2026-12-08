@@ -7,6 +7,7 @@ export const BD_BORRADORES = "vtdocs-borradores"; // prefijo vtdocs-: la limpiez
 export const ALMACEN_BORRADORES = "borradores";
 export const VERSION_BD = 1;
 export const AUTOGUARDADO_MS = 5000;
+export const PLAZO_CANDADO_MS = 10_000; // espera máxima del candado de la cola al reemplazar el pendiente
 
 export const MENSAJE_EN_COLA = "Sin conexión: el cambio se guardó en este dispositivo y se enviará solo cuando vuelva la red.";
 export const MENSAJE_SESION = "Tu sesión venció. Entra de nuevo; tus borradores siguen guardados en este dispositivo.";
@@ -267,6 +268,7 @@ export function crearAutoguardado({
   nuevoId = () => globalThis.crypto.randomUUID(),
   intervalo,
   locks,
+  plazoCandado: plazoOpcion,
 }: {
   almacen: Almacen | null | undefined;
   usuario: unknown;
@@ -276,7 +278,9 @@ export function crearAutoguardado({
   nuevoId?: () => string;
   intervalo: Intervalo;
   locks?: any;
+  plazoCandado?: number;
 }) {
+  const plazoCandado = typeof plazoOpcion === "number" && Number.isFinite(plazoOpcion) && plazoOpcion >= 0 ? plazoOpcion : PLAZO_CANDADO_MS;
   const login = normalizarUsuario(usuario);
   const usable = !!almacen && !!login;
   let ses: Sesion | null = null;
@@ -407,18 +411,41 @@ export function crearAutoguardado({
 
   // Con navigator.locks espera al candado de la cola (sin ifAvailable): la cola de otra pestaña nunca ve el reemplazo a
   // medias. Si locks falta o falla antes de empezar, se hace sin candado.
+  // La espera tiene plazo (`plazoCandado`): si vence antes de entrar, no se escribe nada y devuelve false. Si `fn` ya
+  // corrió y el candado rechaza después, vale el resultado de `fn` (lo escrito existe).
   async function conCandado(fn: () => Promise<boolean>): Promise<boolean> {
     let empezo = false;
-    const correr = () => {
-      empezo = true;
-      return fn();
+    let resultado = false;
+    let temporizador: ReturnType<typeof setTimeout> | undefined;
+    const quitarPlazo = () => {
+      if (temporizador !== undefined) clearTimeout(temporizador);
+      temporizador = undefined;
     };
+    const correr = async () => {
+      quitarPlazo();
+      empezo = true;
+      resultado = (await fn()) === true;
+      return resultado;
+    };
+    if (!locks || typeof locks.request !== "function") return correr();
+    let ctrl: AbortController | null = null;
     try {
-      if (locks && typeof locks.request === "function") return (await locks.request(CANDADO_COLA, correr)) === true;
+      ctrl = new AbortController();
+      const c = ctrl;
+      temporizador = setTimeout(() => c.abort(), plazoCandado);
     } catch {
-      if (empezo) return false;
+      ctrl = null;
     }
-    return empezo ? false : correr();
+    try {
+      const r = await locks.request(CANDADO_COLA, ctrl ? { signal: ctrl.signal } : {}, correr);
+      return r === true;
+    } catch {
+      if (empezo) return resultado;
+      if (ctrl?.signal.aborted) return false; // venció el plazo: otra pestaña tiene la cola
+    } finally {
+      quitarPlazo();
+    }
+    return correr();
   }
 
   return {
@@ -438,11 +465,19 @@ export function crearAutoguardado({
       } catch {
         id = null;
       }
-      if (!id) {
-        ses = null;
+      // Con una sesión abierta (p. ej. «Recuperar»), sus congelados se heredan: siguen fuera de la cola y «Descartar»
+      // sigue avisando de ellos hasta terminar.
+      const heredados = ses ? ses.congelados.map((c) => ({ id: c.id, estado: c.estado })) : [];
+      if (!id || heredados.some((c) => c.id === id)) {
+        if (!heredados.length) {
+          ses = null;
+          return;
+        }
+        // Sin un id libre la sesión no escribe, pero conserva los congelados heredados (fuera de la cola).
+        ses = { id: heredados[0].id, congelados: heredados, rota: true, pagina, version, base, leer, h: undefined, ultimo: null, retomado: false };
         return;
       }
-      const s: Sesion = { id, congelados: [], rota: false, pagina, version, base, leer, h: undefined, ultimo: null, retomado: false };
+      const s: Sesion = { id, congelados: heredados, rota: false, pagina, version, base, leer, h: undefined, ultimo: null, retomado: false };
       try {
         const d = desde as Borrador | null | undefined;
         if (
@@ -451,6 +486,7 @@ export function crearAutoguardado({
           typeof d === "object" &&
           typeof d.id === "string" &&
           d.id &&
+          !heredados.some((c) => c.id === d.id) &&
           normalizarUsuario(d.usuario) === login &&
           d.proyecto === proyecto &&
           d.disciplina === disciplina &&

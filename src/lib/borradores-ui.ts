@@ -196,3 +196,50 @@ export function pintarComparacion(els: { mia?: unknown; servidor?: unknown } | n
   ponerTexto(els.mia, textoMia);
   ponerTexto(els.servidor, textoServidor);
 }
+
+export const MENSAJE_CARGANDO_SERVIDOR = "Cargando la versión del servidor…";
+export const MENSAJE_BORRADOR_PUBLICADO = "Se publicó tu borrador. Lo que tienes en el editor no cambió; si guardas, se comparará con la versión nueva.";
+export const MENSAJE_SERVIDOR_NO_CARGO = "No se pudo cargar la versión del servidor. Cierra con «Decidir después» y vuelve a abrir la comparación.";
+
+// ---------- qué hace el editor tras resolver un conflicto ----------
+
+export type EfectoConflicto = { terminar: "borrar" | "conservar" | "nada"; cerrarDialogo: boolean; cerrarEditor: boolean };
+
+// Solo el conflicto de esta sesión (409 al guardar) termina la sesión y cierra el editor. El que viene de la oferta al
+// reabrir actúa solo sobre ese borrador: cierra el diálogo y deja el editor (y lo escrito) como está. Nunca lanza.
+export function efectoConflicto(args: unknown): EfectoConflicto {
+  const quieto: EfectoConflicto = { terminar: "nada", cerrarDialogo: false, cerrarEditor: false };
+  try {
+    if (!esObjeto(args)) return quieto;
+    const { id, idsSesion, resultado } = args;
+    if (typeof id !== "string" || !id || !esObjeto(resultado)) return quieto;
+    const tipo = resultado.tipo;
+    if (tipo !== "enviado" && tipo !== "descartado" && tipo !== "en-cola") return quieto;
+    const deSesion = Array.isArray(idsSesion) && idsSesion.some((x) => typeof x === "string" && x === id);
+    if (!deSesion) return { terminar: "nada", cerrarDialogo: true, cerrarEditor: false };
+    return { terminar: tipo === "en-cola" ? "conservar" : "borrar", cerrarDialogo: true, cerrarEditor: true };
+  } catch {
+    return quieto;
+  }
+}
+
+// La oferta al reabrir solo tiene sentido con el editor sin cambios y sin nada de la sesión en cola o en conflicto.
+export function puedeOfrecer(args: unknown): boolean {
+  try {
+    if (!esObjeto(args)) return false;
+    return args.hayCambios === false && Array.isArray(args.congelados) && args.congelados.length === 0;
+  } catch {
+    return false;
+  }
+}
+
+// ---------- cuerpo del PUT manual de guardar ----------
+
+export function cuerpoGuardar({ pagina, md, version, usuario }: { pagina: unknown; md: unknown; version: unknown; usuario?: unknown }): {
+  pagina: unknown;
+  md: unknown;
+  version: unknown;
+  usuario?: string;
+} {
+  return { pagina, md, version, ...(typeof usuario === "string" && usuario ? { usuario } : {}) };
+}

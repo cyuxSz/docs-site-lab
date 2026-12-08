@@ -299,10 +299,15 @@ export async function resolverConflicto(deps: {
     const { res, json } = await enviar(fetchFn, p.url, p.init);
     const c = clasificarRespuesta(res, json);
     if (c.tipo === "enviado") {
-      try {
-        await almacen.borrar(id);
-      } catch {
-        // el borrador queda; si se vuelve a enviar dará 409
+      // Se vuelve a leer: si otra pestaña lo retomó y escribió mientras tanto, se conserva sobre la versión nueva.
+      const actual = await leerSeguro(almacen, id);
+      if (actual) {
+        try {
+          if (actual.md !== b.md) await almacen.guardar({ ...actual, versionOrigen: c.version });
+          else await almacen.borrar(id);
+        } catch {
+          // el borrador queda; si se vuelve a enviar dará 409
+        }
       }
       return { tipo: "enviado", version: c.version, pagina: json?.pagina };
     }
