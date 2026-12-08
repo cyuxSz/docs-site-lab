@@ -227,6 +227,7 @@ El portal se puede instalar como app desde el navegador. Los pasos para cada sis
 - **Caché**: el service worker versiona sus cachés con `VERSION`. Súbela en `public/sw.js` cuando cambie lo que guarda.
 - **Pruebas**: `npm test` revisa las fuentes. Los pasos de instalación se comprueban a mano en un navegador.
 - **Desinstalar**: desde la ventana de la app en escritorio, o con el icono en Android e iOS.
+- **Reloj**: los plazos de las copias usan el reloj del dispositivo; si va atrasado, siguen disponibles más tiempo del previsto.
 
 ## CI y probar en local
 `.github/workflows/build.yml` corre `npm test`, la comprobación de sintaxis y el build (`DOCS_STRICT=1`) en cada PR y en push a `main`. `DOCS_GITHUB_TOKEN` se pasa solo en push a `main`; en un PR los repos privados solo avisan.

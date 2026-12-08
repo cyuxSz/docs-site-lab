@@ -1,6 +1,7 @@
 // Parte de la página de la PWA: registro del service worker, borrado de lo guardado al salir y al cambiar de usuario.
 // Los prefijos deben coincidir con public/sw.js. Nada aquí lanza: la salida y la navegación no dependen de la caché.
 import { renovarMarca } from "./caducidad.ts";
+import { BD_BORRADORES, abrirAlmacen } from "./borradores.ts";
 
 export const PREFIJO_CACHE = "vtdocs-";
 export const PREFIJO_PAGINAS = "vtdocs-paginas-";
@@ -73,9 +74,125 @@ async function conTope(p: Promise<unknown>, tope: Promise<void>): Promise<void> 
   } catch {}
 }
 
-// Al salir: avisa al service worker (deja de guardar), borra las cachés del portal y el login recordado, y da de baja los
-// registros. No toca el resto de localStorage ni IndexedDB. Todo bajo el mismo tope de tiempo. Nunca lanza.
-export async function limpiarAlSalir({ caches, almacen: almacenOFn, nav, maxMs = 1500 }: { caches: CachesLike; almacen: AlmacenOFn; nav?: any; maxMs?: number }): Promise<void> {
+// Cambios sin enviar: «Salir» avisa antes de borrarlos y, con modificador, los conserva.
+export const ESTADOS_A_CONSERVAR = ["pendiente", "conflicto", "no-enviable"];
+
+type IdbOFn = any;
+
+// La IndexedDB puede ser el objeto o una función que la da (leer indexedDB puede lanzar SecurityError). null si no sirve.
+function resolverIdb(i: IdbOFn): any {
+  try {
+    const r = typeof i === "function" ? i() : i;
+    if (r && typeof r.open === "function" && typeof r.deleteDatabase === "function") return r;
+  } catch {}
+  return null;
+}
+
+// Espera a `p` como mucho `ms`; si tarda, falla o lanza, devuelve `porDefecto`.
+async function antesDe<T>(p: () => Promise<T>, ms: number, porDefecto: T): Promise<T> {
+  let temporizador: ReturnType<typeof setTimeout> | undefined;
+  const tope = new Promise<T>((resolver) => {
+    temporizador = setTimeout(() => resolver(porDefecto), ms);
+  });
+  try {
+    return await Promise.race([Promise.resolve().then(p).catch(() => porDefecto), tope]);
+  } catch {
+    return porDefecto;
+  } finally {
+    clearTimeout(temporizador);
+  }
+}
+
+const seConserva = (b: any): boolean => {
+  try {
+    return ESTADOS_A_CONSERVAR.includes(b?.estado);
+  } catch {
+    return false;
+  }
+};
+
+// Cuántos borradores, de cualquier usuario, se perderían al salir. 0 si no se puede saber. No borra nada. Nunca lanza.
+export async function contarBorradoresAConservar(idb: IdbOFn, { maxMs = 1500 }: { maxMs?: number } = {}): Promise<number> {
+  const f = resolverIdb(idb);
+  if (!f) return 0;
+  return antesDe(
+    async () => {
+      const almacen = await abrirAlmacen(f);
+      if (!almacen) return 0;
+      const lista = await almacen.listar();
+      return lista.filter(seConserva).length;
+    },
+    maxMs,
+    0,
+  );
+}
+
+// Sin `conservar` borra la base de borradores; con `conservar`, solo los registros que no hay que conservar. Nunca toca
+// otra base. true si lo logró dentro del tope. Nunca lanza.
+export async function borrarBorradores(idb: IdbOFn, { conservar = false, maxMs = 1500 }: { conservar?: boolean; maxMs?: number } = {}): Promise<boolean> {
+  const f = resolverIdb(idb);
+  if (!f) return false;
+  if (conservar) {
+    return antesDe(
+      async () => {
+        const almacen = await abrirAlmacen(f);
+        if (!almacen) return false;
+        const lista = await almacen.listar();
+        for (const b of lista) {
+          if (seConserva(b)) continue;
+          try {
+            await almacen.borrar(b.id);
+          } catch {}
+        }
+        return true;
+      },
+      maxMs,
+      false,
+    );
+  }
+  return antesDe(
+    () =>
+      new Promise<boolean>((resolver) => {
+        let req: any;
+        try {
+          req = f.deleteDatabase(BD_BORRADORES);
+        } catch {
+          return resolver(false);
+        }
+        if (!req) return resolver(false);
+        // «blocked» no es éxito: se sigue esperando a success o error hasta el tope.
+        req.onsuccess = () => resolver(true);
+        req.onerror = () => resolver(false);
+      }),
+    maxMs,
+    false,
+  );
+}
+
+export function textoAvisoSalir(n: unknown): string {
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 1) return "";
+  if (n === 1) return "Hay 1 cambio sin enviar en este dispositivo (en cola, en conflicto o que no se pudo enviar). Si sales, se borra.";
+  return `Hay ${n} cambios sin enviar en este dispositivo (en cola, en conflicto o que no se pudieron enviar). Si sales, se borran.`;
+}
+
+// Al salir: avisa al service worker (deja de guardar), borra las cachés del portal, el login recordado y los borradores
+// de IndexedDB (todos o, con `borradores: "sobrantes"`, solo los que no hay que conservar), y da de baja los registros.
+// No toca el resto de localStorage ni otras bases. Todo en paralelo bajo el mismo tope de tiempo. Nunca lanza.
+export async function limpiarAlSalir({
+  caches,
+  almacen: almacenOFn,
+  nav,
+  idb,
+  borradores = "todos",
+  maxMs = 1500,
+}: {
+  caches: CachesLike;
+  almacen: AlmacenOFn;
+  nav?: any;
+  idb?: IdbOFn;
+  borradores?: "todos" | "sobrantes";
+  maxMs?: number;
+}): Promise<void> {
   const almacen = resolverAlmacen(almacenOFn);
   let sw: any;
   try {
@@ -97,25 +214,75 @@ export async function limpiarAlSalir({ caches, almacen: almacenOFn, nav, maxMs =
     const regs = await sw?.getRegistrations?.();
     if (regs) await Promise.all(Array.from(regs as any[]).map((r: any) => Promise.resolve().then(() => r.unregister()).catch(() => {})));
   })();
+  const bd = Promise.resolve().then(() => borrarBorradores(idb, { conservar: borradores === "sobrantes", maxMs }));
   try {
-    await Promise.all([conTope(borrarCaches(caches, PREFIJO_CACHE), tope), conTope(bajas, tope)]);
+    await Promise.all([conTope(borrarCaches(caches, PREFIJO_CACHE), tope), conTope(bajas, tope), conTope(bd, tope)]);
   } finally {
     clearTimeout(temporizador);
   }
 }
 
-type DepsSalir = { caches: CachesLike; almacen: AlmacenOFn; nav?: any; navegar: (url: string) => void; maxMs?: number };
+// Diálogo #salir-borradores: true solo con «Salir y borrarlos». Cancelar, Escape o un diálogo que no abre: false.
+export function preguntarSalir(doc: any, n: number): Promise<boolean> {
+  try {
+    const dlg = doc?.getElementById?.("salir-borradores");
+    const ok = dlg?.querySelector?.("[data-salir-ok]");
+    const no = dlg?.querySelector?.("[data-salir-no]");
+    if (!dlg || !ok || !no || typeof dlg.showModal !== "function") return Promise.resolve(false);
+    const texto = dlg.querySelector("[data-salir-borradores-texto]");
+    if (texto) texto.textContent = textoAvisoSalir(n);
+    return new Promise((resolver) => {
+      // El AbortController de la ventana del documento: la señal tiene que ser de la misma ventana que los oyentes.
+      const Ctl = doc.defaultView?.AbortController ?? AbortController;
+      const ctl = new Ctl();
+      let hecho = false;
+      const fin = (valor: boolean) => {
+        if (hecho) return;
+        hecho = true;
+        ctl.abort();
+        try {
+          if (dlg.open) dlg.close();
+        } catch {}
+        resolver(valor);
+      };
+      try {
+        ok.addEventListener(
+          "click",
+          () => {
+            dlg.returnValue = "ok";
+            fin(true);
+          },
+          { signal: ctl.signal },
+        );
+        no.addEventListener("click", () => fin(false), { signal: ctl.signal });
+        dlg.addEventListener("cancel", () => fin(false), { signal: ctl.signal });
+        dlg.addEventListener("close", () => (dlg.open ? undefined : fin(dlg.returnValue === "ok")), { signal: ctl.signal });
+        dlg.returnValue = "no";
+        if (!dlg.open) dlg.showModal();
+        no.focus();
+      } catch {
+        fin(false);
+      }
+    });
+  } catch {
+    return Promise.resolve(false);
+  }
+}
 
-// Conecta el enlace «Salir»: limpia lo guardado y luego navega al href. Sin red no navega y avisa.
-export function conectarSalir(doc: any, { caches, almacen, nav, navegar, maxMs }: DepsSalir): void {
+type DepsSalir = { caches: CachesLike; almacen: AlmacenOFn; nav?: any; idb?: IdbOFn; navegar: (url: string) => void; maxMs?: number };
+
+// Conecta el enlace «Salir»: si hay cambios sin enviar pregunta antes; luego limpia lo guardado y navega al href. Sin red
+// no navega y avisa.
+export function conectarSalir(doc: any, { caches, almacen, nav, idb, navegar, maxMs }: DepsSalir): void {
   try {
     const enlace = doc?.querySelector?.("a[data-salir]");
     if (!enlace) return;
     let enCurso = false;
-    // Ctrl/Cmd/Shift/Alt o clic medio: el navegador abre otra pestaña o ventana. Se limpia igual, sin cancelar ni navegar.
+    // Ctrl/Cmd/Shift/Alt o clic medio: el navegador abre otra pestaña o ventana y no se puede preguntar antes. Se limpia
+    // igual, sin cancelar ni navegar, y se conservan los cambios sin enviar.
     const limpiarSolo = async () => {
       try {
-        await limpiarAlSalir({ caches, almacen, nav, maxMs });
+        await limpiarAlSalir({ caches, almacen, nav, idb, borradores: "sobrantes", maxMs });
       } catch {}
     };
     enlace.addEventListener("auxclick", async (e: any) => {
@@ -136,7 +303,23 @@ export function conectarSalir(doc: any, { caches, almacen, nav, navegar, maxMs }
         enlace.setAttribute("aria-disabled", "true");
         const aviso = doc.querySelector?.("[data-salir-aviso]");
         if (aviso) aviso.textContent = "";
-        await limpiarAlSalir({ caches, almacen, nav, maxMs });
+        const n = idb === undefined ? 0 : await contarBorradoresAConservar(idb, { maxMs });
+        if (n > 0) {
+          let confirmado = false;
+          try {
+            confirmado = await preguntarSalir(doc, n);
+          } catch {
+            confirmado = false;
+          }
+          if (!confirmado) {
+            enlace.removeAttribute("aria-disabled");
+            try {
+              enlace.focus?.();
+            } catch {}
+            return;
+          }
+        }
+        await limpiarAlSalir({ caches, almacen, nav, idb, maxMs });
         let sinRed = false;
         try {
           sinRed = nav?.onLine === false;
