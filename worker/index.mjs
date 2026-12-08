@@ -103,7 +103,11 @@ export function crearWorker({ restringidos, proyectos = PROYECTOS } = {}) {
       if ((request.method === "GET" || request.method === "HEAD") && PUBLICAS.has(url.pathname) && !request.headers.has("Authorization")) {
         const fijas = { ...GLOBALES, "Cache-Control": "no-cache" };
         if (url.pathname === "/manifest.webmanifest") fijas["Content-Type"] = "application/manifest+json";
-        return conCabeceras(await env.ASSETS.fetch(request), fijas);
+        const res = await env.ASSETS.fetch(request);
+        if (res.status !== 200 && res.status !== 304) {
+          return conCabeceras(new Response(null, { status: 404 }), { ...GLOBALES, "Cache-Control": "no-store" });
+        }
+        return conCabeceras(res, fijas);
       }
       const propias = new WeakSet();
       const continuar = async (extra) => {

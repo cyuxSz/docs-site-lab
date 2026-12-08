@@ -401,7 +401,7 @@ a.badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 @media (max-width: 760px) {
   /* El chip sale del flujo: al aparecer no mueve ni desborda la cabecera (.topbar es sticky, ancla del absolute). */
-  .badge-sin-conexion { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin: 4px 0 0; background: var(--surface); }
+  .badge-sin-conexion { pointer-events: none; position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin: 4px 0 0; background: var(--surface); }
   .badge-sin-conexion:empty { margin: 0; }
   .search-btn span, .search-btn kbd { display: none; }
   .topnav { gap: 12px; }
