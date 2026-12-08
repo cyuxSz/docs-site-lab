@@ -12,7 +12,6 @@ import { fileURLToPath } from "node:url";
 import { crearD1, archivosMigracion } from "./fixtures/d1-sqlite.mjs";
 import { DEMO } from "./fixtures/acceso-demo.mjs";
 import { insertarToken } from "./fixtures/subida.mjs";
-import { emitir } from "./fixtures/tokens-app.mjs";
 import PROYECTOS_REALES from "../projects.json" with { type: "json" };
 
 const ROOT = new URL("../", import.meta.url);
@@ -249,11 +248,9 @@ test("proyectos-core: exporta constantes, normalizarDisciplinas y checklistProye
 
 // ---------- 3. Puertas y API /api/admin/proyectos ----------
 
-test("puertas /api/admin/proyectos y /publicar: 401 sin sesión, 403 no admin, 403 alcance con vts_, 200 con vtd_ admin", async () => {
+test("puertas /api/admin/proyectos y /publicar: 401 sin sesión, 403 no admin, 403 alcance con vts_", async () => {
   const { env } = crearEnv();
   const { token: vts } = insertarToken(env, { login: "jefe" });
-  const { token: vtdAna } = await emitir(env, { login: "ana" });
-  const { token: vtdJefe } = await emitir(env, { login: "jefe" });
 
   for (const ruta of ["/api/admin/proyectos", "/api/admin/proyectos/", "/api/admin/proyectos/publicar", "/api/admin/proyectos/publicar/"]) {
     assert.equal((await pedirWorker(ruta, { env })).status, 401, `sin sesión ${ruta}`);
@@ -261,10 +258,7 @@ test("puertas /api/admin/proyectos y /publicar: 401 sin sesión, 403 no admin, 4
     const rVts = await pedirWorker(ruta, { env, bearer: vts });
     assert.equal(rVts.status, 403, `vts_ ${ruta}`);
     assert.equal((await rVts.json()).codigo, "alcance");
-    assert.equal((await pedirWorker(ruta, { env, bearer: vtdAna })).status, 403, `vtd_ no admin ${ruta}`);
   }
-
-  assert.equal((await pedirWorker("/api/admin/proyectos", { env, bearer: vtdJefe })).status, 200);
 });
 
 test("API /api/admin/proyectos: GET devuelve estructura completa y 503 sin DB", async () => {

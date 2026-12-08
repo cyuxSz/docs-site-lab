@@ -4,7 +4,7 @@
 import { test, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import {
-  T0, ORIGIN, EDITOR, sesion, crearEnv, pedir, insertarToken, emitir, esDenegada, esDenegadaPorPermiso,
+  T0, ORIGIN, EDITOR, sesion, crearEnv, pedir, insertarToken, esDenegada, esDenegadaPorPermiso,
   JSON_CT, uuid, DRAWIO, SVG, SCH, subirArchivo, inicializar, leerPagina, ponerMd, diagrama, bloque, HW,
 } from "./fixtures/g3-diagrama.mjs";
 
@@ -117,9 +117,9 @@ test("diagrama con cookie de editor: misma acción, con Origin propio; queda en 
   assert.equal(sinOrigen.status, 403, "con cookie, Origin sigue siendo obligatorio");
 });
 
-test("diagrama con token de dispositivo: se permite como cualquier escritura del login", async () => {
+test("diagrama con token de subida: se permite, como cualquier escritura del login", async () => {
   const { env, version } = await preparar();
-  const { token } = await emitir(env, { login: EDITOR });
+  const { token } = insertarToken(env, { login: EDITOR });
   const res = await diagrama(env, { bearer: token, cuerpo: { version, fuenteAnterior: F_VIEJA, fuente: F, svg: S } });
   assert.equal(res.status, 200);
 });

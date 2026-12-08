@@ -14,7 +14,6 @@ import {
   ORIGIN,
   PAGINA,
   CREAR,
-  API_LISTA,
   FORM,
   MAX_SUBIDA,
   VENTANA_LOGIN,
@@ -22,10 +21,7 @@ import {
   RE_TOKEN_SUBIDA,
   RE_VTS,
   crearEnv,
-  cargarCore,
   pedir,
-  emitir,
-  dispositivos,
   sesion,
   sesionCon,
   sesionSinIat,
@@ -41,8 +37,6 @@ import {
   origenDeNavegador,
   directivasCsp,
   esDenegada,
-  peticionApp,
-  urlIniciar,
   d1Roto,
   volcado,
   conConsola,
@@ -209,7 +203,7 @@ test("una vez: el token va solo en el cuerpo de la respuesta 200 — ni Location
   const enlaces = [...doc.querySelectorAll("a[href]")];
   assert.deepEqual(enlaces.map((a) => [a.getAttribute("href"), texto(a)]), [[PAGINA, "Volver a Dispositivos"]]);
 
-  // Después no hay forma de volver a verlo: ni en la página, ni en la API de la app.
+  // Después no hay forma de volver a verlo: ni en la página, ni en ninguna API.
   const lista = await paginaSubida(env, cookie);
   assert.equal(lista.tokens.length, 1);
   assert.ok(!lista.html.includes(token) && lista.html.match(RE_VTS) === null);
@@ -343,9 +337,9 @@ test("protecciones: login reciente — con la sesión de hace más de 10 minutos
   // La sesión sigue valiendo para el resto del portal.
   assert.equal((await pedir(PAGINA, { env, cookie })).status, 200);
 
-  // Una cookie sin `iat` (anterior a 1B-2) tampoco crea. El anti-CSRF va antes que el login reciente: con el csrf
+  // Una cookie sin `iat` tampoco crea. El anti-CSRF va antes que el login reciente: con el csrf
   // pintado para otra cookie responde el 403 del formulario caducado; con un csrf válido para esa misma cookie llega
-  // al login reciente y responde el mismo 401 que una sesión antigua (como /auth/app/autorizar en 1B-2).
+  // al login reciente y responde el mismo 401 que una sesión antigua (el mismo que da el formulario con una sesión antigua).
   const cookieSinIat = sesionSinIat(EDITOR);
   await esRechazo(await enviarCrear(env, { cookie: cookieSinIat, campos }), 403, "cookie sin iat con el csrf de otra cookie");
   const valorSinIat = decodeURIComponent(cookieSinIat.slice("docs_session=".length));
@@ -398,9 +392,8 @@ test("tope: con 5 tokens de subida vivos el sexto responde 409 con un mensaje cl
   const creados = [];
   for (let i = 0; i < MAX_SUBIDA; i++) creados.push(await crearToken(env, cookie, `CLI ${i + 1}`));
   assert.equal(new Set(creados.map((c) => c.token)).size, MAX_SUBIDA, "cada token es distinto");
-  // Los de otro login y los dispositivos no cuentan para el tope de nadie.
+  // Los de otro login no cuentan para el tope de nadie.
   insertarToken(env, { login: "beto" });
-  await emitir(env, { login: EDITOR });
 
   const html = await esRechazo(await enviarCrear(env, { cookie, campos: guardado }), 409, "sexto token");
   assert.ok(html.includes(TOPE), `falta el aviso: ${TOPE}`);
@@ -432,7 +425,6 @@ test("tope: los caducados no cuentan y se borran al crear (solo los de subida de
   const hace40 = T0 - 40 * DIA;
   const caducados = Array.from({ length: MAX_SUBIDA }, (_, i) => insertarToken(env, { login: EDITOR, nombre: `Caducado ${i + 1}`, creado: hace40 }));
   const deOtro = insertarToken(env, { login: "beto", nombre: "Caducado de Beto", creado: hace40 });
-  const dispositivo = insertarToken(env, { login: EDITOR, prefijo: "vtd_", tipo: "dispositivo", alcance: "completo", plataforma: "windows", nombre: "PC caducada", creado: hace40 });
   const vivoPrevio = insertarToken(env, { login: EDITOR, nombre: "Sigue vivo" });
 
   const antes = await paginaSubida(env, cookie);
@@ -443,7 +435,6 @@ test("tope: los caducados no cuentan y se borran al crear (solo los de subida de
   for (const c of caducados) assert.equal(filaToken(env, c.id), undefined, "caducado de subida del login: borrado al crear");
   assert.ok(filaToken(env, vivoPrevio.id), "los vivos no se tocan");
   assert.ok(filaToken(env, deOtro.id), "los de otro login no se tocan");
-  assert.ok(filaToken(env, dispositivo.id), "los dispositivos no se tocan");
   assert.deepEqual(filasSubida(env, EDITOR).map((f) => f.nombre).sort(), ["Nuevo", "Sigue vivo"]);
 
   // Con el tiempo el tope se libera solo: 5 vivos hoy, ninguno dentro de 30 días.
@@ -454,56 +445,26 @@ test("tope: los caducados no cuentan y se borran al crear (solo los de subida de
   assert.deepEqual(filasSubida(env, EDITOR).map((f) => f.nombre), ["Tras caducar"]);
 });
 
-// ---------- Criterio 9: con Bearer la ruta es de navegador, y las listas de la app no cambian ----------
+// ---------- Con Bearer la ruta es de navegador ----------
 
-test("bearer: la ruta nueva responde 400 a un token de dispositivo y 403 de la puerta a uno de subida; nunca crea", async () => {
+test("bearer: la ruta nueva responde 403 de la puerta a un token de subida; nunca crea", async () => {
   const { env } = crearEnv();
   const cookie = sesion(EDITOR);
   const campos = await formulario(env, cookie);
-  const app = await emitir(env, { login: EDITOR });
   const subida = insertarToken(env, { login: EDITOR });
   const cuerpo = new URLSearchParams(campos).toString();
 
   for (const path of [CREAR, `${CREAR}/`]) {
     for (const method of ["GET", "POST"]) {
       const extra = method === "POST" ? { headers: { "content-type": CT }, body: cuerpo } : {};
-      const conApp = await pedir(path, { env, method, bearer: app.token, ...extra });
-      assert.equal(conApp.status, 400, `${method} ${path} con vtd_`);
-      assert.deepEqual(await conApp.json(), { error: "Ruta solo para navegador" });
       await esDenegada(await pedir(path, { env, method, bearer: subida.token, ...extra }), `${method} ${path} con vts_`);
     }
-    // Cookie y token a la vez: el 400 de 1A, también con el formulario válido.
-    for (const bearer of [app.token, subida.token]) {
-      const ambos = await pedir(path, { env, method: "POST", bearer, cookie, headers: FORM, body: cuerpo });
-      assert.equal(ambos.status, 400, `${path} con cookie y Bearer`);
-      assert.deepEqual(await ambos.json(), { error: "Envía la cookie de sesión o el token, no ambos" });
-    }
+    // Cookie y token a la vez: 400, también con el formulario válido.
+    const ambos = await pedir(path, { env, method: "POST", bearer: subida.token, cookie, headers: FORM, body: cuerpo });
+    assert.equal(ambos.status, 400, `${path} con cookie y Bearer`);
+    assert.deepEqual(await ambos.json(), { error: "Envía la cookie de sesión o el token, no ambos" });
   }
   assert.equal(filasSubida(env).length, 1, "solo el de la preparación");
   // El formulario no se gastó: con la cookie sola, crea.
   assert.equal((await enviarCrear(env, { cookie, campos })).status, 200);
-});
-
-test("listas: un token de subida creado aquí no sale en GET /auth/app/dispositivos ni como dispositivo, y «cli» no es plataforma de la app", async () => {
-  const { env } = crearEnv();
-  const cookie = sesion(EDITOR);
-  const app = await emitir(env, { login: EDITOR, nombre: "PC de casa" });
-  const { token } = await crearToken(env, cookie, "CLI del taller");
-
-  const res = await pedir(API_LISTA, { env, bearer: app.token });
-  assert.equal(res.status, 200);
-  const json = await res.json();
-  assert.deepEqual(json.dispositivos.map((d) => d.nombre), ["PC de casa"]);
-  assert.ok(!JSON.stringify(json).includes("CLI del taller"));
-  assert.deepEqual((await dispositivos(env, EDITOR)).map((d) => d.tipo), ["dispositivo"]);
-  await esDenegada(await pedir(API_LISTA, { env, bearer: token }), "la lista de la app con el token de subida");
-
-  // La etiqueta existe en la tabla fija (ninguna vista pinta «Otro» ni el valor crudo para un token de subida)…
-  const { ETIQUETAS } = await import("../lib/dispositivos-paginas.mjs");
-  assert.equal(ETIQUETAS.get("cli"), "Línea de comandos");
-  // …pero la app no puede declararse «cli»: esa plataforma solo la escribe esta ruta.
-  const { PLATAFORMAS, plataformaValida } = await cargarCore();
-  assert.ok(!PLATAFORMAS.includes("cli") && !plataformaValida("cli"));
-  const iniciar = await pedir(urlIniciar(peticionApp({ plataforma: "cli" }).params), { env, cookie });
-  assert.equal(iniciar.status, 400);
 });

@@ -20,7 +20,6 @@ import {
   EDITOR,
   crearEnv,
   pedir,
-  emitir,
   sesion,
   sesionCon,
   sesionSinIat,
@@ -53,9 +52,8 @@ const vivo = async (env, token) => (await pedir("/auth/me", { env, bearer: token
 
 // ---------- Criterio 1: la sección y su lista ----------
 
-test("sección: debajo de los dispositivos, con título propio y una fila por token de subida vivo del login", async () => {
+test("sección: con título propio y una fila por token de subida vivo del login", async () => {
   const { env, llamadas } = crearEnv();
-  const app = await emitir(env, { login: EDITOR, nombre: "PC de casa" });
   const viejo = insertarToken(env, { login: EDITOR, nombre: "CLI del taller" });
   mock.timers.tick(5000);
   const nuevo = insertarToken(env, { login: EDITOR, nombre: "CLI del portátil" });
@@ -72,11 +70,8 @@ test("sección: debajo de los dispositivos, con título propio y una fila por to
   assert.equal(seccion.getAttribute("aria-labelledby"), h2.id, "la sección se nombra con su título");
   assert.ok(h2.id, "el <h2> lleva id");
 
-  // Los dispositivos van antes y en su propia lista: un token de subida no es un dispositivo.
-  assert.equal(dispositivos.length, 1);
-  assert.match(texto(dispositivos[0].fila), /PC de casa/);
-  assert.ok(dispositivos[0].form.compareDocumentPosition(seccion) & 4, "la sección va después de la lista de dispositivos");
-  assert.ok(!texto(seccion).includes("PC de casa"));
+  // Fuera de la sección no hay ninguna otra lista con formularios de revocación.
+  assert.equal(dispositivos.length, 0);
 
   // Solo los vivos del login, el más reciente primero.
   assert.equal(tokens.length, 2, "una fila por token de subida vivo");
@@ -86,7 +81,7 @@ test("sección: debajo de los dispositivos, con título propio y una fila por to
   assert.match(texto(tokens[1].fila), /CLI del taller/);
   assert.ok(!html.includes("CLI de Beto") && !html.includes("CLI caducada"));
 
-  // Creado, último uso y caducidad: fechas legibles en <time datetime> ISO, con el formato de la lista de dispositivos.
+  // Creado, último uso y caducidad: fechas legibles en <time datetime> ISO, con el formato de la página.
   const iso = (ms) => new Date(ms).toISOString();
   const fechas = (f) => [...f.fila.querySelectorAll("time")].map((t) => t.getAttribute("datetime"));
   assert.deepEqual(fechas(tokens[1]), [iso(T0), iso(T0 + TREINTA_DIAS)], "sin usar: creado y caduca");
@@ -94,15 +89,15 @@ test("sección: debajo de los dispositivos, con título propio y una fila por to
   assert.deepEqual(fechas(tokens[0]), [iso(T0 + 5000), iso(filaToken(env, nuevo.id).ultimo_uso), iso(T0 + 5000 + TREINTA_DIAS)], "usado: creado, último uso y caduca");
   assert.match(texto(tokens[0].fila), /Creado: 21 nov 2026 · Último uso: 21 nov 2026 · Caduca: 21 dic 2026/);
 
-  // Mismo marcado de fila que los dispositivos, y nada secreto en el HTML.
+  // Marcado de fila común, y nada secreto en el HTML.
   for (const t of tokens) {
-    assert.ok(t.fila.querySelector(".d strong"), "nombre en .d strong, como en los dispositivos");
+    assert.ok(t.fila.querySelector(".d strong"), "nombre en .d strong");
     assert.equal(t.form.getAttribute("method").toLowerCase(), "post");
     assert.equal(texto(t.boton), "Revocar");
     assert.ok(!texto(t.fila).includes("Línea de comandos"), "la plataforma no se repite en cada fila: ya lo dice el título");
   }
   assert.match(tokens[0].boton.getAttribute("aria-label") ?? "", /^Revocar el token «CLI del portátil»$/);
-  for (const secreto of [viejo.token, nuevo.token, ajeno.token, app.token, viejo.hash, nuevo.hash, SECRET]) {
+  for (const secreto of [viejo.token, nuevo.token, ajeno.token, viejo.hash, nuevo.hash, SECRET]) {
     assert.ok(!html.includes(secreto), `la página no debe contener ${secreto.slice(0, 12)}…`);
   }
   assert.equal(doc.querySelectorAll("script, iframe, object, embed, img, link, base, meta[http-equiv]").length, 0, "sin JavaScript ni recursos externos");
@@ -137,13 +132,13 @@ test("sección: solo aparece a quien es editor de un proyecto al que tiene acces
   // El login no distingue mayúsculas, como en el resto del portal.
   assert.ok((await paginaSubida(env, sesion(EDITOR.toUpperCase()))).crear);
 
-  // Quien no es editor de nada, o solo lo es de un proyecto al que no entra: la página de siempre, sin la sección.
+  // Quien no es editor de nada, o solo lo es de un proyecto al que no entra: sin la sección y con un párrafo que dice para quién son los tokens.
   for (const login of ["carla", "ana"]) {
     const p = await paginaSubida(env, sesion(login));
     assert.equal(p.res.status, 200, login);
     assert.equal(p.seccion, null, `${login}: sin sección`);
     assert.equal(p.doc.querySelectorAll("h2, form, input").length, 0, `${login}: sin formulario`);
-    assert.ok(!/token/i.test(texto(p.doc.body)), `${login}: la página no habla de tokens`);
+    assert.ok(texto(p.doc.body).includes("Los tokens de subida son para los editores de hardware."), `${login}: explica a quién van dirigidos`);
   }
 
   // Quien dejó de ser editor pero conserva tokens los sigue viendo y puede revocarlos; no puede crear más.
@@ -220,10 +215,9 @@ test("formulario: objetivo táctil de 44 px y foco visible en el campo y en el b
 test("estado «tope alcanzado»: con 5 tokens vivos el formulario se cambia por una línea que dice qué hacer", async () => {
   const { env } = crearEnv();
   for (let i = 0; i < MAX_SUBIDA; i++) insertarToken(env, { login: EDITOR, nombre: `CLI ${i + 1}` });
-  // Los caducados, los de otro login y los dispositivos no cuentan.
+  // Los caducados y los de otro login no cuentan.
   insertarToken(env, { login: EDITOR, nombre: "caducado", creado: T0 - 31 * DIA });
   insertarToken(env, { login: "beto" });
-  await emitir(env, { login: EDITOR });
 
   const lleno = await paginaSubida(env, sesion(EDITOR));
   assert.equal(lleno.tokens.length, MAX_SUBIDA);
@@ -277,19 +271,18 @@ test("estado «sesión antigua»: sin login reciente la lista y «Revocar» sigu
 
 // ---------- Criterio 8: revocar desde la página ----------
 
-test("revocar: un token de subida se revoca con el mismo formulario y la misma ruta que un dispositivo, y solo el propio", async () => {
+test("revocar: un token de subida se revoca con el formulario de la página, y solo el propio", async () => {
   const { env } = crearEnv();
-  const app = await emitir(env, { login: EDITOR, nombre: "PC de casa" });
   const mio = insertarToken(env, { login: EDITOR, nombre: "CLI del taller" });
   const otro = insertarToken(env, { login: EDITOR, nombre: "CLI del portátil", creado: T0 - 1000 });
   const ajeno = insertarToken(env, { login: "beto" });
   const cookie = sesion(EDITOR);
   const { tokens, dispositivos } = await paginaSubida(env, cookie);
   assert.equal(tokens.length, 2, "la sección «Tokens de subida» debe traer una fila revocable por token");
-  assert.equal(dispositivos.length, 1);
+  assert.equal(dispositivos.length, 0);
   assert.equal(tokens[0].id, mio.id);
   assert.equal(tokens[0].form.getAttribute("action"), REVOCAR, "sin ruta nueva para revocar");
-  assert.equal(tokens[0].csrf, dispositivos[0].csrf, "mismo anti-CSRF que la revocación de dispositivos");
+  assert.equal(tokens[0].csrf, tokens[1].csrf, "mismo anti-CSRF en todas las filas de la sesión");
 
   // El id de un token ajeno no revoca nada y responde igual.
   const nada = await enviarRevocar(env, { cookie, campos: { id: ajeno.id, csrf: tokens[0].csrf } });
@@ -301,10 +294,9 @@ test("revocar: un token de subida se revoca con el mismo formulario y la misma r
   assert.equal(post.headers.get("location"), PAGINA);
   assert.equal(await vivo(env, mio.token), false, "el token revocado deja de valer al momento");
   assert.equal(await vivo(env, otro.token), true);
-  assert.equal(await vivo(env, app.token), true, "el dispositivo no se toca");
   const despues = await paginaSubida(env, cookie);
   assert.deepEqual(despues.tokens.map((t) => t.id), [otro.id]);
-  assert.equal(despues.dispositivos.length, 1);
+  assert.equal(despues.dispositivos.length, 0);
 });
 
 // ---------- Criterio 10: Referrer-Policy y cabeceras de la página con el formulario ----------

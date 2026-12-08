@@ -65,7 +65,6 @@ function todosDeclarados(reglas, el, prop) {
 const paginaDisp = (cuerpo) => new JSDOM(`<!doctype html><html lang="es"><style>${ESTILOS}</style><main><h1>t</h1><div>${cuerpo}</div></main></html>`).window.document;
 const reglasDisp = reglasPlanas(ESTILOS);
 const TOKENS = [{ id: "b", nombre: "ci-subida-hardware", creado: T0, ultimoUso: T0, expira: T0 + 30 * DIA }];
-const DISPOSITIVOS = [{ id: "a", nombre: "Portátil", plataforma: "windows", ultimoUso: T0 }];
 
 test("U1 «Token creado»: la etiqueta con el nombre (hasta 60 caracteres sin espacios) se parte en vez de desbordar la columna", () => {
   const nombre = "x".repeat(60);
@@ -80,25 +79,25 @@ test("U1 «Token creado»: la etiqueta con el nombre (hasta 60 caracteres sin es
   assert.equal(declarado(reglasDisp, doc.getElementById("tk"), "overflow-wrap"), "anywhere");
 });
 
-test("U1 lista: el nombre de un dispositivo o token sigue partiéndose (.d con overflow-wrap)", () => {
-  const doc = paginaDisp(htmlDispositivos(DISPOSITIVOS, "c", { tokens: TOKENS, crear: { id: "x", csrf: "y" } }));
+test("U1 lista: el nombre de un token sigue partiéndose (.d con overflow-wrap)", () => {
+  const doc = paginaDisp(htmlDispositivos("c", { tokens: TOKENS, crear: { id: "x", csrf: "y" } }));
   for (const strong of doc.querySelectorAll("li .d strong")) {
     const v = declarado(reglasDisp, strong.parentElement, "overflow-wrap");
     assert.equal(v, "anywhere", "la columna de texto se parte");
   }
 });
 
-test("U2 fechas: cada <time> de la lista (dispositivos y tokens) no se parte (white-space: nowrap)", () => {
-  const lista = paginaDisp(htmlDispositivos(DISPOSITIVOS, "c", { tokens: TOKENS, crear: { id: "x", csrf: "y" } }));
+test("U2 fechas: cada <time> de la lista de tokens no se parte (white-space: nowrap)", () => {
+  const lista = paginaDisp(htmlDispositivos("c", { tokens: TOKENS, crear: { id: "x", csrf: "y" } }));
   const times = [...lista.querySelectorAll("li time")];
-  assert.equal(times.length, 4, "último uso del dispositivo + creado, último uso y caduca del token");
+  assert.equal(times.length, 3, "creado, último uso y caduca del token");
   for (const t of times) assert.equal(declarado(reglasDisp, t, "white-space"), "nowrap", `«${t.textContent}» se parte en dos líneas a 375 px`);
   // Solo la fecha: el resto de la línea sigue partiéndose con normalidad.
   for (const s of lista.querySelectorAll("li .d span")) assert.notEqual(declarado(reglasDisp, s, "white-space"), "nowrap", "la línea entera no");
 });
 
 test("U3 «Nombre»: el campo tiene un texto de ayuda visible asociado con aria-describedby que dice para qué sirve", () => {
-  const doc = paginaDisp(htmlDispositivos([], "c", { tokens: [], crear: { id: "x", csrf: "y" } }));
+  const doc = paginaDisp(htmlDispositivos("c", { tokens: [], crear: { id: "x", csrf: "y" } }));
   const campo = doc.querySelector('form input[name="nombre"]');
   assert.ok(campo, "sigue el campo");
   assert.equal(doc.querySelector(`label[for="${campo.id}"]`)?.textContent, "Nombre", "la etiqueta visible no cambia");
@@ -119,7 +118,7 @@ test("U3 «Nombre»: el campo tiene un texto de ayuda visible asociado con aria-
 
 test("U3 «Nombre»: sin formulario (tope, login de nuevo o no editor) no queda una ayuda huérfana", () => {
   for (const crear of ["tope", "login", null]) {
-    const doc = paginaDisp(htmlDispositivos([], "c", { tokens: TOKENS, crear }));
+    const doc = paginaDisp(htmlDispositivos("c", { tokens: TOKENS, crear }));
     assert.equal(doc.querySelectorAll("[aria-describedby]").length, 0, String(crear));
     assert.doesNotMatch(doc.body.textContent, /reconocer|identificar|distinguir/i, `${crear}: la ayuda solo va con el campo`);
   }

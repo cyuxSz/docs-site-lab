@@ -1,4 +1,4 @@
-// Ayudantes de los tests de tokens de dispositivo (lote A: almacén + canje + Bearer).
+// Ayudantes de los tests de tokens de subida (`vts_`): almacén y Bearer.
 // Todo pasa por el Worker (crearWorker().fetch) con D1 de prueba (node:sqlite + migrations/*.sql) y R2 en memoria.
 // El reloj se controla con mock.timers de node:test (solo Date), así que el código bajo prueba debe leer Date.now()
 // en el momento de usarlo, sin guardar la referencia al cargar el módulo.
@@ -14,7 +14,6 @@ export const EDITOR = "cyuxSz"; // editor de uuv/electronica y único con acceso
 export const T0 = Date.parse("2026-11-21T12:00:00Z");
 export const DIA = 864e5;
 export const TREINTA_DIAS = 30 * DIA;
-export const RE_TOKEN = /^vtd_[A-Za-z0-9_-]{43}$/;
 export const PAG = "/uuv/arquitectura/";
 
 export const cargarWorker = async () =>
@@ -63,12 +62,19 @@ export function sesion(login, secret = SECRET) {
 }
 
 export const sha256hex = (s) => createHash("sha256").update(s).digest("hex");
-export const tokenFalso = () => `vtd_${randomBytes(32).toString("base64url")}`;
+// Un `vts_` bien formado y desconocido.
+export const tokenFalso = () => `vts_${randomBytes(32).toString("base64url")}`;
 
-// PKCE S256 (RFC 7636): verifier de 43 caracteres base64url y su challenge.
-export function pkce() {
-  const verifier = randomBytes(32).toString("base64url");
-  return { verifier, challenge: createHash("sha256").update(verifier).digest("base64url") };
+// Inserta una fila en `tokens` y devuelve el token en claro. Por omisión, un token de subida bien formado y vivo.
+// `prefijo`, `tipo` y `alcance` se pueden descuadrar a propósito para probar que el servidor falla cerrado.
+export function insertarToken(env, { login = EDITOR, prefijo = "vts_", tipo = "subida", alcance = "subida", nombre = "CLI de prueba", plataforma = "cli", creado = Date.now(), expira = creado + TREINTA_DIAS } = {}) {
+  const token = prefijo + randomBytes(32).toString("base64url");
+  const id = randomBytes(16).toString("base64url");
+  const hash = sha256hex(token);
+  env.DB.sqlite
+    .prepare("INSERT INTO tokens (hash, id, login, nombre, plataforma, tipo, alcance, creado, ultimo_uso, expira) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)")
+    .run(hash, id, login, nombre, plataforma, tipo, alcance, creado, expira);
+  return { token, id, hash };
 }
 
 // Ninguna respuesta del Worker lleva CORS: se comprueba en todas las que pasan por pedir().
@@ -86,38 +92,6 @@ export async function pedir(path, { env, method = "GET", headers = {}, body, coo
   const res = await worker.fetch(req, env, { waitUntil() {}, passThroughOnException() {} });
   sinCors(res, `${method} ${path}`);
   return res;
-}
-
-let nIp = 0;
-// Cada llamada sale de una IP distinta salvo que se fije una: el límite de tasa del canje es por CF-Connecting-IP.
-export function canje(env, cuerpo, { ip, headers = {}, path = "/auth/app/canje", method = "POST", ct = "application/json" } = {}) {
-  const h = { "cf-connecting-ip": ip ?? `198.51.100.${(nIp++ % 250) + 1}`, ...headers };
-  if (ct) h["content-type"] = ct;
-  const body = method === "GET" || method === "HEAD" ? undefined : typeof cuerpo === "string" ? cuerpo : JSON.stringify(cuerpo);
-  return pedir(path, { env, method, headers: h, body });
-}
-
-// Crea un código como lo hará /auth/app/autorizar (lote B) y devuelve también el verifier que solo conoce la app.
-export async function nuevoCodigo(env, { login = "ana", nombre = "PC de Ana", plataforma = "windows" } = {}) {
-  const { crearCodigo } = await cargarCore();
-  const { verifier, challenge } = pkce();
-  const code = await crearCodigo(env.DB, { login, challenge, nombre, plataforma });
-  return { code, verifier, challenge };
-}
-
-// Flujo completo: código + canje. Devuelve el token en claro (único sitio donde aparece).
-export async function emitir(env, opciones = {}) {
-  const { code, verifier } = await nuevoCodigo(env, opciones);
-  const res = await canje(env, { code, verifier });
-  assert.equal(res.status, 200, "el canje de un código recién creado debe responder 200");
-  const json = await res.json();
-  assert.match(json.token, RE_TOKEN);
-  return { ...json, code, verifier };
-}
-
-export async function dispositivos(env, login) {
-  const { listarDispositivos } = await cargarCore();
-  return listarDispositivos(env.DB, login);
 }
 
 // Vuelca todas las tablas de D1 como texto, para comprobar qué se guarda y qué no.
