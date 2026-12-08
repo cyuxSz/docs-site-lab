@@ -18,6 +18,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { RE_RAMA, ramaGitValida } from "./rama-git.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DIR_PLANTILLAS_DEFECTO = join(ROOT, "plantillas", "kit");
@@ -25,7 +26,7 @@ const RAMA_KIT = "docs/kit-portal";
 
 export const RE_REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 export const RE_ID_PROYECTO = /^[a-z0-9][a-z0-9-]{0,63}$/;
-export const RE_RAMA = /^[A-Za-z0-9._/-]{1,100}$/;
+export { RE_RAMA };
 export const IDS_RESERVADOS = Object.freeze([
   "admin",
   "acerca",
@@ -119,16 +120,7 @@ function validarNombre(nombre) {
 
 function validarRama(rama) {
   if (
-    typeof rama !== "string" ||
-    !RE_RAMA.test(rama) ||
-    rama.includes("..") ||
-    rama.includes("//") ||
-    rama.startsWith("/") ||
-    rama.endsWith("/") ||
-    rama.startsWith("-") ||
-    rama.startsWith(".") ||
-    rama.endsWith(".") ||
-    rama.endsWith(".lock") ||
+    !ramaGitValida(rama) ||
     rama.includes("@{") ||
     rama === RAMA_KIT
   ) {

@@ -2,11 +2,11 @@
 // Autónomo dentro de tools/: sin dependencias externas ni imports de lib/ (los tests de tools copian solo tools/).
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { ramaGitValida } from "./rama-git.mjs";
 
 export const RE_ID_PROYECTO = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const RE_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const RE_REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
-const RE_RAMA = /^[A-Za-z0-9._/-]{1,100}$/;
 const RE_HEX = /^#[0-9a-fA-F]{6}$/;
 const RE_KIND = /^[a-z0-9-]{1,30}$/;
 const CONTROL = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/u;
@@ -35,14 +35,7 @@ const parsearJson = (crudo) => {
   }
 };
 
-const ramaValida = (r) =>
-  typeof r === "string" &&
-  RE_RAMA.test(r) &&
-  !r.includes("..") &&
-  !r.includes("//") &&
-  !r.startsWith("-") &&
-  !r.startsWith("/") &&
-  !r.endsWith("/");
+const ramaValida = ramaGitValida;
 
 function normalizarEditoresDocs(raw) {
   const crudo = raw === undefined || raw === null ? [] : parsearJson(raw);
