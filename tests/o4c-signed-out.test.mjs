@@ -135,7 +135,8 @@ function swFalso({ registros = 1 } = {}) {
   return {
     mensajes,
     bajas,
-    controller: { postMessage: (m) => mensajes.push(m) },
+    // Como el postMessage real: el mensaje se clona (y deja de ser un objeto del realm de jsdom).
+    controller: { postMessage: (m) => mensajes.push(structuredClone(m)) },
     getRegistrations: async () => Array.from({ length: registros }, (_, i) => ({ unregister: async () => (bajas.push(i), true) })),
   };
 }
