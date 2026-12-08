@@ -632,6 +632,7 @@ abbr.glosa { text-decoration: underline dotted var(--accent); text-underline-off
 .atajos-dialog .atajos-nota { margin: 0; padding: 0 14px 14px; font-size: 13px; color: var(--muted); }
 #salir-borradores .atajos-nota { padding-top: 10px; }
 #salir-borradores .atajos-bar { flex-wrap: wrap; }
+#salir-borradores [data-salir-ok] { color: var(--danger); border-color: var(--danger); }
 
 /* Comentarios por página */
 .comentarios { margin-top: 48px; padding-top: 24px; border-top: 1px solid var(--line); }

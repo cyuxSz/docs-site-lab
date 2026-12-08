@@ -457,7 +457,9 @@ test("o1a · conectarSalir sin red: limpia, no navega y avisa con role=status qu
   assert.deepEqual(destinos, [], "no navega a una página de error del navegador");
   assert.deepEqual([...caches.vivas].sort(), ["otra-app", "pagefind"], "lo guardado se borra igual");
   assert.deepEqual(nav.bajas.sort(), [0, 1]);
-  assert.equal(almacen.getItem(CLAVE_USUARIO), null);
+  // O4c revisión 1: sin red la sesión sigue viva, así que se recuerda el login (si no, la siguiente carga borraría los
+  // borradores que se guarden después). Lo guardado ya se borró igual.
+  assert.equal(almacen.getItem(CLAVE_USUARIO), "ana");
   assert.equal(doc.aviso.getAttribute("role"), "status");
   assert.match(doc.aviso.textContent, /conexión/i);
   assert.match(doc.aviso.textContent, /cerrar (la )?sesión/i);

@@ -19,5 +19,9 @@ export function sinLoPermitidoO4b(rel, crudo) {
     .replace(/\bborradores(\?)?: "todos" \| "sobrantes"/g, "")
     .replace(/\bborradores = "todos"/g, "")
     .replace(/\bborradores: "sobrantes"/g, "")
-    .replace(/\bborradores === "sobrantes"/g, "");
+    .replace(/\bborradores === "sobrantes"/g, "")
+    // O4c: limpiarAlSalir informa si la base se borró (InformeSalida) y conectarSalir lo lee. Solo estas tres formas.
+    .replace(/\{ borradores: boolean \}/g, "")
+    .replace(/\{ borradores: baseBorrada \}/g, "")
+    .replace(/\binforme\?\.borradores === false\b/g, "");
 }

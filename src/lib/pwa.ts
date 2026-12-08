@@ -49,16 +49,27 @@ async function borrarCaches(caches: CachesLike, ...prefijos: string[]): Promise<
   for (const n of nombres) if (prefijos.some((p) => n.startsWith(p))) await caches.delete(n);
 }
 
-// Devuelve true si el login guardado se actualizó (hubo purga o no había Cache API).
-export async function comprobarUsuario(actual: string | null | undefined, { caches, almacen: almacenOFn }: { caches: CachesLike; almacen: AlmacenOFn }): Promise<boolean> {
+// Devuelve true si el login guardado se actualizó (hubo purga o no había Cache API). Con otro usuario o ninguno guardado
+// borra también la base de los cambios sin conexión (respaldo si la limpieza al salir no llegó a correr); si eso falla,
+// no se guarda el login nuevo y se reintenta en la siguiente página.
+export async function comprobarUsuario(
+  actual: string | null | undefined,
+  { caches, almacen: almacenOFn, idb, maxMs = 1500 }: { caches: CachesLike; almacen: AlmacenOFn; idb?: IdbOFn; maxMs?: number },
+): Promise<boolean> {
   try {
     const almacen = resolverAlmacen(almacenOFn);
     let anterior: string | null = null;
     try {
       anterior = almacen.getItem(CLAVE_USUARIO);
-    } catch {}
+    } catch {
+      // No se pudo leer el usuario guardado (no es lo mismo que «no hay»): se borran las copias, que se pueden volver a
+      // bajar, pero no la base, porque los cambios sin enviar no se recuperan.
+      if (actual) await borrarCaches(caches, PREFIJO_PAGINAS, PREFIJO_DESCARGA);
+      return false;
+    }
     if (!debePurgar(anterior, actual)) return false;
-    await borrarCaches(caches, PREFIJO_PAGINAS, PREFIJO_DESCARGA);
+    const [, baseBorrada] = await Promise.all([borrarCaches(caches, PREFIJO_PAGINAS, PREFIJO_DESCARGA), borrarBaseSiExiste(idb, maxMs)]);
+    if (!baseBorrada) return false;
     almacen.setItem(CLAVE_USUARIO, String(actual));
     return true;
   } catch {
@@ -152,6 +163,12 @@ export async function borrarBorradores(idb: IdbOFn, { maxMs = 1500 }: { maxMs?: 
   );
 }
 
+// Como borrarBorradores, pero sin IndexedDB (ausente, null o que lanza al pedirla) no hay nada que borrar: true.
+async function borrarBaseSiExiste(idb: IdbOFn, maxMs: number): Promise<boolean> {
+  if (!resolverIdb(idb)) return true;
+  return borrarBorradores(idb, { maxMs });
+}
+
 export function textoAvisoSalir(n: unknown): string {
   if (n === null) return "No se pudo comprobar si hay cambios sin enviar en este dispositivo. Si sales, se borrará lo que haya.";
   if (typeof n !== "number" || !Number.isInteger(n) || n < 1) return "";
@@ -159,9 +176,12 @@ export function textoAvisoSalir(n: unknown): string {
   return `Hay ${n} cambios sin enviar en este dispositivo. Si sales, se borran. Para no perderlos, cancela y envíalos desde el editor con conexión.`;
 }
 
+export type InformeSalida = { borradores: boolean };
+
 // Al salir: avisa al service worker (deja de guardar), borra las cachés del portal, el login recordado y la base de
 // IndexedDB de los cambios sin conexión, y da de baja los registros. No toca el resto de localStorage ni otras bases.
-// Todo en paralelo bajo el mismo tope de tiempo. Nunca lanza.
+// Todo en paralelo bajo el mismo tope de tiempo. Nunca lanza. Informa si la base se borró (o no había IndexedDB); si
+// no, la borra la próxima carga con sesión (ya no queda usuario guardado) o /auth/signed-out.
 export async function limpiarAlSalir({
   caches,
   almacen: almacenOFn,
@@ -174,7 +194,7 @@ export async function limpiarAlSalir({
   nav?: any;
   idb?: IdbOFn;
   maxMs?: number;
-}): Promise<void> {
+}): Promise<InformeSalida> {
   const almacen = resolverAlmacen(almacenOFn);
   let sw: any;
   try {
@@ -196,12 +216,18 @@ export async function limpiarAlSalir({
     const regs = await sw?.getRegistrations?.();
     if (regs) await Promise.all(Array.from(regs as any[]).map((r: any) => Promise.resolve().then(() => r.unregister()).catch(() => {})));
   })();
-  const bd = Promise.resolve().then(() => borrarBorradores(idb, { maxMs }));
+  let baseBorrada = false;
+  const bd = Promise.resolve()
+    .then(() => borrarBaseSiExiste(idb, maxMs))
+    .then((ok) => {
+      baseBorrada = ok === true;
+    });
   try {
     await Promise.all([conTope(borrarCaches(caches, PREFIJO_CACHE), tope), conTope(bajas, tope), conTope(bd, tope)]);
   } finally {
     clearTimeout(temporizador);
   }
+  return { borradores: baseBorrada };
 }
 
 // Diálogo #salir-borradores: true con «Salir y borrarlos»; false con Cancelar o Escape; null si no se pudo abrir.
@@ -260,12 +286,16 @@ export function preguntarSalir(doc: any, n: number | null): Promise<boolean | nu
 export const AVISO_CERRANDO = "Cerrando sesión…";
 export const AVISO_SIN_DIALOGO = "No se pudo abrir la confirmación para salir. Recarga la página e inténtalo de nuevo.";
 export const AVISO_SIN_RED = "Necesitas conexión para cerrar la sesión. Lo guardado en este dispositivo ya se borró.";
+export const AVISO_SIN_RED_INCOMPLETO =
+  "Necesitas conexión para cerrar la sesión. No se pudo borrar todo lo guardado en este dispositivo; se volverá a intentar al entrar.";
 
 type DepsSalir = { caches: CachesLike; almacen: AlmacenOFn; nav?: any; idb?: IdbOFn; navegar: (url: string) => void; maxMs?: number };
 
-// Conecta el enlace «Salir». Todo clic que lo seguiría (normal, con Ctrl/Cmd/Shift/Alt o con el botón medio) se toma en
-// esta pestaña: si hay cambios sin enviar o no se pueden contar, pregunta; luego limpia lo guardado y navega al href.
-// Sin red no navega y avisa. Si no se puede preguntar, no borra nada ni sale.
+// Conecta el enlace «Salir». La página toma el clic normal, con modificador (Ctrl/Cmd/Shift/Alt) o con el botón medio:
+// si hay cambios sin enviar o no se pueden contar, pregunta; luego limpia lo guardado y navega al href. Sin red no navega
+// y avisa (y dice si algo no se pudo borrar). Si no se puede preguntar, no borra nada ni sale. Las vías que no pasan por
+// la página (menú contextual, abrir en pestaña nueva, arrastrar el enlace) las limpia /auth/signed-out. Sin red y con todo
+// borrado se vuelve a recordar el login: la sesión sigue viva y lo que se guarde después no debe borrarse al recargar.
 export function conectarSalir(doc: any, { caches, almacen, nav, idb, navegar, maxMs }: DepsSalir): void {
   try {
     const enlace = doc?.querySelector?.("a[data-salir]");
@@ -308,13 +338,25 @@ export function conectarSalir(doc: any, { caches, almacen, nav, idb, navegar, ma
           }
           avisar(aviso, AVISO_CERRANDO);
         }
-        await limpiarAlSalir({ caches, almacen, nav, idb, maxMs });
+        let usuarioAntes: string | null = null;
+        try {
+          usuarioAntes = resolverAlmacen(almacen).getItem(CLAVE_USUARIO);
+        } catch {
+          usuarioAntes = null;
+        }
+        const informe = await limpiarAlSalir({ caches, almacen, nav, idb, maxMs });
         let sinRed = false;
         try {
           sinRed = nav?.onLine === false;
         } catch {}
         if (sinRed) {
-          avisar(aviso, AVISO_SIN_RED);
+          const incompleto = informe?.borradores === false;
+          if (!incompleto && typeof usuarioAntes === "string") {
+            try {
+              resolverAlmacen(almacen).setItem(CLAVE_USUARIO, usuarioAntes);
+            } catch {}
+          }
+          avisar(aviso, incompleto ? AVISO_SIN_RED_INCOMPLETO : AVISO_SIN_RED);
           enlace.removeAttribute("aria-disabled");
           return;
         }
@@ -342,7 +384,7 @@ export function conectarSalir(doc: any, { caches, almacen, nav, idb, navegar, ma
 // marca de caducidad de las copias (src/lib/caducidad.ts). Nunca lanza.
 export async function alCargarUsuario(
   me: any,
-  { doc, caches, almacen, ahora = Date.now }: { doc: any; caches: CachesLike; almacen: AlmacenOFn; ahora?: () => number },
+  { doc, caches, almacen, idb, ahora = Date.now }: { doc: any; caches: CachesLike; almacen: AlmacenOFn; idb?: IdbOFn; ahora?: () => number },
 ): Promise<boolean> {
   try {
     const login = typeof me?.login === "string" && me.login ? me.login : null;
@@ -350,7 +392,7 @@ export async function alCargarUsuario(
       const el = doc?.getElementById?.("user");
       if (el) el.textContent = `@${login}`;
     }
-    const resultado = await comprobarUsuario(login, { caches, almacen });
+    const resultado = await comprobarUsuario(login, { caches, almacen, idb });
     if (login) {
       let guardado: string | null = null;
       try {
