@@ -667,6 +667,10 @@ test("instalarKitProyecto: limpia tmpdir aunque falle gh pr create y con --dir r
       { repo: "vanttec/local", id: "local", dir: repo2.semilla, ros: false, forzar: false },
       {
         ejecutar: (cmd, args, opts) => {
+          // El origin real del clon es el bare local; se contesta la URL que tendría un clon de GitHub (cr83 #11).
+          if (cmd === "git" && args.includes("remote") && args.includes("get-url")) {
+            return "git@github.com:vanttec/local.git\n";
+          }
           if (cmd === "gh" && args[0] === "pr" && args[1] === "create") {
             return "https://github.com/vanttec/local/pull/9\n";
           }
@@ -694,10 +698,18 @@ test("instalarKitProyecto: si todos los archivos ya existen iguales o protegidos
   try {
     let pushes = 0;
     let prs = 0;
+    let prAbierto = null;
     const ejecutor = (cmd, args, opts) => {
+      // El origin real del clon es el bare local; se contesta la URL que tendría un clon de GitHub (cr83 #11).
+      if (cmd === "git" && args.includes("remote") && args.includes("get-url")) return "https://github.com/vanttec/x.git\n";
       if (cmd === "git" && args.includes("push")) pushes++;
+      // Consultar si el PR ya existe no es abrir uno (cr83 #12): solo cuenta gh pr create.
+      if (cmd === "gh" && args[0] === "pr" && args[1] === "list") return JSON.stringify(prAbierto ? [{ url: prAbierto }] : []);
       if (cmd === "gh" && args[0] === "pr") prs++;
-      if (cmd === "gh" && args[0] === "pr" && args[1] === "create") return "https://github.com/vanttec/x/pull/1\n";
+      if (cmd === "gh" && args[0] === "pr" && args[1] === "create") {
+        prAbierto = "https://github.com/vanttec/x/pull/1";
+        return `${prAbierto}\n`;
+      }
       return gitLocal(args, opts);
     };
 
@@ -712,7 +724,8 @@ test("instalarKitProyecto: si todos los archivos ya existen iguales o protegidos
     assert.equal(pushes, 1, "no debe hacer push si no hubo cambios");
     assert.equal(prs, 1, "no debe crear PR si no hubo cambios");
     assert.equal(r2.sinCambiosRepo, true);
-    assert.equal(r2.prUrl, null);
+    // prUrl en este caso pasa a ser la URL del PR ya abierto (cr83 #12); lo fija tests/cr83-kit.test.mjs.
+    assert.equal(r2.prUrl, "https://github.com/vanttec/x/pull/1");
   } finally {
     rmSync(repo.base, { recursive: true, force: true });
   }
