@@ -1,5 +1,6 @@
-// Lote quitar-app-rust (a): se retira la app de escritorio. No quedan su carpeta, su workflow ni sus tests propios, y
-// ningún archivo versionado lleva identificadores suyos. Ver .factory/spec.md, criterios 1 a 4.
+// Lotes quitar-app-rust (a) y quitar-rastros-app (b2): se retira la app de escritorio y su login. No quedan su carpeta,
+// su workflow ni sus tests propios, y ningún archivo versionado lleva identificadores suyos: ni los de la app (tauri,
+// Cargo.toml, Rust en la documentación) ni los de su login (esquema propio, prefijo de token, rutas retiradas).
 //
 // Contrato sobre el texto del árbol versionado (`git ls-files`): no mira `.content/` ni nada que traiga tools/fetch.mjs
 // (no está versionado), ni `public/vendor/**` (código de terceros). Busca identificadores de la app, no palabras
@@ -16,14 +17,28 @@ const existe = (rel) => existsSync(join(raiz, rel));
 const ESTE = "tests/quitar-app-rust.test.mjs";
 
 // Identificadores de la app en todo el árbol. `tauri` cubre también `src-tauri` y `tauri.conf.json`.
-const IDENTIFICADORES = [
-  ["tauri", /tauri/i],
-  ["Cargo.toml", /cargo\.toml/i],
+// Lo del login retirado: el esquema propio, el prefijo de los tokens de alcance completo y sus rutas. `/auth/app/revocar`
+// se conserva (la usa la CLI de dibujo con un token de subida): no es rastro. `tokens-app` es el nombre viejo del fixture.
+const LOGIN_RETIRADO = [
+  ["vanttec-docs://", /vanttec-docs:\/\//i],
+  ["vtd_", /vtd_/i],
+  ["/auth/app/iniciar", /\/auth\/app\/iniciar\b/],
+  ["/auth/app/autorizar", /\/auth\/app\/autorizar\b/],
+  ["/auth/app/canje", /\/auth\/app\/canje\b/],
+  ["/auth/app/dispositivos", /\/auth\/app\/dispositivos\b/],
+  ["app de escritorio", /app de escritorio/i],
+  ["tokens-app", /tokens-app\b/],
 ];
+const IDENTIFICADORES = [["tauri", /tauri/i], ["Cargo.toml", /cargo\.toml/i], ...LOGIN_RETIRADO];
+// Quien puede nombrar lo retirado: el test que prueba que ya no existe, el fixture que se lo pasa a los demás tests y
+// las migraciones ya aplicadas (no se editan; 0002 describe la tabla de códigos y nombra /auth/app/canje). La 0007
+// no está aquí: no nombra nada de la lista (su comentario habla de «tokens de alcance completo»).
+const PUEDEN_NOMBRAR_LO_RETIRADO = [/^tests\/quitar-login-app\.test\.mjs$/, /^tests\/fixtures\/retirado\.mjs$/, /^migrations\/000[1-6]_[^/]*\.sql$/];
 // Excepciones justificadas, por identificador.
 const EXCEPCIONES = new Map([
   // El kit se copia a los repos que documenta el portal y les pide revisar sus manifiestos: un proyecto en Rust tiene Cargo.toml.
   ["Cargo.toml", [/^plantillas\/kit\//]],
+  ...LOGIN_RETIRADO.map(([nombre]) => [nombre, PUEDEN_NOMBRAR_LO_RETIRADO]),
 ]);
 const FUERA = [/^public\/vendor\//, /\.(png|jpe?g|webp|ico|gif|woff2?|ttf|otf|glb|pdf|zip)$/i];
 
@@ -68,6 +83,28 @@ test("la búsqueda distingue: identificadores de la app sí, palabras parecidas 
   assert.deepEqual(rastros(ESTE, "tauri Cargo.toml"), [], "el propio test");
 });
 
+test("la búsqueda distingue lo del login retirado: esquema, prefijo y rutas sí; /auth/app/revocar y vts_ no", () => {
+  // Positivos.
+  assert.deepEqual(rastros("tools/x.mjs", 'if (t.startsWith("vtd_")) throw new Error("no");'), ["vtd_"]);
+  assert.deepEqual(rastros("lib/x.mjs", "const REDIRECCION = 'vanttec-docs://callback';"), ["vanttec-docs://"]);
+  for (const ruta of ["/auth/app/iniciar", "/auth/app/autorizar", "/auth/app/canje", "/auth/app/dispositivos"]) {
+    assert.deepEqual(rastros("worker/index.mjs", `if (path === "${ruta}") return x;`), [ruta], ruta);
+    assert.deepEqual(rastros("tests/x.test.mjs", `// como ${ruta}/ con barra final`), [ruta], `${ruta} en un comentario`);
+  }
+  assert.deepEqual(rastros("tests/x.test.mjs", '// la app de escritorio'), ["app de escritorio"]);
+  assert.deepEqual(rastros("tests/fixtures/x.mjs", 'export * from "./tokens-app.mjs";'), ["tokens-app"]);
+  assert.deepEqual(rastros("migrations/0007_quitar_tokens_completos.sql", "-- /auth/app/canje"), ["/auth/app/canje"], "la 0007 no está exenta");
+  assert.deepEqual(rastros("migrations/0008_x.sql", "-- vtd_"), ["vtd_"], "una migración nueva tampoco");
+  // Negativos.
+  assert.deepEqual(rastros("tools/vanttec-dibujo.mjs", 'await fetch(`${portal}/auth/app/revocar`); // vts_'), [], "revocar se conserva");
+  assert.deepEqual(rastros("lib/login-core.mjs", 'const RUTA = "/auth/dispositivos"; // Dispositivos'), [], "la página conserva su nombre");
+  assert.deepEqual(rastros("tests/x.test.mjs", '"/auth/app/nueva"'), [], "una ruta que nunca existió");
+  assert.deepEqual(rastros("tests/quitar-login-app.test.mjs", 'const P = "vtd_"; "/auth/app/canje"'), [], "el test que prueba la retirada");
+  assert.deepEqual(rastros("tests/fixtures/retirado.mjs", 'export const P = "vtd_";'), [], "el fixture de lo retirado");
+  assert.deepEqual(rastros("migrations/0002_tokens.sql", "-- POST /auth/app/canje"), [], "migración ya aplicada");
+  assert.deepEqual(rastros("tests/quitar-login-app.test.mjs", "tauri"), ["tauri"], "la exención es solo para lo del login retirado");
+});
+
 test("c1 · no queda la carpeta app/ (ni versionada ni en disco)", () => {
   const deApp = versionados().filter((p) => p.startsWith("app/"));
   assert.deepEqual(deApp, [], "app/ no debe tener archivos versionados");
@@ -84,7 +121,7 @@ test("c3 · no quedan los tests que solo cubrían la app de escritorio", () => {
   }
 });
 
-test("c4 · ningún archivo versionado lleva rastros de la app (tauri, Cargo.toml; Rust en la documentación)", () => {
+test("c4 · ningún archivo versionado lleva rastros de la app ni de su login (tauri, Cargo.toml, vtd_, rutas retiradas; Rust en la documentación)", () => {
   const hallazgos = [];
   for (const ruta of versionados()) {
     if (!existe(ruta)) continue; // borrado en el árbol de trabajo y aún sin preparar
@@ -92,4 +129,10 @@ test("c4 · ningún archivo versionado lleva rastros de la app (tauri, Cargo.tom
     if (encontrados.length) hallazgos.push(`${ruta}: ${encontrados.join(", ")}`);
   }
   assert.deepEqual(hallazgos, [], `rastros de la app:\n${hallazgos.join("\n")}`);
+});
+
+test("c5 · el fixture de los tokens se llama tests/fixtures/tokens.mjs (sin el nombre de la app)", () => {
+  assert.ok(existe("tests/fixtures/tokens.mjs"), "tests/fixtures/tokens.mjs debe existir");
+  assert.ok(!existe("tests/fixtures/tokens-app.mjs"), "tests/fixtures/tokens-app.mjs debe renombrarse");
+  assert.ok(!versionados().includes("tests/fixtures/tokens-app.mjs"), "ni quedar versionado");
 });

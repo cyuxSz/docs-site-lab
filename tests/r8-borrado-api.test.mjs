@@ -8,6 +8,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { crearD1, archivosMigracion } from "./fixtures/d1-sqlite.mjs";
 import { ADMIN_DEMO, ID_DEMO } from "./fixtures/acceso-demo.mjs";
 import { insertarToken } from "./fixtures/subida.mjs";
+import { FILA_RETIRADA } from "./fixtures/retirado.mjs";
 import {
   API,
   DIA,
@@ -135,21 +136,21 @@ test("c2 · puertas de /api/borrado: 401 sin sesión, 403 a quien no es admin ni
   assert.ok(nadaEscrito(env));
 });
 
-test("c3 · solo con la cookie de sesión: un token del prefijo retirado (vtd_) recibe 401 al leer y al escribir, y uno de subida (vts_) no pasa la puerta de alcance", async () => {
+test("c3 · solo con la cookie de sesión: un token del prefijo retirado recibe 401 al leer y al escribir, y uno de subida (vts_) no pasa la puerta de alcance", async () => {
   const env = crearEnv();
   await alta(env);
-  const { token: vtd } = insertarToken(env, { login: "jefe", prefijo: "vtd_", tipo: "dispositivo", alcance: "completo" });
+  const { token: retirado } = insertarToken(env, { login: "jefe", ...FILA_RETIRADA });
   const { token: vts } = insertarToken(env, { login: "jefe" });
   const cuerpo = { proyecto: "p-uno", accion: "solicitar", confirmacion: "p-uno" };
 
   // Antes de nada: la ruta existe para la sesión (si no, los 403 de abajo no probarían nada).
   assert.equal((await consultar(env, "jefe", "p-uno")).status, 200);
 
-  const lee = await pedir(env, `${API}?proyecto=p-uno`, { bearer: vtd });
-  assert.equal(lee.status, 401, "vtd_ no lee solicitudes");
-  assert.equal((await pedir(env, API, { bearer: vtd, method: "POST", body: cuerpo })).status, 401, "vtd_ no abre solicitudes");
-  assert.equal((await pedir(env, API, { bearer: vtd, method: "POST", body: { ...cuerpo, accion: "aprobar" } })).status, 401, "vtd_ no aprueba");
-  assert.equal((await pedir(env, API, { bearer: vtd, method: "POST", body: { proyecto: "p-uno", accion: "restaurar" } })).status, 401);
+  const lee = await pedir(env, `${API}?proyecto=p-uno`, { bearer: retirado });
+  assert.equal(lee.status, 401, "el prefijo retirado no lee solicitudes");
+  assert.equal((await pedir(env, API, { bearer: retirado, method: "POST", body: cuerpo })).status, 401, "el prefijo retirado no abre solicitudes");
+  assert.equal((await pedir(env, API, { bearer: retirado, method: "POST", body: { ...cuerpo, accion: "aprobar" } })).status, 401, "el prefijo retirado no aprueba");
+  assert.equal((await pedir(env, API, { bearer: retirado, method: "POST", body: { proyecto: "p-uno", accion: "restaurar" } })).status, 401);
 
   const rVts = await pedir(env, API, { bearer: vts, method: "POST", body: cuerpo });
   assert.equal(rVts.status, 403);

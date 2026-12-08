@@ -379,6 +379,24 @@ test("parsearArgs: rechaza tokens en CLI y nunca repite secretos en mensajes de 
   }
 });
 
+test("parsearArgs: un token del portal (vts_ o cualquier otro vt?_) se rechaza como token y no se repite", async () => {
+  const { parsearArgs } = await modulo();
+  for (const prefijo of ["vts_", "vtx_", "vtq_"]) {
+    const token = prefijo + "AbCdEf_-1234567890";
+    for (const args of [
+      ["vanttec/uuv", "--id", token],
+      ["vanttec/uuv", "--id", "uuv", "--nombre", `Mi ${token}`],
+      ["vanttec/uuv", "--id", "uuv", `--${token}`],
+    ]) {
+      assert.throws(
+        () => parsearArgs(args),
+        (e) => /No se aceptan tokens/.test(e.message) && !e.message.includes(token) && !e.message.includes(token.slice(4)),
+        `${prefijo}: ${args.slice(-1)[0].slice(0, 8)}…`,
+      );
+    }
+  }
+});
+
 // ---------- C. archivosDelKit, renderizarPlantilla y aplicarKitEnDir ----------
 
 test("archivosDelKit: sin --ros omite archivos ROS y con --ros los incluye", async () => {
