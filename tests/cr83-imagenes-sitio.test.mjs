@@ -388,7 +388,9 @@ test("worker: las imágenes de un proyecto restringido quedan detrás del login 
 test("data.ts: «img» es un slug reservado (openwiki/img.md no ocupa la carpeta de imágenes del proyecto)", async () => {
   const { slugReservado } = await import("../src/lib/data.ts");
   assert.equal(slugReservado("img"), true);
-  for (const s of ["img/x", "imagenes", "imgs"]) assert.equal(slugReservado(s), false, s);
+  // Revisión 1 (seguridad): "img/x" pasó a reservado, porque /<id>/img/x/ hereda la CSP sandbox y comparte carpeta con las
+  // imágenes. Lo cubre cr83-imagenes-revision1.test.mjs.
+  for (const s of ["imagenes", "imgs"]) assert.equal(slugReservado(s), false, s);
 });
 
 test("global.css: las imágenes de las páginas de software no desbordan en móvil", () => {
