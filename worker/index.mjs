@@ -96,6 +96,11 @@ export function crearWorker({ restringidos, proyectos = PROYECTOS } = {}) {
   return {
     async fetch(request, env, ctx) {
       const url = new URL(request.url);
+      // Lo único público: GET/HEAD a exactamente /sw.js y sin Authorization (con Authorization pasa por la puerta del
+      // Bearer como cualquier ruta). No contiene rutas ni datos privados. no-cache: el navegador revalida siempre.
+      if ((request.method === "GET" || request.method === "HEAD") && url.pathname === "/sw.js" && !request.headers.has("Authorization")) {
+        return conCabeceras(await env.ASSETS.fetch(request), { ...GLOBALES, "Cache-Control": "no-cache" });
+      }
       const propias = new WeakSet();
       const continuar = async (extra) => {
         const extras = extra instanceof Headers ? Object.fromEntries(extra) : { ...extra };
