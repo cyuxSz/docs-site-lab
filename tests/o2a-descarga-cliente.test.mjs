@@ -312,7 +312,8 @@ test("o2a · un 5xx cuenta en fallidas y la descarga sigue", async () => {
   assert.equal(r.guardadas, 1);
 });
 
-test("o2a · sesión vencida: 401 en la lista o en una página, u opaqueredirect con /auth/me 401 → «sesion»; la anterior queda", async () => {
+// Revisión 1: con sesión vencida la anterior ya no queda (se purga como la purga "todo"; ver o2a-revision1).
+test("o2a · sesión vencida: 401 en la lista o en una página, u opaqueredirect con /auth/me 401 → «sesion»; sin descargas", async () => {
   const { descargar } = await cargar();
   const casos = [
     { "/descarga.json": () => respuesta(401) },
@@ -323,11 +324,11 @@ test("o2a · sesión vencida: 401 en la lista o en una página, u opaqueredirect
   ];
   for (const rutas of casos) {
     const c = cachesFalsas();
-    const anterior = await sembrarAnterior(c);
+    await sembrarAnterior(c);
     const f = fetchFalso(rutas);
     const r = await descargar(deps({ caches: c, fetch: f.fn }));
     assert.equal(r.estado, "sesion", Object.keys(rutas).join(" "));
-    assert.deepEqual(descargasDe(c), [anterior], "sin restos y la anterior intacta");
+    assert.deepEqual(descargasDe(c), [], "sin restos ni la anterior");
   }
 });
 
