@@ -7,14 +7,15 @@ import Base from "../layouts/Base.astro";
   <main class="container narrow" id="contenido" tabindex="-1">
     <h1>Leer sin conexión</h1>
     <section class="lsc" data-lsc>
-      <h2>Descarga en este dispositivo <span class="badge" data-lsc-insignia>Sin descargar</span></h2>
-      <p data-lsc-mensaje>Descarga la documentación para leerla en este dispositivo sin conexión.</p>
+      <h2>Descarga en este dispositivo</h2>
+      <p class="lsc-insignia"><span class="badge" data-lsc-insignia>Comprobando…</span></p>
+      <p data-lsc-mensaje>Comprobando si hay una descarga en este dispositivo.</p>
       <p class="notice" data-lsc-version hidden></p>
-      <div class="lsc-progreso" data-lsc-progreso role="progressbar" aria-label="Avance de la descarga" aria-valuemin="0" aria-valuemax="100" hidden><span class="lsc-barra"></span></div>
+      <div class="lsc-progreso" data-lsc-progreso role="progressbar" tabindex="-1" aria-label="Avance de la descarga" aria-valuemin="0" aria-valuemax="100" hidden><span class="lsc-barra"></span></div>
       <p class="lsc-avance" data-lsc-avance hidden></p>
       <dl class="lsc-detalles" data-lsc-detalles hidden></dl>
       <div class="lsc-acciones">
-        <button type="button" class="btn btn-primary" data-lsc-descargar>Descargar</button>
+        <button type="button" class="btn btn-primary" data-lsc-descargar hidden>Descargar</button>
         <button type="button" class="btn" data-lsc-borrar hidden>Borrar la descarga</button>
         <a class="btn" data-lsc-entrar href="/auth/login?next=%2Fleer-sin-conexion%2F" hidden>Entrar de nuevo</a>
       </div>

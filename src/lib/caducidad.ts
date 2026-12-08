@@ -44,7 +44,15 @@ export async function leerMarca(caches: any): Promise<number | null> {
 
 // Renueva la marca: primero borra lo que ya venció con la marca anterior (renovar no revive copias vencidas) y solo
 // después escribe {ms: ahora()}. Devuelve false si algo falla (y entonces no escribe). Nunca lanza.
-export async function renovarMarca({ caches, ahora = Date.now }: { caches: any; ahora?: () => number }): Promise<boolean> {
+export async function renovarMarca({
+  caches,
+  ahora = Date.now,
+  mismoUsuario,
+}: {
+  caches: any;
+  ahora?: () => number;
+  mismoUsuario?: () => boolean;
+}): Promise<boolean> {
   try {
     if (!caches) return false;
     for (const f of ["has", "open", "keys", "delete"]) if (typeof caches[f] !== "function") return false;
@@ -58,7 +66,12 @@ export async function renovarMarca({ caches, ahora = Date.now }: { caches: any; 
         if (typeof n === "string" && prefijos.some((p) => n.startsWith(p))) await caches.delete(n);
       }
     }
+    // Otra pestaña pudo salir o cambiar de usuario mientras se borraba: se comprueba antes de abrir (abrir recrea la
+    // caché) y otra vez justo antes de escribir. Si no es el mismo usuario (o la comprobación lanza), no se escribe.
+    const sigue = () => mismoUsuario === undefined || mismoUsuario() === true;
+    if (!sigue()) return false;
     const cache = await caches.open(CACHE_SESION);
+    if (!sigue()) return false;
     await cache.put(CLAVE_SESION, new Response(JSON.stringify({ ms: t }), { headers: { "Content-Type": "application/json" } }));
     return true;
   } catch {

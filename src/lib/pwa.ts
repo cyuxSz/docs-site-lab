@@ -179,7 +179,13 @@ export async function alCargarUsuario(
         guardado = null;
       }
       // Solo con el mismo usuario guardado: si la purga por cambio de usuario falló, las copias no se renuevan.
-      if (typeof guardado === "string" && guardado.toLowerCase() === login.toLowerCase()) await renovarMarca({ caches, ahora });
+      if (typeof guardado === "string" && guardado.toLowerCase() === login.toLowerCase()) {
+        const mismoUsuario = () => {
+          const actual = resolverAlmacen(almacen).getItem(CLAVE_USUARIO);
+          return typeof actual === "string" && actual.toLowerCase() === login.toLowerCase();
+        };
+        await renovarMarca({ caches, ahora, mismoUsuario });
+      }
     }
     return resultado;
   } catch {

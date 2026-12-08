@@ -52,6 +52,21 @@ type Entrada = { estado?: string; meta?: any; marca?: unknown; versionSitio?: un
 const ANTERIOR = "Tu descarga anterior sigue en este dispositivo.";
 
 const ESTADOS: Record<string, { texto: string; tono: Tono; mensaje: string; descargar: string | null; conAnterior: boolean }> = {
+  comprobando: { texto: "Comprobando…", tono: "neutro", mensaje: "Comprobando si hay una descarga en este dispositivo.", descargar: null, conAnterior: false },
+  "sin-soporte": {
+    texto: "No disponible",
+    tono: "neutro",
+    mensaje: "Este navegador no permite guardar la documentación para leerla sin conexión.",
+    descargar: null,
+    conAnterior: false,
+  },
+  "sin-marca": {
+    texto: "Sin confirmar",
+    tono: "warn",
+    mensaje: "No se pudo confirmar tu sesión en este navegador. Entra de nuevo para descargar la documentación.",
+    descargar: null,
+    conAnterior: false,
+  },
   "sin-descargar": { texto: "Sin descargar", tono: "neutro", mensaje: "Descarga la documentación para leerla en este dispositivo sin conexión.", descargar: "Descargar", conAnterior: false },
   descargando: { texto: "Descargando", tono: "neutro", mensaje: "Descargando. No cierres esta pestaña.", descargar: null, conAnterior: false },
   lista: { texto: "Lista", tono: "ok", mensaje: "Puedes leer la documentación sin conexión en este dispositivo.", descargar: "Actualizar", conAnterior: false },
@@ -90,7 +105,7 @@ export function vistaPara({ estado, meta, marca, versionSitio, avance, zona }: E
   let mensaje = e.mensaje;
   let detalles: Array<[string, string]> = [];
   let borrar = false;
-  if (clave === "lista" && hayMeta) {
+  if ((clave === "lista" || clave === "sin-marca") && hayMeta) {
     detalles = detallesDe(meta, marca, zona);
     borrar = true;
   } else if (e.conAnterior && hayMeta) {
@@ -110,7 +125,7 @@ export function vistaPara({ estado, meta, marca, versionSitio, avance, zona }: E
     version = "Hay una versión nueva de la documentación. Actualiza la descarga para tenerla.";
   }
   const anuncio = clave === "descargando" ? "Descargando la documentación." : clave === "lista" ? "La descarga está lista." : `${e.texto}. ${mensaje}`;
-  return { insignia: { texto: e.texto, tono: e.tono }, mensaje, detalles, progreso, descargar: e.descargar, borrar, entrar: clave === "sesion", version, anuncio };
+  return { insignia: { texto: e.texto, tono: e.tono }, mensaje, detalles, progreso, descargar: e.descargar, borrar, entrar: clave === "sesion" || clave === "sin-marca", version, anuncio };
 }
 
 // ---------- controlador ----------
@@ -131,10 +146,14 @@ type Deps = {
   ahora?: () => number;
   zona?: string;
   confirmar?: (texto: string) => boolean;
+  esperaMarcaMs?: number;
   acciones?: Partial<Acciones>;
 };
 
 const PREGUNTA_BORRAR = "¿Borrar la descarga de este dispositivo? Para leer sin conexión tendrás que descargarla otra vez.";
+const NO_SE_BORRO = "No se pudo borrar la descarga. Vuelve a intentarlo.";
+// Base renueva la marca en paralelo tras /auth/me; en la primera visita puede llegar un poco después.
+const ESPERA_MARCA_MS = 1500;
 
 export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promise<void> {
   try {
@@ -170,13 +189,17 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
 
     const pintarAvance = (av: { hechas?: unknown; total?: unknown }) => {
       const p = vistaPara({ estado: "descargando", avance: av }).progreso!;
-      const texto = `${p.hechas} de ${p.total}`;
+      // Sin total todavía no hay «0 de 0»: el avance se oculta y la barra dice que se está preparando.
+      const texto = p.total > 0 ? `${p.hechas} de ${p.total}` : "";
       if (el.progreso) {
         el.progreso.setAttribute("aria-valuenow", String(p.porcentaje));
-        el.progreso.setAttribute("aria-valuetext", texto);
+        el.progreso.setAttribute("aria-valuetext", texto || "Preparando la descarga");
         el.progreso.querySelector?.(".lsc-barra")?.style?.setProperty?.("--avance", `${p.porcentaje}%`);
       }
-      if (el.avance) el.avance.textContent = texto;
+      if (el.avance) {
+        el.avance.textContent = texto;
+        el.avance.hidden = p.total === 0;
+      }
     };
 
     const pintar = (v: Vista) => {
@@ -235,27 +258,48 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
     };
 
     const vistaActual = (estado: string) => vistaPara({ estado, meta, marca, versionSitio, zona });
+    let sinMarca = false;
+    const estadoBase = () => (sinMarca ? "sin-marca" : meta ? "lista" : "sin-descargar");
 
-    // Al abrir.
+    // Al abrir: neutro hasta saber qué hay (síncrono, antes del primer await).
+    pintar(vistaPara({ estado: "comprobando" }));
+    if (caches === undefined || caches === null) {
+      // Sin Cache API no hay nada que descargar ni borrar: no se conectan los botones.
+      pintar(vistaPara({ estado: "sin-soporte" }));
+      return;
+    }
+    const leerLaMarca = async () => {
+      try {
+        return await a.leerMarca(caches);
+      } catch {
+        return null;
+      }
+    };
     try {
       meta = await a.leerDescarga(caches);
     } catch {
       meta = null;
     }
-    try {
-      marca = await a.leerMarca(caches);
-    } catch {
-      marca = null;
+    marca = await leerLaMarca();
+    if (marca === null) {
+      const espera = typeof deps.esperaMarcaMs === "number" && Number.isFinite(deps.esperaMarcaMs) && deps.esperaMarcaMs >= 0 ? deps.esperaMarcaMs : ESPERA_MARCA_MS;
+      await new Promise((r) => setTimeout(r, espera));
+      marca = await leerLaMarca();
+      sinMarca = marca === null;
     }
-    pintar(vistaActual(meta ? "lista" : "sin-descargar"));
+    pintar(vistaActual(estadoBase()));
 
     el.descargar?.addEventListener?.("click", async () => {
-      if (enCurso) return;
+      if (enCurso || sinMarca) return;
       enCurso = true;
       const foco = doc.activeElement;
       let estado = "fallo";
       try {
         pintar(vistaPara({ estado: "descargando", avance: { hechas: 0, total: 0 } }));
+        // El botón queda desactivado: si tenía el foco, pasa a la barra (tabindex="-1") y no cae a body.
+        try {
+          if (foco === el.descargar) el.progreso?.focus?.();
+        } catch {}
         anunciar(vistaPara({ estado: "descargando" }).anuncio);
         let r: any;
         try {
@@ -311,16 +355,19 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
       }
       enCurso = false;
       if (meta) {
-        // El borrado no se completó: se sigue mostrando lo que queda.
-        const v = vistaActual("lista");
-        pintar(v);
-        anunciar("No se pudo borrar la descarga. Vuelve a intentarlo.");
+        // El borrado no se completó: se sigue mostrando lo que queda, con el error a la vista y el foco en Borrar.
+        pintar(vistaActual(estadoBase()));
+        if (el.mensaje) el.mensaje.textContent = NO_SE_BORRO;
+        anunciar(NO_SE_BORRO);
+        try {
+          el.borrar?.focus?.();
+        } catch {}
         return;
       }
-      pintar(vistaActual("sin-descargar"));
+      pintar(vistaActual(estadoBase()));
       anunciar("Se borró la descarga.");
       try {
-        el.descargar?.focus?.();
+        (visible(el.descargar) ? el.descargar : el.entrar)?.focus?.();
       } catch {}
     });
 
@@ -330,6 +377,6 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
     } catch {
       versionSitio = null;
     }
-    if (!enCurso) pintar(vistaActual(meta ? "lista" : "sin-descargar"));
+    if (!enCurso) pintar(vistaActual(estadoBase()));
   } catch {}
 }

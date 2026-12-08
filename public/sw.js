@@ -338,7 +338,11 @@ async function navegar(event) {
     else if (sePuedeGuardar(peticion, red, self.location.origin)) event.waitUntil(guardar(peticion, red.clone()));
     return red;
   }
-  if (decision === "copia") return copia;
+  if (decision === "copia") {
+    // Aunque se sirva una copia vigente (p. ej. de la descarga), lo visitado vencido se borra igual.
+    await atenderVencidas(event, vig);
+    return copia;
+  }
   if (await atenderVencidas(event, vig)) return copiaVencida();
   return (await deLaBase(RUTA_SIN_CONEXION)) || sinConexionMinima();
 }
