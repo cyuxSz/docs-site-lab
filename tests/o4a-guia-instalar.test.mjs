@@ -148,12 +148,14 @@ test("o4a c3 · Firefox de escritorio: dice que no instala la app y da una alter
   assert.match(t.slice(i, i + 400), /\bEdge\b|\bChrome\b|marcador|pestaña/i, "da una alternativa cerca: otro navegador o un marcador");
 });
 
-test("o4a c3 · Android con Chrome e iOS con Safari y «Agregar a inicio»", () => {
+// O4b: la etiqueta exacta («Agregar a inicio») cambia entre versiones de iOS; la guía describe el botón Compartir y la
+// opción para agregar a la pantalla de inicio sin citar la etiqueta.
+test("o4a c3 · Android con Chrome e iOS con Safari, botón Compartir y opción para agregar a la pantalla de inicio", () => {
   assert.match(seccion(/\bAndroid\b/), /\bChrome\b/);
   const ios = seccion(/\biOS\b|\biPhone\b/);
   assert.match(ios, /\bSafari\b/);
-  assert.match(ios, /«Agregar a inicio»/);
-  assert.match(ios, /Compartir/, "el botón Compartir lleva a «Agregar a inicio»");
+  assert.match(ios, /agregar[^.]*pantalla de inicio/i);
+  assert.match(ios, /Compartir/, "el botón Compartir lleva a la opción de agregar a la pantalla de inicio");
 });
 
 // ---------- 3. Sin conexión y desinstalar ----------
