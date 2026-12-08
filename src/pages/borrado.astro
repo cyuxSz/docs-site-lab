@@ -1,0 +1,51 @@
+---
+// Página /borrado/?proyecto=<id>: quien puede aprobar (administradores y editores de todo el proyecto) ve aquí la
+// solicitud de borrado abierta y la aprueba. Es estática y no depende de los proyectos del build: sirve también para
+// borradores. El servidor decide quién ve qué; la pinta src/scripts/borrado.ts con la sesión del usuario.
+import Base from "../layouts/Base.astro";
+---
+<Base title="Solicitud de borrado" description="Aprobar que un proyecto del portal se mande a la papelera.">
+  <main id="contenido" tabindex="-1" class="container narrow admin-pagina" data-pagefind-ignore="all" data-borrado-pagina>
+    <header class="admin-cabecera">
+      <p class="eyebrow">Papelera de proyectos</p>
+      <h1>Solicitud de borrado</h1>
+      <p class="lead">Aquí se aprueba que un proyecto se mande a la papelera. Hacen falta 3 aprobaciones de personas distintas y, desde la papelera, un administrador lo puede restaurar.</p>
+    </header>
+
+    <p class="admin-estado" data-borrado-estado aria-live="polite" tabindex="-1">Cargando…</p>
+
+    <section class="admin-bloque" data-borrado-detalle aria-labelledby="borrado-detalle-titulo" hidden>
+      <h2 id="borrado-detalle-titulo" data-borrado-proyecto></h2>
+      <p class="admin-dialogo-texto" data-borrado-conteo></p>
+      <p class="admin-meta" data-borrado-quien></p>
+      <p class="admin-meta" data-borrado-aprobaron></p>
+      <div class="admin-form-acciones">
+        <button type="button" class="btn btn-primary" data-borrado-aprobar-btn>Aprobar</button>
+      </div>
+    </section>
+
+    <dialog class="atajos-dialog admin-dialogo" id="borrado-dialogo" aria-labelledby="borrado-dialogo-titulo">
+      <div class="atajos-bar">
+        <h2 id="borrado-dialogo-titulo" tabindex="-1" data-borrado-titulo></h2>
+      </div>
+      <div class="admin-dialogo-cuerpo">
+        <p class="hint" data-borrado-progreso role="status" aria-live="polite"></p>
+        <p class="admin-dialogo-texto" data-borrado-texto></p>
+        <div class="admin-campo" data-borrado-campo hidden>
+          <label for="borrado-confirmacion" data-borrado-etiqueta></label>
+          <input type="text" id="borrado-confirmacion" data-borrado-input autocomplete="off" autocapitalize="none" spellcheck="false" />
+        </div>
+        <p class="admin-error" data-borrado-error role="alert" hidden></p>
+      </div>
+      <div class="admin-dialogo-acciones">
+        <button type="button" class="btn btn-primary" data-borrado-seguir>Continuar</button>
+        <button type="button" class="btn admin-btn-peligro" data-borrado-final hidden></button>
+        <button type="button" class="btn" data-borrado-cancelar>Cancelar</button>
+      </div>
+    </dialog>
+  </main>
+
+  <script>
+    import "../scripts/borrado";
+  </script>
+</Base>

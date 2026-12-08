@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname, join, posix, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { walk, leerDentro } from "./archivos.mjs";
+import { leerEstado } from "./auditoria.mjs";
 import { citasDe, extraerLineas } from "./citas.mjs";
 import { codigoSalida } from "./salida.mjs";
 import { clasificarError, limpiarControl } from "./estado.mjs";
@@ -19,6 +20,7 @@ import { marcarGlosario, parseGlosario } from "./glosario.mjs";
 import { historial } from "./historial.mjs";
 import { neutralizeHtml, statusBadges } from "./neutralizar.mjs";
 import { esProyectoValido } from "./proyecto-valido.mjs";
+import { cargarProyectos } from "./registro-proyectos.mjs";
 import { pageRoute, parseRutas, parseTutorial } from "./rutas.mjs";
 import { corregirH1, tituloPagina } from "./titulos.mjs";
 
@@ -154,6 +156,25 @@ const publico = ({ editoresDocs, ...resto }) => resto;
 
 function buildProject(project) {
   project = publico(project);
+  if (!project.repo) {
+    const summary = {
+      ...project,
+      repoUrl: "",
+      sha: "",
+      soloHardware: true,
+      pages: 0,
+      claims: 0,
+      diagrams: 0,
+      rosNodes: 0,
+      updated: null,
+    };
+    mkdirSync(join(OUT, "data"), { recursive: true });
+    writeFileSync(
+      join(OUT, "data", `${project.id}.json`),
+      JSON.stringify({ ...summary, lastUpdate: null, pageList: [], diagramList: [], links: [], ros: null, citas: {} }, null, 1),
+    );
+    return summary;
+  }
   const dir = fetchRepo(project);
   const sha = git(["-C", dir, "rev-parse", "HEAD"]);
   const repoUrl = `https://github.com/${project.repo}`;
@@ -176,6 +197,11 @@ function buildProject(project) {
     const contenido = leerDentro(dir, file);
     if (contenido === null) continue;
     const { fields, body } = splitFrontmatter(contenido);
+    // Estado de auditoría: solo pasa un valor válido; uno inválido se avisa y la página se publica sin insignia.
+    const auditoria = leerEstado(fields.estado);
+    delete fields.estado;
+    if (auditoria.estado) fields.estado = auditoria.estado;
+    if (auditoria.aviso) console.warn(`⚠ ${project.id}: openwiki/${limpiarControl(rel)}: ${auditoria.aviso}`);
     const links = new Set();
     const title = tituloPagina(fields, body, rel);
     const linked = rewriteLinks(statusBadges(neutralizeHtml(corregirH1(body, title, rel))), project.id, rel, repoUrl, sha, links);
@@ -195,6 +221,7 @@ function buildProject(project) {
       author: author || null,
       commit: commit || null,
       historial: historial(dir, `openwiki/${rel}`, { repoUrl }),
+      ...(auditoria.estado ? { estado: auditoria.estado } : {}),
     };
     pages.push(page);
     for (const to of links) if (to !== rel) edges.push({ source: rel, target: to });
@@ -273,7 +300,8 @@ function buildProject(project) {
   return summary;
 }
 
-const projects = JSON.parse(readFileSync(join(ROOT, "projects.json"), "utf8"));
+const estaticos = JSON.parse(readFileSync(join(ROOT, "projects.json"), "utf8"));
+const projects = cargarProyectos(ROOT, estaticos, { avisar: (m) => console.warn(m) });
 if (SOLO && !esProyectoValido(SOLO, projects)) {
   console.error("DOCS_SOLO_PROYECTO no es un proyecto válido de projects.json.");
   process.exit(1);
@@ -295,6 +323,7 @@ mkdirSync(join(OUT, "docs"), { recursive: true });
 // Conserva un proyecto de la caché solo si está íntegro (data, páginas y diagramas en disco) y su sha sigue siendo el
 // HEAD remoto de su rama; si no, devuelve null y se reconstruye.
 const conservable = (p) => {
+  if (!p.repo) return null;
   const e = previo?.find((x) => x && x.id === p.id);
   if (!e || e.error || !e.sha) return null;
   try {
@@ -329,7 +358,13 @@ for (const p of projects) {
   try {
     const result = buildProject(p);
     summary.push(result);
-    console.log(result.empty ? `○ ${p.id}: sin openwiki/ ni docs/arch/ en ${p.branch}` : `✓ ${p.id}: ${result.pages} páginas, ${result.rosNodes} nodos ROS`);
+    console.log(
+      result.empty
+        ? `○ ${p.id}: sin openwiki/ ni docs/arch/ en ${p.branch}`
+        : result.soloHardware
+          ? `✓ ${p.id}: solo hardware`
+          : `✓ ${p.id}: ${result.pages} páginas, ${result.rosNodes} nodos ROS`,
+    );
   } catch (err) {
     const causa = clasificarError(err, { token: Boolean(TOKEN) });
     const linea = hideToken(err instanceof Error ? err.message : String(err)).split(/\r?\n/).find((l) => l.trim()) ?? "";

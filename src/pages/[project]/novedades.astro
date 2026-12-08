@@ -6,7 +6,7 @@ import { builtProjects, project as load, fmtDate, projectNav } from "../../lib/d
 import { novedades } from "../../lib/novedades.ts";
 
 export function getStaticPaths() {
-  return builtProjects().map((p) => ({ params: { project: p.id } }));
+  return builtProjects().filter((p) => Boolean(p.repo)).map((p) => ({ params: { project: p.id } }));
 }
 
 const p = load(Astro.params.project!);

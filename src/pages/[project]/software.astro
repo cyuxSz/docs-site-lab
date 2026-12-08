@@ -9,7 +9,7 @@ import { novedades } from "../../lib/novedades.ts";
 import { conteoNodos } from "../../lib/conteos.ts";
 
 export function getStaticPaths() {
-  return builtProjects().map((p) => ({ params: { project: p.id } }));
+  return builtProjects().filter((p) => Boolean(p.repo)).map((p) => ({ params: { project: p.id } }));
 }
 
 const p = load(Astro.params.project!);
@@ -157,12 +157,14 @@ const statusOf = (pkg: string) => {
           </section>
         )}
 
-        <section class="block">
-          <p class="hint">
-            Construido desde <a href={`${p.repoUrl}/tree/${p.sha}`}><code>{p.repo}@{p.sha?.slice(0, 7)}</code></a>
-            {p.lastUpdate?.date && <span> · última revisión de la wiki: {fmtDate(p.lastUpdate.date)}</span>}
-          </p>
-        </section>
+        {p.repoUrl && p.sha && (
+          <section class="block">
+            <p class="hint">
+              Construido desde <a href={`${p.repoUrl}/tree/${p.sha}`}><code>{p.repo}@{p.sha.slice(0, 7)}</code></a>
+              {p.lastUpdate?.date && <span> · última revisión de la wiki: {fmtDate(p.lastUpdate.date)}</span>}
+            </p>
+          </section>
+        )}
       </main>
     </div>
   </div>
