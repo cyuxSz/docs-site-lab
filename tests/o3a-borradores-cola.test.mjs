@@ -462,7 +462,12 @@ test("o3a · de punta a punta: sin sesión (401) espera; con la sesión de otra 
   const r3 = await procesar(lectora, fetchNavegador("ana"), { usuario: "ana" });
   assert.equal(r3.bloqueados, 1);
   assert.equal(lectora.m.get("b1").estado, "no-enviable");
-  assert.ok(handler);
+  // Ni el envío sin sesión (401) ni el de la lectora sin permiso (403) escribieron en el servidor real.
+  const tras = await handler(new Request(`${ORIGIN}/api/hardware/?proyecto=uuv&disciplina=electronica&pagina=pcb`, { headers: { cookie: cookieDe("edi") } }));
+  assert.equal(tras.status, 200);
+  const pagina = (await tras.json()).pagina;
+  assert.equal(pagina.md, "# PCB\n", "la página sigue como la plantilla");
+  assert.equal(pagina.version, 1, "sin versiones nuevas");
 });
 
 test("o3a · los módulos de borradores no usan Authorization, cookies, localStorage, URLs absolutas ni innerHTML", async () => {
