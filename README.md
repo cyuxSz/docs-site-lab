@@ -178,6 +178,7 @@ python tools/integrados.py --entrada tools/ejemplos/ne555.csv --salida salida/
 | `/admin/proyectos/` | Registro de proyectos, botón «Publicar» y papelera (solo administradores) |
 | `/borrado/` | Solicitud de borrado de un proyecto: quien puede aprobarla la ve y la aprueba en `/borrado/?proyecto=<id>` |
 | `/guia/agregar-proyecto/` | Guía para agregar un proyecto |
+| `/guia/instalar-app/` | Guía para instalar el portal como app |
 
 Los enlaces viejos `/<id>/#/p/<ruta>.md` se redirigen en el navegador; `/<id>/wiki/` y `/<id>/content/*` los redirige el Worker.
 
@@ -214,6 +215,18 @@ Si el repo tiene `openwiki/.graph/ros.json` (lo genera `tools/ros_graph.py` en e
 - **Sin documentación aún:** la rama de `projects.json` no tiene `openwiki/` ni `docs/arch/`; si hay ramas `docs/*` sin mergear, las nombra.
 - **No se pudo construir:** muestra el motivo (rama inexistente, repo privado sin token…). El token nunca aparece en el mensaje.
 - **Token:** si `DOCS_GITHUB_TOKEN` caduca en 14 días o menos, o ya no es válido, sale un aviso arriba.
+
+## App (PWA offline)
+El portal se puede instalar como app desde el navegador. Los pasos para cada sistema están en `/guia/instalar-app/`.
+- **Qué es**: el mismo portal como PWA, con manifest, iconos y un service worker en `public/sw.js`.
+- **Instalación**: Edge y Chrome en escritorio, Chrome en Android y Safari en iOS. Firefox de escritorio no la instala.
+- **Sin conexión hoy**: se ven las páginas que ya abriste con red. Lo demás avisa en `/sin-conexion/`.
+- **Descarga completa**: queda para otra versión. Cuando llegue, la descarga ocupará unos 30 a 80 MB, según la página.
+- **Manifest e iconos**: son públicos y los sirve el Worker sin pasar por el login.
+- **Chip**: sin red, la página muestra el chip «Sin conexión».
+- **Caché**: el service worker versiona sus cachés con `VERSION`. Súbela en `public/sw.js` cuando cambie lo que guarda.
+- **Pruebas**: `npm test` revisa las fuentes. Los pasos de instalación se comprueban a mano en un navegador.
+- **Desinstalar**: desde la ventana de la app en escritorio, o con el icono en Android e iOS.
 
 ## CI y probar en local
 `.github/workflows/build.yml` corre `npm test`, la comprobación de sintaxis y el build (`DOCS_STRICT=1`) en cada PR y en push a `main`. `DOCS_GITHUB_TOKEN` se pasa solo en push a `main`; en un PR los repos privados solo avisan.
