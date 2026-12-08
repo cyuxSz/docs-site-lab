@@ -4,9 +4,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { sinComentarios } from "./fixtures/sin-comentarios.mjs";
 
 const leer = (rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
-const editor = () => leer("../src/scripts/hardware-editor.ts");
+// Las guardas estructurales miran el código de hardware-editor.ts sin comentarios: un comentario no puede satisfacer
+// ni esquivar una guarda. editorCrudo() solo para las comprobaciones de ausencia, que son más estrictas con comentarios.
+const editorCrudo = () => leer("../src/scripts/hardware-editor.ts");
+const editor = () => sinComentarios(editorCrudo());
 const pagina = () => leer("../src/pages/[project]/[disciplina].astro");
 const ui = () => leer("../src/lib/borradores-ui.ts");
 // Control de rastro de la app anterior armado por partes, para que este archivo no lleve el literal (lo vigila c4 de
@@ -28,8 +32,12 @@ test("o3b · el editor usa la lógica de borradores-ui y resolverConflicto", () 
 
 test("o3b · el PUT manual del editor manda el usuario de la sesión (solo si se conoce) y el autoguardado usa el candado de la cola", () => {
   const src = editor();
-  assert.match(src, /usuario:\s*usuarioSesion/, "el cuerpo del PUT de guardar lleva usuario");
-  assert.match(src, /usuarioSesion\s*\?/, "sin usuario conocido no se manda (el servidor daría 400)");
+  // El PUT de guardar arma el cuerpo con cuerpoGuardar y el usuario de la sesión; que sin usuario no se mande la clave
+  // lo prueba el test de comportamiento de cuerpoGuardar (tests/o3b-revision1.test.mjs).
+  const i = src.indexOf("async function guardar(");
+  assert.ok(i >= 0, "existe guardar");
+  const g = src.slice(i, src.indexOf("\n  }\n", i));
+  assert.match(g, /api\("PUT",\s*\{\s*cuerpo:\s*cuerpoGuardar\(\{[^}]*usuario:\s*usuarioSesion[^}]*\}\)\s*\}\)/, "api(\"PUT\", { cuerpo: cuerpoGuardar({ …, usuario: usuarioSesion }) }) dentro de guardar");
   const auto = src.slice(src.indexOf("crearAutoguardado({"), src.indexOf("crearAutoguardado({") + 600);
   assert.match(auto, /locks:\s*navigator\.locks/, "crearAutoguardado recibe navigator.locks");
   assert.match(src, /abrirAlmacen\([^)]*alCerrar/s, "abrirAlmacen con alCerrar para avisar si otra pestaña cierra la base");
@@ -45,7 +53,7 @@ test("o3b · la cola conectada al editor pinta su aviso y el contador después d
 
 test("o3b · nada nuevo con HTML: el editor y borradores-ui solo pintan texto", () => {
   for (const [rel, src] of [
-    ["hardware-editor.ts", editor()],
+    ["hardware-editor.ts", editorCrudo()],
     ["borradores-ui.ts", ui()],
   ]) {
     assert.doesNotMatch(src, /innerHTML|outerHTML|insertAdjacentHTML|setHTMLUnsafe|createContextualFragment|document\.write/, rel);

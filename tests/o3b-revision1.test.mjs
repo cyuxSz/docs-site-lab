@@ -9,12 +9,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { sinComentarios } from "./fixtures/sin-comentarios.mjs";
 
 const ui = () => import("../src/lib/borradores-ui.ts");
 const borr = () => import("../src/lib/borradores.ts");
 const cola = () => import("../src/lib/borradores-cola.ts");
 const leer = (rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
-const editor = () => leer("../src/scripts/hardware-editor.ts");
+// Guardas estructurales sobre el código de hardware-editor.ts sin comentarios (un comentario no puede satisfacerlas ni esquivarlas).
+const editorCrudo = () => leer("../src/scripts/hardware-editor.ts");
+const editor = () => sinComentarios(editorCrudo());
 const T0 = Date.parse("2026-12-08T12:00:00Z");
 const esperar = (ms = 5) => new Promise((r) => setTimeout(r, ms));
 
@@ -315,6 +318,29 @@ test("o3b r3 · el PUT de guardar arma su cuerpo con cuerpoGuardar y el usuario 
   assert.ok(i >= 0);
   const g = src.slice(i, src.indexOf("\n  }\n", i));
   assert.match(g, /api\("PUT",\s*\{\s*cuerpo:\s*cuerpoGuardar\(\{[^}]*usuario:\s*usuarioSesion[^}]*\}\)\s*\}\)/, "api(\"PUT\", { cuerpo: cuerpoGuardar({ …, usuario: usuarioSesion }) })");
+});
+
+test("o3b r3 · ningún comentario de hardware-editor.ts reproduce en prosa la condición del usuario del PUT (usuarioSesion ?)", () => {
+  const crudo = editorCrudo();
+  const codigo = sinComentarios(crudo);
+  const cuenta = (t) => (t.match(/usuarioSesion\s*\?/g) ?? []).length;
+  assert.equal(cuenta(crudo), cuenta(codigo), "quitar el comentario de guardar con «usuarioSesion ? se manda : se omite»: lo cubre cuerpoGuardar y su test");
+});
+
+test("o3b r3 · sinComentarios quita // y /* */ sin tocar cadenas, plantillas ni regex", async () => {
+  const ej = [
+    'const a = "http://x"; // fuera',
+    "const r = /\\/\\//g; /* fuera */ const t = `a${ {x:1}.x }//dentro`; x = 4 / 2 // fuera",
+    "const u = `p ${`q ${1} //dentro`} //dentro`; // fuera",
+    "f(a, true /* fuera */);",
+  ].join("\n");
+  const out = sinComentarios(ej);
+  assert.doesNotMatch(out, /fuera/);
+  assert.equal((out.match(/dentro/g) ?? []).length, 3);
+  assert.match(out, /"http:\/\/x"/);
+  assert.match(out, /\/\\\/\\\/\/g/, "la regex /\\/\\//g sigue entera");
+  assert.match(out, /x = 4 \/ 2/);
+  assert.equal(out.split("\n").length, 4, "conserva las líneas");
 });
 
 // ---------- R4. resolverConflicto("mia") vuelve a leer antes de borrar ----------

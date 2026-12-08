@@ -5,6 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
+import { sinComentarios } from "./fixtures/sin-comentarios.mjs";
 
 const leer = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), "utf8");
 const existe = (rel) => existsSync(new URL(`../${rel}`, import.meta.url));
@@ -112,7 +113,7 @@ test("[disciplina].astro: conmutador «Markdown» y contenedor del editor visual
 // ---------- script ----------
 
 test("hardware-editor.ts: lo que se guarda es markdownParaGuardar (sin tocar nada, el original) y el aviso de cambios lo usa", () => {
-  const js = leer(SCRIPT);
+  const js = sinComentarios(leer(SCRIPT)); // sobre el código: un comentario no satisface la guarda
   assert.match(js, /markdownParaGuardar\(/);
   const cambios = js.match(/const hayCambios = [^\n]*/)?.[0] ?? "";
   assert.match(cambios, /contenido\w*\(\)|markdownParaGuardar/, "hayCambios compara el contenido del modo activo, no solo textarea.value");
