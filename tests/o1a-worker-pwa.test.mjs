@@ -6,6 +6,7 @@
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { DEMO } from "./fixtures/acceso-demo.mjs";
 
 const SECRET = "o".repeat(40);
@@ -268,4 +269,33 @@ test("o1a · /auth/logout con Bearer sigue respondiendo 400 aunque venga de otro
     assert.deepEqual(res.headers.getSetCookie(), [], sfs);
     assert.equal(res.headers.get("clear-site-data"), null, sfs);
   }
+});
+
+// ---------- revisión 2: Sec-Fetch-Site sin distinguir mayúsculas ni espacios; comentario de Clear-Site-Data ----------
+
+test("o1a · /auth/logout compara Sec-Fetch-Site sin distinguir mayúsculas ni espacios (Same-Origin, NONE, \" none \")", async () => {
+  // Headers de Node ya quita los espacios de los extremos; las mayúsculas sí llegan tal cual.
+  for (const sfs of ["Same-Origin", "SAME-ORIGIN", "None", "NONE", " none ", " Same-Origin "]) {
+    const res = await pedir("/auth/logout", { cookie: sesion("ana"), headers: { "sec-fetch-site": sfs } });
+    assert.equal(res.status, 302, JSON.stringify(sfs));
+    assert.equal(res.headers.get("location"), "/auth/signed-out", JSON.stringify(sfs));
+    assert.equal(res.headers.get("clear-site-data"), '"cache"', JSON.stringify(sfs));
+  }
+  // Sigue fallando cerrado ante cualquier otro valor, también en mayúsculas.
+  for (const sfs of ["Cross-Site", "SAME-SITE", "same-origin-x", "none;"]) {
+    const res = await pedir("/auth/logout", { cookie: sesion("ana"), headers: { "sec-fetch-site": sfs } });
+    assert.equal(res.status, 200, JSON.stringify(sfs));
+    assert.deepEqual(res.headers.getSetCookie(), [], JSON.stringify(sfs));
+    assert.equal(res.headers.get("clear-site-data"), null, JSON.stringify(sfs));
+  }
+});
+
+test("o1a · el comentario de /auth/logout no dice que se borre el almacenamiento del origen (solo va \"cache\")", () => {
+  const src = readFileSync(new URL("../lib/login-core.mjs", import.meta.url), "utf8");
+  const i = src.indexOf('if (path === "/auth/logout")');
+  assert.ok(i >= 0, "falta el bloque de /auth/logout");
+  const fin = src.indexOf('if (path === "/auth/signed-out")', i);
+  const bloque = src.slice(i, fin > i ? fin : i + 1500);
+  const comentarios = (bloque.match(/\/\/[^\n]*/g) || []).join(" ");
+  assert.ok(!/almacenamiento|localStorage|service worker|Cache API/i.test(comentarios), `comentario desfasado: ${comentarios}`);
 });

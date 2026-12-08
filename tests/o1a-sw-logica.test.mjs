@@ -77,9 +77,14 @@ function cargarSW({ red = async () => new Response("ok") } = {}) {
   const codigo = readFileSync(RUTA_SW, "utf8");
   const manejadores = {};
   const llamadasRed = [];
+  const opcionesRed = [];
   // fetch acepta una cadena (relativa al origen), un Request o una petición falsa; `red` siempre recibe algo con .url.
-  const pedirRed = async (entrada) => {
+  // `opcionesRed` guarda, por llamada, la URL y las opciones efectivas (del init o del Request).
+  const pedirRed = async (entrada, init) => {
     llamadasRed.push(entrada);
+    const deReq = (k) => (init && init[k] !== undefined ? init[k] : entrada instanceof Request ? entrada[k] : undefined);
+    const url = typeof entrada === "string" ? new URL(entrada, ORIGEN).href : entrada.url;
+    opcionesRed.push({ url, credentials: deReq("credentials"), redirect: deReq("redirect"), cache: deReq("cache") });
     return red(typeof entrada === "string" ? peticion(entrada) : entrada);
   };
   const caches = crearCaches(pedirRed);
@@ -107,7 +112,7 @@ function cargarSW({ red = async () => new Response("ok") } = {}) {
   vm.createContext(ctx);
   vm.runInContext(codigo, ctx, { filename: "sw.js" });
   const leer = (nombre) => vm.runInContext(nombre, ctx);
-  return { ctx, leer, manejadores, caches, llamadasRed };
+  return { ctx, leer, manejadores, caches, llamadasRed, opcionesRed };
 }
 
 // Como en el navegador, un Request con URL relativa se resuelve contra el origen del service worker.
@@ -496,7 +501,7 @@ async function copiaDe(sw, ruta) {
   return paginas.match(peticion(ruta));
 }
 
-test("o1a · purgaPara: 403/404 purgan esa URL; 401 o redirección al login purgan todas las páginas; lo demás nada", () => {
+test("o1a · purgaPara: 403/404 purgan esa URL; 401 o redirección al login purgan todas las páginas; opaqueredirect pide comprobar la sesión; lo demás nada", () => {
   const { leer } = cargarSW();
   const purgaPara = leer("purgaPara");
   const r = (status, extra = {}) => ({ status, type: "basic", redirected: false, url: `${ORIGEN}/uuv/`, ...extra });
@@ -508,7 +513,8 @@ test("o1a · purgaPara: 403/404 purgan esa URL; 401 o redirección al login purg
     [r(403), "url"],
     [r(404), "url"],
     [r(401), "todo"],
-    [r(0, { type: "opaqueredirect", url: "" }), "todo"],
+    // Revisión 2: un opaqueredirect es cualquier 3xx de una navegación (también /uuv -> /uuv/ con sesión válida).
+    [r(0, { type: "opaqueredirect", url: "" }), "comprobar"],
     [r(200, { redirected: true, url: `${ORIGEN}/auth/login?next=%2Fuuv%2F` }), "todo"],
     [r(200, { redirected: true, url: `${ORIGEN}/auth/login` }), "todo"],
     [r(200, { redirected: true, url: `${ORIGEN}/uuv/` }), "nada"],
@@ -532,15 +538,115 @@ test("o1a · navegación con 403 o 404 en línea: borra la copia de esa página 
   }
 });
 
-test("o1a · navegación con la sesión vencida (opaqueredirect) o 401: purga todas las páginas guardadas, no la base", async () => {
-  for (const res of [() => respuesta(0, { type: "opaqueredirect" }), () => respuesta(401)]) {
-    const sw = cargarSW({ red: async () => res() });
+// Revisión 2: el test anterior daba por hecho que todo opaqueredirect era la sesión vencida. Es cualquier 3xx de una
+// navegación; ahora el 401 directo purga y el opaqueredirect solo si /auth/me confirma que no hay sesión (401).
+test("o1a · navegación con 401: purga todas las páginas guardadas, no la base, sin consultar /auth/me", async () => {
+  const sw = cargarSW({ red: async () => respuesta(401) });
+  await sembrar(sw, ["/uuv/software/", "/uuv/"]);
+  await disparar(sw, nav("/uuv/software/"));
+  assert.equal(await copiaDe(sw, "/uuv/software/"), undefined);
+  assert.equal(await copiaDe(sw, "/uuv/"), undefined);
+  assert.ok(await sw.caches.api.match(peticion("/sin-conexion/")), "la base (página «Sin conexión») se conserva");
+  assert.ok(!sw.opcionesRed.some((o) => new URL(o.url).pathname === "/auth/me"), "un 401 ya basta");
+});
+
+// Red falsa: la navegación responde con `pagina()` y /auth/me con `me()` (o lanza).
+function redCon(pagina, me) {
+  return async (req) => (new URL(req.url, ORIGEN).pathname === "/auth/me" ? me() : pagina());
+}
+
+test("o1a · navegación con sesión vencida (opaqueredirect y /auth/me 401): purga todas las páginas, no la base", async () => {
+  const sw = cargarSW({ red: redCon(() => respuesta(0, { type: "opaqueredirect" }), () => respuesta(401, { cuerpo: '{"login":null}' })) });
+  await sembrar(sw, ["/uuv/software/", "/uuv/"]);
+  const { respuesta: res } = await disparar(sw, nav("/uuv/software/"));
+  assert.equal(res.type, "opaqueredirect", "la redirección pasa tal cual");
+  assert.equal(await copiaDe(sw, "/uuv/software/"), undefined);
+  assert.equal(await copiaDe(sw, "/uuv/"), undefined);
+  assert.ok(await sw.caches.api.match(peticion("/sin-conexion/")), "la base se conserva");
+  assert.equal(sw.caches.puts.length, 0, "ni la redirección ni /auth/me se guardan");
+});
+
+test("o1a · navegación con sesión válida a /uuv (301 a /uuv/, opaqueredirect): no purga nada", async () => {
+  const sw = cargarSW({ red: redCon(() => respuesta(0, { type: "opaqueredirect" }), () => respuesta(200, { cuerpo: '{"login":"ana"}' })) });
+  await sembrar(sw, ["/uuv/software/", "/uuv/"]);
+  const { respuesta: res } = await disparar(sw, nav("/uuv"));
+  assert.equal(res.type, "opaqueredirect");
+  assert.ok(await copiaDe(sw, "/uuv/software/"), "las copias siguen");
+  assert.ok(await copiaDe(sw, "/uuv/"), "las copias siguen");
+  assert.equal(sw.caches.puts.length, 0, "/auth/me no se guarda");
+  const me = sw.opcionesRed.filter((o) => new URL(o.url).pathname === "/auth/me");
+  assert.equal(me.length, 1, "comprueba la sesión una vez");
+  assert.equal(new URL(me[0].url).origin, ORIGEN, "mismo origen");
+  assert.ok(["same-origin", "include"].includes(me[0].credentials), `con credenciales: ${me[0].credentials}`);
+  assert.equal(me[0].redirect, "manual");
+  assert.equal(me[0].cache, "no-store");
+});
+
+test("o1a · opaqueredirect con /auth/me que falla, da 200, 500, 403 u otra redirección: no purga", async () => {
+  const casos = [
+    ["sin red", () => { throw new TypeError("Failed to fetch"); }],
+    ["200", () => respuesta(200, { cuerpo: '{"login":"ana"}' })],
+    ["500", () => respuesta(500)],
+    ["403", () => respuesta(403)],
+    ["302", () => respuesta(0, { type: "opaqueredirect" })],
+  ];
+  for (const [nombre, me] of casos) {
+    const sw = cargarSW({ red: redCon(() => respuesta(0, { type: "opaqueredirect" }), me) });
     await sembrar(sw, ["/uuv/software/", "/uuv/"]);
-    await disparar(sw, nav("/uuv/software/"));
-    assert.equal(await copiaDe(sw, "/uuv/software/"), undefined);
-    assert.equal(await copiaDe(sw, "/uuv/"), undefined);
-    assert.ok(await sw.caches.api.match(peticion("/sin-conexion/")), "la base (página «Sin conexión») se conserva");
+    const { respuesta: res } = await disparar(sw, nav("/uuv"));
+    assert.equal(res.type, "opaqueredirect", `${nombre}: la navegación responde igual`);
+    assert.ok(await copiaDe(sw, "/uuv/software/"), `${nombre}: las copias siguen`);
+    assert.ok(await copiaDe(sw, "/uuv/"), `${nombre}: las copias siguen`);
   }
+});
+
+test("o1a · purgaTrasComprobar: solo un 401 de /auth/me purga todo; lo demás nada", () => {
+  const { leer } = cargarSW();
+  const purgaTrasComprobar = leer("typeof purgaTrasComprobar === 'function' ? purgaTrasComprobar : undefined");
+  assert.equal(typeof purgaTrasComprobar, "function", "falta purgaTrasComprobar en sw.js");
+  const r = (status, extra = {}) => ({ status, type: "basic", redirected: false, ...extra });
+  const tabla = [
+    [null, "nada"],
+    [undefined, "nada"],
+    [r(401), "todo"],
+    [r(200), "nada"],
+    [r(204), "nada"],
+    [r(403), "nada"],
+    [r(404), "nada"],
+    [r(500), "nada"],
+    [r(0, { type: "opaqueredirect" }), "nada"],
+    [r(0, { type: "opaque" }), "nada"],
+  ];
+  for (const [res, esperado] of tabla) assert.equal(purgaTrasComprobar(res), esperado, JSON.stringify(res));
+});
+
+test("o1a · la respuesta de la navegación no espera a la comprobación de /auth/me (va en waitUntil)", async () => {
+  let soltar;
+  const pendienteMe = new Promise((r) => (soltar = r));
+  const sw = cargarSW({ red: redCon(() => respuesta(0, { type: "opaqueredirect" }), () => pendienteMe) });
+  await sembrar(sw, ["/uuv/"]);
+  let prometida = null;
+  const pendientes = [];
+  sw.manejadores.fetch({
+    request: nav("/uuv"),
+    clientId: "",
+    respondWith(p) {
+      prometida = Promise.resolve(p);
+    },
+    waitUntil(p) {
+      pendientes.push(Promise.resolve(p).catch(() => {}));
+    },
+  });
+  assert.ok(prometida, "responde");
+  const ganador = await Promise.race([prometida.then(() => "respuesta"), new Promise((r) => setTimeout(() => r("espera"), 50))]);
+  assert.equal(ganador, "respuesta", "la redirección se devuelve sin esperar a /auth/me");
+  assert.ok(sw.opcionesRed.some((o) => new URL(o.url).pathname === "/auth/me"), "ya pidió /auth/me");
+  soltar(respuesta(401));
+  for (let k = 0; k < 3; k++) {
+    await Promise.all(pendientes);
+    await new Promise((r) => setTimeout(r, 0));
+  }
+  assert.equal(await copiaDe(sw, "/uuv/"), undefined, "al terminar, con 401, purga");
 });
 
 test("o1a · red primero: 403/404 borran esa URL; redirección al login o 401 purgan todas; un 500 no purga", async () => {
