@@ -8,6 +8,17 @@ export const MENSAJE_CONFLICTO = "La página cambió en el servidor. Compara las
 export const MENSAJE_NO_ENVIABLE = "Un cambio no se pudo enviar y sigue en este dispositivo. Ábrelo en el editor para revisarlo.";
 export const MENSAJE_ENVIADOS = "Se enviaron los cambios que estaban en cola.";
 export const MENSAJE_ALMACEN_CERRADO = "Los borradores se cerraron en otra pestaña. Recarga la página para seguir guardándolos.";
+export const MENSAJE_ALMACEN_BORRADO =
+  "Los borradores de este dispositivo se borraron desde otra pestaña o al cambiar de usuario. Recarga la página para seguir guardándolos.";
+
+// Aviso del editor cuando se cierra el almacén: si la base se borró lo dice; en cualquier otro caso, que se cerró.
+export function mensajeCierreAlmacen(info: unknown): string {
+  try {
+    return (info as { borrada?: unknown } | null)?.borrada === true ? MENSAJE_ALMACEN_BORRADO : MENSAJE_ALMACEN_CERRADO;
+  } catch {
+    return MENSAJE_ALMACEN_CERRADO;
+  }
+}
 
 export interface ResumenBorradores {
   pendientes: number;

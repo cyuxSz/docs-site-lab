@@ -56,7 +56,7 @@ import {
   borradorParaOfrecer,
   cuerpoGuardar,
   efectoConflicto,
-  MENSAJE_ALMACEN_CERRADO,
+  mensajeCierreAlmacen,
   MENSAJE_BORRADOR_PUBLICADO,
   MENSAJE_CARGANDO_SERVIDOR,
   MENSAJE_CONFLICTO,
@@ -725,7 +725,7 @@ async function iniciar(root: HTMLElement) {
     almacenBorradores = null;
     void auto?.terminar({ borrar: false });
     auto = null;
-    if (!borrada) avisar(avisoBorradores, MENSAJE_ALMACEN_CERRADO);
+    avisar(avisoBorradores, mensajeCierreAlmacen({ borrada }));
   }
   // Cuenta los borradores de esta disciplina y pinta el contador. Nunca lanza.
   async function refrescarBorradores() {

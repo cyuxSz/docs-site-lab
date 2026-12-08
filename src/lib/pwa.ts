@@ -61,7 +61,12 @@ export async function comprobarUsuario(
     let anterior: string | null = null;
     try {
       anterior = almacen.getItem(CLAVE_USUARIO);
-    } catch {}
+    } catch {
+      // No se pudo leer el usuario guardado (no es lo mismo que «no hay»): se borran las copias, que se pueden volver a
+      // bajar, pero no la base, porque los cambios sin enviar no se recuperan.
+      if (actual) await borrarCaches(caches, PREFIJO_PAGINAS, PREFIJO_DESCARGA);
+      return false;
+    }
     if (!debePurgar(anterior, actual)) return false;
     const [, baseBorrada] = await Promise.all([borrarCaches(caches, PREFIJO_PAGINAS, PREFIJO_DESCARGA), borrarBaseSiExiste(idb, maxMs)]);
     if (!baseBorrada) return false;
@@ -289,7 +294,8 @@ type DepsSalir = { caches: CachesLike; almacen: AlmacenOFn; nav?: any; idb?: Idb
 // Conecta el enlace «Salir». La página toma el clic normal, con modificador (Ctrl/Cmd/Shift/Alt) o con el botón medio:
 // si hay cambios sin enviar o no se pueden contar, pregunta; luego limpia lo guardado y navega al href. Sin red no navega
 // y avisa (y dice si algo no se pudo borrar). Si no se puede preguntar, no borra nada ni sale. Las vías que no pasan por
-// la página (menú contextual, abrir en pestaña nueva, arrastrar el enlace) las limpia /auth/signed-out.
+// la página (menú contextual, abrir en pestaña nueva, arrastrar el enlace) las limpia /auth/signed-out. Sin red y con todo
+// borrado se vuelve a recordar el login: la sesión sigue viva y lo que se guarde después no debe borrarse al recargar.
 export function conectarSalir(doc: any, { caches, almacen, nav, idb, navegar, maxMs }: DepsSalir): void {
   try {
     const enlace = doc?.querySelector?.("a[data-salir]");
@@ -332,13 +338,25 @@ export function conectarSalir(doc: any, { caches, almacen, nav, idb, navegar, ma
           }
           avisar(aviso, AVISO_CERRANDO);
         }
+        let usuarioAntes: string | null = null;
+        try {
+          usuarioAntes = resolverAlmacen(almacen).getItem(CLAVE_USUARIO);
+        } catch {
+          usuarioAntes = null;
+        }
         const informe = await limpiarAlSalir({ caches, almacen, nav, idb, maxMs });
         let sinRed = false;
         try {
           sinRed = nav?.onLine === false;
         } catch {}
         if (sinRed) {
-          avisar(aviso, informe?.borradores === false ? AVISO_SIN_RED_INCOMPLETO : AVISO_SIN_RED);
+          const incompleto = informe?.borradores === false;
+          if (!incompleto && typeof usuarioAntes === "string") {
+            try {
+              resolverAlmacen(almacen).setItem(CLAVE_USUARIO, usuarioAntes);
+            } catch {}
+          }
+          avisar(aviso, incompleto ? AVISO_SIN_RED_INCOMPLETO : AVISO_SIN_RED);
           enlace.removeAttribute("aria-disabled");
           return;
         }
