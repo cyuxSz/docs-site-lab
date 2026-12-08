@@ -249,7 +249,7 @@ const pestanasSoftware = !esDisciplina && current !== "caratula";
 
       fetch("/auth/me")
         .then((r) => (r.ok ? r.json() : null))
-        .then((me) => alCargarUsuario(me, { doc: document, caches: window.caches, almacen: () => localStorage }))
+        .then((me) => alCargarUsuario(me, { doc: document, caches: window.caches, almacen: () => localStorage, idb: () => indexedDB }))
         .catch(() => {});
     </script>
   </body>
