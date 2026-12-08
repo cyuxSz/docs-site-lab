@@ -1,6 +1,7 @@
 ---
 // Documentación de hardware (Electrónica / Mecánica) de un proyecto. La página es estática: el script
 // (src/scripts/hardware-editor.ts) lee y, con permiso de escritura, escribe por /api/hardware/ con la sesión del usuario.
+import type { ComponentProps } from "astro/types";
 import Base from "../../layouts/Base.astro";
 import Comentarios from "../../components/Comentarios.astro";
 import HwImportar from "../../components/HwImportar.astro";
@@ -11,7 +12,8 @@ export function getStaticPaths() {
   return builtProjects().flatMap((p) => Object.keys(p.disciplinas ?? {}).map((d) => ({ params: { project: p.id, disciplina: d } })));
 }
 
-const disciplina = Astro.params.disciplina as "electronica" | "mecanica";
+// Una de las disciplinas de hardware del proyecto (el mismo tipo que `current` del layout).
+const disciplina = Astro.params.disciplina as NonNullable<ComponentProps<typeof Base>["current"]>;
 const p = load(Astro.params.project!);
 const etiqueta = projectNav(p).disciplinas.find((d) => d.id === disciplina)?.etiqueta ?? disciplina;
 const enlacesHw = enlacesHardware(p, p.ros?.nodes ?? []).enlaces;
@@ -42,6 +44,10 @@ const usado = usadoPor(p.id, p.ros ?? null, enlacesHw, disciplina);
         <p class="eyebrow page-eyebrow">{p.tagline ?? p.name} · {etiqueta}</p>
         <p class="hw-estado" data-hw-estado aria-live="polite">Cargando {etiqueta.toLowerCase()}…</p>
         <p class="hw-error" data-hw-error role="alert" hidden></p>
+        <div class="hw-borradores">
+          <span class="badge badge-borradores" data-hw-borradores-contador hidden></span>
+          <p class="hw-aviso-borradores" data-hw-borradores-aviso role="status" hidden></p>
+        </div>
 
         <section class="hw-vacio" data-hw-vacio hidden>
           <p data-hw-vacio-texto>Todavía no hay páginas en {etiqueta}</p>
@@ -80,6 +86,11 @@ const usado = usadoPor(p.id, p.ros ?? null, enlacesHw, disciplina);
 
           <p class="sr-only" data-hw-anuncio-carga role="status" aria-live="polite"></p>
           <form class="hw-editor" data-hw-editor hidden novalidate>
+            <div class="hw-oferta" data-hw-oferta role="status" hidden>
+              <p data-hw-oferta-texto></p>
+              <button type="button" class="btn" data-hw-oferta-recuperar>Recuperar</button>
+              <button type="button" class="btn" data-hw-oferta-descartar>Descartar</button>
+            </div>
             <div class="hw-modo">
               <button type="button" class="btn" data-hw-modo-markdown aria-pressed="false" aria-describedby="hw-ayuda-visual">Markdown</button>
               <button type="button" class="btn" data-hw-atajos aria-expanded="false" aria-controls="hw-ayuda-visual">Atajos</button>
@@ -191,10 +202,30 @@ const usado = usadoPor(p.id, p.ros ?? null, enlacesHw, disciplina);
   </dialog>
   <dialog class="atajos-dialog" id="hw-descartar" aria-labelledby="hw-descartar-titulo">
     <div class="atajos-bar"><h2 id="hw-descartar-titulo">Descartar cambios</h2></div>
-    <p class="atajos-nota">Hay cambios sin guardar. Si cancelas se perderán.</p>
+    <p class="atajos-nota" data-hw-descartar-texto>Hay cambios sin guardar. Si cancelas se perderán.</p>
     <div class="atajos-bar">
       <button type="button" data-hw-ok>Descartar</button>
       <button type="button" data-hw-no>Seguir editando</button>
+    </div>
+  </dialog>
+  <dialog class="atajos-dialog hw-conflicto" id="hw-conflicto" aria-labelledby="hw-conflicto-titulo">
+    <div class="atajos-bar"><h2 id="hw-conflicto-titulo">Elige qué versión se queda</h2></div>
+    <p class="atajos-nota" data-hw-conflicto-nota tabindex="-1"></p>
+    <div class="hw-conflicto-versiones">
+      <section aria-labelledby="hw-conflicto-mia-titulo">
+        <h3 id="hw-conflicto-mia-titulo">Tu versión</h3>
+        <pre data-hw-conflicto-mia tabindex="0" aria-labelledby="hw-conflicto-mia-titulo"></pre>
+      </section>
+      <section aria-labelledby="hw-conflicto-servidor-titulo">
+        <h3 id="hw-conflicto-servidor-titulo">Versión del servidor</h3>
+        <pre data-hw-conflicto-servidor tabindex="0" aria-labelledby="hw-conflicto-servidor-titulo"></pre>
+      </section>
+    </div>
+    <p class="hw-error" data-hw-conflicto-error role="alert" hidden></p>
+    <div class="atajos-bar hw-conflicto-acciones">
+      <button type="button" data-hw-usar-mia>Usar la mía</button>
+      <button type="button" data-hw-usar-servidor>Usar la del servidor</button>
+      <button type="button" data-hw-no>Decidir después</button>
     </div>
   </dialog>
 
