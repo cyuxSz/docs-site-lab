@@ -42,6 +42,23 @@ export interface Almacen {
   listar(): Promise<Borrador[]>;
 }
 
+// Pinta un aviso como texto llano: textContent y nada más (nunca HTML ni nodos nuevos). Lo que no es una cadena se
+// pinta vacío y oculta el aviso. Nunca lanza.
+export function pintarTexto(el: { textContent: string | null; hidden: boolean } | null | undefined, texto: unknown): void {
+  if (!el) return;
+  const t = typeof texto === "string" ? texto : "";
+  try {
+    el.textContent = t;
+    el.hidden = !t;
+  } catch {
+    try {
+      el.hidden = true;
+    } catch {
+      // nada
+    }
+  }
+}
+
 // Login normalizado (trim y minúsculas) o "" si no es una cadena con contenido.
 export function normalizarUsuario(u: unknown): string {
   return typeof u === "string" ? u.trim().toLowerCase() : "";
@@ -143,6 +160,19 @@ export function abrirAlmacen(idb: any): Promise<Almacen | null> {
     req.onsuccess = () => {
       const db = req.result;
       if (!db) return resolver(null);
+      // Otra pestaña borra o sube de versión la base (p. ej. la limpieza al salir): se cierra la conexión para no
+      // bloquearla. Después, las operaciones rechazan y quien las usa lo trata como almacén roto.
+      try {
+        db.onversionchange = () => {
+          try {
+            db.close();
+          } catch {
+            // nada
+          }
+        };
+      } catch {
+        // nada
+      }
       resolver({
         leer: async (id) => (await operacion<Borrador | undefined>(db, "readonly", (st) => st.get(id))) ?? null,
         guardar: async (b) => {
@@ -180,7 +210,9 @@ export interface Intervalo {
 }
 
 interface Sesion {
-  id: string;
+  id: string; // id actual, donde escribe el autoguardado
+  congelados: { id: string; estado: EstadoBorrador }[]; // pendientes o en conflicto de esta sesión: nunca se reescriben
+  rota: boolean; // no hubo id nuevo al congelar: el autoguardado deja de escribir
   pagina: string;
   version: number;
   base: string;
@@ -217,6 +249,12 @@ export function crearAutoguardado({
     return p;
   }
 
+  function idsDe(s: Sesion): string[] {
+    const r = [s.id];
+    for (const c of s.congelados) if (!r.includes(c.id)) r.push(c.id);
+    return r;
+  }
+
   function leerTexto(s: Sesion): string | null {
     try {
       const t = s.leer();
@@ -250,8 +288,9 @@ export function crearAutoguardado({
 
   function guardarYa(): Promise<boolean> {
     const s = ses;
-    if (!s || !usable) return Promise.resolve(false);
+    if (!s || !usable || s.rota) return Promise.resolve(false);
     return enSerie(async () => {
+      if (s.rota) return false;
       const md = leerTexto(s);
       if (md === null) return false;
       if (md === s.base) {
@@ -270,13 +309,47 @@ export function crearAutoguardado({
     });
   }
 
-  function marcar(cambios: Partial<Borrador>): Promise<boolean> {
+  // Escribe lo último en el id actual con su estado y lo congela: la sesión sigue en un id nuevo (estado «local»), así
+  // la cola publica solo lo confirmado con Guardar. Un pendiente nuevo sustituye a los pendientes anteriores de la sesión.
+  function marcar(cambios: Partial<Borrador> & { estado: "pendiente" | "conflicto" }): Promise<boolean> {
     const s = ses;
-    if (!s || !usable) return Promise.resolve(false);
+    if (!s || !usable || s.rota) return Promise.resolve(false);
     return enSerie(async () => {
+      if (s.rota) return false;
       const md = leerTexto(s);
       if (md === null) return false;
-      return escribir(s, md, cambios);
+      if (!(await escribir(s, md, cambios))) return false;
+      if (cambios.estado === "pendiente") {
+        const quedan: Sesion["congelados"] = [];
+        for (const c of s.congelados) {
+          if (c.estado !== "pendiente") {
+            quedan.push(c);
+            continue;
+          }
+          try {
+            const b = await almacen!.leer(c.id);
+            if (b && b.estado === "pendiente") await almacen!.borrar(c.id);
+            else if (b) quedan.push(c); // la cola ya lo pasó a otro estado: se conserva
+          } catch {
+            quedan.push(c);
+          }
+        }
+        s.congelados = quedan;
+      }
+      s.congelados.push({ id: s.id, estado: cambios.estado });
+      let nuevo: unknown = null;
+      try {
+        nuevo = nuevoId();
+      } catch {
+        nuevo = null;
+      }
+      if (typeof nuevo !== "string" || !nuevo || nuevo === s.id) {
+        s.rota = true;
+        return true;
+      }
+      s.id = nuevo;
+      s.ultimo = md; // lo último ya está escrito (en el congelado): sin cambios no se crea una copia
+      return true;
     });
   }
 
@@ -299,7 +372,7 @@ export function crearAutoguardado({
         ses = null;
         return;
       }
-      const s: Sesion = { id, pagina, version, base, leer, h: undefined, ultimo: null };
+      const s: Sesion = { id, congelados: [], rota: false, pagina, version, base, leer, h: undefined, ultimo: null };
       ses = s;
       if (usable) {
         try {
@@ -326,13 +399,17 @@ export function crearAutoguardado({
       }
       if (!borrar || !usable) return Promise.resolve();
       return enSerie(async () => {
-        try {
-          await almacen!.borrar(s.id);
-        } catch {
-          // el borrador queda como local; no se envía solo
+        for (const id of idsDe(s)) {
+          try {
+            await almacen!.borrar(id);
+          } catch {
+            // el borrador queda; los locales no se envían solos
+          }
         }
       });
     },
     id: () => ses?.id ?? null,
+    // El id actual y los congelados de la sesión (la cola no los envía mientras el editor está abierto).
+    ids: (): string[] => (ses ? idsDe(ses) : []),
   };
 }

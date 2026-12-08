@@ -46,7 +46,7 @@ import { conectarInsertarModelo } from "./hardware-insertar-modelo";
 import { altoAviso } from "../lib/cabecera";
 import { archivosKicad, bloqueKicad, bloquePdf, bomDeArchivo, bloqueBom, insertarBloqueTexto, tituloDeArchivo } from "../lib/visores";
 import { conectarImportar } from "./hardware-importar";
-import { abrirAlmacen, crearAutoguardado, MENSAJE_EN_COLA } from "../lib/borradores";
+import { abrirAlmacen, crearAutoguardado, MENSAJE_EN_COLA, pintarTexto } from "../lib/borradores";
 import { conectarCola, crearCola } from "../lib/borradores-cola";
 
 interface PaginaHw {
@@ -291,8 +291,7 @@ async function iniciar(root: HTMLElement) {
     lblError.hidden = !texto;
   }
   function errorEditor(texto: string) {
-    errEditor.textContent = texto;
-    errEditor.hidden = !texto;
+    pintarTexto(errEditor, texto);
   }
   function vista(cual: "ninguna" | "vacio" | "no-encontrada" | "pagina") {
     secVacio.hidden = cual !== "vacio";
@@ -702,7 +701,7 @@ async function iniciar(root: HTMLElement) {
       usuario: usuarioSesion,
       fetch: (url, init) => fetch(url, init),
       enLinea: () => navigator.onLine !== false,
-      excluir: () => auto?.id() ?? null,
+      excluir: () => auto?.ids() ?? [],
       locks: navigator.locks,
     });
     void cola.ejecutar();

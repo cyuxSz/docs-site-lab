@@ -101,7 +101,7 @@ export interface DepsCola {
   fetch: (url: string, init: RequestInit) => Promise<any>;
   ahora?: () => number;
   enLinea?: () => boolean;
-  excluir?: () => string | null | undefined;
+  excluir?: () => string | readonly string[] | null | undefined;
   locks?: any;
 }
 
@@ -163,7 +163,13 @@ export async function procesarCola(deps: DepsCola): Promise<ResultadoCola> {
     const login = normalizarUsuario(deps.usuario);
     const ahora = () => llamar(deps.ahora, Date.now());
     const enLinea = () => llamar(deps.enLinea, true) !== false;
-    const excluido = () => llamar(deps.excluir, null);
+    // Ids que no se envían ahora (las sesiones abiertas del editor): una cadena, una lista o nada.
+    const excluido = (id: string): boolean => {
+      const x: unknown = llamar<unknown>(deps.excluir, null);
+      if (typeof x === "string") return x === id;
+      if (Array.isArray(x)) return x.some((v) => typeof v === "string" && v === id);
+      return false;
+    };
     if (!almacen || !login) return r;
     const contarPendientes = async () => (await borradoresDe(almacen, login)).filter((b) => b.estado === "pendiente").length;
     if (!enLinea() || typeof fetchFn !== "function") {
@@ -172,14 +178,14 @@ export async function procesarCola(deps: DepsCola): Promise<ResultadoCola> {
     }
     const t0 = ahora();
     const lista = (await borradoresDe(almacen, login))
-      .filter((b) => b.estado === "pendiente" && (Number(b.proximoIntento) || 0) <= t0 && b.id !== excluido())
+      .filter((b) => b.estado === "pendiente" && (Number(b.proximoIntento) || 0) <= t0 && !excluido(b.id))
       .sort((a, b) => (Number(a.creado) || 0) - (Number(b.creado) || 0));
 
     for (const item of lista) {
       if (!enLinea()) break;
       // Se vuelve a leer: otra pestaña pudo enviarlo, cambiarlo o borrarlo.
       const b = await leerSeguro(almacen, item.id);
-      if (!b || b.estado !== "pendiente" || normalizarUsuario(b.usuario) !== login || b.id === excluido()) continue;
+      if (!b || b.estado !== "pendiente" || normalizarUsuario(b.usuario) !== login || excluido(b.id)) continue;
       if ((Number(b.proximoIntento) || 0) > ahora()) continue;
       const p = peticionEnvio(b);
       if (!p) {
