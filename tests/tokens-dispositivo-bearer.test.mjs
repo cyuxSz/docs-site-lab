@@ -302,7 +302,7 @@ test("cookie + Bearer a la vez → 400 JSON, sean válidos o no; no se sirve ni 
 test("sin CORS: OPTIONS sigue en 405 con Bearer y ninguna respuesta lleva Access-Control-*", async () => {
   const { env } = crearEnv();
   const { token } = await emitir(env);
-  const preflight = { origin: "tauri://localhost", "access-control-request-method": "POST", "access-control-request-headers": "authorization, content-type" };
+  const preflight = { origin: "x-cliente://localhost", "access-control-request-method": "POST", "access-control-request-headers": "authorization, content-type" };
   // pedir() ya comprueba que ninguna respuesta lleve cabeceras Access-Control-*.
   for (const path of ["/api/comentarios/", "/api/hardware/", "/api/archivos/"]) {
     const res = await pedir(path, { env, method: "OPTIONS", bearer: token, headers: preflight });
@@ -312,7 +312,7 @@ test("sin CORS: OPTIONS sigue en 405 con Bearer y ninguna respuesta lleva Access
   // Un preflight real no lleva credenciales: sin sesión sigue siendo 401, nunca 204.
   const sinCred = await pedir("/api/comentarios/", { env, method: "OPTIONS", headers: preflight });
   assert.equal(sinCred.status, 401);
-  for (const [path, opciones] of [["/auth/me", { bearer: token, headers: { origin: "tauri://localhost" } }], ["/uuv/", { bearer: token, headers: { origin: "https://otra.example" } }], [API_COM, { bearer: tokenFalso(), headers: { origin: "tauri://localhost" } }]]) {
+  for (const [path, opciones] of [["/auth/me", { bearer: token, headers: { origin: "x-cliente://localhost" } }], ["/uuv/", { bearer: token, headers: { origin: "https://otra.example" } }], [API_COM, { bearer: tokenFalso(), headers: { origin: "x-cliente://localhost" } }]]) {
     const res = await pedir(path, { env, ...opciones });
     assert.equal(res.headers.get("vary")?.toLowerCase().includes("origin") ?? false, false, "tampoco se varía por Origin");
   }
