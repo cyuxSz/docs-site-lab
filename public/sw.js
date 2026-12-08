@@ -65,10 +65,12 @@ function cachesViejas(nombres) {
 }
 
 // Qué hacer con la copia según lo que respondió la red: "url" (403/404: esa URL), "todo" (sesión perdida: todas las
-// páginas guardadas) o "nada". Pura.
+// páginas guardadas), "comprobar" (opaqueredirect: cualquier 3xx de una navegación, hay que preguntar a /auth/me) o
+// "nada". Pura.
 function purgaPara(respuesta) {
   if (!respuesta) return "nada";
-  if (respuesta.type === "opaqueredirect" || respuesta.status === 401) return "todo";
+  if (respuesta.type === "opaqueredirect") return "comprobar";
+  if (respuesta.status === 401) return "todo";
   if (respuesta.redirected) {
     try {
       if (new URL(respuesta.url).pathname === "/auth/login") return "todo";
@@ -77,6 +79,25 @@ function purgaPara(respuesta) {
   }
   if (respuesta.status === 403 || respuesta.status === 404) return "url";
   return "nada";
+}
+
+// Resultado de la comprobación propia a /auth/me: solo un 401 confirma que no hay sesión. Pura.
+function purgaTrasComprobar(res) {
+  return res && res.type !== "opaqueredirect" && res.type !== "opaque" && res.status === 401 ? "todo" : "nada";
+}
+
+async function comprobarSesion() {
+  let res = null;
+  try {
+    res = await fetch("/auth/me", { credentials: "same-origin", redirect: "manual", cache: "no-store" });
+  } catch (e) {
+    res = null;
+  }
+  if (purgaTrasComprobar(res) === "todo") await purgar(null, "todo");
+}
+
+function aplicarPurga(event, peticion, purga) {
+  event.waitUntil(purga === "comprobar" ? comprobarSesion() : purgar(peticion, purga));
 }
 
 async function purgar(peticion, decision) {
@@ -132,7 +153,7 @@ async function navegar(event) {
   const decision = decidirNavegacion(red, copia);
   if (decision === "red") {
     const purga = purgaPara(red);
-    if (purga !== "nada") event.waitUntil(purgar(peticion, purga));
+    if (purga !== "nada") aplicarPurga(event, peticion, purga);
     else if (sePuedeGuardar(peticion, red, self.location.origin)) event.waitUntil(guardar(peticion, red.clone()));
     return red;
   }
@@ -162,7 +183,7 @@ async function redPrimero(event) {
   try {
     const res = await fetch(peticion);
     const purga = purgaPara(res);
-    if (purga !== "nada") event.waitUntil(purgar(peticion, purga));
+    if (purga !== "nada") aplicarPurga(event, peticion, purga);
     else if (sePuedeGuardar(peticion, res, self.location.origin)) event.waitUntil(guardar(peticion, res.clone()));
     return res;
   } catch (e) {
