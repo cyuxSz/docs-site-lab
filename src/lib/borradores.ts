@@ -9,7 +9,9 @@ export const VERSION_BD = 1;
 export const AUTOGUARDADO_MS = 5000;
 
 export const MENSAJE_EN_COLA = "Sin conexión: el cambio se guardó en este dispositivo y se enviará solo cuando vuelva la red.";
-export const MENSAJE_SESION = "Tu sesión venció. Inicia sesión de nuevo para enviar los cambios guardados en este dispositivo.";
+export const MENSAJE_SESION = "Tu sesión venció. Entra de nuevo; tus borradores siguen guardados en este dispositivo.";
+// Candado de navigator.locks de la cola: también lo toma el editor al reemplazar su pendiente.
+export const CANDADO_COLA = "vtdocs-borradores-cola";
 
 const MAX_MD_BYTES = 200 * 1024; // el mismo tope que el servidor
 const RE_PROYECTO = /^[A-Za-z0-9_-]+$/;
@@ -137,7 +139,14 @@ function operacion<T>(db: any, modo: "readonly" | "readwrite", fn: (st: any) => 
   });
 }
 
-export function abrirAlmacen(idb: any): Promise<Almacen | null> {
+// `alCerrar` se llama cuando otra pestaña sube la versión de la base (borrada: false) o la borra (borrada: true).
+export function abrirAlmacen(idb: any, opciones?: { alCerrar?: (info: { borrada: boolean }) => void } | null): Promise<Almacen | null> {
+  let alCerrar: unknown;
+  try {
+    alCerrar = opciones && typeof opciones === "object" ? opciones.alCerrar : undefined;
+  } catch {
+    alCerrar = undefined;
+  }
   return new Promise((resolver) => {
     let req: any;
     try {
@@ -163,9 +172,21 @@ export function abrirAlmacen(idb: any): Promise<Almacen | null> {
       // Otra pestaña borra o sube de versión la base (p. ej. la limpieza al salir): se cierra la conexión para no
       // bloquearla. Después, las operaciones rechazan y quien las usa lo trata como almacén roto.
       try {
-        db.onversionchange = () => {
+        db.onversionchange = (e: any) => {
           try {
             db.close();
+          } catch {
+            // nada
+          }
+          if (typeof alCerrar !== "function") return;
+          let borrada = false;
+          try {
+            borrada = e?.newVersion === null;
+          } catch {
+            borrada = false;
+          }
+          try {
+            (alCerrar as (info: { borrada: boolean }) => void)({ borrada });
           } catch {
             // nada
           }
@@ -202,6 +223,21 @@ export async function borradoresDe(almacen: Almacen | null | undefined, usuario:
   }
 }
 
+// Borra un borrador guardado («Descartar» de la oferta al reabrir): lo vuelve a leer y solo lo borra si es del
+// usuario. Devuelve true si lo borró. Nunca lanza.
+export async function descartarBorrador(almacen: Almacen | null | undefined, id: unknown, usuario: unknown): Promise<boolean> {
+  const login = normalizarUsuario(usuario);
+  if (!almacen || !login || typeof id !== "string" || !id) return false;
+  try {
+    const b = await almacen.leer(id);
+    if (!b || normalizarUsuario(b.usuario) !== login) return false;
+    await almacen.borrar(id);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // ---------- autoguardado ----------
 
 export interface Intervalo {
@@ -219,6 +255,7 @@ interface Sesion {
   leer: () => string;
   h: unknown;
   ultimo: string | null; // último md escrito en el almacén
+  retomado: boolean; // retoma un borrador guardado: la primera escritura lo vuelve «local» y limpia su estado
 }
 
 export function crearAutoguardado({
@@ -229,6 +266,7 @@ export function crearAutoguardado({
   ahora = Date.now,
   nuevoId = () => globalThis.crypto.randomUUID(),
   intervalo,
+  locks,
 }: {
   almacen: Almacen | null | undefined;
   usuario: unknown;
@@ -237,6 +275,7 @@ export function crearAutoguardado({
   ahora?: () => number;
   nuevoId?: () => string;
   intervalo: Intervalo;
+  locks?: any;
 }) {
   const login = normalizarUsuario(usuario);
   const usable = !!almacen && !!login;
@@ -278,8 +317,14 @@ export function crearAutoguardado({
         b = nuevoBorrador({ id: s.id, usuario: login, proyecto, disciplina, pagina: s.pagina, md, versionOrigen: s.version }, t);
       }
       if (!b) return false;
-      await almacen.guardar({ ...b, ...cambios });
+      const base: Borrador = s.retomado ? { ...b, estado: "local", intentos: 0, proximoIntento: 0 } : b;
+      if (s.retomado) {
+        delete base.motivo;
+        delete base.versionServidor;
+      }
+      await almacen.guardar({ ...base, ...cambios });
       s.ultimo = md;
+      s.retomado = false;
       return true;
     } catch {
       return false;
@@ -318,24 +363,9 @@ export function crearAutoguardado({
       if (s.rota) return false;
       const md = leerTexto(s);
       if (md === null) return false;
-      if (!(await escribir(s, md, cambios))) return false;
       if (cambios.estado === "pendiente") {
-        const quedan: Sesion["congelados"] = [];
-        for (const c of s.congelados) {
-          if (c.estado !== "pendiente") {
-            quedan.push(c);
-            continue;
-          }
-          try {
-            const b = await almacen!.leer(c.id);
-            if (b && b.estado === "pendiente") await almacen!.borrar(c.id);
-            else if (b) quedan.push(c); // la cola ya lo pasó a otro estado: se conserva
-          } catch {
-            quedan.push(c);
-          }
-        }
-        s.congelados = quedan;
-      }
+        if (!(await conCandado(() => escribirPendiente(s, md, cambios)))) return false;
+      } else if (!(await escribir(s, md, cambios))) return false;
       s.congelados.push({ id: s.id, estado: cambios.estado });
       let nuevo: unknown = null;
       try {
@@ -343,7 +373,8 @@ export function crearAutoguardado({
       } catch {
         nuevo = null;
       }
-      if (typeof nuevo !== "string" || !nuevo || nuevo === s.id) {
+      // Un id que la sesión ya usa (actual o congelado) pisaría un congelado: la sesión deja de escribir.
+      if (typeof nuevo !== "string" || !nuevo || idsDe(s).includes(nuevo)) {
         s.rota = true;
         return true;
       }
@@ -353,8 +384,47 @@ export function crearAutoguardado({
     });
   }
 
+  // Escribe el pendiente nuevo y borra los pendientes anteriores de la sesión (se llama dentro del candado de la cola).
+  async function escribirPendiente(s: Sesion, md: string, cambios: Partial<Borrador>): Promise<boolean> {
+    if (!(await escribir(s, md, cambios))) return false;
+    const quedan: Sesion["congelados"] = [];
+    for (const c of s.congelados) {
+      if (c.estado !== "pendiente") {
+        quedan.push(c);
+        continue;
+      }
+      try {
+        const b = await almacen!.leer(c.id);
+        if (b && b.estado === "pendiente") await almacen!.borrar(c.id);
+        else if (b) quedan.push(c); // la cola ya lo pasó a otro estado: se conserva
+      } catch {
+        quedan.push(c);
+      }
+    }
+    s.congelados = quedan;
+    return true;
+  }
+
+  // Con navigator.locks espera al candado de la cola (sin ifAvailable): la cola de otra pestaña nunca ve el reemplazo a
+  // medias. Si locks falta o falla antes de empezar, se hace sin candado.
+  async function conCandado(fn: () => Promise<boolean>): Promise<boolean> {
+    let empezo = false;
+    const correr = () => {
+      empezo = true;
+      return fn();
+    };
+    try {
+      if (locks && typeof locks.request === "function") return (await locks.request(CANDADO_COLA, correr)) === true;
+    } catch {
+      if (empezo) return false;
+    }
+    return empezo ? false : correr();
+  }
+
   return {
-    iniciar({ pagina, version, base, leer }: { pagina: string; version: number; base: string; leer: () => string }) {
+    // `desde`: un borrador guardado que se retoma («Recuperar») en su mismo id. Solo si es de este usuario, proyecto,
+    // disciplina y página, de esta misma versión y está «local» o «no-enviable»; si no, se ignora.
+    iniciar({ pagina, version, base, leer, desde }: { pagina: string; version: number; base: string; leer: () => string; desde?: unknown }) {
       if (ses) {
         try {
           intervalo.parar(ses.h);
@@ -372,7 +442,30 @@ export function crearAutoguardado({
         ses = null;
         return;
       }
-      const s: Sesion = { id, congelados: [], rota: false, pagina, version, base, leer, h: undefined, ultimo: null };
+      const s: Sesion = { id, congelados: [], rota: false, pagina, version, base, leer, h: undefined, ultimo: null, retomado: false };
+      try {
+        const d = desde as Borrador | null | undefined;
+        if (
+          usable &&
+          d &&
+          typeof d === "object" &&
+          typeof d.id === "string" &&
+          d.id &&
+          normalizarUsuario(d.usuario) === login &&
+          d.proyecto === proyecto &&
+          d.disciplina === disciplina &&
+          d.pagina === pagina &&
+          d.versionOrigen === version &&
+          (d.estado === "local" || d.estado === "no-enviable") &&
+          typeof d.md === "string"
+        ) {
+          s.id = d.id;
+          s.ultimo = d.md;
+          s.retomado = true;
+        }
+      } catch {
+        // se ignora: sesión nueva
+      }
       ses = s;
       if (usable) {
         try {
@@ -411,5 +504,7 @@ export function crearAutoguardado({
     id: () => ses?.id ?? null,
     // El id actual y los congelados de la sesión (la cola no los envía mientras el editor está abierto).
     ids: (): string[] => (ses ? idsDe(ses) : []),
+    // Lo que la sesión tiene en cola o en conflicto (copia): «Descartar» avisa si hay algo.
+    congelados: (): { id: string; estado: EstadoBorrador }[] => (ses ? ses.congelados.map((c) => ({ id: c.id, estado: c.estado })) : []),
   };
 }

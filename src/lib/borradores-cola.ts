@@ -3,14 +3,14 @@
 // la cookie de la sesión que pone el navegador y application/json (el mismo mecanismo que el editor); nunca con
 // credenciales propias. Con 409 de versión el borrador queda como conflicto; con la sesión vencida espera sin tocar
 // nada; con 403, 404 o datos inválidos queda no enviable; lo transitorio se reintenta con espera creciente y tope.
-import { borradoresDe, camposValidos, normalizarUsuario, type Almacen, type Borrador } from "./borradores.ts";
+import { borradoresDe, camposValidos, CANDADO_COLA, normalizarUsuario, type Almacen, type Borrador } from "./borradores.ts";
 
+export { CANDADO_COLA };
 export const URL_ENVIO = "/api/hardware/";
 export const ESPERA_BASE_MS = 5000;
 export const ESPERA_TOPE_MS = 15 * 60 * 1000;
 export const MAX_INTENTOS = 8;
 export const PLAZO_ENVIO_MS = 20_000;
-export const CANDADO_COLA = "vtdocs-borradores-cola";
 
 export function peticionEnvio(b: unknown): { url: string; init: RequestInit & { headers: Record<string, string> } } | null {
   const c = camposValidos(b);
@@ -229,6 +229,100 @@ export async function procesarCola(deps: DepsCola): Promise<ResultadoCola> {
     // nunca lanza: lo que no se pudo hacer se intenta en la próxima ejecución
   }
   return r;
+}
+
+export type ResultadoConflicto =
+  | { tipo: "nada" }
+  | { tipo: "descartado" }
+  | { tipo: "enviado"; version: number; pagina: unknown }
+  | { tipo: "conflicto"; versionServidor?: number }
+  | { tipo: "sesion" }
+  | { tipo: "bloqueado"; motivo: string }
+  | { tipo: "en-cola" };
+
+// La persona eligió en un conflicto (o al recuperar un borrador de una versión vieja). «servidor» borra el borrador sin
+// red. «mia» lo envía sobre `versionServidor`, la versión actual que acaba de ver (nunca a ciegas): si el servidor
+// cambió otra vez, es otro 409 y sigue en conflicto. Mismas reglas de envío que la cola (solo peticionEnvio arma la
+// petición). Nunca lanza; con datos inválidos, de otra cuenta, en cola o una elección desconocida no hace nada.
+export async function resolverConflicto(deps: {
+  almacen: Almacen | null | undefined;
+  usuario: unknown;
+  id: unknown;
+  eleccion: unknown;
+  versionServidor?: unknown;
+  fetch?: DepsCola["fetch"];
+  enLinea?: () => boolean;
+}): Promise<ResultadoConflicto> {
+  const nada: ResultadoConflicto = { tipo: "nada" };
+  try {
+    if (!deps || typeof deps !== "object") return nada;
+    const { almacen, id, eleccion, versionServidor } = deps;
+    const login = normalizarUsuario(deps.usuario);
+    if (!almacen || typeof almacen.leer !== "function" || !login || typeof id !== "string" || !id) return nada;
+    if (eleccion !== "mia" && eleccion !== "servidor") return nada;
+    if (eleccion === "mia" && !esEntero(versionServidor, 1)) return nada;
+    const b = await leerSeguro(almacen, id);
+    if (!b || normalizarUsuario(b.usuario) !== login) return nada;
+    if (b.estado !== "conflicto" && b.estado !== "local" && b.estado !== "no-enviable") return nada;
+
+    if (eleccion === "servidor") {
+      try {
+        await almacen.borrar(id);
+      } catch {
+        return nada;
+      }
+      return { tipo: "descartado" };
+    }
+
+    const version = versionServidor as number;
+    const aCola = async (): Promise<ResultadoConflicto> => {
+      try {
+        const actual = await almacen.leer(id);
+        if (!actual) return nada;
+        const nuevo: Borrador = { ...actual, estado: "pendiente", versionOrigen: version, intentos: 0, proximoIntento: 0 };
+        delete nuevo.versionServidor;
+        delete nuevo.motivo;
+        await almacen.guardar(nuevo);
+        return { tipo: "en-cola" };
+      } catch {
+        return nada;
+      }
+    };
+    const enLinea = llamar(deps.enLinea, true) !== false;
+    const fetchFn = deps.fetch;
+    if (!enLinea || typeof fetchFn !== "function") return aCola();
+    const p = peticionEnvio({ ...b, versionOrigen: version });
+    if (!p) {
+      await actualizar(almacen, id, { estado: "no-enviable", motivo: "invalido" });
+      return { tipo: "bloqueado", motivo: "invalido" };
+    }
+    const { res, json } = await enviar(fetchFn, p.url, p.init);
+    const c = clasificarRespuesta(res, json);
+    if (c.tipo === "enviado") {
+      try {
+        await almacen.borrar(id);
+      } catch {
+        // el borrador queda; si se vuelve a enviar dará 409
+      }
+      return { tipo: "enviado", version: c.version, pagina: json?.pagina };
+    }
+    if (c.tipo === "conflicto") {
+      if (c.versionServidor !== undefined) {
+        await actualizar(almacen, id, { estado: "conflicto", versionServidor: c.versionServidor });
+        return { tipo: "conflicto", versionServidor: c.versionServidor };
+      }
+      await actualizar(almacen, id, { estado: "conflicto" });
+      return { tipo: "conflicto" };
+    }
+    if (c.tipo === "sesion") return { tipo: "sesion" };
+    if (c.tipo === "bloqueado") {
+      await actualizar(almacen, id, { estado: "no-enviable", motivo: c.motivo });
+      return { tipo: "bloqueado", motivo: c.motivo };
+    }
+    return aCola();
+  } catch {
+    return nada;
+  }
 }
 
 // Una ejecución a la vez en esta pestaña y, con navigator.locks, en todo el navegador.

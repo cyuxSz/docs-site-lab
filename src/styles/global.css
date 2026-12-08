@@ -976,6 +976,24 @@ main.caratula { max-width: 1080px; margin: 0 auto; padding: 24px 16px 48px; }
 .hw-papelera-restaurar { flex: none; }
 .hw-papelera-restaurar:focus-visible, .hw-papelera .atajos-bar button:focus-visible, [data-hw-abrir-papelera]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
+/* Borradores sin conexión: contador, aviso, oferta al reabrir y comparación del conflicto */
+.hw-borradores { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+.hw-borradores > :not([hidden]) { margin: 0 0 12px; }
+.badge-borradores { color: var(--warn); border-color: currentColor; }
+.hw-aviso-borradores { font-size: 14px; overflow-wrap: anywhere; }
+.hw-oferta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--warn); border-radius: var(--radius); }
+.hw-oferta[hidden] { display: none; }
+.hw-oferta p { flex: 1 1 16rem; margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+.hw-conflicto { width: min(1100px, 96vw); max-width: 96vw; }
+.hw-conflicto-versiones { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 0 14px 14px; }
+@media (min-width: 900px) { .hw-conflicto-versiones { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.hw-conflicto h3 { margin: 0 0 6px; font-size: 14px; }
+.hw-conflicto pre { margin: 0; padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 45vh; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); font: 13px/1.5 var(--mono); }
+.hw-conflicto .hw-error { margin: 0; padding: 0 14px 10px; }
+.hw-conflicto-acciones { flex-wrap: wrap; justify-content: flex-start; border-top: 1px solid var(--line); }
+.hw-conflicto .atajos-bar button:disabled { opacity: .6; cursor: not-allowed; }
+.hw-conflicto pre:focus-visible, .hw-conflicto .atajos-bar button:focus-visible, .hw-oferta button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
 /* Importar páginas (src/components/HwImportar.astro): solo maquetación; las listas hacen scroll propio. */
 .hw-importar { width: 36rem; overflow-y: auto; max-height: calc(100dvh - 24px); }
 .hw-importar-cuerpo { display: grid; gap: 10px; min-width: 0; padding: 14px; }
