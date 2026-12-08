@@ -175,6 +175,15 @@ async function ciclo(sw, tipo) {
   await Promise.all(pendientes);
 }
 
+
+// O2b: sin red solo se sirven copias con la marca de la última comprobación de sesión vigente (caché vtdocs-sesion,
+// clave /__vtdocs/sesion). Los tests que leen copias la siembran con la hora actual; no cambia lo que afirman.
+async function sembrarMarca(sw) {
+  const s = await sw.caches.api.open("vtdocs-sesion");
+  await s.put("/__vtdocs/sesion", new Response(JSON.stringify({ ms: Date.now() }), { headers: { "content-type": "application/json" } }));
+  sw.caches.puts.length = 0;
+}
+
 // ---------- criterio 1: script clásico y autocontenido ----------
 
 test("o1a · public/sw.js es un script clásico, sin import/export, importScripts, skipWaiting ni recarga forzada", () => {
@@ -328,6 +337,7 @@ test("o1a · fetch de una navegación sin red: copia guardada; sin copia, la pá
       throw new TypeError("Failed to fetch");
     },
   });
+  await sembrarMarca(sw);
   const paginas = await sw.caches.api.open(sw.leer("CACHE_PAGINAS"));
   await paginas.put(nav("/uuv/software/"), new Response("<h1>copia</h1>", { status: 200 }));
   const base = await sw.caches.api.open(sw.leer("CACHE_BASE"));
@@ -400,6 +410,7 @@ test("o1a · fetch: /auth, /api, /admin, otro origen, POST y Authorization no ll
 test("o1a · estáticos: caché primero (sin esperar a la red) y se actualiza en segundo plano", async () => {
   let version = "v2";
   const sw = cargarSW({ red: async () => respuesta(200, { cuerpo: version }) });
+  await sembrarMarca(sw);
   const paginas = await sw.caches.api.open(sw.leer("CACHE_PAGINAS"));
   await paginas.put(peticion("/_astro/x.css"), new Response("v1", { status: 200 }));
   const { respuesta: res } = await disparar(sw, peticion("/_astro/x.css"));
@@ -421,6 +432,7 @@ test("o1a · otros GET del mismo origen: red primero, copia sin red; un 404 no s
       return new URL(req.url).pathname.includes("falta") ? respuesta(404) : respuesta(200, { cuerpo: "png" });
     },
   });
+  await sembrarMarca(sw);
   const a = await disparar(sw, peticion("/uuv/img/foto.png"));
   assert.equal(await a.respuesta.text(), "png");
   await disparar(sw, peticion("/uuv/img/falta.png"));
@@ -475,8 +487,21 @@ test("o1a · cachesViejas y activate: se borran las cachés del portal de otras 
   const nombres = ["vtdocs-base-0", "vtdocs-paginas-0", base, paginas, "otra-app", "pagefind-x"];
   assert.deepEqual([...cachesViejas(nombres)].sort(), ["vtdocs-base-0", "vtdocs-paginas-0"]);
   for (const n of nombres) await sw.caches.api.open(n);
+  // O2b: con la marca de sesión vigente lo visitado sobrevive; vtdocs-sesion nunca es una caché vieja.
+  await sembrarMarca(sw);
+  assert.deepEqual([...cachesViejas([...nombres, "vtdocs-sesion"])].sort(), ["vtdocs-base-0", "vtdocs-paginas-0"]);
   await ciclo(sw, "activate");
-  assert.deepEqual((await sw.caches.api.keys()).sort(), [base, paginas, "otra-app", "pagefind-x"].sort());
+  assert.deepEqual((await sw.caches.api.keys()).sort(), [base, paginas, "otra-app", "pagefind-x", "vtdocs-sesion"].sort());
+});
+
+test("o1a · activate sin marca de sesión borra lo visitado (vencido) y deja la base y las ajenas", async () => {
+  const sw = cargarSW();
+  const base = sw.leer("CACHE_BASE");
+  const paginas = sw.leer("CACHE_PAGINAS");
+  const nombres = ["vtdocs-paginas-0", base, paginas, "otra-app", "pagefind-x"];
+  for (const n of nombres) await sw.caches.api.open(n);
+  await ciclo(sw, "activate");
+  assert.deepEqual((await sw.caches.api.keys()).sort(), [base, "otra-app", "pagefind-x"].sort());
 });
 
 // ---------- revisión 1, arreglo 2: si la red deniega, se purga la copia ----------
@@ -675,6 +700,7 @@ test("o1a · sin red no se purga nada: la copia se sigue sirviendo", async () =>
       throw new TypeError("Failed to fetch");
     },
   });
+  await sembrarMarca(sw);
   await sembrar(sw, ["/uuv/"]);
   const { respuesta: res } = await disparar(sw, nav("/uuv/"));
   assert.equal(await res.text(), "copia /uuv/");
@@ -706,6 +732,7 @@ test("o1a · una actualización en segundo plano que termina después de «Salir
   let soltar;
   const pendiente = new Promise((r) => (soltar = r));
   const sw = cargarSW({ red: async () => (await pendiente, respuesta(200, { cuerpo: "v2" })) });
+  await sembrarMarca(sw);
   const paginas = await sw.caches.api.open(sw.leer("CACHE_PAGINAS"));
   await paginas.put(peticion("/_astro/x.css"), new Response("v1", { status: 200 }));
   sw.caches.puts.length = 0;

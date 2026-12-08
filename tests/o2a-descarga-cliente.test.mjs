@@ -490,7 +490,7 @@ test("o2a · la meta: versión, fecha, bytes de los cuerpos, contadores y persis
   const f = fetchFalso({ "/a/": () => respuesta(200, { cuerpo: "12345" }), "/b/": () => respuesta(200, { cuerpo: "áé" }), "/x/": () => respuesta(404) }, { lista });
   const c = cachesFalsas();
   const r = await descargar(deps({ caches: c, fetch: f.fn }));
-  const meta = { version: VERSION, fecha: new Date(AHORA).toISOString(), bytes: 5 + 4, guardadas: 2, omitidas: 1, fallidas: 0, persistente: true };
+  const meta = { version: VERSION, fecha: new Date(AHORA).toISOString(), bytes: 5 + 4, guardadas: 2, paginas: 2, omitidas: 1, fallidas: 0, persistente: true };
   assert.deepEqual(r, { estado: "lista", ...meta });
   const guardada = await (await c.open(`vtdocs-descarga-${VERSION}-${AHORA}`)).match("/__vtdocs/descarga");
   assert.deepEqual(await guardada.json(), meta);

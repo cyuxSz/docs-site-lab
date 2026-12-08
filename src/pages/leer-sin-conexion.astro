@@ -1,0 +1,44 @@
+---
+// Descargar, ver, actualizar y borrar la copia de la documentación para leerla sin conexión. Detrás del login como
+// cualquier página. El estado lo pinta src/lib/leer-sin-conexion.ts con textContent.
+import Base from "../layouts/Base.astro";
+---
+<Base title="Leer sin conexión · VantTec Docs" description="Descarga la documentación para leerla en este dispositivo sin conexión.">
+  <main class="container narrow" id="contenido" tabindex="-1">
+    <h1>Leer sin conexión</h1>
+    <section class="lsc" data-lsc>
+      <h2>Descarga en este dispositivo</h2>
+      <p class="lsc-insignia"><span class="badge" data-lsc-insignia>Comprobando…</span></p>
+      <p data-lsc-mensaje>Comprobando si hay una descarga en este dispositivo.</p>
+      <p class="notice" data-lsc-version hidden></p>
+      <div class="lsc-progreso" data-lsc-progreso role="progressbar" tabindex="-1" aria-label="Avance de la descarga" aria-valuemin="0" aria-valuemax="100" hidden><span class="lsc-barra"></span></div>
+      <p class="lsc-avance" data-lsc-avance hidden></p>
+      <dl class="lsc-detalles" data-lsc-detalles hidden></dl>
+      <div class="lsc-acciones">
+        <button type="button" class="btn btn-primary" data-lsc-descargar hidden>Descargar</button>
+        <button type="button" class="btn" data-lsc-borrar hidden>Borrar la descarga</button>
+        <a class="btn" data-lsc-entrar href="/auth/login?next=%2Fleer-sin-conexion%2F" hidden>Entrar de nuevo</a>
+      </div>
+      <p class="sr-only" role="status" data-lsc-estado></p>
+    </section>
+    <section class="lsc-notas">
+      <h2>Qué debes saber</h2>
+      <ul>
+        <li>Los proyectos restringidos no se descargan.</li>
+        <li>Los adjuntos de hardware (SVG, PDF y modelos 3D) necesitan conexión.</li>
+        <li>Si pasan 30 días sin que entres con conexión, la descarga vence y se borra.</li>
+        <li>Al salir (Salir) se borra todo lo guardado en este dispositivo.</li>
+      </ul>
+    </section>
+  </main>
+  <script>
+    import { conectarLeerSinConexion } from "../lib/leer-sin-conexion";
+    conectarLeerSinConexion(document, {
+      caches: window.caches,
+      fetch: (entrada: string, init?: RequestInit) => fetch(entrada, init),
+      storage: navigator.storage,
+      origen: location.origin,
+      confirmar: (t: string) => confirm(t),
+    });
+  </script>
+</Base>

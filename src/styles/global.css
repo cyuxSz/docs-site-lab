@@ -1200,3 +1200,29 @@ figure.hw-modelo [role="status"] { margin: 0 0 8px; color: var(--muted); }
 @media print {
   .admin-proy-form, .admin-proy-acciones, .admin-copiar-btn { display: none !important; }
 }
+
+/* Leer sin conexión (/leer-sin-conexion/): barra de avance y tonos de la insignia. */
+.lsc-progreso { position: relative; height: 8px; margin: 12px 0 4px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.lsc-barra { display: block; height: 100%; width: var(--avance, 0%); border-radius: inherit; background: var(--accent); transition: width .2s ease; }
+.lsc-avance { margin: 0 0 12px; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.lsc-detalles { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 12px 0 16px; }
+.lsc-detalles dt { color: var(--muted); }
+.lsc-detalles dd { margin: 0; overflow-wrap: anywhere; }
+.lsc-acciones { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.lsc-acciones .btn:disabled { opacity: .6; cursor: default; }
+.lsc-acciones .btn:disabled:hover { border-color: var(--line); }
+.lsc-acciones .btn-primary:disabled:hover { border-color: var(--brand); }
+.lsc-insignia { margin: 0 0 8px; }
+.lsc-notas { margin-top: 32px; }
+.lsc-notas ul { color: var(--muted); }
+.badge[data-tono="ok"] { color: var(--ok); border-color: currentColor; }
+.badge[data-tono="warn"] { color: var(--warn); border-color: currentColor; }
+.badge[data-tono="danger"] { color: var(--danger); border-color: currentColor; }
+@media (max-width: 480px) {
+  .lsc-detalles { grid-template-columns: 1fr; gap: 0; }
+  .lsc-detalles dd { margin-bottom: 8px; }
+  .lsc-acciones .btn { width: 100%; justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lsc-barra { transition: none; }
+}

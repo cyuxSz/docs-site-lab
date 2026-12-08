@@ -186,6 +186,15 @@ async function enCache(sw, nombre, ruta) {
 
 const descargas = async (sw) => (await sw.caches.api.keys()).filter((n) => n.startsWith("vtdocs-descarga-"));
 
+
+// O2b: sin red solo se sirven copias con la marca de la última comprobación de sesión vigente (caché vtdocs-sesion,
+// clave /__vtdocs/sesion). Los tests que leen copias la siembran con la hora actual; no cambia lo que afirman.
+async function sembrarMarca(sw) {
+  const s = await sw.caches.api.open("vtdocs-sesion");
+  await s.put("/__vtdocs/sesion", new Response(JSON.stringify({ ms: Date.now() }), { headers: { "content-type": "application/json" } }));
+  sw.caches.puts.length = 0;
+}
+
 // ---------- criterio 10: versión y constantes ----------
 
 test("o2a · VERSION sube y el service worker declara PREFIJO_DESCARGA y RUTA_LISTA", () => {
@@ -298,6 +307,7 @@ test("o2a · hardware con red: responde la red y no guarda nada (ni páginas ni 
 test("o2a · hardware sin red: la copia de la descarga; sin copia, error de red (no otra caché)", async () => {
   const sw = cargarSW({ red: sinRed });
   await sembrar(sw, { descarga: [HW_INDICE, HW_PAGINA] });
+  await sembrarMarca(sw);
   const a = await disparar(sw, peticion(HW_PAGINA));
   assert.ok(a.respondio);
   assert.equal(await a.respuesta.text(), `descarga ${HW_PAGINA}`);
@@ -344,8 +354,20 @@ test("o2a · cachesViejas y activate nunca borran una descarga (va por versión 
   const nombres = ["vtdocs-base-0", "vtdocs-paginas-2", base, paginas, DESCARGA, "vtdocs-descarga-ffffffffffffffff-1", "otra-app"];
   assert.deepEqual([...cachesViejas(nombres)].sort(), ["vtdocs-base-0", "vtdocs-paginas-2"]);
   for (const n of nombres) await sw.caches.api.open(n);
+  // O2b: con la marca de sesión vigente la descarga sobrevive (la vencida a 30 días la cubre o2b-sw-caducidad).
+  await sembrarMarca(sw);
   await ciclo(sw, "activate");
-  assert.deepEqual((await sw.caches.api.keys()).sort(), [base, paginas, DESCARGA, "vtdocs-descarga-ffffffffffffffff-1", "otra-app"].sort());
+  assert.deepEqual((await sw.caches.api.keys()).sort(), [base, paginas, DESCARGA, "vtdocs-descarga-ffffffffffffffff-1", "otra-app", "vtdocs-sesion"].sort());
+});
+
+test("o2a · activate sin marca de sesión borra las descargas y lo visitado, no la base ni las ajenas", async () => {
+  const sw = cargarSW();
+  const base = sw.leer("CACHE_BASE");
+  const paginas = sw.leer("CACHE_PAGINAS");
+  const nombres = [base, paginas, DESCARGA, "vtdocs-descarga-ffffffffffffffff-1", "otra-app"];
+  for (const n of nombres) await sw.caches.api.open(n);
+  await ciclo(sw, "activate");
+  assert.deepEqual((await sw.caches.api.keys()).sort(), [base, "otra-app"].sort());
 });
 
 test("o2a · navegación con 401: purga también todas las descargas, no la base ni las ajenas", async () => {
@@ -402,6 +424,7 @@ test("o2a · navegación con 403 o 404: borra esa página de la descarga y de la
 test("o2a · navegación sin red a una página nunca visitada: se sirve desde la descarga", async () => {
   const sw = cargarSW({ red: sinRed });
   await sembrar(sw, { descarga: ["/uuv/grafo/"] });
+  await sembrarMarca(sw);
   const { respuesta: res } = await disparar(sw, nav("/uuv/grafo/"));
   assert.equal(await res.text(), "descarga /uuv/grafo/");
 });
@@ -411,6 +434,7 @@ test("o2a · navegación sin red a una página nunca visitada: se sirve desde la
 test("o2a · estático solo en la descarga: se sirve sin esperar a la red y no se refresca en la caché de páginas", async () => {
   const sw = cargarSW({ red: async () => respuesta(200, { cuerpo: "red" }) });
   await sembrar(sw, { descarga: ["/_astro/page.abc.js", "/vendor/kicanvas/kicanvas.js"] });
+  await sembrarMarca(sw);
   const a = await disparar(sw, peticion("/_astro/page.abc.js"));
   assert.equal(await a.respuesta.text(), "descarga /_astro/page.abc.js");
   const b = await disparar(sw, peticion("/vendor/kicanvas/kicanvas.js"));
@@ -422,6 +446,7 @@ test("o2a · estático solo en la descarga: se sirve sin esperar a la red y no s
 test("o2a · estático en la caché de páginas: sigue como en O1a (copia y refresco)", async () => {
   const sw = cargarSW({ red: async () => respuesta(200, { cuerpo: "v2" }) });
   await sembrar(sw, { paginas: ["/_astro/x.css"] });
+  await sembrarMarca(sw);
   const { respuesta: res } = await disparar(sw, peticion("/_astro/x.css"));
   assert.equal(await res.text(), "pagina /_astro/x.css");
   assert.deepEqual(sw.caches.puts.map((p) => [p.nombre, new URL(p.url).pathname]), [[sw.leer("CACHE_PAGINAS"), "/_astro/x.css"]]);

@@ -20,7 +20,8 @@ const VERSION_LISTA = /^[0-9a-f]{16}$/;
 
 export type Hardware = { proyecto: string; disciplina: string };
 export type Lista = { version: string; urls: string[]; hardware: Hardware[] };
-export type MetaDescarga = { version: string; fecha: string; bytes: number; guardadas: number; omitidas: number; fallidas: number; persistente: boolean };
+// `paginas`: cuántas de las guardadas son páginas (rutas con barra final y páginas de hardware). Una meta de O2a no lo trae.
+export type MetaDescarga = { version: string; fecha: string; bytes: number; guardadas: number; paginas?: number; omitidas: number; fallidas: number; persistente: boolean };
 export type EstadoFallo = "fallo" | "sesion" | "red" | "espacio" | "cancelada";
 export type ResultadoDescarga = ({ estado: "lista" } & MetaDescarga) | { estado: EstadoFallo };
 
@@ -124,6 +125,32 @@ export function validarLista(json: any, origen: string): Lista | null {
   return { version: json.version, urls, hardware };
 }
 
+// ¿La URL guardada es una página? Ruta con barra final fuera de /api, o lectura de hardware de una página (con pagina).
+// Pura.
+function esPagina(entrada: string, origen: string): boolean {
+  try {
+    const url = new URL(String(entrada), origen);
+    if (esLecturaHardware(url.href, origen)) return url.searchParams.has("pagina");
+    return url.pathname.endsWith("/") && !esRutaPrivada(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
+// Versión de /descarga.json (para avisar de una versión nueva), o null. Mismas opciones que la descarga; una sola
+// petición. Nunca lanza.
+export async function consultarVersion({ fetch: pedir, origen }: { fetch?: (entrada: string, init?: RequestInit) => Promise<Response>; origen?: string } = {}): Promise<string | null> {
+  try {
+    if (typeof pedir !== "function" || typeof origen !== "string") return null;
+    const res = await pedir(RUTA_LISTA, { credentials: "same-origin", redirect: "manual", cache: "no-store", headers: { [CABECERA_DESCARGA]: "1" } });
+    if (!res || res.status !== 200 || res.type !== "basic" || res.redirected) return null;
+    const json: any = await res.json();
+    return json && typeof json === "object" && typeof json.version === "string" && VERSION_LISTA.test(json.version) ? json.version : null;
+  } catch {
+    return null;
+  }
+}
+
 class Fatal extends Error {
   estado: EstadoFallo;
   constructor(estado: EstadoFallo) {
@@ -225,6 +252,7 @@ async function descargarSinCapturar(deps: DepsDescarga): Promise<ResultadoDescar
   let omitidas = 0;
   let fallidas = 0;
   let bytes = 0;
+  let paginas = 0;
 
   // null: se salta (omitida o fallida, ya contada). Lanza Fatal en sesión vencida o sin red.
   const obtener = async (url: string): Promise<Response | null> => {
@@ -290,6 +318,7 @@ async function descargarSinCapturar(deps: DepsDescarga): Promise<ResultadoDescar
       }
       bytes += cuerpo.byteLength;
       guardadas++;
+      if (esPagina(url, origen)) paginas++;
     };
 
     let hechas = 0;
@@ -362,7 +391,7 @@ async function descargarSinCapturar(deps: DepsDescarga): Promise<ResultadoDescar
     if (!(await caches.keys()).includes(nombre)) return { estado: "cancelada" };
     // «Salir» (u otra persona) en otra pestaña durante la descarga: la caché nueva no se queda.
     if (marcador() !== usuarioInicial) return { estado: "cancelada" };
-    const meta: MetaDescarga = { version: lista.version, fecha: new Date(t).toISOString(), bytes, guardadas, omitidas, fallidas, persistente };
+    const meta: MetaDescarga = { version: lista.version, fecha: new Date(t).toISOString(), bytes, guardadas, paginas, omitidas, fallidas, persistente };
     try {
       await cache.put(CLAVE_META, new Response(JSON.stringify(meta), { headers: { "Content-Type": "application/json" } }));
     } catch (e: any) {
