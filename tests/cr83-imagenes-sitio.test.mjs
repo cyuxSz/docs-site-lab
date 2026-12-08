@@ -213,8 +213,9 @@ test("nombres públicos: saneados, planos, extensión en minúsculas y sin colis
   }
   assert.equal(urlDe(pagina, "Repetida"), urlDe(index, "Foto"), "la misma imagen usada en dos páginas se copia una vez, con la misma URL");
   assert.notEqual(urlDe(pagina, "Homonima"), urlDe(index, "Foto"), "otra/foto.png e imagenes/foto.png no chocan");
-  const distintas = new Set(urls);
-  assert.equal(distintas.size, IMG_OK.length - 1, "una URL por archivo de origen (Repetida comparte la de Foto)");
+  // 8 referencias (Foto de index.md + las 7 de la página) a 7 archivos de origen: Repetida comparte la URL de Foto.
+  const distintas = new Set([urlDe(index, "Foto"), ...urls]);
+  assert.equal(distintas.size, Object.keys(ACEPTADAS).length, "una URL por archivo de origen (Repetida comparte la de Foto)");
   const enDisco = archivosImg();
   assert.equal(enDisco.length, Object.keys(ACEPTADAS).length, `solo las imágenes aceptadas llegan a .content/img/a: ${enDisco.join(", ")}`);
   for (const n of enDisco) assert.ok(lstatSync(join(imgDir(), n)).isFile(), `${n}: carpeta plana, solo archivos`);
