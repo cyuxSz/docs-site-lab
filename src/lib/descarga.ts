@@ -3,6 +3,8 @@
 // hardware de /api/hardware/), escribe la meta dentro de la propia caché y, solo si todo fue bien, borra las descargas
 // anteriores. El service worker (public/sw.js) la sirve sin red y la borra con la purga, al salir y con un 401.
 // Las constantes y esLecturaHardware deben coincidir con public/sw.js. Nada aquí lanza.
+import { CLAVE_USUARIO, PREFIJO_PAGINAS } from "./pwa.ts";
+
 export const PREFIJO_DESCARGA = "vtdocs-descarga-";
 export const RUTA_LISTA = "/descarga.json";
 export const CABECERA_DESCARGA = "x-vtdocs-descarga";
@@ -137,8 +139,12 @@ async function nombresDescarga(caches: CachesLike): Promise<string[]> {
   return nombres.sort((a, b) => msDe(b) - msDe(a));
 }
 
+type AlmacenLike = { getItem(k: string): string | null };
+
 type DepsDescarga = {
   caches?: any;
+  // Marcador de sesión de src/lib/pwa.ts: el objeto o una función que lo da (por defecto localStorage, leído al usarse).
+  almacen?: AlmacenLike | (() => AlmacenLike) | null;
   fetch?: (entrada: string, init?: RequestInit) => Promise<Response>;
   storage?: any;
   origen?: string;
@@ -148,10 +154,39 @@ type DepsDescarga = {
 };
 
 export async function descargar(deps: DepsDescarga = {}): Promise<ResultadoDescarga> {
+  let resultado: ResultadoDescarga;
   try {
-    return await descargarSinCapturar(deps);
+    resultado = await descargarSinCapturar(deps);
   } catch (e) {
-    return { estado: e instanceof Fatal ? e.estado : "fallo" };
+    resultado = { estado: e instanceof Fatal ? e.estado : "fallo" };
+  }
+  // El service worker no ve el 401 de la descarga (lleva x-vtdocs-descarga): se purga aquí lo mismo que su purga "todo".
+  if (resultado.estado === "sesion") await purgarSesion("caches" in deps ? deps.caches : (globalThis as any).caches);
+  return resultado;
+}
+
+// Todas las descargas y todas las páginas guardadas (de cualquier versión); nunca la base ni cachés ajenas. Nunca lanza.
+async function purgarSesion(caches: any): Promise<void> {
+  try {
+    if (!caches || typeof caches.keys !== "function" || typeof caches.delete !== "function") return;
+    for (const n of await caches.keys()) {
+      if (typeof n !== "string" || !(n.startsWith(PREFIJO_DESCARGA) || n.startsWith(PREFIJO_PAGINAS))) continue;
+      try {
+        await caches.delete(n);
+      } catch {}
+    }
+  } catch {}
+}
+
+// Lee el marcador de sesión; si el almacén no se puede leer, cuenta como null. Nunca lanza.
+function leerMarcador(almacen: DepsDescarga["almacen"] | undefined, porDefecto: boolean): string | null {
+  try {
+    const a = porDefecto ? (globalThis as any).localStorage : typeof almacen === "function" ? almacen() : almacen;
+    if (!a || typeof a.getItem !== "function") return null;
+    const v = a.getItem(CLAVE_USUARIO);
+    return typeof v === "string" ? v : null;
+  } catch {
+    return null;
   }
 }
 
@@ -162,6 +197,9 @@ async function descargarSinCapturar(deps: DepsDescarga): Promise<ResultadoDescar
   const storage = "storage" in deps ? deps.storage : g.navigator?.storage;
   const origen = deps.origen ?? g.location?.origin;
   const ahora = deps.ahora ?? Date.now;
+  const marcadorPorDefecto = !("almacen" in deps);
+  const marcador = () => leerMarcador(deps.almacen, marcadorPorDefecto);
+  const usuarioInicial = marcador();
   const concurrencia = Math.max(1, Math.floor(Number(deps.concurrencia ?? 4)) || 1);
   if (!caches || typeof caches.open !== "function" || typeof caches.keys !== "function" || typeof caches.delete !== "function") return { estado: "fallo" };
   if (typeof pedir !== "function" || typeof origen !== "string") return { estado: "fallo" };
@@ -322,6 +360,8 @@ async function descargarSinCapturar(deps: DepsDescarga): Promise<ResultadoDescar
 
     // Si se salió durante la descarga (la caché ya no está), no se vuelve a crear.
     if (!(await caches.keys()).includes(nombre)) return { estado: "cancelada" };
+    // «Salir» (u otra persona) en otra pestaña durante la descarga: la caché nueva no se queda.
+    if (marcador() !== usuarioInicial) return { estado: "cancelada" };
     const meta: MetaDescarga = { version: lista.version, fecha: new Date(t).toISOString(), bytes, guardadas, omitidas, fallidas, persistente };
     try {
       await cache.put(CLAVE_META, new Response(JSON.stringify(meta), { headers: { "Content-Type": "application/json" } }));

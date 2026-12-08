@@ -162,18 +162,43 @@ function aplicarPurga(event, peticion, purga) {
 }
 
 // "todo": las páginas guardadas y todas las descargas (nunca la base ni cachés ajenas). "url": esa URL de las páginas y de
-// cada descarga.
+// cada descarga; si es el índice de hardware de una disciplina, también sus páginas (&pagina=) de cada descarga.
 async function purgar(peticion, decision) {
   if (decision === "todo") {
     const descargas = await cachesDescarga();
     await Promise.all([CACHE_PAGINAS].concat(descargas).map((n) => caches.delete(n)));
   } else if (decision === "url") {
-    const nombres = [CACHE_PAGINAS].concat(await cachesDescarga());
-    for (const nombre of nombres) {
+    const descargas = await cachesDescarga();
+    for (const nombre of [CACHE_PAGINAS].concat(descargas)) {
       const cache = await caches.open(nombre);
       await cache.delete(peticion.url);
     }
+    const indice = indiceHardware(peticion.url);
+    if (!indice) return;
+    for (const nombre of descargas) {
+      const cache = await caches.open(nombre);
+      for (const clave of await cache.keys()) {
+        const url = typeof clave === "string" ? clave : clave && clave.url;
+        if (esPaginaDeIndice(url, indice)) await cache.delete(url);
+      }
+    }
   }
+}
+
+// { proyecto, disciplina } si la URL es una lectura exacta del índice de hardware (sin pagina); si no, null. Pura.
+function indiceHardware(entrada) {
+  const origen = self.location.origin;
+  if (!esLecturaHardware(entrada, origen)) return null;
+  const url = new URL(String(entrada));
+  if (url.searchParams.has("pagina")) return null;
+  return { proyecto: url.searchParams.get("proyecto"), disciplina: url.searchParams.get("disciplina") };
+}
+
+// ¿Es una lectura exacta de una página de hardware del mismo proyecto y disciplina exactos que el índice? Pura.
+function esPaginaDeIndice(entrada, indice) {
+  if (typeof entrada !== "string" || !esLecturaHardware(entrada, self.location.origin)) return false;
+  const url = new URL(entrada);
+  return url.searchParams.has("pagina") && url.searchParams.get("proyecto") === indice.proyecto && url.searchParams.get("disciplina") === indice.disciplina;
 }
 
 function atributo(etiqueta, nombre) {

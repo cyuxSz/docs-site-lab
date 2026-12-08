@@ -32,9 +32,11 @@ function incluido(segs, restringidos) {
   const primero = segs[0].toLowerCase();
   if (segs.length === 1 && RAIZ_EXCLUIDOS.has(nombre)) return false;
   if (CARPETAS_EXCLUIDAS.has(primero) || primero.startsWith("admin")) return false;
-  // Ocultos y _*: fuera, salvo todo lo que cuelga de _astro/ (sus nombres pueden empezar por _).
+  // Ocultos (.*): fuera siempre, también dentro de _astro/. _*: fuera, salvo lo que cuelga de _astro/ (sus nombres pueden
+  // empezar por _).
+  if (segs.some((s) => s.startsWith("."))) return false;
   const revisar = segs[0] === "_astro" && segs.length > 1 ? [] : segs;
-  if (revisar.some((s) => s.startsWith(".") || s.startsWith("_"))) return false;
+  if (revisar.some((s) => s.startsWith("_"))) return false;
   if (nombre.toLowerCase().endsWith(".map")) return false;
   if (nombre.toLowerCase().endsWith(".html") && nombre !== "index.html") return false;
   if (segs.length > 1 && isRestricted(segs[0], restringidos)) return false;
