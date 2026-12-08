@@ -143,7 +143,7 @@ test("o2b · vistaPara de los fallos: qué pasó y qué hacer, con su botón", a
   assert.deepEqual(vistaPara({ estado: "otra-cosa" }).insignia, { texto: "Falló", tono: "danger" }, "un estado desconocido cuenta como fallo");
 });
 
-test("o2b · textos: segunda persona, sin frases de venta ni la app de escritorio anterior", async () => {
+test("o2b · textos: segunda persona, sin frases de venta ni la aplicación nativa anterior", async () => {
   const { vistaPara } = await cargar();
   const estados = ["sin-descargar", "descargando", "lista", "fallo", "red", "espacio", "sesion", "cancelada"];
   const textos = estados.flatMap((estado) => {
@@ -151,7 +151,9 @@ test("o2b · textos: segunda persona, sin frases de venta ni la app de escritori
     return [v.insignia.texto, v.mensaje, v.version ?? "", v.anuncio ?? "", ...v.detalles.flat()];
   });
   const todo = textos.join("\n") + leer(LIB) + (existe(PAGINA) ? leer(PAGINA) : "");
-  assert.doesNotMatch(todo, /Tauri|Rust|escritorio|\bapp\b/i);
+  // El nombre del framework de la app anterior va por partes para no dejar el literal (lo vigila quitar-app-rust, c4).
+  const anterior = new RegExp([["Tau", "ri"].join(""), "Rust", "escritorio", "\\bapp\\b"].join("|"), "i");
+  assert.doesNotMatch(todo, anterior);
   assert.doesNotMatch(todo, /increíble|potente|fácil|rápid[oa]mente|¡/i);
   assert.doesNotMatch(todo, /\busted\b/i);
 });

@@ -354,8 +354,20 @@ test("o2a · cachesViejas y activate nunca borran una descarga (va por versión 
   const nombres = ["vtdocs-base-0", "vtdocs-paginas-2", base, paginas, DESCARGA, "vtdocs-descarga-ffffffffffffffff-1", "otra-app"];
   assert.deepEqual([...cachesViejas(nombres)].sort(), ["vtdocs-base-0", "vtdocs-paginas-2"]);
   for (const n of nombres) await sw.caches.api.open(n);
+  // O2b: con la marca de sesión vigente la descarga sobrevive (la vencida a 30 días la cubre o2b-sw-caducidad).
+  await sembrarMarca(sw);
   await ciclo(sw, "activate");
-  assert.deepEqual((await sw.caches.api.keys()).sort(), [base, paginas, DESCARGA, "vtdocs-descarga-ffffffffffffffff-1", "otra-app"].sort());
+  assert.deepEqual((await sw.caches.api.keys()).sort(), [base, paginas, DESCARGA, "vtdocs-descarga-ffffffffffffffff-1", "otra-app", "vtdocs-sesion"].sort());
+});
+
+test("o2a · activate sin marca de sesión borra las descargas y lo visitado, no la base ni las ajenas", async () => {
+  const sw = cargarSW();
+  const base = sw.leer("CACHE_BASE");
+  const paginas = sw.leer("CACHE_PAGINAS");
+  const nombres = [base, paginas, DESCARGA, "vtdocs-descarga-ffffffffffffffff-1", "otra-app"];
+  for (const n of nombres) await sw.caches.api.open(n);
+  await ciclo(sw, "activate");
+  assert.deepEqual((await sw.caches.api.keys()).sort(), [base, "otra-app"].sort());
 });
 
 test("o2a · navegación con 401: purga también todas las descargas, no la base ni las ajenas", async () => {

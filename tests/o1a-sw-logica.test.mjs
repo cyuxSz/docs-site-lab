@@ -487,8 +487,21 @@ test("o1a · cachesViejas y activate: se borran las cachés del portal de otras 
   const nombres = ["vtdocs-base-0", "vtdocs-paginas-0", base, paginas, "otra-app", "pagefind-x"];
   assert.deepEqual([...cachesViejas(nombres)].sort(), ["vtdocs-base-0", "vtdocs-paginas-0"]);
   for (const n of nombres) await sw.caches.api.open(n);
+  // O2b: con la marca de sesión vigente lo visitado sobrevive; vtdocs-sesion nunca es una caché vieja.
+  await sembrarMarca(sw);
+  assert.deepEqual([...cachesViejas([...nombres, "vtdocs-sesion"])].sort(), ["vtdocs-base-0", "vtdocs-paginas-0"]);
   await ciclo(sw, "activate");
-  assert.deepEqual((await sw.caches.api.keys()).sort(), [base, paginas, "otra-app", "pagefind-x"].sort());
+  assert.deepEqual((await sw.caches.api.keys()).sort(), [base, paginas, "otra-app", "pagefind-x", "vtdocs-sesion"].sort());
+});
+
+test("o1a · activate sin marca de sesión borra lo visitado (vencido) y deja la base y las ajenas", async () => {
+  const sw = cargarSW();
+  const base = sw.leer("CACHE_BASE");
+  const paginas = sw.leer("CACHE_PAGINAS");
+  const nombres = ["vtdocs-paginas-0", base, paginas, "otra-app", "pagefind-x"];
+  for (const n of nombres) await sw.caches.api.open(n);
+  await ciclo(sw, "activate");
+  assert.deepEqual((await sw.caches.api.keys()).sort(), [base, "otra-app", "pagefind-x"].sort());
 });
 
 // ---------- revisión 1, arreglo 2: si la red deniega, se purga la copia ----------
