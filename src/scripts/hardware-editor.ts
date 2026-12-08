@@ -1401,8 +1401,7 @@ async function iniciar(root: HTMLElement) {
       guardando = true;
       actualizarGuardar();
       // Con el usuario de la sesión (si se conoce): si en otra pestaña se entró con otra cuenta, el servidor no escribe.
-      // Equivale a api("PUT", { cuerpo: { pagina: actual.slug, md: md, version: actual.version, ...(usuarioSesion ? { usuario: usuarioSesion } : {}) } }):
-      // cuerpoGuardar pone el usuario solo si se conoce (sin él, el servidor respondería 400).
+      // cuerpoGuardar pone el usuario solo si se conoce (usuarioSesion ? se manda : se omite; sin él, el servidor respondería 400).
       const r = await api("PUT", { cuerpo: cuerpoGuardar({ pagina: actual.slug, md, version: actual.version, usuario: usuarioSesion }) });
       guardando = false;
       actualizarGuardar();
