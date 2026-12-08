@@ -351,3 +351,65 @@ test("o2b · consultarVersion: la versión de /descarga.json (mismas opciones qu
   }
   await assert.doesNotReject(consultarVersion({}));
 });
+
+// ---------- revisión 1: renovarMarca y «Salir» en otra pestaña ----------
+
+test("o2b r1 · renovarMarca vuelve a comprobar el usuario justo antes de escribir: si cambió o desapareció (o la comprobación lanza), no escribe", async () => {
+  const { renovarMarca } = await cargar();
+  const casos = [
+    ["sale a mitad del borrado", () => false],
+    ["la comprobación lanza", () => {
+      throw new Error("almacén bloqueado");
+    }],
+  ];
+  for (const [nombre, despues] of casos) {
+    const c = cachesFalsas(TODAS);
+    await ponerMarca(c, { ms: hace(8) });
+    // El usuario sigue siendo el mismo hasta que empieza el borrado de lo vencido (otra pestaña pulsa «Salir»).
+    let salio = false;
+    const borrar = c.delete.bind(c);
+    c.delete = async (n) => {
+      salio = true;
+      return borrar(n);
+    };
+    const mismoUsuario = () => (salio ? despues() : true);
+    assert.equal(await renovarMarca({ caches: c, ahora: () => AHORA, mismoUsuario }), false, nombre);
+    assert.deepEqual(c.puts.filter((p) => p.nombre === SESION), [], `${nombre}: no escribe la marca`);
+    assert.equal(await marcaEn(c), hace(8), `${nombre}: la marca vieja sigue`);
+  }
+  const ok = cachesFalsas(TODAS);
+  await ponerMarca(ok, { ms: hace(8) });
+  assert.equal(await renovarMarca({ caches: ok, ahora: () => AHORA, mismoUsuario: () => true }), true);
+  assert.equal(await marcaEn(ok), AHORA, "mismo usuario: escribe");
+});
+
+test("o2b r1 · alCargarUsuario no renueva si el usuario guardado cambia o se borra («Salir» en otra pestaña) mientras renueva", async () => {
+  const { alCargarUsuario, CLAVE_USUARIO } = await cargarPwa();
+  const doc = { getElementById: () => null };
+  for (const [nombre, salir] of [
+    ["sale", (almacen, c) => {
+      almacen.removeItem(CLAVE_USUARIO);
+      for (const n of [...c.almacen.keys()]) if (n.startsWith("vtdocs-")) c.almacen.delete(n);
+    }],
+    ["entra otro", (almacen) => almacen.setItem(CLAVE_USUARIO, "beto")],
+  ]) {
+    const c = cachesFalsas(TODAS);
+    await ponerMarca(c, { ms: hace(8) });
+    const almacen = almacenFalso({ [CLAVE_USUARIO]: "ana" });
+    // El primer borrado de lo vencido (ya dentro de renovarMarca) coincide con el cambio en la otra pestaña.
+    let hecho = false;
+    const borrar = c.delete.bind(c);
+    c.delete = async (n) => {
+      if (!hecho) {
+        hecho = true;
+        salir(almacen, c);
+      }
+      return borrar(n);
+    };
+    await alCargarUsuario({ login: "ana" }, { doc, caches: c, almacen, ahora: () => AHORA });
+    assert.ok(hecho, `${nombre}: renovarMarca empezó a borrar lo vencido`);
+    assert.deepEqual(c.puts.filter((p) => p.nombre === SESION), [], `${nombre}: no escribe la marca`);
+    if (nombre === "sale") assert.ok(!c.almacen.has(SESION), "no recrea vtdocs-sesion tras «Salir»");
+    else assert.equal(await marcaEn(c), hace(8), "la marca no se renueva para otro usuario");
+  }
+});

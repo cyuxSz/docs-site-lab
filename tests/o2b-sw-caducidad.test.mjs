@@ -393,3 +393,13 @@ test("o2b · /__vtdocs/sesion no se intercepta (va a la red tal cual)", async ()
   const { respondio } = await disparar(sw, peticion(CLAVE));
   assert.equal(respondio, false);
 });
+
+// ---------- revisión 1 ----------
+
+test("o2b r1 · navegación sin red servida desde la descarga también borra lo visitado vencido", async () => {
+  const sw = cargarSW({ red: sinRed });
+  await sembrar(sw, { marca: hace(8), paginas: ["/uuv/"], descarga: ["/uuv/software/"] });
+  const r = await disparar(sw, nav("/uuv/software/"));
+  assert.equal(await r.respuesta.text(), "descarga /uuv/software/", "se sirve la descarga vigente");
+  assert.deepEqual(await nombres(sw), [DESCARGA, sw.leer("CACHE_BASE"), "otra-app", SESION].sort(), "las páginas visitadas vencidas se borran aunque se sirva la descarga");
+});

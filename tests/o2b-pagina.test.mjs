@@ -496,3 +496,214 @@ test("o2b · sin dependencias nuevas", () => {
   const nombres = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).sort();
   assert.deepEqual(nombres, ["@astrojs/react", "@codemirror/language-data", "@excalidraw/excalidraw", "@fontsource-variable/nunito", "@fontsource-variable/raleway", "@fontsource-variable/urbanist", "@milkdown/crepe", "astro", "dompurify", "esbuild", "graphology", "graphology-layout-forceatlas2", "jsdom", "marked", "mdast-util-to-markdown", "mermaid", "pagefind", "react", "react-dom", "satteri", "sigma", "wrangler"]);
 });
+
+// ---------- revisión 1 ----------
+
+// Como montar(), pero con la barra enfocable (tabindex="-1"), como en la página tras la revisión 1.
+function montarR1() {
+  const html = FIXTURE.replace('data-lsc-progreso role="progressbar"', 'data-lsc-progreso role="progressbar" tabindex="-1"');
+  const dom = new JSDOM(`<!doctype html><html lang="es"><body>${html}</body></html>`);
+  const doc = dom.window.document;
+  const $ = (s) => doc.querySelector(`[data-lsc-${s}]`);
+  return { dom, doc, $ };
+}
+
+// Texto visible dentro de la sección: sin lo oculto (hidden en él o en un ancestro) ni la región sr-only.
+function textoVisible(doc) {
+  const raiz = doc.querySelector("[data-lsc]");
+  const partes = [];
+  for (const el of raiz.querySelectorAll("*")) {
+    if (el.closest("[hidden]") || el.closest(".sr-only") || el.closest('[role="status"]')) continue;
+    for (const n of el.childNodes) if (n.nodeType === 3) partes.push(n.textContent);
+  }
+  return partes.join(" ").replace(/\s+/g, " ");
+}
+
+const NO_BORRO = "No se pudo borrar la descarga. Vuelve a intentarlo.";
+
+test("o2b r1 · si falla «Borrar la descarga» el error se ve (no solo en la región sr-only) y el foco queda en «Borrar la descarga»", async () => {
+  const { conectarLeerSinConexion } = await cargar();
+  for (const falla of ["lanza", "no borra"]) {
+    const { doc, $ } = montar();
+    const a = acciones({ meta: META });
+    a.impl.borrarDescarga = async (caches) => {
+      a.llamadas.borrar.push(caches);
+      if (falla === "lanza") throw new Error("no se pudo");
+    };
+    await conectarLeerSinConexion(doc, deps(a));
+    $("borrar").focus();
+    $("borrar").click();
+    await turno();
+    await turno();
+    assert.equal(a.llamadas.borrar.length, 1, falla);
+    assert.equal($("insignia").textContent, "Lista", `${falla}: la descarga sigue`);
+    assert.ok(textoVisible(doc).includes(NO_BORRO), `${falla}: «${NO_BORRO}» visible en la sección`);
+    assert.equal($("estado").textContent, NO_BORRO, `${falla}: también se anuncia`);
+    assert.equal($("borrar").hidden, false, falla);
+    assert.equal($("borrar").disabled, false, falla);
+    assert.equal(doc.activeElement, $("borrar"), `${falla}: el foco queda en «Borrar la descarga»`);
+  }
+});
+
+test("o2b r1 · durante la descarga el botón queda desactivado y el foco pasa a la barra de avance (no cae a body); al terminar vuelve al botón", async () => {
+  const { conectarLeerSinConexion } = await cargar();
+  const { doc, $, dom } = montarR1();
+  const fin = diferido();
+  const a = acciones({ descargar: async () => fin.promesa });
+  await conectarLeerSinConexion(doc, deps(a));
+  $("descargar").focus();
+  $("descargar").click();
+  await turno();
+  assert.equal($("descargar").disabled, true, "desactivado mientras descarga");
+  assert.notEqual(doc.activeElement, doc.body, "el foco no cae a body");
+  assert.equal(doc.activeElement, $("progreso"), "el foco pasa a la barra de avance");
+  fin.resolver({ estado: "lista", ...META });
+  await turno();
+  await turno();
+  assert.equal($("descargar").disabled, false);
+  assert.equal(doc.activeElement, $("descargar"), "al terminar el foco vuelve a Actualizar");
+  dom.window.close();
+  const s = leer(PAGINA);
+  assert.match(s.match(/<[^>]*data-lsc-progreso[^>]*>/)?.[0] ?? "", /tabindex="-1"/, "la barra se puede enfocar por programa");
+});
+
+test("o2b r1 · CSS del botón desactivado: opacidad .6, cursor normal y el hover no cambia el borde", () => {
+  const css = leer("src/styles/global.css");
+  const reglas = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim(), cuerpo: m[2] }));
+  const desactivado = reglas.find((r) => r.sel.split(",").some((s) => /^\.lsc-acciones \.btn:disabled$/.test(s.trim())));
+  assert.ok(desactivado, "falta .lsc-acciones .btn:disabled");
+  assert.match(desactivado.cuerpo, /opacity:\s*\.6/);
+  assert.match(desactivado.cuerpo, /cursor:\s*default/);
+  const hover = reglas.filter((r) => /\.lsc-acciones \.btn(-primary)?:disabled:hover/.test(r.sel));
+  assert.ok(hover.length > 0, "el hover de un botón desactivado tiene su regla");
+  assert.ok(hover.every((r) => /border-color:\s*var\(--(line|brand)\)/.test(r.cuerpo)), "el borde se queda como sin hover");
+});
+
+test("o2b r1 · estado inicial neutro «Comprobando…» sin Descargar activo hasta el primer pintado", async () => {
+  const { conectarLeerSinConexion, vistaPara } = await cargar();
+  const v = vistaPara({ estado: "comprobando" });
+  assert.deepEqual(v.insignia, { texto: "Comprobando…", tono: "neutro" });
+  assert.equal(v.descargar, null);
+  assert.equal(v.borrar, false);
+  assert.equal(v.entrar, false);
+  assert.equal(v.progreso, null);
+  const { doc, $ } = montar();
+  const lectura = diferido();
+  const a = acciones();
+  a.impl.leerDescarga = async () => lectura.promesa;
+  const listo = conectarLeerSinConexion(doc, deps(a));
+  await turno();
+  assert.equal($("insignia").textContent, "Comprobando…");
+  assert.equal($("insignia").dataset.tono, "neutro");
+  assert.ok($("descargar").hidden || $("descargar").disabled, "Descargar no está activo mientras se comprueba");
+  assert.equal($("borrar").hidden, true);
+  lectura.resolver(null);
+  await listo;
+  assert.equal($("insignia").textContent, "Sin descargar");
+  assert.equal($("descargar").hidden, false);
+  assert.equal($("descargar").disabled, false);
+  const s = leer(PAGINA);
+  assert.match(s.match(/<[^>]*data-lsc-insignia[^>]*>([^<]*)</)?.[1] ?? "", /^\s*Comprobando…\s*$/, "la página sale con «Comprobando…»");
+  assert.match(s.match(/<button\b[^>]*data-lsc-descargar[^>]*>/)?.[0] ?? "", /\s(hidden|disabled)[\s>=]/, "la página sale sin Descargar activo");
+});
+
+test("o2b r1 · la insignia de estado no está dentro del <h2> (el nombre del encabezado no cambia con el estado)", () => {
+  const s = leer(PAGINA);
+  const seccion = s.slice(s.indexOf("data-lsc>"), s.indexOf("</section>"));
+  const h2 = seccion.match(/<h2\b[^>]*>([\s\S]*?)<\/h2>/);
+  assert.ok(h2, "la sección tiene su <h2>");
+  assert.doesNotMatch(h2[1], /data-lsc-insignia/, "la insignia sale del <h2>");
+  assert.doesNotMatch(h2[1], /<span\b/, "el <h2> es solo texto");
+  assert.match(seccion, /data-lsc-insignia/, "la insignia sigue en la sección");
+});
+
+test("o2b r1 · sin Cache API: mensaje propio y sin botón Descargar (ni descarga al pulsarlo)", async () => {
+  const { conectarLeerSinConexion, vistaPara } = await cargar();
+  const TEXTO = "Este navegador no permite guardar la documentación para leerla sin conexión.";
+  const v = vistaPara({ estado: "sin-soporte" });
+  assert.equal(v.mensaje, TEXTO);
+  assert.equal(v.descargar, null);
+  assert.equal(v.borrar, false);
+  assert.equal(v.entrar, false);
+  for (const caches of [undefined, null]) {
+    const { doc, $ } = montar();
+    const a = acciones();
+    await conectarLeerSinConexion(doc, deps(a, { caches }));
+    assert.equal($("mensaje").textContent, TEXTO, String(caches));
+    assert.equal($("descargar").hidden, true, String(caches));
+    assert.equal($("borrar").hidden, true, String(caches));
+    $("descargar").click();
+    await turno();
+    assert.equal(a.llamadas.descargar.length, 0, `${caches}: no descarga`);
+  }
+});
+
+test("o2b r1 · el avance «N de M» se oculta mientras el total es 0", async () => {
+  const { conectarLeerSinConexion } = await cargar();
+  const { doc, $, dom } = montar();
+  const fin = diferido();
+  let avanzar;
+  const a = acciones({
+    descargar: async (d) => {
+      avanzar = d.alAvanzar;
+      return fin.promesa;
+    },
+  });
+  await conectarLeerSinConexion(doc, deps(a));
+  $("descargar").click();
+  await turno();
+  assert.equal($("insignia").textContent, "Descargando");
+  assert.equal($("avance").hidden, true, "sin total aún: no se muestra «0 de 0»");
+  assert.notEqual($("progreso").getAttribute("aria-valuetext"), "0 de 0");
+  avanzar({ hechas: 0, total: 0 });
+  assert.equal($("avance").hidden, true, "total 0: sigue oculto");
+  avanzar({ hechas: 0, total: 5 });
+  assert.equal($("avance").hidden, false);
+  assert.equal($("avance").textContent, "0 de 5");
+  fin.resolver({ estado: "lista", ...META });
+  await turno();
+  await turno();
+  dom.window.close();
+});
+
+test("o2b r1 · 375 px: botones a todo el ancho con el texto centrado; «Qué debes saber» no hereda el gris (solo la lista)", () => {
+  const css = leer("src/styles/global.css");
+  const movil = css.match(/@media\s*\(max-width:\s*480px\)\s*\{[\s\S]*?\n\}/g)?.find((b) => b.includes(".lsc-acciones")) ?? "";
+  const boton = movil.match(/\.lsc-acciones \.btn\s*\{([^}]*)\}/)?.[1] ?? "";
+  assert.match(boton, /width:\s*100%/);
+  assert.match(boton, /justify-content:\s*center/);
+  const notas = css.match(/(^|\n)\.lsc-notas\s*\{([^}]*)\}/)?.[2] ?? "";
+  assert.doesNotMatch(notas, /(^|;|\s)color:/, ".lsc-notas no pone el color a toda la sección (ni al <h2>)");
+  assert.match(css, /\.lsc-notas (ul|li)\s*\{[^}]*color:\s*var\(--muted\)/, "el gris es solo para la lista");
+});
+
+test("o2b r1 · sin marca de sesión no ofrece Descargar y dice por qué (con un reintento de lectura antes)", async () => {
+  const { conectarLeerSinConexion, vistaPara } = await cargar();
+  const v = vistaPara({ estado: "sin-marca" });
+  assert.match(v.mensaje, /No se pudo confirmar tu sesión en este navegador/);
+  assert.match(v.mensaje, /[Ee]ntra de nuevo/);
+  assert.equal(v.descargar, null);
+  assert.equal(v.entrar, true);
+  assert.equal(vistaPara({ estado: "sin-marca", meta: META }).borrar, true, "con una descarga guardada se puede borrar");
+  for (const meta of [null, META]) {
+    const { doc, $ } = montar();
+    const a = acciones({ meta, marca: null });
+    await conectarLeerSinConexion(doc, deps(a, { esperaMarcaMs: 0 }));
+    assert.equal($("descargar").hidden, true, `meta ${!!meta}: no ofrece Descargar`);
+    assert.match($("mensaje").textContent, /No se pudo confirmar tu sesión en este navegador/, `meta ${!!meta}`);
+    assert.equal($("entrar").hidden, false, `meta ${!!meta}: enlace para entrar de nuevo`);
+    assert.equal($("borrar").hidden, !meta, `meta ${!!meta}`);
+    $("descargar").click();
+    await turno();
+    assert.equal(a.llamadas.descargar.length, 0, `meta ${!!meta}: no descarga`);
+  }
+  // La marca puede llegar un poco después (Base la renueva en paralelo): se lee otra vez antes de rendirse.
+  const { doc, $ } = montar();
+  const a = acciones();
+  let lecturas = 0;
+  a.impl.leerMarca = async () => (++lecturas === 1 ? null : AHORA);
+  await conectarLeerSinConexion(doc, deps(a, { esperaMarcaMs: 0 }));
+  assert.ok(lecturas >= 2, "vuelve a leer la marca");
+  assert.equal($("insignia").textContent, "Sin descargar");
+  assert.equal($("descargar").hidden, false);
+});
