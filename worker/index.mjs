@@ -27,13 +27,15 @@ const GLOBALES = {
 const PUBLICAS = new Set(["/sw.js", "/manifest.webmanifest", "/icono-192.png", "/icono-512.png", "/icono-maskable-512.png"]);
 const SANDBOX = "sandbox allow-scripts allow-downloads allow-popups; frame-ancestors 'none'; object-src 'none'; base-uri 'self'";
 
-// /:project/arch/* (sin distinguir mayúsculas, ruta decodificada). Si no se puede decodificar, falla cerrado: sandbox.
-function esArch(pathname) {
+// /:project/arch/* y /:project/img/* (sin distinguir mayúsculas, ruta decodificada). Si no se puede decodificar, falla
+// cerrado: sandbox.
+const CARPETAS_SANDBOX = new Set(["arch", "img"]);
+function esSandbox(pathname) {
   const ruta = decodificar(pathname);
   if (ruta === null) return true;
   // Misma segmentación que canAccess: separa por / y \, descarta vacíos y ".".
   const segs = ruta.split(/[/\\]/).filter((s) => s !== "" && s !== ".");
-  return (segs[1] ?? "").toLowerCase() === "arch";
+  return CARPETAS_SANDBOX.has((segs[1] ?? "").toLowerCase());
 }
 
 // Copia la respuesta (las de ASSETS tienen cabeceras inmutables) y fija las cabeceras.
@@ -128,7 +130,7 @@ export function crearWorker({ restringidos, proyectos = PROYECTOS } = {}) {
           else res = await env.ASSETS.fetch(request);
         }
         const fijas = { ...GLOBALES, ...extras };
-        if (esArch(path)) fijas["Content-Security-Policy"] = SANDBOX;
+        if (esSandbox(path)) fijas["Content-Security-Policy"] = SANDBOX;
         const out = conCabeceras(res, fijas);
         propias.add(out);
         return out;

@@ -72,3 +72,21 @@ export function leerDentro(raiz, archivo) {
     return null;
   }
 }
+
+// Bytes del archivo con las mismas garantías que leerDentro, o null si además pesa más de `tope` (se comprueba con
+// lstat antes de leer y otra vez tras leer). Nunca lanza.
+export function leerBytesDentro(raiz, archivo, tope) {
+  try {
+    const st = lstatSync(archivo);
+    if (st.isSymbolicLink() || !st.isFile() || st.size > tope) return null;
+    const realRaiz = realpathSync(raiz);
+    const real = realpathSync(archivo);
+    if (!dentro(realRaiz, real)) return null;
+    const esperada = join(realRaiz, relative(resolve(raiz), resolve(archivo)));
+    if (norm(real) !== norm(esperada)) return null;
+    const bytes = readFileSync(real);
+    return bytes.length > tope ? null : bytes;
+  } catch {
+    return null;
+  }
+}
