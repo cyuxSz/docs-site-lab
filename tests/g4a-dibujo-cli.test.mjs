@@ -10,6 +10,7 @@ import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, mkdirSync
 import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { PREFIJO_RETIRADO } from "./fixtures/retirado.mjs";
 
 const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const CLI = join(RAIZ, "tools", "vanttec-dibujo.mjs");
@@ -17,8 +18,10 @@ const CLI = join(RAIZ, "tools", "vanttec-dibujo.mjs");
 const SECRETO = "Qx7" + "k".repeat(18) + "Z9_-" + "m".repeat(18);
 const TOKEN = "vts_" + SECRETO; // 4 + 43
 const OTRO = "vts_" + "R".repeat(21) + "s".repeat(22);
-const VTD = "vtd_" + SECRETO.split("").reverse().join("");
-const TOKENS = [TOKEN, OTRO, VTD];
+// Mismo cuerpo, otro prefijo: uno ajeno y el retirado (puede quedar en el archivo o en el gestor de alguien).
+const AJENO = "vtx_" + SECRETO.split("").reverse().join("");
+const RETIRADO = PREFIJO_RETIRADO + SECRETO.split("").reverse().join("");
+const TOKENS = [TOKEN, OTRO, AJENO, RETIRADO];
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 // ---------- servidor falso ----------
@@ -164,12 +167,13 @@ test("un token en argv se rechaza sin red y sin eco", async () => {
     ["entrar", TOKEN],
     ["entrar", `--token=${TOKEN}`],
     ["entrar", "--token", TOKEN],
-    ["estado", VTD],
+    ["estado", AJENO],
+    ["estado", RETIRADO],
     ["subir", "x.drawio", "--proyecto", "uuv", "--disciplina", "electronica", "--token", TOKEN],
   ]) {
     const r = await ejecutar(args, { stdin: `${OTRO}\n` });
     assert.notEqual(r.codigo, 0, args[0]);
-    assert.match(r.stderr, /argumento|token/i);
+    assert.match(r.stderr, /no se pasa como argumento/i, `${args[0]} ${args[1].slice(0, 6)}…: el error de token en argv, también con otro prefijo vt?_`);
   }
   assert.equal(peticiones.length, 0, "no debe hacer ninguna petición");
   assert.equal(existsSync(rutaArchivo()), false);
@@ -236,12 +240,16 @@ test("entrar con una respuesta 200 sin login no guarda", async () => {
 });
 
 // ---------- 4. solo vts_ ----------
-test("entrar rechaza vtd_ y formatos raros sin red", async () => {
+test("entrar rechaza cualquier prefijo que no sea vts_ (también el retirado) y formatos raros sin red", async () => {
   atender = okMe();
-  const r = await ejecutar(["entrar"], { stdin: `${VTD}\n` });
-  assert.notEqual(r.codigo, 0);
-  assert.match(r.stderr, /vts_/);
-  assert.match(r.stderr, /dispositivo/i);
+  for (const otro of [AJENO, RETIRADO]) {
+    const r = await ejecutar(["entrar"], { stdin: `${otro}\n` });
+    assert.notEqual(r.codigo, 0);
+    assert.match(r.stderr, /Token no válido/, "el mismo mensaje para cualquier prefijo ajeno");
+    assert.match(r.stderr, /vts_/);
+    assert.doesNotMatch(r.stderr, /token de dispositivo|alcance completo/i, "no nombra el tipo retirado");
+    assert.ok(!r.stderr.includes(otro.slice(0, 4)), "no repite el prefijo recibido");
+  }
   for (const malo of ["", "hola", TOKEN.slice(0, -1), `${TOKEN}x`, `Bearer ${TOKEN}`]) {
     const r2 = await ejecutar(["entrar"], { stdin: `${malo}\n` });
     assert.notEqual(r2.codigo, 0, JSON.stringify(malo.slice(0, 8)));
@@ -302,7 +310,7 @@ test("VANTTEC_DIBUJO_TOKEN tiene prioridad sobre el archivo y no se guarda", asy
 test("VANTTEC_DIBUJO_TOKEN con formato malo: error sin red y sin usar el archivo", async () => {
   guardarArchivo(OTRO);
   atender = okMe();
-  const r = await ejecutar(["estado"], { env: { VANTTEC_DIBUJO_TOKEN: VTD } });
+  const r = await ejecutar(["estado"], { env: { VANTTEC_DIBUJO_TOKEN: RETIRADO } });
   assert.notEqual(r.codigo, 0);
   assert.match(r.stderr, /VANTTEC_DIBUJO_TOKEN/);
   assert.match(r.stderr, /vts_/);
@@ -352,7 +360,7 @@ test("estado con 401: pide entrar otra vez", async () => {
 test("archivo del token dañado: se trata como sin sesión y no se muestra su contenido", async () => {
   const ruta = rutaArchivo();
   mkdirSync(dirname(ruta), { recursive: true });
-  writeFileSync(ruta, `{"portal":"${PORTAL}","token":"${VTD}"`);
+  writeFileSync(ruta, `{"portal":"${PORTAL}","token":"${AJENO}"`);
   const r = await ejecutar(["estado"]);
   assert.notEqual(r.codigo, 0);
   assert.match(r.stdout + r.stderr, /entrar/);

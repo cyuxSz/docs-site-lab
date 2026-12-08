@@ -45,7 +45,7 @@ function recordar(token) {
 function limpio(texto) {
   let s = String(texto);
   for (const t of secretos) s = s.split(t).join("[oculto]");
-  return s.replace(/vt[ds]_[A-Za-z0-9_-]{10,}/g, "[oculto]");
+  return s.replace(/vt[a-z]_[A-Za-z0-9_-]{10,}/g, "[oculto]");
 }
 const out = (t) => process.stdout.write(limpio(t) + "\n");
 const err = (t) => process.stderr.write(limpio(t) + "\n");
@@ -53,7 +53,7 @@ const err = (t) => process.stderr.write(limpio(t) + "\n");
 // ---------- argumentos ----------
 function revisarArgv(args) {
   for (const a of args) {
-    if (a === "--token" || a.startsWith("--token=") || /vt[ds]_[A-Za-z0-9_-]{8,}/.test(a)) {
+    if (a === "--token" || a.startsWith("--token=") || /vt[a-z]_[A-Za-z0-9_-]{8,}/.test(a)) {
       throw new ErrorCli("El token no se pasa como argumento (queda en el historial y en la lista de procesos). Usa `entrar`, que lo lee de stdin o lo pide sin eco.");
     }
   }
@@ -124,9 +124,6 @@ function exigirSesion(opciones) {
 
 function validarFormato(token) {
   if (tokenValido(token)) return;
-  if (typeof token === "string" && token.startsWith("vtd_")) {
-    throw new ErrorCli("Ese es un token de dispositivo (vtd_), de alcance completo, y no se acepta. Hace falta un token de subida (vts_) emitido en /auth/dispositivos.");
-  }
   throw new ErrorCli("Token no válido: debe ser un token de subida que empiece por vts_ (se emite en /auth/dispositivos).");
 }
 

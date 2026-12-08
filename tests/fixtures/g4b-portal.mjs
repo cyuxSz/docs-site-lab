@@ -16,8 +16,9 @@ export const CLI = join(RAIZ, "tools", "vanttec-dibujo.mjs");
 const SECRETO = "Pw4" + "h".repeat(18) + "Y8_-" + "n".repeat(18);
 export const TOKEN = "vts_" + SECRETO; // 4 + 43
 export const OTRO = "vts_" + "T".repeat(21) + "u".repeat(22);
-export const VTD = "vtd_" + SECRETO.split("").reverse().join("");
-const TOKENS = [TOKEN, OTRO, VTD];
+// Un token con forma de token del portal pero de otro prefijo: la CLI no lo acepta y tampoco lo muestra.
+export const AJENO = "vtx_" + SECRETO.split("").reverse().join("");
+const TOKENS = [TOKEN, OTRO, AJENO];
 export const UUID_MIN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 export function responder(res, status, cuerpo, cabeceras = {}) {

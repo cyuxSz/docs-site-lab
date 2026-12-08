@@ -61,7 +61,7 @@ test("sección: con título propio y una fila por token de subida vivo del login
   insertarToken(env, { login: EDITOR, nombre: "CLI caducada", creado: T0 - 40 * DIA });
   assert.equal(await vivo(env, nuevo.token), true); // deja ultimo_uso en el más nuevo
 
-  const { res, html, doc, h2, seccion, tokens, dispositivos } = await paginaSubida(env, sesion(EDITOR));
+  const { res, html, doc, h2, seccion, tokens, fuera } = await paginaSubida(env, sesion(EDITOR));
   assert.equal(res.status, 200);
   assert.equal(llamadas.length, 0, "la página la pinta el Worker");
   assert.equal(texto(doc.querySelector("h1")), "Dispositivos", "la página sigue siendo la de dispositivos");
@@ -71,7 +71,7 @@ test("sección: con título propio y una fila por token de subida vivo del login
   assert.ok(h2.id, "el <h2> lleva id");
 
   // Fuera de la sección no hay ninguna otra lista con formularios de revocación.
-  assert.equal(dispositivos.length, 0);
+  assert.equal(fuera.length, 0);
 
   // Solo los vivos del login, el más reciente primero.
   assert.equal(tokens.length, 2, "una fila por token de subida vivo");
@@ -164,7 +164,7 @@ test("formulario: un campo «Nombre» con etiqueta, un botón, y los ocultos id 
   const nombre = crear.querySelector('input[name="nombre"]');
   assert.equal(nombre.getAttribute("type") ?? "text", "text");
   assert.ok(nombre.hasAttribute("required"));
-  assert.equal(nombre.getAttribute("maxlength"), "60", "mismo tope que el nombre de un dispositivo");
+  assert.equal(nombre.getAttribute("maxlength"), "60", "tope de 60 caracteres");
   assert.equal(nombre.getAttribute("autocomplete"), "off");
   assert.equal(nombre.value, "");
   assert.ok(nombre.id, "el campo lleva id");
@@ -277,9 +277,9 @@ test("revocar: un token de subida se revoca con el formulario de la página, y s
   const otro = insertarToken(env, { login: EDITOR, nombre: "CLI del portátil", creado: T0 - 1000 });
   const ajeno = insertarToken(env, { login: "beto" });
   const cookie = sesion(EDITOR);
-  const { tokens, dispositivos } = await paginaSubida(env, cookie);
+  const { tokens, fuera } = await paginaSubida(env, cookie);
   assert.equal(tokens.length, 2, "la sección «Tokens de subida» debe traer una fila revocable por token");
-  assert.equal(dispositivos.length, 0);
+  assert.equal(fuera.length, 0);
   assert.equal(tokens[0].id, mio.id);
   assert.equal(tokens[0].form.getAttribute("action"), REVOCAR, "sin ruta nueva para revocar");
   assert.equal(tokens[0].csrf, tokens[1].csrf, "mismo anti-CSRF en todas las filas de la sesión");
@@ -296,7 +296,7 @@ test("revocar: un token de subida se revoca con el formulario de la página, y s
   assert.equal(await vivo(env, otro.token), true);
   const despues = await paginaSubida(env, cookie);
   assert.deepEqual(despues.tokens.map((t) => t.id), [otro.id]);
-  assert.equal(despues.dispositivos.length, 0);
+  assert.equal(despues.fuera.length, 0);
 });
 
 // ---------- Criterio 10: Referrer-Policy y cabeceras de la página con el formulario ----------

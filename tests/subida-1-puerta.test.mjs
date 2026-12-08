@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { T0, ORIGIN, SECRET, EDITOR, crearEnv, pedir, sesion, insertarToken, filaToken, cuantosTokens, esDenegada, esDenegadaPorPermiso } from "./fixtures/subida.mjs";
+import { RUTAS_RETIRADAS } from "./fixtures/retirado.mjs";
 
 const realFetch = globalThis.fetch;
 beforeEach(() => {
@@ -249,10 +250,7 @@ const RUTAS = [
   "/auth/dispositivos",
   "/auth/dispositivos/revocar",
   "/auth/dispositivos/token",
-  "/auth/app/iniciar",
-  "/auth/app/autorizar",
-  "/auth/app/dispositivos",
-  "/auth/app/canje",
+  ...RUTAS_RETIRADAS,
   "/auth/app/revocar",
   "/auth/me",
   "/api",

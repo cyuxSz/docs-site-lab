@@ -312,7 +312,7 @@ test("comentarios-core.mjs: usa esEditor de roles-core y conserva la nota de que
 });
 
 test("por el Worker: un rol de editor dado de alta en D1 basta para abrir una revisión; un lector recibe 403", async () => {
-  const F = await import("./fixtures/tokens-app.mjs");
+  const F = await import("./fixtures/tokens.mjs");
   const { env } = F.crearEnv();
   env.DB.sqlite
     .prepare("INSERT INTO roles (login, rol, proyecto, disciplina, nombre, avatar, otorgado_por, creado) VALUES ('nuevoeditor', 'editor', 'uuv', '', '', '', 'sistema', ?)")

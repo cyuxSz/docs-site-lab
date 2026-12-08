@@ -364,6 +364,9 @@ test("revocar: con el formulario de la página → 303 a /auth/dispositivos, el 
   const vacia = await pagina(env, cookie);
   assert.equal(vacia.filas.length, 0);
   assert.equal(vacia.doc.querySelectorAll("ul > li").length, 0);
+  // ana no es editora de hardware: sin tokens, la sección desaparece y queda el párrafo que lo explica.
+  assert.equal(vacia.doc.querySelector("section"), null, "sin tokens ni permiso de crear, no hay sección «Tokens de subida»");
+  assert.ok(texto(vacia.doc.body).includes(SIN_SECCION), "explica para quién son los tokens de subida");
   assert.deepEqual(filasTokens(env).map((f) => f.login), ["beto"]);
 });
 

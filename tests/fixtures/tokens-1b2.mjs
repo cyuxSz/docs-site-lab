@@ -6,7 +6,7 @@ import { pedir, mockGitHub, SECRET, DIA } from "./tokens-1b.mjs";
 export * from "./tokens-1b.mjs";
 // La cookie sin `iat` ({ login, exp }): es la que tienen los navegadores con una sesión emitida antes de existir ese
 // campo. Sigue valiendo para todo el portal salvo para crear un token de subida.
-export { sesion as sesionSinIat } from "./tokens-app.mjs";
+export { sesion as sesionSinIat } from "./tokens.mjs";
 
 // Crear un token de subida exige que la sesión haya pasado por el login hace como mucho 10 minutos.
 export const VENTANA_LOGIN = 10 * 60_000;
@@ -18,7 +18,7 @@ export function sesionCon(login, extra = {}, secret = SECRET) {
 }
 
 // Sesión recién iniciada, como la que emite /auth/callback: `iat` = ahora (ms). Sustituye a la `sesion` de
-// tokens-app.mjs, que no lleva `iat` (esa se exporta como `sesionSinIat`).
+// tokens.mjs, que no lleva `iat` (esa se exporta como `sesionSinIat`).
 export function sesion(login, secret = SECRET) {
   return sesionCon(login, { iat: Date.now() }, secret);
 }
@@ -56,9 +56,9 @@ export const directivasCsp = (res) =>
 // Un D1 que falla siempre, con un mensaje que no debe llegar al cliente.
 export const d1Roto = () => ({
   prepare() {
-    throw new Error("D1_ERROR: tabla secreta codigos_app");
+    throw new Error("D1_ERROR: tabla secreta tokens");
   },
   batch() {
-    throw new Error("D1_ERROR: tabla secreta codigos_app");
+    throw new Error("D1_ERROR: tabla secreta tokens");
   },
 });

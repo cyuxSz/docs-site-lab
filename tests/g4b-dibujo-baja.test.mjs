@@ -74,10 +74,11 @@ test("(b) el texto de error del servidor tampoco lleva ANSI ni bidi", async () =
 // ---------- (c) mensajeHttp no refleja tokens ----------
 const BASE64_43 = "Zq9" + "w".repeat(20) + "_-" + "K".repeat(18);
 
-test("(c) mensajeHttp: quita vtd_/vts_ y cadenas largas tipo base64url del error del servidor", async () => {
+test("(c) mensajeHttp: quita los prefijos de token del portal (vts_ y cualquier vt?_) y cadenas largas tipo base64url del error del servidor", async () => {
   const { mensajeHttp } = await import("../tools/dibujo/api.mjs");
   const casos = [
-    `Sin permiso para vtd_${BASE64_43}`,
+    `Sin permiso para vtx_${BASE64_43}`,
+    "Sin permiso para vtx_corto",
     `Sin permiso para vts_${BASE64_43}`,
     "Sin permiso para vts_corto",
     `Sin permiso: ${BASE64_43}`,
@@ -85,7 +86,7 @@ test("(c) mensajeHttp: quita vtd_/vts_ y cadenas largas tipo base64url del error
   for (const error of casos) {
     const m = mensajeHttp({ status: 403, json: { error }, retryAfter: null });
     assert.match(m, /^Error 403/, error);
-    assert.doesNotMatch(m, /vt[ds]_/, `${error}: sin prefijo de token`);
+    assert.doesNotMatch(m, /vt[a-z]_/, `${error}: sin prefijo de token`);
     assert.ok(!m.includes(BASE64_43), `${error}: sin la cadena larga`);
     assert.ok(!m.includes(BASE64_43.slice(0, 20)), `${error}: sin trozos de la cadena larga`);
   }
