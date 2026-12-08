@@ -57,9 +57,9 @@ const SISTEMAS = [
 const RASTRO = [
   ["framework", new RegExp(["ta", "uri"].join(""), "i")],
   ["lenguaje", /\brust\b/i],
-  ["app de escritorio", new RegExp(["app de", "escritorio"].join(" "), "i")],
+  [["app de", "escritorio"].join(" "), new RegExp(["app de", "escritorio"].join(" "), "i")],
   ["app anterior", /\b(app|aplicación)\s+(anterior|de antes|vieja)\b|\b(antigua|anterior|vieja)\s+(app|aplicación)\b/i],
-  ["Cargo.toml", /cargo\.toml/i],
+  [["Cargo", "toml"].join("."), /cargo\.toml/i],
 ];
 const rastro = (t) => RASTRO.filter(([, re]) => re.test(t.replace(/@[\w.-]+\/[\w.-]+/g, ""))).map(([n]) => n);
 
