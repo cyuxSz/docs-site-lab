@@ -46,6 +46,8 @@ import { conectarInsertarModelo } from "./hardware-insertar-modelo";
 import { altoAviso } from "../lib/cabecera";
 import { archivosKicad, bloqueKicad, bloquePdf, bomDeArchivo, bloqueBom, insertarBloqueTexto, tituloDeArchivo } from "../lib/visores";
 import { conectarImportar } from "./hardware-importar";
+import { abrirAlmacen, crearAutoguardado, MENSAJE_EN_COLA, pintarTexto } from "../lib/borradores";
+import { conectarCola, crearCola } from "../lib/borradores-cola";
 
 interface PaginaHw {
   slug: string;
@@ -289,8 +291,7 @@ async function iniciar(root: HTMLElement) {
     lblError.hidden = !texto;
   }
   function errorEditor(texto: string) {
-    errEditor.textContent = texto;
-    errEditor.hidden = !texto;
+    pintarTexto(errEditor, texto);
   }
   function vista(cual: "ninguna" | "vacio" | "no-encontrada" | "pagina") {
     secVacio.hidden = cual !== "vacio";
@@ -659,9 +660,69 @@ async function iniciar(root: HTMLElement) {
     }
     indice = r.json.paginas;
     editable = r.json.editable === true;
+    if (typeof r.json.yo === "string") usuarioSesion = r.json.yo;
     for (const el of soloEditor) el.hidden = !editable;
+    void prepararBorradores();
     return true;
   }
+
+  // ---------- borradores sin conexión ----------
+  // Autoguardado en este dispositivo (IndexedDB) y cola que sube lo guardado sin red. Sin IndexedDB o sin login, el
+  // editor funciona como siempre.
+  let usuarioSesion = "";
+  let borradoresPreparados = false;
+  let auto: ReturnType<typeof crearAutoguardado> | null = null;
+  async function prepararBorradores() {
+    if (borradoresPreparados || !usuarioSesion || senal.aborted) return;
+    borradoresPreparados = true;
+    let idb: IDBFactory | undefined;
+    try {
+      idb = globalThis.indexedDB;
+    } catch {
+      idb = undefined;
+    }
+    const almacen = await abrirAlmacen(idb);
+    if (!almacen || senal.aborted) return;
+    // Si la página se reemplaza (señal abortada), el siguiente tick guarda lo último y cierra la sesión sin borrarla.
+    const tick = (fn: () => void) => () => {
+      if (!senal.aborted) return fn();
+      void auto?.guardarYa();
+      void auto?.terminar({ borrar: false });
+    };
+    auto = crearAutoguardado({
+      almacen,
+      usuario: usuarioSesion,
+      proyecto,
+      disciplina,
+      intervalo: { iniciar: (fn, ms) => setInterval(tick(fn), ms), parar: (h) => clearInterval(h as ReturnType<typeof setInterval>) },
+    });
+    const cola = crearCola({
+      almacen,
+      usuario: usuarioSesion,
+      fetch: (url, init) => fetch(url, init),
+      enLinea: () => navigator.onLine !== false,
+      excluir: () => auto?.ids() ?? [],
+      locks: navigator.locks,
+    });
+    void cola.ejecutar();
+    // Los oyentes de la cola pasan por escuchar(): se quitan solos con la señal de la página.
+    const conSenal = (el: EventTarget) => ({
+      addEventListener: (tipo: string, fn: () => void) => escuchar(el, tipo, fn),
+      removeEventListener: (tipo: string, fn: () => void) => el.removeEventListener(tipo, fn),
+      get visibilityState() {
+        return document.visibilityState;
+      },
+    });
+    conectarCola(conSenal(window), conSenal(document), cola);
+    if (editando) iniciarBorrador();
+  }
+  function iniciarBorrador(p: PaginaHw | null = pagina) {
+    if (!auto || !p) return;
+    auto.iniciar({ pagina: p.slug, version: p.version, base: p.md, leer: contenidoActivo });
+  }
+  // Al perder la red o al salir de la página, lo escrito se guarda al momento sin esperar al intervalo.
+  escuchar(globalThis, "offline", () => void auto?.guardarYa());
+  escuchar(globalThis, "pagehide", () => void auto?.guardarYa());
 
   async function mostrar() {
     mostrarError("");
@@ -942,6 +1003,7 @@ async function iniciar(root: HTMLElement) {
     for (const el of soloEditor) if (el.closest("[data-hw-pagina]")) el.hidden = true;
     mostrarModo();
     void montarVisual(pagina.md, ++generacionEditor);
+    iniciarBorrador();
   }
 
   async function cambiarModo() {
@@ -997,6 +1059,7 @@ async function iniciar(root: HTMLElement) {
       return;
     }
     if (guardando) return;
+    void auto?.terminar({ borrar: true }); // «Descartar» o cancelar sin cambios
     cerrarEditor();
   });
 
@@ -1042,10 +1105,17 @@ async function iniciar(root: HTMLElement) {
     if (r.status !== 200 || !r.json?.pagina) {
       // Con 409 (u otro error) el editor del modo activo conserva lo escrito.
       mostrarEstado("");
-      errorEditor(resultadoGuardado(r.status, r).mensaje);
+      // Sin red o con el tiempo agotado: queda en cola en este dispositivo y se sube solo al volver la red.
+      const enCola = r.status === 0 && auto ? await auto.marcarPendiente() : false;
+      if (r.status === 409 && r.json?.codigo === "version") void auto?.marcarConflicto(r.json.version);
+      errorEditor(enCola ? MENSAJE_EN_COLA : resultadoGuardado(r.status, r).mensaje);
       enfocarActivo();
       return;
     }
+    // Guardado: el borrador de esta sesión ya no hace falta. Con el editor abierto (Ctrl+S) empieza otra sesión
+    // sobre la versión recién guardada.
+    void auto?.terminar({ borrar: true });
+    if (!salir && editando) iniciarBorrador(r.json.pagina);
     indice = actualizarTituloIndice(indice, r.json.pagina);
     if (salir) {
       cerrarEditor();
@@ -1091,6 +1161,7 @@ async function iniciar(root: HTMLElement) {
       return;
     }
     salidaConfirmada = true;
+    void auto?.terminar({ borrar: true }); // eligió «Descartar»
     location.assign(a.href);
   });
 

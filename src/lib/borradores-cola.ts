@@ -1,0 +1,294 @@
+// Cola de envío de los borradores sin conexión (sin DOM). Sube los borradores «pendiente» del usuario de la sesión al
+// volver la red, al abrir la página o al volver a la pestaña. Siempre a la misma ruta relativa del propio origen, con
+// la cookie de la sesión que pone el navegador y application/json (el mismo mecanismo que el editor); nunca con
+// credenciales propias. Con 409 de versión el borrador queda como conflicto; con la sesión vencida espera sin tocar
+// nada; con 403, 404 o datos inválidos queda no enviable; lo transitorio se reintenta con espera creciente y tope.
+import { borradoresDe, camposValidos, normalizarUsuario, type Almacen, type Borrador } from "./borradores.ts";
+
+export const URL_ENVIO = "/api/hardware/";
+export const ESPERA_BASE_MS = 5000;
+export const ESPERA_TOPE_MS = 15 * 60 * 1000;
+export const MAX_INTENTOS = 8;
+export const PLAZO_ENVIO_MS = 20_000;
+export const CANDADO_COLA = "vtdocs-borradores-cola";
+
+export function peticionEnvio(b: unknown): { url: string; init: RequestInit & { headers: Record<string, string> } } | null {
+  const c = camposValidos(b);
+  if (!c) return null;
+  const cuerpo = { proyecto: c.proyecto, disciplina: c.disciplina, pagina: c.pagina, md: c.md, version: c.versionOrigen, usuario: c.usuario };
+  return {
+    url: URL_ENVIO,
+    init: {
+      method: "PUT",
+      credentials: "same-origin",
+      cache: "no-store",
+      redirect: "manual",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(cuerpo),
+    },
+  };
+}
+
+export type Clasificacion =
+  | { tipo: "enviado"; version: number }
+  | { tipo: "conflicto"; versionServidor?: number }
+  | { tipo: "sesion" }
+  | { tipo: "bloqueado"; motivo: "permiso" | "no-existe" | "invalido" }
+  | { tipo: "reintentar"; retryAfterS?: number };
+
+function leerRetryAfter(res: any): number | undefined {
+  let v: string | null = null;
+  try {
+    v = res?.headers?.get?.("retry-after") ?? null;
+  } catch {
+    v = null;
+  }
+  if (!v) return undefined;
+  const s = v.trim();
+  if (/^\d+$/.test(s)) return Number(s);
+  const fecha = Date.parse(s);
+  if (Number.isFinite(fecha)) return Math.max(0, Math.ceil((fecha - Date.now()) / 1000));
+  return undefined;
+}
+
+const esEntero = (v: unknown, min: number) => typeof v === "number" && Number.isInteger(v) && v >= min;
+
+// `res` es null sin red o con el tiempo agotado; `json` es el cuerpo ya leído (o null si no era JSON).
+export function clasificarRespuesta(res: any, json: any): Clasificacion {
+  if (!res) return { tipo: "reintentar" };
+  if (res.type === "opaqueredirect" || res.redirected === true) return { tipo: "sesion" };
+  const s = Number(res.status);
+  if (s === 401) return { tipo: "sesion" };
+  if (s >= 300 && s < 400) return { tipo: "sesion" };
+  if (s >= 200 && s < 300) {
+    const v = json?.pagina?.version;
+    // Sin el JSON de la API (p. ej. la página de entrar) no se da por enviado.
+    return esEntero(v, 1) ? { tipo: "enviado", version: v } : { tipo: "sesion" };
+  }
+  if (s === 409) {
+    if (json?.codigo === "version") return esEntero(json.version, 1) ? { tipo: "conflicto", versionServidor: json.version } : { tipo: "conflicto" };
+    return { tipo: "reintentar" };
+  }
+  if (s === 403) return json?.codigo === "usuario" ? { tipo: "sesion" } : { tipo: "bloqueado", motivo: "permiso" };
+  if (s === 404) return { tipo: "bloqueado", motivo: "no-existe" };
+  if (s === 400 || s === 413 || s === 415) return { tipo: "bloqueado", motivo: "invalido" };
+  if (s === 429) {
+    const r = leerRetryAfter(res);
+    return r === undefined ? { tipo: "reintentar" } : { tipo: "reintentar", retryAfterS: r };
+  }
+  return { tipo: "reintentar" };
+}
+
+// Espera antes del siguiente intento: crece al doble y tiene tope; Retry-After la alarga sin pasar del tope.
+export function esperaReintento(intentos: number, retryAfterS?: number): number {
+  const n = Number.isFinite(intentos) ? Math.max(1, Math.floor(intentos)) : 1;
+  let ms = Math.min(ESPERA_TOPE_MS, ESPERA_BASE_MS * 2 ** Math.min(n - 1, 40));
+  if (typeof retryAfterS === "number" && Number.isFinite(retryAfterS) && retryAfterS > 0) ms = Math.max(ms, retryAfterS * 1000);
+  return Math.min(ESPERA_TOPE_MS, ms);
+}
+
+export interface ResultadoCola {
+  enviados: number;
+  conflictos: number;
+  bloqueados: number;
+  sesion: boolean;
+  pendientes: number;
+}
+
+export interface DepsCola {
+  almacen: Almacen | null | undefined;
+  usuario: unknown;
+  fetch: (url: string, init: RequestInit) => Promise<any>;
+  ahora?: () => number;
+  enLinea?: () => boolean;
+  excluir?: () => string | readonly string[] | null | undefined;
+  locks?: any;
+}
+
+const vacio = (): ResultadoCola => ({ enviados: 0, conflictos: 0, bloqueados: 0, sesion: false, pendientes: 0 });
+
+function llamar<T>(fn: (() => T) | undefined, defecto: T): T {
+  try {
+    return fn ? fn() : defecto;
+  } catch {
+    return defecto;
+  }
+}
+
+async function leerSeguro(almacen: Almacen, id: string): Promise<Borrador | null> {
+  try {
+    return (await almacen.leer(id)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// Vuelve a leer el borrador y le aplica los cambios; si ya no está, no lo recrea.
+async function actualizar(almacen: Almacen, id: string, cambios: Partial<Borrador>): Promise<void> {
+  try {
+    const actual = await almacen.leer(id);
+    if (actual) await almacen.guardar({ ...actual, ...cambios });
+  } catch {
+    // se queda como estaba
+  }
+}
+
+async function enviar(fetchFn: DepsCola["fetch"], url: string, init: RequestInit): Promise<{ res: any; json: any }> {
+  const ctl = typeof AbortController === "function" ? new AbortController() : null;
+  const reloj = ctl ? setTimeout(() => ctl.abort(), PLAZO_ENVIO_MS) : null;
+  try {
+    let res: any = null;
+    try {
+      res = await fetchFn(url, ctl ? { ...init, signal: ctl.signal } : init);
+    } catch {
+      return { res: null, json: null }; // sin red, tiempo agotado o cualquier fallo de fetch
+    }
+    if (!res) return { res: null, json: null };
+    let json: any = null;
+    try {
+      json = await res.json();
+    } catch {
+      json = null;
+    }
+    return { res, json };
+  } finally {
+    if (reloj !== null) clearTimeout(reloj);
+  }
+}
+
+export async function procesarCola(deps: DepsCola): Promise<ResultadoCola> {
+  const r = vacio();
+  try {
+    const { almacen, fetch: fetchFn } = deps;
+    const login = normalizarUsuario(deps.usuario);
+    const ahora = () => llamar(deps.ahora, Date.now());
+    const enLinea = () => llamar(deps.enLinea, true) !== false;
+    // Ids que no se envían ahora (las sesiones abiertas del editor): una cadena, una lista o nada.
+    const excluido = (id: string): boolean => {
+      const x: unknown = llamar<unknown>(deps.excluir, null);
+      if (typeof x === "string") return x === id;
+      if (Array.isArray(x)) return x.some((v) => typeof v === "string" && v === id);
+      return false;
+    };
+    if (!almacen || !login) return r;
+    const contarPendientes = async () => (await borradoresDe(almacen, login)).filter((b) => b.estado === "pendiente").length;
+    if (!enLinea() || typeof fetchFn !== "function") {
+      r.pendientes = await contarPendientes();
+      return r;
+    }
+    const t0 = ahora();
+    const lista = (await borradoresDe(almacen, login))
+      .filter((b) => b.estado === "pendiente" && (Number(b.proximoIntento) || 0) <= t0 && !excluido(b.id))
+      .sort((a, b) => (Number(a.creado) || 0) - (Number(b.creado) || 0));
+
+    for (const item of lista) {
+      if (!enLinea()) break;
+      // Se vuelve a leer: otra pestaña pudo enviarlo, cambiarlo o borrarlo.
+      const b = await leerSeguro(almacen, item.id);
+      if (!b || b.estado !== "pendiente" || normalizarUsuario(b.usuario) !== login || excluido(b.id)) continue;
+      if ((Number(b.proximoIntento) || 0) > ahora()) continue;
+      const p = peticionEnvio(b);
+      if (!p) {
+        await actualizar(almacen, b.id, { estado: "no-enviable", motivo: "invalido" });
+        r.bloqueados++;
+        continue;
+      }
+      const { res, json } = await enviar(fetchFn, p.url, p.init);
+      const c = clasificarRespuesta(res, json);
+      if (c.tipo === "enviado") {
+        r.enviados++;
+        const actual = await leerSeguro(almacen, b.id);
+        if (!actual) continue;
+        try {
+          if (actual.md !== b.md) await almacen.guardar({ ...actual, versionOrigen: c.version });
+          else await almacen.borrar(b.id);
+        } catch {
+          // el borrador queda; si vuelve a enviarse dará 409 y quedará como conflicto
+        }
+      } else if (c.tipo === "conflicto") {
+        r.conflictos++;
+        await actualizar(almacen, b.id, c.versionServidor !== undefined ? { estado: "conflicto", versionServidor: c.versionServidor } : { estado: "conflicto" });
+      } else if (c.tipo === "sesion") {
+        r.sesion = true;
+        break;
+      } else if (c.tipo === "bloqueado") {
+        r.bloqueados++;
+        await actualizar(almacen, b.id, { estado: "no-enviable", motivo: c.motivo });
+      } else {
+        const intentos = (Number.isInteger(b.intentos) && b.intentos > 0 ? b.intentos : 0) + 1;
+        if (intentos >= MAX_INTENTOS) {
+          r.bloqueados++;
+          await actualizar(almacen, b.id, { estado: "no-enviable", motivo: "reintentos", intentos });
+        } else {
+          await actualizar(almacen, b.id, { intentos, proximoIntento: ahora() + esperaReintento(intentos, c.retryAfterS) });
+        }
+      }
+    }
+    r.pendientes = await contarPendientes();
+  } catch {
+    // nunca lanza: lo que no se pudo hacer se intenta en la próxima ejecución
+  }
+  return r;
+}
+
+// Una ejecución a la vez en esta pestaña y, con navigator.locks, en todo el navegador.
+export function crearCola(deps: DepsCola) {
+  let enCurso: Promise<ResultadoCola> | null = null;
+  async function correr(): Promise<ResultadoCola> {
+    try {
+      const locks = deps.locks;
+      if (locks && typeof locks.request === "function") {
+        const r = await locks.request(CANDADO_COLA, { ifAvailable: true }, async (lock: unknown) => (lock ? procesarCola(deps) : vacio()));
+        return r ?? vacio();
+      }
+      return await procesarCola(deps);
+    } catch {
+      return vacio();
+    }
+  }
+  return {
+    ejecutar(): Promise<ResultadoCola> {
+      if (enCurso) return enCurso;
+      enCurso = correr().finally(() => {
+        enCurso = null;
+      });
+      return enCurso;
+    },
+  };
+}
+
+// Ejecuta la cola al volver la red y al volver a la pestaña. Devuelve cómo quitar los oyentes. Nunca lanza.
+export function conectarCola(win: any, doc: any, cola: { ejecutar(): Promise<unknown> } | null | undefined): () => void {
+  const correr = () => {
+    try {
+      void Promise.resolve(cola?.ejecutar?.()).catch(() => {});
+    } catch {
+      // nada
+    }
+  };
+  const alVolver = () => {
+    if (doc?.visibilityState === "visible") correr();
+  };
+  try {
+    win?.addEventListener?.("online", correr);
+  } catch {
+    // nada
+  }
+  try {
+    doc?.addEventListener?.("visibilitychange", alVolver);
+  } catch {
+    // nada
+  }
+  return () => {
+    try {
+      win?.removeEventListener?.("online", correr);
+    } catch {
+      // nada
+    }
+    try {
+      doc?.removeEventListener?.("visibilitychange", alVolver);
+    } catch {
+      // nada
+    }
+  };
+}
