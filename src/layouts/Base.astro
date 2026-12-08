@@ -227,13 +227,13 @@ const pestanasSoftware = !esDisciplina && current !== "caratula";
       }
 
       // Salir: borra lo guardado en el dispositivo antes de navegar (la lógica y sus casos están en src/lib/pwa.ts).
-      conectarSalir(document, { caches: window.caches, almacen: localStorage, nav: navigator, navegar: (u) => location.assign(u) });
+      conectarSalir(document, { caches: window.caches, almacen: () => localStorage, nav: navigator, navegar: (u) => location.assign(u) });
 
       registrarServiceWorker(navigator);
 
       fetch("/auth/me")
         .then((r) => (r.ok ? r.json() : null))
-        .then((me) => alCargarUsuario(me, { doc: document, caches: window.caches, almacen: localStorage }))
+        .then((me) => alCargarUsuario(me, { doc: document, caches: window.caches, almacen: () => localStorage }))
         .catch(() => {});
     </script>
   </body>

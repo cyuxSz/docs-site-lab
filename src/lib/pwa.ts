@@ -7,6 +7,21 @@ export const CLAVE_USUARIO = "vtdocs-usuario";
 type CachesLike = { keys(): Promise<string[]>; delete(nombre: string): Promise<boolean> } | undefined | null;
 type AlmacenLike = { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void };
 
+type AlmacenOFn = AlmacenLike | (() => AlmacenLike);
+
+// El almacén puede ser el objeto o una función que lo da (acceso perezoso: leer localStorage puede lanzar SecurityError).
+// Si no se puede obtener, se devuelve uno que lanza al usarse y cada llamada ya lo captura.
+function resolverAlmacen(a: AlmacenOFn | undefined | null): AlmacenLike {
+  try {
+    const r = typeof a === "function" ? a() : a;
+    if (r) return r;
+  } catch {}
+  const fallo = () => {
+    throw new Error("Almacenamiento no disponible");
+  };
+  return { getItem: fallo, setItem: fallo, removeItem: fallo };
+}
+
 export async function registrarServiceWorker(nav: any): Promise<void> {
   try {
     const sw = nav?.serviceWorker;
@@ -30,8 +45,9 @@ async function borrarCaches(caches: CachesLike, prefijo: string): Promise<void> 
 }
 
 // Devuelve true si el login guardado se actualizó (hubo purga o no había Cache API).
-export async function comprobarUsuario(actual: string | null | undefined, { caches, almacen }: { caches: CachesLike; almacen: AlmacenLike }): Promise<boolean> {
+export async function comprobarUsuario(actual: string | null | undefined, { caches, almacen: almacenOFn }: { caches: CachesLike; almacen: AlmacenOFn }): Promise<boolean> {
   try {
+    const almacen = resolverAlmacen(almacenOFn);
     let anterior: string | null = null;
     try {
       anterior = almacen.getItem(CLAVE_USUARIO);
@@ -55,7 +71,8 @@ async function conTope(p: Promise<unknown>, tope: Promise<void>): Promise<void> 
 
 // Al salir: avisa al service worker (deja de guardar), borra las cachés del portal y el login recordado, y da de baja los
 // registros. No toca el resto de localStorage ni IndexedDB. Todo bajo el mismo tope de tiempo. Nunca lanza.
-export async function limpiarAlSalir({ caches, almacen, nav, maxMs = 1500 }: { caches: CachesLike; almacen: AlmacenLike; nav?: any; maxMs?: number }): Promise<void> {
+export async function limpiarAlSalir({ caches, almacen: almacenOFn, nav, maxMs = 1500 }: { caches: CachesLike; almacen: AlmacenOFn; nav?: any; maxMs?: number }): Promise<void> {
+  const almacen = resolverAlmacen(almacenOFn);
   let sw: any;
   try {
     sw = nav?.serviceWorker;
@@ -83,7 +100,7 @@ export async function limpiarAlSalir({ caches, almacen, nav, maxMs = 1500 }: { c
   }
 }
 
-type DepsSalir = { caches: CachesLike; almacen: AlmacenLike; nav?: any; navegar: (url: string) => void; maxMs?: number };
+type DepsSalir = { caches: CachesLike; almacen: AlmacenOFn; nav?: any; navegar: (url: string) => void; maxMs?: number };
 
 // Conecta el enlace «Salir»: limpia lo guardado y luego navega al href. Sin red no navega y avisa.
 export function conectarSalir(doc: any, { caches, almacen, nav, navegar, maxMs }: DepsSalir): void {
@@ -91,8 +108,23 @@ export function conectarSalir(doc: any, { caches, almacen, nav, navegar, maxMs }
     const enlace = doc?.querySelector?.("a[data-salir]");
     if (!enlace) return;
     let enCurso = false;
+    // Ctrl/Cmd/Shift/Alt o clic medio: el navegador abre otra pestaña o ventana. Se limpia igual, sin cancelar ni navegar.
+    const limpiarSolo = async () => {
+      try {
+        await limpiarAlSalir({ caches, almacen, nav, maxMs });
+      } catch {}
+    };
+    enlace.addEventListener("auxclick", async (e: any) => {
+      if (e.defaultPrevented || e.button !== 1) return;
+      await limpiarSolo();
+    });
     enlace.addEventListener("click", async (e: any) => {
-      if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      if (e.defaultPrevented) return;
+      if (e.button === 1 || (e.button === 0 && (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey))) {
+        await limpiarSolo();
+        return;
+      }
+      if (e.button !== 0) return;
       e.preventDefault();
       if (enCurso) return;
       enCurso = true;
@@ -123,7 +155,7 @@ export function conectarSalir(doc: any, { caches, almacen, nav, navegar, maxMs }
 }
 
 // Muestra @login en la cabecera y comprueba si cambió el usuario. Nunca lanza.
-export async function alCargarUsuario(me: any, { doc, caches, almacen }: { doc: any; caches: CachesLike; almacen: AlmacenLike }): Promise<boolean> {
+export async function alCargarUsuario(me: any, { doc, caches, almacen }: { doc: any; caches: CachesLike; almacen: AlmacenOFn }): Promise<boolean> {
   try {
     const login = typeof me?.login === "string" && me.login ? me.login : null;
     if (login) {

@@ -203,17 +203,20 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("message", (event) => {
   const d = event.data;
-  if (d && typeof d === "object" && Object.keys(d).length === 1 && d.tipo === "salir") saliendo = true;
+  if (d && typeof d === "object" && Object.keys(d).length === 1 && d.tipo === "salir") {
+    saliendo = true;
+    event.waitUntil(caches.delete(CACHE_PAGINAS));
+  }
 });
 
-// Navegaciones que cierran o completan la sesión: no se interceptan, solo se ajusta la bandera.
+// Solo /auth/callback se detecta: reactiva el guardado tras un login completo.
 function rutaDeSesion(peticion) {
   if (peticion.mode !== "navigate" || String(peticion.method).toUpperCase() !== "GET") return null;
   try {
     const url = new URL(peticion.url);
     if (url.origin !== self.location.origin) return null;
     const ruta = url.pathname.replace(/\/+$/, "");
-    return ruta === "/auth/logout" || ruta === "/auth/signed-out" ? "salida" : ruta === "/auth/callback" ? "entrada" : null;
+    return ruta === "/auth/callback" ? "entrada" : null;
   } catch (e) {
     return null;
   }
@@ -221,11 +224,6 @@ function rutaDeSesion(peticion) {
 
 self.addEventListener("fetch", (event) => {
   const sesion = rutaDeSesion(event.request);
-  if (sesion === "salida") {
-    saliendo = true;
-    event.waitUntil(caches.delete(CACHE_PAGINAS));
-    return;
-  }
   if (sesion === "entrada") {
     saliendo = false;
     return;
