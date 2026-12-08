@@ -1,6 +1,6 @@
 // Lote O1a (PWA, offline seguro): lo que cambia en el Worker. /sw.js es público (sin rutas ni datos privados) y se
-// sirve con Cache-Control: no-cache; todo lo demás sigue detrás del login y con no-store. Cerrar sesión manda
-// Clear-Site-Data para borrar la caché HTTP y el almacenamiento del origen (Cache API, service worker, localStorage).
+// sirve con Cache-Control: no-cache; todo lo demás sigue detrás del login y con no-store. Cerrar sesión manda solo
+// Clear-Site-Data "cache" (caché HTTP); lo guardado por el portal lo borran la página y el service worker.
 // La CSP global no cambia: no tiene default-src, script-src, worker-src ni manifest-src, así que no bloquea el
 // service worker; aquí se fija que siga sin bloquearlo.
 import { test, afterEach } from "node:test";
@@ -137,25 +137,33 @@ test("o1a · el resto de respuestas conserva no-store (páginas, /sin-conexion/,
 
 // ---------- cerrar sesión ----------
 
-const CSD = /^"cache",\s*"storage"$/;
-
-test("o1a · /auth/logout manda Clear-Site-Data \"cache\", \"storage\" y sigue borrando la cookie y redirigiendo", async () => {
+// Revisión 1: "storage" se retira. /auth/logout responde a cualquier GET, así que con "storage" un sitio externo podía
+// borrar todo el almacenamiento del origen con un enlace (vistas, casillas, tema y, en O3, borradores sin enviar). El
+// borrado de lo del portal lo hace el cliente (limpiarAlSalir y el service worker). Queda solo "cache" (caché HTTP).
+test("o1a · /auth/logout manda solo Clear-Site-Data \"cache\" y sigue borrando la cookie y redirigiendo", async () => {
   for (const cookie of [sesion("ana"), undefined]) {
     for (const path of ["/auth/logout", "/auth/logout/"]) {
       const res = await pedir(path, { cookie });
       assert.equal(res.status, 302, path);
       assert.equal(res.headers.get("location"), "/auth/signed-out");
       assert.deepEqual(res.headers.getSetCookie(), ["docs_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0"]);
-      assert.match(res.headers.get("clear-site-data") ?? "", CSD, path);
+      assert.equal(res.headers.get("clear-site-data"), '"cache"', path);
       assert.equal(res.headers.get("cache-control"), "no-store");
     }
   }
 });
 
-test("o1a · Clear-Site-Data no borra cookies ni recarga pestañas, y solo va en /auth/logout", async () => {
-  const salir = await pedir("/auth/logout", { cookie: sesion("ana") });
-  const valor = salir.headers.get("clear-site-data") ?? "";
-  assert.ok(!/"cookies"|"executionContexts"|"\*"/.test(valor), valor);
+test("o1a · ninguna respuesta del Worker manda Clear-Site-Data con storage, cookies, executionContexts ni *", async () => {
+  const prohibido = /"storage"|"cookies"|"executionContexts"|"\*"/i;
+  for (const cookie of [sesion("ana"), undefined]) {
+    for (const path of ["/auth/logout", "/auth/logout/", "/auth/signed-out", "/uuv/", "/sin-conexion/", "/sw.js", "/auth/me", "/auth/login", "/api/comentarios?proyecto=uuv"]) {
+      const res = await pedir(path, { cookie });
+      assert.ok(!prohibido.test(res.headers.get("clear-site-data") ?? ""), `${path}: ${res.headers.get("clear-site-data")}`);
+    }
+  }
+});
+
+test("o1a · Clear-Site-Data solo va en /auth/logout", async () => {
   for (const path of ["/auth/signed-out", "/uuv/", "/sw.js", "/auth/me", "/auth/login"]) {
     const res = await pedir(path, { cookie: sesion("ana") });
     assert.equal(res.headers.get("clear-site-data"), null, path);

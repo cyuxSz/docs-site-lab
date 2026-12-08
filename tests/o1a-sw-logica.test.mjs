@@ -473,3 +473,194 @@ test("o1a · cachesViejas y activate: se borran las cachés del portal de otras 
   await ciclo(sw, "activate");
   assert.deepEqual((await sw.caches.api.keys()).sort(), [base, paginas, "otra-app", "pagefind-x"].sort());
 });
+
+// ---------- revisión 1, arreglo 2: si la red deniega, se purga la copia ----------
+
+// Respuesta con la URL final, como la de un fetch que siguió una redirección.
+function conUrl(res, url) {
+  Object.defineProperty(res, "url", { value: new URL(url, ORIGEN).href });
+  return res;
+}
+
+async function sembrar(sw, rutas) {
+  const paginas = await sw.caches.api.open(sw.leer("CACHE_PAGINAS"));
+  for (const r of rutas) await paginas.put(peticion(r), new Response(`copia ${r}`, { status: 200 }));
+  const base = await sw.caches.api.open(sw.leer("CACHE_BASE"));
+  await base.put(peticion("/sin-conexion/"), new Response("<h1>Sin conexión</h1>", { status: 200 }));
+  sw.caches.puts.length = 0;
+}
+
+async function copiaDe(sw, ruta) {
+  if (!(await sw.caches.api.has(sw.leer("CACHE_PAGINAS")))) return undefined;
+  const paginas = await sw.caches.api.open(sw.leer("CACHE_PAGINAS"));
+  return paginas.match(peticion(ruta));
+}
+
+test("o1a · purgaPara: 403/404 purgan esa URL; 401 o redirección al login purgan todas las páginas; lo demás nada", () => {
+  const { leer } = cargarSW();
+  const purgaPara = leer("purgaPara");
+  const r = (status, extra = {}) => ({ status, type: "basic", redirected: false, url: `${ORIGEN}/uuv/`, ...extra });
+  const tabla = [
+    [null, "nada"],
+    [undefined, "nada"],
+    [r(200), "nada"],
+    [r(304), "nada"],
+    [r(403), "url"],
+    [r(404), "url"],
+    [r(401), "todo"],
+    [r(0, { type: "opaqueredirect", url: "" }), "todo"],
+    [r(200, { redirected: true, url: `${ORIGEN}/auth/login?next=%2Fuuv%2F` }), "todo"],
+    [r(200, { redirected: true, url: `${ORIGEN}/auth/login` }), "todo"],
+    [r(200, { redirected: true, url: `${ORIGEN}/uuv/` }), "nada"],
+    [r(500), "nada"],
+    [r(502), "nada"],
+    [r(503), "nada"],
+    [r(429), "nada"],
+    [r(0, { type: "opaque", url: "" }), "nada"],
+  ];
+  for (const [res, esperado] of tabla) assert.equal(purgaPara(res), esperado, JSON.stringify(res));
+});
+
+test("o1a · navegación con 403 o 404 en línea: borra la copia de esa página y deja las demás", async () => {
+  for (const status of [403, 404]) {
+    const sw = cargarSW({ red: async () => respuesta(status, { cuerpo: `e${status}` }) });
+    await sembrar(sw, ["/restringido-demo/", "/uuv/"]);
+    const { respuesta: res } = await disparar(sw, nav("/restringido-demo/"));
+    assert.equal(res.status, status);
+    assert.equal(await copiaDe(sw, "/restringido-demo/"), undefined, `${status}: la copia ya no se puede leer sin red`);
+    assert.ok(await copiaDe(sw, "/uuv/"), `${status}: las demás páginas siguen`);
+  }
+});
+
+test("o1a · navegación con la sesión vencida (opaqueredirect) o 401: purga todas las páginas guardadas, no la base", async () => {
+  for (const res of [() => respuesta(0, { type: "opaqueredirect" }), () => respuesta(401)]) {
+    const sw = cargarSW({ red: async () => res() });
+    await sembrar(sw, ["/uuv/software/", "/uuv/"]);
+    await disparar(sw, nav("/uuv/software/"));
+    assert.equal(await copiaDe(sw, "/uuv/software/"), undefined);
+    assert.equal(await copiaDe(sw, "/uuv/"), undefined);
+    assert.ok(await sw.caches.api.match(peticion("/sin-conexion/")), "la base (página «Sin conexión») se conserva");
+  }
+});
+
+test("o1a · red primero: 403/404 borran esa URL; redirección al login o 401 purgan todas; un 500 no purga", async () => {
+  const casos = [
+    ["403", () => respuesta(403), ["/uuv/img/foto.png"]],
+    ["404", () => respuesta(404), ["/uuv/img/foto.png"]],
+    ["401", () => respuesta(401), ["/uuv/img/foto.png", "/uuv/img/otra.png"]],
+    ["login", () => conUrl(respuesta(200, { redirected: true, cuerpo: "login" }), "/auth/login?next=%2Fuuv%2Fimg%2Ffoto.png"), ["/uuv/img/foto.png", "/uuv/img/otra.png"]],
+    ["500", () => respuesta(500), []],
+  ];
+  for (const [nombre, red, purgadas] of casos) {
+    const sw = cargarSW({ red: async () => red() });
+    await sembrar(sw, ["/uuv/img/foto.png", "/uuv/img/otra.png"]);
+    await disparar(sw, peticion("/uuv/img/foto.png"));
+    for (const ruta of ["/uuv/img/foto.png", "/uuv/img/otra.png"]) {
+      const hay = Boolean(await copiaDe(sw, ruta));
+      assert.equal(hay, !purgadas.includes(ruta), `${ruta} tras ${nombre}`);
+    }
+    assert.equal(sw.caches.puts.length, 0, `${nombre}: no se guarda nada`);
+  }
+});
+
+test("o1a · sin red no se purga nada: la copia se sigue sirviendo", async () => {
+  const sw = cargarSW({
+    red: async () => {
+      throw new TypeError("Failed to fetch");
+    },
+  });
+  await sembrar(sw, ["/uuv/"]);
+  const { respuesta: res } = await disparar(sw, nav("/uuv/"));
+  assert.equal(await res.text(), "copia /uuv/");
+  assert.ok(await copiaDe(sw, "/uuv/"));
+});
+
+// ---------- revisión 1, arreglo 4: tras «Salir» el service worker deja de guardar ----------
+
+function mensaje(sw, data) {
+  assert.equal(typeof sw.manejadores.message, "function", "el service worker escucha mensajes");
+  sw.manejadores.message({ data, origin: ORIGEN, source: { id: "pestana" } });
+}
+
+test("o1a · el mensaje {tipo: \"salir\"} hace que el service worker no vuelva a guardar (navegación, red primero y estáticos)", async () => {
+  const sw = cargarSW({ red: async () => respuesta(200, { cuerpo: "privado" }) });
+  mensaje(sw, { tipo: "salir" });
+  const a = await disparar(sw, nav("/uuv/software/"));
+  assert.equal(await a.respuesta.text(), "privado", "la página sigue respondiendo");
+  await disparar(sw, peticion("/uuv/img/foto.png"));
+  await disparar(sw, peticion("/_astro/x.css"));
+  assert.equal(sw.caches.puts.length, 0, "nada vuelve a crear la caché de páginas");
+  assert.equal(await sw.caches.api.has(sw.leer("CACHE_PAGINAS")), false);
+});
+
+test("o1a · una actualización en segundo plano que termina después de «Salir» no guarda", async () => {
+  let soltar;
+  const pendiente = new Promise((r) => (soltar = r));
+  const sw = cargarSW({ red: async () => (await pendiente, respuesta(200, { cuerpo: "v2" })) });
+  const paginas = await sw.caches.api.open(sw.leer("CACHE_PAGINAS"));
+  await paginas.put(peticion("/_astro/x.css"), new Response("v1", { status: 200 }));
+  sw.caches.puts.length = 0;
+  const enCurso = disparar(sw, peticion("/_astro/x.css"));
+  await new Promise((r) => setTimeout(r, 0));
+  mensaje(sw, { tipo: "salir" });
+  soltar();
+  await enCurso;
+  assert.equal(sw.caches.puts.length, 0, "la bandera se comprueba justo antes de cache.put");
+});
+
+test("o1a · otros mensajes no cambian nada: el service worker sigue guardando", async () => {
+  const sw = cargarSW({ red: async () => respuesta(200) });
+  for (const data of [null, "salir", { tipo: "otro" }, { tipo: "SALIR" }]) mensaje(sw, data);
+  await disparar(sw, nav("/uuv/"));
+  assert.equal(sw.caches.puts.length, 1);
+});
+
+test("o1a · navegar a /auth/logout o /auth/signed-out purga las páginas y deja de guardar, sin interceptar la petición", async () => {
+  for (const ruta of ["/auth/logout", "/auth/logout/", "/auth/signed-out"]) {
+    const sw = cargarSW({ red: async () => respuesta(200, { cuerpo: "privado" }) });
+    await sembrar(sw, ["/uuv/", "/uuv/software/"]);
+    const { respondio } = await disparar(sw, nav(ruta));
+    assert.equal(respondio, false, `${ruta}: va a la red tal cual`);
+    assert.equal(sw.llamadasRed.length, 0, `${ruta}: sin fetch propio`);
+    assert.equal(await copiaDe(sw, "/uuv/"), undefined, ruta);
+    assert.equal(await copiaDe(sw, "/uuv/software/"), undefined, ruta);
+    assert.ok(await sw.caches.api.match(peticion("/sin-conexion/")), `${ruta}: la base se conserva`);
+    await disparar(sw, nav("/uuv/"));
+    assert.equal(sw.caches.puts.length, 0, `${ruta}: tras salir no se guarda`);
+  }
+});
+
+test("o1a · una petición que no es navegación a /auth/logout no purga nada", async () => {
+  const sw = cargarSW({ red: async () => respuesta(200) });
+  await sembrar(sw, ["/uuv/"]);
+  await disparar(sw, peticion("/auth/logout"));
+  assert.ok(await copiaDe(sw, "/uuv/"));
+});
+
+test("o1a · tras salir, volver a entrar (navegación a /auth/callback) reactiva el guardado", async () => {
+  const sw = cargarSW({ red: async () => respuesta(200) });
+  mensaje(sw, { tipo: "salir" });
+  const { respondio } = await disparar(sw, nav("/auth/callback?code=x&state=y"));
+  assert.equal(respondio, false, "el login no se intercepta");
+  await disparar(sw, nav("/uuv/"));
+  assert.equal(sw.caches.puts.length, 1);
+});
+
+// ---------- revisión 1, arreglo 6: HTML mínimo de respaldo con estilo básico ----------
+
+test("o1a · el HTML mínimo de «Sin conexión» declara color-scheme y un estilo mínimo, sin script ni datos", async () => {
+  const sw = cargarSW({
+    red: async () => {
+      throw new TypeError("Failed to fetch");
+    },
+  });
+  const { respuesta: res } = await disparar(sw, nav("/uuv/grafo/"));
+  const html = await res.text();
+  assert.match(html, /<meta\s+name="color-scheme"\s+content="light dark"\s*\/?>/);
+  const estilo = html.match(/<style>([\s\S]*?)<\/style>/);
+  assert.ok(estilo, "lleva un <style> en línea");
+  assert.match(estilo[1], /font-family:\s*system-ui/);
+  assert.match(estilo[1], /margin/);
+  assert.ok(!/<script|url\(|@import/i.test(html), "sin script ni recursos externos");
+  assert.ok(!/uuv|grafo/.test(html), "no nombra la página pedida");
+});

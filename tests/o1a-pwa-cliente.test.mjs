@@ -149,12 +149,18 @@ test("o1a · limpiarAlSalir nunca bloquea la salida: resuelve con errores, sin C
 
 // ---------- layout ----------
 
-test("o1a · Base.astro: registra el service worker, comprueba el usuario con /auth/me y limpia al pulsar Salir", () => {
+// Revisión 1: la lógica de «Salir» y de /auth/me vive en src/lib/pwa.ts (conectarSalir y alCargarUsuario) y se prueba
+// arriba con un documento y eventos falsos. Base.astro solo la conecta y pone el aviso con role="status".
+test("o1a · Base.astro: registra el service worker y conecta «Salir» y /auth/me a través de src/lib/pwa.ts", () => {
   const base = leer("src/layouts/Base.astro");
   assert.match(base, /from\s+["']\.\.\/lib\/pwa(\.ts)?["']/, "usa src/lib/pwa.ts");
-  assert.match(base, /registrarServiceWorker\s*\(/);
-  assert.match(base, /comprobarUsuario\s*\(/);
-  assert.match(base, /limpiarAlSalir\s*\(/);
+  assert.match(base, /registrarServiceWorker\s*\(\s*navigator\s*\)/);
+  assert.match(base, /conectarSalir\s*\(\s*document\s*,/);
+  assert.match(base, /alCargarUsuario\s*\(/);
+  assert.ok(!/limpiarAlSalir\s*\(|comprobarUsuario\s*\(/.test(base), "la lógica no se duplica en el layout: pasa por las funciones probadas");
+  const aviso = base.match(/<[a-z]+\b[^>]*\bdata-salir-aviso\b[^>]*>/);
+  assert.ok(aviso, "hay un aviso para «Salir» sin red");
+  assert.match(aviso[0], /role="status"/);
   // El enlace sigue funcionando sin JavaScript: href real a /auth/logout, y data-salir para el manejador.
   const salir = base.match(/<a\b[^>]*href="\/auth\/logout"[^>]*>/);
   assert.ok(salir, "enlace de salir");
@@ -179,4 +185,269 @@ test("o1a · /sin-conexion/: layout del portal, título, aviso y botón Reintent
   assert.ok(!/fetch\s*\(/.test(src), "sin peticiones propias");
   assert.ok(!/data-pagefind-body/.test(src), "fuera del buscador");
   assert.ok(!/project=\{/.test(src), "sin proyecto: el HTML precargado es igual para cualquier usuario");
+});
+
+// ---------- revisión 1, arreglo 1: al salir se da de baja el service worker y no se toca el resto ----------
+
+// navigator falso: controlador que recibe mensajes y registros que se dan de baja.
+function navFalso({ onLine = true, registros = 2, controlador = true } = {}) {
+  const mensajes = [];
+  const bajas = [];
+  const regs = Array.from({ length: registros }, (_, i) => ({
+    scope: `https://docs.ejemplo.dev/${i ? "x/" : ""}`,
+    async unregister() {
+      bajas.push(i);
+      return true;
+    },
+  }));
+  return {
+    mensajes,
+    bajas,
+    onLine,
+    serviceWorker: {
+      controller: controlador ? { postMessage: (m) => mensajes.push(m) } : null,
+      async getRegistrations() {
+        return regs;
+      },
+    },
+  };
+}
+
+test("o1a · limpiarAlSalir avisa al service worker, lo da de baja y deja el resto del almacenamiento (tema, vistas)", async () => {
+  const { limpiarAlSalir, CLAVE_USUARIO } = await cargar();
+  const caches = cachesFalsas(TODAS);
+  const almacen = almacenFalso({ [CLAVE_USUARIO]: "ana", tema: "light", "vistas-grafo": "[1]", "lectura:letra": "18" });
+  const nav = navFalso();
+  await limpiarAlSalir({ caches, almacen, nav });
+  assert.deepEqual(nav.mensajes, [{ tipo: "salir" }], "el service worker deja de guardar");
+  assert.deepEqual(nav.bajas.sort(), [0, 1], "todos los registros se dan de baja");
+  assert.deepEqual([...caches.vivas].sort(), ["otra-app", "pagefind"]);
+  assert.deepEqual([...almacen.m.keys()].sort(), ["lectura:letra", "tema", "vistas-grafo"], "solo se borra vtdocs-usuario");
+});
+
+test("o1a · limpiarAlSalir avisa al service worker antes de borrar las cachés", async () => {
+  const { limpiarAlSalir } = await cargar();
+  const orden = [];
+  const caches = {
+    async keys() {
+      orden.push("keys");
+      return ["vtdocs-paginas-1"];
+    },
+    async delete() {
+      orden.push("delete");
+      return true;
+    },
+  };
+  const nav = navFalso();
+  nav.serviceWorker.controller.postMessage = () => orden.push("mensaje");
+  await limpiarAlSalir({ caches, almacen: almacenFalso(), nav });
+  assert.equal(orden[0], "mensaje", orden.join(","));
+});
+
+test("o1a · limpiarAlSalir no lanza sin service worker, sin controlador, en un documento aislado o si la baja falla", async () => {
+  const { limpiarAlSalir } = await cargar();
+  const almacen = almacenFalso();
+  const caches = cachesFalsas(TODAS);
+  await assert.doesNotReject(limpiarAlSalir({ caches, almacen }));
+  await assert.doesNotReject(limpiarAlSalir({ caches, almacen, nav: {} }));
+  await assert.doesNotReject(limpiarAlSalir({ caches, almacen, nav: navFalso({ controlador: false }) }));
+  const aislado = {};
+  Object.defineProperty(aislado, "serviceWorker", {
+    get() {
+      throw new DOMException("sandbox", "SecurityError");
+    },
+  });
+  await assert.doesNotReject(limpiarAlSalir({ caches, almacen, nav: aislado }));
+  const rota = navFalso();
+  rota.serviceWorker.getRegistrations = async () => {
+    throw new Error("x");
+  };
+  await assert.doesNotReject(limpiarAlSalir({ caches, almacen, nav: rota }));
+  const colgada = navFalso();
+  colgada.serviceWorker.getRegistrations = () => new Promise(() => {});
+  const t0 = Date.now();
+  await limpiarAlSalir({ caches, almacen, nav: colgada, maxMs: 30 });
+  assert.ok(Date.now() - t0 < 1000, "la baja también respeta el tope");
+});
+
+// ---------- revisión 1, arreglos 3 y 5: el enlace «Salir», probado con un documento y eventos falsos ----------
+
+function elementoFalso(attrs = {}) {
+  const a = new Map(Object.entries(attrs));
+  const oyentes = {};
+  return {
+    oyentes,
+    textContent: "",
+    get href() {
+      return new URL(a.get("href") ?? "", "https://docs.ejemplo.dev/uuv/").href;
+    },
+    getAttribute: (k) => (a.has(k) ? a.get(k) : null),
+    setAttribute: (k, v) => void a.set(k, String(v)),
+    removeAttribute: (k) => void a.delete(k),
+    hasAttribute: (k) => a.has(k),
+    addEventListener(tipo, fn) {
+      (oyentes[tipo] ??= []).push(fn);
+    },
+  };
+}
+
+function docFalso() {
+  const enlace = elementoFalso({ href: "/auth/logout", "data-salir": "" });
+  const aviso = elementoFalso({ role: "status", "data-salir-aviso": "" });
+  const usuario = elementoFalso({ id: "user" });
+  const porSelector = { "a[data-salir]": enlace, "[data-salir]": enlace, "[data-salir-aviso]": aviso };
+  return {
+    enlace,
+    aviso,
+    usuario,
+    querySelector: (sel) => porSelector[sel] ?? null,
+    getElementById: (id) => (id === "user" ? usuario : null),
+  };
+}
+
+function clic(enlace, mods = {}) {
+  const e = {
+    type: "click",
+    button: 0,
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+    altKey: false,
+    defaultPrevented: false,
+    currentTarget: enlace,
+    target: enlace,
+    preventDefault() {
+      this.defaultPrevented = true;
+    },
+    ...mods,
+  };
+  const resultados = (enlace.oyentes.click ?? []).map((fn) => fn(e));
+  return { e, hecho: Promise.all(resultados) };
+}
+
+// Cache API cuyo keys() espera a que el test la suelte: así se ve qué pasa mientras se limpia.
+function cachesRetenidas(nombres) {
+  const base = cachesFalsas(nombres);
+  let soltar;
+  const espera = new Promise((r) => (soltar = r));
+  let llamadas = 0;
+  return {
+    ...base,
+    soltar: () => soltar(),
+    get llamadas() {
+      return llamadas;
+    },
+    async keys() {
+      llamadas++;
+      await espera;
+      return base.keys();
+    },
+  };
+}
+
+test("o1a · conectarSalir: el clic espera a la limpieza antes de navegar, al href del enlace", async () => {
+  const { conectarSalir, CLAVE_USUARIO } = await cargar();
+  const doc = docFalso();
+  const caches = cachesRetenidas(TODAS);
+  const almacen = almacenFalso({ [CLAVE_USUARIO]: "ana", tema: "light" });
+  const destinos = [];
+  conectarSalir(doc, { caches, almacen, nav: navFalso(), navegar: (u) => destinos.push(u), maxMs: 5000 });
+  const { e, hecho } = clic(doc.enlace);
+  assert.equal(e.defaultPrevented, true, "la página toma el clic");
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(destinos, [], "no navega mientras limpia");
+  assert.equal(doc.enlace.getAttribute("aria-disabled"), "true", "el enlace queda deshabilitado mientras limpia");
+  caches.soltar();
+  await hecho;
+  assert.deepEqual(destinos, ["https://docs.ejemplo.dev/auth/logout"]);
+  assert.deepEqual([...caches.vivas].sort(), ["otra-app", "pagefind"], "ya borró las cachés al navegar");
+  assert.equal(almacen.getItem("tema"), "light");
+});
+
+test("o1a · conectarSalir: Ctrl, Cmd, Shift, Alt, clic medio o un clic ya cancelado no se interceptan", async () => {
+  const { conectarSalir } = await cargar();
+  for (const mods of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }, { defaultPrevented: true }]) {
+    const doc = docFalso();
+    const caches = cachesFalsas(TODAS);
+    const destinos = [];
+    conectarSalir(doc, { caches, almacen: almacenFalso(), nav: navFalso(), navegar: (u) => destinos.push(u) });
+    const { e, hecho } = clic(doc.enlace, mods);
+    await hecho;
+    const clave = JSON.stringify(mods);
+    if (!mods.defaultPrevented) assert.equal(e.defaultPrevented, false, `${clave}: el navegador sigue el enlace`);
+    assert.deepEqual(caches.borradas, [], `${clave}: no limpia`);
+    assert.deepEqual(destinos, [], `${clave}: no navega por su cuenta`);
+  }
+});
+
+test("o1a · conectarSalir: un segundo clic mientras limpia no lanza otra limpieza ni otra navegación", async () => {
+  const { conectarSalir } = await cargar();
+  const doc = docFalso();
+  const caches = cachesRetenidas(TODAS);
+  const destinos = [];
+  conectarSalir(doc, { caches, almacen: almacenFalso(), nav: navFalso(), navegar: (u) => destinos.push(u), maxMs: 5000 });
+  const uno = clic(doc.enlace);
+  await new Promise((r) => setTimeout(r, 0));
+  const dos = clic(doc.enlace);
+  assert.equal(dos.e.defaultPrevented, true, "el segundo clic tampoco sigue el enlace");
+  caches.soltar();
+  await Promise.all([uno.hecho, dos.hecho]);
+  assert.equal(caches.llamadas, 1, "una sola limpieza");
+  assert.equal(destinos.length, 1, "una sola navegación");
+});
+
+test("o1a · conectarSalir sin red: limpia, no navega y avisa con role=status que hace falta conexión", async () => {
+  const { conectarSalir, CLAVE_USUARIO } = await cargar();
+  const doc = docFalso();
+  const caches = cachesFalsas(TODAS);
+  const almacen = almacenFalso({ [CLAVE_USUARIO]: "ana" });
+  const nav = navFalso({ onLine: false });
+  const destinos = [];
+  conectarSalir(doc, { caches, almacen, nav, navegar: (u) => destinos.push(u) });
+  const { e, hecho } = clic(doc.enlace);
+  await hecho;
+  assert.equal(e.defaultPrevented, true);
+  assert.deepEqual(destinos, [], "no navega a una página de error del navegador");
+  assert.deepEqual([...caches.vivas].sort(), ["otra-app", "pagefind"], "lo guardado se borra igual");
+  assert.deepEqual(nav.bajas.sort(), [0, 1]);
+  assert.equal(almacen.getItem(CLAVE_USUARIO), null);
+  assert.equal(doc.aviso.getAttribute("role"), "status");
+  assert.match(doc.aviso.textContent, /conexión/i);
+  assert.match(doc.aviso.textContent, /cerrar (la )?sesión/i);
+  assert.match(doc.aviso.textContent, /ya se borr/i);
+  assert.notEqual(doc.enlace.getAttribute("aria-disabled"), "true", "el enlace vuelve a estar disponible para reintentar");
+});
+
+test("o1a · conectarSalir sin enlace «Salir» en la página no lanza", async () => {
+  const { conectarSalir } = await cargar();
+  const doc = { querySelector: () => null, getElementById: () => null };
+  assert.doesNotThrow(() => conectarSalir(doc, { caches: undefined, almacen: almacenFalso(), nav: {}, navegar() {} }));
+});
+
+// ---------- revisión 1, arreglo 3: /auth/me → comprobarUsuario ----------
+
+test("o1a · alCargarUsuario: el login de /auth/me llega a comprobarUsuario y se muestra en la cabecera", async () => {
+  const { alCargarUsuario, CLAVE_USUARIO } = await cargar();
+  const doc = docFalso();
+  const caches = cachesFalsas(TODAS);
+  const almacen = almacenFalso({ [CLAVE_USUARIO]: "ana" });
+  assert.equal(await alCargarUsuario({ login: "beto", name: "Beto" }, { doc, caches, almacen }), true);
+  assert.equal(doc.usuario.textContent, "@beto");
+  assert.equal(almacen.getItem(CLAVE_USUARIO), "beto");
+  assert.deepEqual(caches.borradas.sort(), ["vtdocs-paginas-0", "vtdocs-paginas-1"]);
+});
+
+test("o1a · alCargarUsuario sin sesión, sin red o con una respuesta rara no purga ni lanza", async () => {
+  const { alCargarUsuario, CLAVE_USUARIO } = await cargar();
+  for (const me of [null, undefined, {}, { login: "" }, { login: null }]) {
+    const doc = docFalso();
+    const caches = cachesFalsas(TODAS);
+    const almacen = almacenFalso({ [CLAVE_USUARIO]: "ana" });
+    assert.equal(await alCargarUsuario(me, { doc, caches, almacen }), false, JSON.stringify(me));
+    assert.deepEqual(caches.borradas, []);
+    assert.equal(almacen.getItem(CLAVE_USUARIO), "ana");
+    assert.equal(doc.usuario.textContent, "");
+  }
+  const sinCabecera = { querySelector: () => null, getElementById: () => null };
+  await assert.doesNotReject(alCargarUsuario({ login: "beto" }, { doc: sinCabecera, caches: cachesFalsas(TODAS), almacen: almacenFalso() }));
 });
