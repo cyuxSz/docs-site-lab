@@ -130,7 +130,7 @@ test("emisión: crea una fila de tipo subida para el login de la sesión, con 30
   assert.equal(await vivo(env, token), false);
 });
 
-test("emisión: el nombre sigue las reglas del nombre de un dispositivo (1 a 60 caracteres tras recortar, sin controles)", async () => {
+test("emisión: el nombre del token sigue sus reglas (1 a 60 caracteres tras recortar, sin controles)", async () => {
   const { env } = crearEnv();
   const cookie = sesion(EDITOR);
   const malos = [

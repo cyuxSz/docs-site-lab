@@ -52,8 +52,8 @@ const FLAGS_BOOL = new Set(["--ros", "--seco", "--forzar"]);
 const FLAGS_TOKEN = new Set(["--token", "--gh-token", "--github-token"]);
 const CONTROL = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/u;
 const CONTROL_O_COMILLA = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}"\\]/u;
-const PATRON_TOKEN = /(?:gh[pousr]_|github_pat_|vts_|vtd_)[A-Za-z0-9_-]{6,}/;
-const PATRON_TOKEN_GLOBAL = /(?:gh[pousr]_|github_pat_|vts_|vtd_)[A-Za-z0-9_-]{6,}|x-access-token:[^\s@]+/g;
+const PATRON_TOKEN = /(?:gh[pousr]_|github_pat_|vt[a-z]_)[A-Za-z0-9_-]{6,}/;
+const PATRON_TOKEN_GLOBAL = /(?:gh[pousr]_|github_pat_|vt[a-z]_)[A-Za-z0-9_-]{6,}|x-access-token:[^\s@]+/g;
 
 const AYUDA = `kit-proyecto: instala el kit de documentación del portal en un repositorio mediante PR.
 

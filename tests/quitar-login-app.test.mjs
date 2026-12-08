@@ -194,11 +194,11 @@ test("c3 · el código del Worker no nombra el prefijo, el esquema, las rutas ni
 test("c4 · /auth/dispositivos ya no lista filas del flujo retirado ni habla de la app; quien no tiene tokens ve a quién van dirigidos", async () => {
   const { env, llamadas } = crearEnv();
   filaRetirada(env, "ana", "PC de Ana");
-  const { res, html, doc, seccion, tokens, dispositivos } = await paginaSubida(env, sesion("ana"));
+  const { res, html, doc, seccion, tokens, fuera } = await paginaSubida(env, sesion("ana"));
   assert.equal(res.status, 200);
   assert.equal(llamadas.length, 0);
   assert.ok(!html.includes("PC de Ana"), "una fila de tipo dispositivo no se pinta");
-  assert.equal(dispositivos.length + tokens.length, 0, "ningún formulario de revocación");
+  assert.equal(fuera.length + tokens.length, 0, "ningún formulario de revocación");
   assert.equal(seccion, null, "ana no es editora ni tiene tokens de subida: sin la sección");
   const texto = doc.querySelector("main").textContent.replace(/\s+/g, " ");
   assert.doesNotMatch(texto, /\bapp\b|desde la app|Ningún dispositivo/i, "ningún texto de la app retirada");
@@ -211,10 +211,10 @@ test("c4 · a un editor con una fila retirada y un token de subida, la página s
   const { env } = crearEnv();
   const viejo = filaRetirada(env, EDITOR, "PC de casa");
   const subida = insertarToken(env, { login: EDITOR, nombre: "CLI del taller" });
-  const { html, seccion, tokens, dispositivos } = await paginaSubida(env, sesion(EDITOR));
+  const { html, seccion, tokens, fuera } = await paginaSubida(env, sesion(EDITOR));
   assert.ok(seccion, "sigue la sección «Tokens de subida»");
   assert.deepEqual(tokens.map((t) => t.id), [subida.id]);
-  assert.equal(dispositivos.length, 0, "fuera de la sección no hay ninguna lista");
+  assert.equal(fuera.length, 0, "fuera de la sección no hay ninguna lista");
   assert.ok(!html.includes("PC de casa") && !html.includes(viejo.id));
 });
 

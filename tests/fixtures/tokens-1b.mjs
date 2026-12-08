@@ -1,9 +1,9 @@
-// Ayudantes de los tests de la revocación y de la página /auth/dispositivos. Amplían los de tokens-app.mjs.
+// Ayudantes de los tests de la revocación y de la página /auth/dispositivos. Amplían los de tokens.mjs.
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { ORIGIN, pedir } from "./tokens-app.mjs";
+import { ORIGIN, pedir } from "./tokens.mjs";
 
-export * from "./tokens-app.mjs";
+export * from "./tokens.mjs";
 
 export const PAGINA = "/auth/dispositivos";
 export const REVOCAR = "/auth/dispositivos/revocar";
