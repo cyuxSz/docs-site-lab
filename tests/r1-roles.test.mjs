@@ -335,7 +335,7 @@ test("roles-core: esEditorDeAlgunHardware respeta canAccess, D1, ADMIN_USERS, pr
 
 // ---------- 3. Puertas del Worker (/admin/* y /api/admin/roles) ----------
 
-test("puertas /admin/* y /api/admin/roles: sin sesión, no admin, vts_, vtd_ y /auth/me intacto", async () => {
+test("puertas /admin/* y /api/admin/roles: sin sesión, no admin, vts_ y /auth/me intacto", async () => {
   const { env, llamadas } = crearEnv({ ADMIN_USERS: "jefe" });
   insertarRol(env.DB, { login: "adminD1", rol: "admin" });
 
@@ -379,14 +379,6 @@ test("puertas /admin/* y /api/admin/roles: sin sesión, no admin, vts_, vtd_ y /
     assert.equal(res.status, 403, `vts_ en ${path}`);
     assert.equal((await res.json()).codigo, "alcance");
   }
-
-  // Token de dispositivo vtd_: no admin -> 403 JSON; admin -> entra
-  const { emitir } = await import("./fixtures/tokens-app.mjs");
-  const { token: vtdAna } = await emitir(env, { login: "ana" });
-  const { token: vtdAdmin } = await emitir(env, { login: "adminD1" });
-  assert.equal((await pedirWorker("/admin/", { env, bearer: vtdAna })).status, 403);
-  assert.equal((await pedirWorker("/api/admin/roles", { env, bearer: vtdAna })).status, 403);
-  assert.equal((await pedirWorker("/api/admin/roles", { env, bearer: vtdAdmin })).status, 200);
 
   // Admin sí entra a /admin/ y /admin/proyectos/ (ASSETS), pero /%61dmin/..%2fadmin/ sigue bloqueado (403)
   assert.equal(llamadas.length, 0);

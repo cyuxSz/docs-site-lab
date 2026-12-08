@@ -1,4 +1,4 @@
-// Ayudantes de los tests del lote 1B-1 (revocación y página de dispositivos). Amplían los del lote A sin tocarlos.
+// Ayudantes de los tests de la revocación y de la página /auth/dispositivos. Amplían los de tokens-app.mjs.
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import { ORIGIN, pedir } from "./tokens-app.mjs";
@@ -7,14 +7,12 @@ export * from "./tokens-app.mjs";
 
 export const PAGINA = "/auth/dispositivos";
 export const REVOCAR = "/auth/dispositivos/revocar";
-export const API_LISTA = "/auth/app/dispositivos";
 export const API_REVOCAR = "/auth/app/revocar";
 export const FORM = { "content-type": "application/x-www-form-urlencoded", origin: ORIGIN };
 export const RE_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 // Filas de la tabla de tokens tal cual están en D1 (sin pasar por el core).
 export const filasTokens = (env) => env.DB.sqlite.prepare("SELECT id, hash, login, nombre, plataforma FROM tokens ORDER BY creado, id").all().map((f) => ({ ...f }));
-export const codigos = (env) => env.DB.sqlite.prepare("SELECT hash, expira FROM codigos_app").all().map((f) => ({ ...f }));
 
 // Pide la página y devuelve también el documento ya interpretado y una entrada por formulario de revocación.
 export async function pagina(env, cookie, extra = {}) {

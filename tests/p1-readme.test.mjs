@@ -31,16 +31,16 @@ const codigoFuente = () =>
 
 // ---------- Árbol de archivos y migraciones ----------
 
-test("c18 · el árbol inicial nombra las seis migraciones (0001 a 0006), no solo dos", () => {
+test("c18 · el árbol inicial nombra las siete migraciones (0001 a 0007), no solo dos", () => {
   const a = arbol();
   const reales = readdirSync(new URL("../migrations/", import.meta.url)).filter((f) => f.endsWith(".sql")).sort();
-  assert.deepEqual(reales.map((f) => f.slice(0, 4)), ["0001", "0002", "0003", "0004", "0005", "0006"], "control: hay seis migraciones");
+  assert.deepEqual(reales.map((f) => f.slice(0, 4)), ["0001", "0002", "0003", "0004", "0005", "0006", "0007"], "control: hay siete migraciones");
   const linea = a.split("\n").find((l) => l.startsWith("migrations/")) ?? "";
   assert.ok(linea, "el árbol tiene la línea de migrations/");
   assert.doesNotMatch(a, /\(0001_almacen\.sql, 0002_tokens\.sql\)/, "ya no dice que solo hay dos");
   const bloque = a.slice(a.indexOf("migrations/"), a.indexOf("plantillas/"));
-  assert.match(bloque, /0001[\s\S]*0006/, "nombra el rango 0001 a 0006");
-  for (const tema of [/almac[eé]n/i, /tokens/i, /roles/i, /proyectos/i, /auditor[ií]a/i, /papelera|borrado/i]) assert.match(bloque, tema, `dice para qué es cada una: ${tema}`);
+  assert.match(bloque, /0001[\s\S]*0007/, "nombra el rango 0001 a 0007");
+  for (const tema of [/almac[eé]n/i, /tokens/i, /roles/i, /proyectos/i, /auditor[ií]a/i, /papelera|borrado/i, /alcance completo/i]) assert.match(bloque, tema, `dice para qué es cada una: ${tema}`);
 });
 
 test("c18 · toda migración citada en el README existe, y las cinco están citadas", () => {

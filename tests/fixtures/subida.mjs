@@ -1,26 +1,12 @@
-// Ayudantes de los tests del lote G1 (token de subida, `vts_…`). Amplían los del 1A y del 1B-1 sin tocarlos.
-// En G1 no hay ruta que emita tokens de subida (eso es G2): las filas se insertan directamente en D1, con la misma
-// forma que escribe `canjear` para los de dispositivo (hash = SHA-256 en hexadecimal del token completo, con prefijo).
+// Ayudantes de los tests del token de subida (`vts_…`). Amplían los de tokens-1b.mjs.
+// Las filas se pueden insertar directamente en D1 (hash = SHA-256 en hexadecimal del token completo, con prefijo).
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { EDITOR, TREINTA_DIAS, sha256hex } from "./tokens-1b.mjs";
 
 export * from "./tokens-1b.mjs";
 
 export const RE_TOKEN_SUBIDA = /^vts_[A-Za-z0-9_-]{43}$/;
 export const CODIGO_ALCANCE = "alcance";
-
-// Inserta una fila en `tokens` y devuelve el token en claro. Por omisión, un token de subida bien formado y vivo.
-// `prefijo`, `tipo` y `alcance` se pueden descuadrar a propósito para probar que el servidor falla cerrado.
-export function insertarToken(env, { login = EDITOR, prefijo = "vts_", tipo = "subida", alcance = "subida", nombre = "CLI de prueba", plataforma = "cli", creado = Date.now(), expira = creado + TREINTA_DIAS } = {}) {
-  const token = prefijo + randomBytes(32).toString("base64url");
-  const id = randomBytes(16).toString("base64url");
-  const hash = sha256hex(token);
-  env.DB.sqlite
-    .prepare("INSERT INTO tokens (hash, id, login, nombre, plataforma, tipo, alcance, creado, ultimo_uso, expira) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)")
-    .run(hash, id, login, nombre, plataforma, tipo, alcance, creado, expira);
-  return { token, id, hash };
-}
 
 export const tokenSubidaFalso = () => `vts_${randomBytes(32).toString("base64url")}`;
 

@@ -1,34 +1,28 @@
-// Lote 1B-1 de «tokens de dispositivo»: revocación y purga, antes de que exista ninguna ruta que emita códigos.
-// API con Bearer (listar y revocar el propio token), revocar todos los tokens de un login, purga de codigos_app y
-// rutas de navegador con Bearer. Ver .factory/spec.md, criterios 1 a 4 y 7.
+// Revocación de tokens de subida: revocar el propio token por POST /auth/app/revocar, revocar todos los de un login
+// cuando pierde el acceso y rutas de navegador con Bearer.
 import { test, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import {
   T0,
   ORIGIN,
-  RE_ISO,
-  API_LISTA,
-  API_REVOCAR,
   PAGINA,
   REVOCAR,
   FORM,
+  API_REVOCAR,
   crearEnv,
   cargarCore,
   cargarWorker,
   pedir,
-  canje,
-  emitir,
-  nuevoCodigo,
-  dispositivos,
+  insertarToken,
+  esDenegada,
   sesion,
   sha256hex,
   tokenFalso,
   filasTokens,
-  codigos,
   mockGitHub,
   callback,
   conConsola,
-} from "./fixtures/tokens-1b.mjs";
+} from "./fixtures/subida.mjs";
 
 const realFetch = globalThis.fetch;
 beforeEach(() => {
@@ -45,149 +39,68 @@ afterEach(() => {
 const esJson = (res) => assert.match(res.headers.get("content-type") ?? "", /^application\/json/);
 const vivo = async (env, token) => (await pedir("/auth/me", { env, bearer: token })).status === 200;
 
-// ---------- Criterio 1: core (revocar todos, purga de códigos) ----------
+// ---------- Core: revocar todos ----------
 
 test("core: revocarTodos borra todos los tokens del login (sin distinguir mayúsculas) y ninguno ajeno", async () => {
   const { env } = crearEnv();
-  const a1 = await emitir(env, { login: "Ana", nombre: "PC de Ana" });
-  const a2 = await emitir(env, { login: "ana", nombre: "Portátil", plataforma: "linux" });
-  const b = await emitir(env, { login: "beto", nombre: "PC de Beto" });
-  const { revocarTodos } = await cargarCore();
+  const a1 = insertarToken(env, { login: "Ana", nombre: "PC de Ana" });
+  const a2 = insertarToken(env, { login: "ana", nombre: "Portátil" });
+  const b = insertarToken(env, { login: "beto", nombre: "PC de Beto" });
+  const { revocarTodos, listarTokensSubida } = await cargarCore();
   assert.equal(typeof revocarTodos, "function", "lib/dispositivos-core.mjs debe exportar revocarTodos(db, login)");
 
   assert.equal(await revocarTodos(env.DB, "ANA"), 2, "devuelve cuántos borró");
   assert.equal(await vivo(env, a1.token), false);
   assert.equal(await vivo(env, a2.token), false);
   assert.equal(await vivo(env, b.token), true, "el token de otro login sigue vivo");
-  assert.deepEqual(await dispositivos(env, "ana"), []);
-  assert.equal((await dispositivos(env, "beto")).length, 1);
+  assert.deepEqual(await listarTokensSubida(env.DB, "ana"), []);
+  assert.equal((await listarTokensSubida(env.DB, "beto")).length, 1);
 
   assert.equal(await revocarTodos(env.DB, "ana"), 0, "repetirlo no borra nada");
   for (const malo of ["", undefined, null, 7, "%", "a%"]) assert.equal(await revocarTodos(env.DB, malo), 0, `login ${JSON.stringify(malo)}`);
   assert.equal(await vivo(env, b.token), true, "un login vacío o con comodines no borra nada");
 });
 
-test("purga: crear un código borra códigos caducados de codigos_app, de forma acotada, y nunca uno vivo", async () => {
-  const { env } = crearEnv();
-  const viejo = await nuevoCodigo(env, { login: "ana" });
-  // 60 códigos caducados (uno justo en el límite) metidos a mano, como quedarían tras 60 consentimientos sin canjear.
-  const st = env.DB.sqlite.prepare("INSERT INTO codigos_app (hash, login, challenge, nombre, plataforma, expira) VALUES (?, 'ana', ?, 'PC', 'windows', ?)");
-  for (let i = 0; i < 60; i++) st.run(sha256hex(`caducado-${i}`), "c".repeat(43), i === 0 ? T0 + 30_000 : T0 - 1000 - i);
-  mock.timers.tick(30_000);
-  const caducados = () => codigos(env).filter((c) => Number(c.expira) <= Date.now()).length;
-  assert.equal(caducados(), 60);
-
-  const nuevo = await nuevoCodigo(env, { login: "beto" });
-  const quedan = caducados();
-  assert.ok(quedan < 60, "crear un código debe purgar códigos caducados");
-  assert.ok(quedan >= 10, `la purga es acotada: como mucho 50 por creación (quedan ${quedan})`);
-  await nuevoCodigo(env, { login: "beto" });
-  assert.equal(caducados(), 0, "la segunda creación termina la purga");
-  assert.equal(codigos(env).length, 3, "quedan solo los tres códigos vivos");
-
-  // Los vivos siguen valiendo: el de hace 30 s y el recién creado.
-  assert.equal((await canje(env, { code: viejo.code, verifier: viejo.verifier })).status, 200);
-  assert.equal((await canje(env, { code: nuevo.code, verifier: nuevo.verifier })).status, 200);
-});
-
-test("purga: no añade escrituras a rutas anónimas (un canje fallido no borra códigos caducados)", async () => {
-  const { env } = crearEnv();
-  env.DB.sqlite.prepare("INSERT INTO codigos_app (hash, login, challenge, nombre, plataforma, expira) VALUES (?, 'ana', ?, 'PC', 'windows', ?)").run(sha256hex("x"), "c".repeat(43), T0 - 1);
-  const res = await canje(env, { code: "A".repeat(43), verifier: "v".repeat(43) });
-  assert.equal(res.status, 400);
-  assert.equal(codigos(env).length, 1, "la purga va con la creación de códigos (ruta con sesión), no con el canje público");
-});
-
-// ---------- Criterio 2: GET /auth/app/dispositivos (Bearer) ----------
-
-test("api: GET /auth/app/dispositivos lista los dispositivos del login del token y marca el actual", async () => {
+test("api: /auth/app/revocar exige Bearer (401 JSON sin redirigir, también con cookie válida)", async () => {
   const { env, llamadas } = crearEnv();
-  const a1 = await emitir(env, { login: "ana", nombre: "PC de Ana" });
-  mock.timers.tick(5000);
-  const a2 = await emitir(env, { login: "ana", nombre: "Portátil", plataforma: "linux" });
-  const b = await emitir(env, { login: "beto", nombre: "Equipo de Beto", plataforma: "macos" });
-
-  for (const path of [API_LISTA, `${API_LISTA}/`]) {
-    const res = await pedir(path, { env, bearer: a1.token });
-    assert.equal(res.status, 200, path);
+  const { token } = insertarToken(env, { login: "ana" });
+  for (const cookie of [undefined, sesion("ana")]) {
+    const res = await pedir(API_REVOCAR, { env, method: "POST", cookie });
+    assert.equal(res.status, 401, `POST ${API_REVOCAR} ${cookie ? "con cookie" : "sin credenciales"}`);
     esJson(res);
-    assert.match(res.headers.get("cache-control") ?? "", /no-store/);
-    assert.equal(res.headers.get("x-content-type-options"), "nosniff");
-    assert.equal(res.headers.get("set-cookie"), null);
-    const texto = await res.text();
-    const json = JSON.parse(texto);
-    assert.equal(json.login, "ana");
-    assert.deepEqual(json.dispositivos.map((d) => d.nombre), ["Portátil", "PC de Ana"], "más reciente primero");
-    assert.deepEqual(json.dispositivos.map((d) => d.actual), [false, true], "solo el token de la petición es el actual");
-    assert.deepEqual(json.dispositivos.map((d) => d.plataforma), ["linux", "windows"]);
-    for (const d of json.dispositivos) {
-      assert.deepEqual(Object.keys(d).sort(), ["actual", "creado", "expira", "id", "nombre", "plataforma", "ultimoUso"]);
-      assert.match(d.creado, RE_ISO);
-      assert.match(d.expira, RE_ISO);
-      assert.ok(d.ultimoUso === null || RE_ISO.test(d.ultimoUso), "ultimoUso es null o una fecha ISO");
-    }
-    assert.deepEqual(json.dispositivos.map((d) => d.id).sort(), (await dispositivos(env, "ana")).map((d) => d.id).sort());
-    // Nada secreto ni ajeno en el cuerpo.
-    for (const secreto of [a1.token, a2.token, b.token, sha256hex(a1.token), sha256hex(a2.token), "beto", "Equipo de Beto"]) {
-      assert.ok(!texto.includes(secreto), `la respuesta no debe contener ${secreto.slice(0, 12)}…`);
-    }
+    assert.deepEqual(await res.json(), { error: "Token requerido" });
+    assert.match(res.headers.get("www-authenticate") ?? "", /^Bearer/);
+    assert.equal(res.headers.get("location"), null);
   }
-  assert.equal(llamadas.length, 0, "no se sirve ningún asset");
-});
-
-test("api: /auth/app/dispositivos y /auth/app/revocar exigen Bearer (401 JSON sin redirigir, también con cookie válida)", async () => {
-  const { env, llamadas } = crearEnv();
-  const { token } = await emitir(env, { login: "ana" });
-  for (const [path, method] of [
-    [API_LISTA, "GET"],
-    [API_REVOCAR, "POST"],
-  ]) {
-    for (const cookie of [undefined, sesion("ana")]) {
-      const res = await pedir(path, { env, method, cookie });
-      assert.equal(res.status, 401, `${method} ${path} ${cookie ? "con cookie" : "sin credenciales"}`);
-      esJson(res);
-      assert.deepEqual(await res.json(), { error: "Token requerido" });
-      assert.match(res.headers.get("www-authenticate") ?? "", /^Bearer/);
-      assert.equal(res.headers.get("location"), null);
-    }
-    // Un token desconocido recibe el 401 genérico del lote A.
-    const falso = await pedir(path, { env, method, bearer: tokenFalso() });
-    assert.equal(falso.status, 401);
-    assert.deepEqual(await falso.json(), { error: "Token inválido" });
-  }
+  // Un token desconocido recibe el 401 genérico.
+  const falso = await pedir(API_REVOCAR, { env, method: "POST", bearer: tokenFalso() });
+  assert.equal(falso.status, 401);
+  assert.deepEqual(await falso.json(), { error: "Token inválido" });
   assert.equal(await vivo(env, token), true, "nada de lo anterior revoca");
-  assert.equal(llamadas.length, 0, "ninguna de estas rutas sirve un asset");
+  assert.equal(llamadas.length, 0, "esta ruta no sirve un asset");
 });
 
-test("api: métodos — la lista solo admite GET y la revocación solo POST (405 con Allow)", async () => {
+test("api: un GET (o cualquier método que no sea POST) a /auth/app/revocar no revoca: lo corta la puerta con 403 alcance", async () => {
   const { env } = crearEnv();
-  const { token } = await emitir(env, { login: "ana" });
-  for (const method of ["POST", "PUT", "DELETE", "OPTIONS"]) {
-    const res = await pedir(API_LISTA, { env, method, bearer: token });
-    assert.equal(res.status, 405, `${method} ${API_LISTA}`);
-    assert.match(res.headers.get("allow") ?? "", /\bGET\b/);
-    esJson(res);
-  }
+  const { token } = insertarToken(env, { login: "ana" });
   for (const method of ["GET", "PUT", "DELETE", "OPTIONS"]) {
-    const res = await pedir(API_REVOCAR, { env, method, bearer: token });
-    assert.equal(res.status, 405, `${method} ${API_REVOCAR}`);
-    assert.equal(res.headers.get("allow"), "POST");
-    esJson(res);
+    await esDenegada(await pedir(API_REVOCAR, { env, method, bearer: token }), `${method} ${API_REVOCAR}`);
   }
   assert.equal(await vivo(env, token), true, "un GET a /auth/app/revocar no revoca");
 });
 
-// ---------- Criterio 3: POST /auth/app/revocar (Bearer) ----------
+// ---------- POST /auth/app/revocar (Bearer) ----------
 
 test("api: POST /auth/app/revocar borra solo el token de la petición; la siguiente petición con él da 401", async () => {
   const { env } = crearEnv();
-  const a1 = await emitir(env, { login: "ana", nombre: "PC de Ana" });
-  const a2 = await emitir(env, { login: "ana", nombre: "Portátil", plataforma: "linux" });
-  const b = await emitir(env, { login: "beto" });
+  const a1 = insertarToken(env, { login: "ana", nombre: "PC de Ana" });
+  const a2 = insertarToken(env, { login: "ana", nombre: "Portátil" });
+  const b = insertarToken(env, { login: "beto" });
+  const { listarTokensSubida } = await cargarCore();
 
   // El cuerpo se ignora: un id ajeno en el cuerpo o en la query no cambia qué se revoca.
-  const idAjeno = (await dispositivos(env, "beto"))[0].id;
-  const idHermano = (await dispositivos(env, "ana")).find((d) => d.nombre === "Portátil").id;
+  const idAjeno = b.id;
+  const idHermano = a2.id;
   const res = await pedir(`${API_REVOCAR}?id=${idAjeno}`, { env, method: "POST", bearer: a1.token, headers: { "content-type": "application/json" }, body: JSON.stringify({ id: idHermano, login: "beto" }) });
   assert.equal(res.status, 200);
   esJson(res);
@@ -198,9 +111,9 @@ test("api: POST /auth/app/revocar borra solo el token de la petición; la siguie
   const despues = await pedir("/auth/me", { env, bearer: a1.token });
   assert.equal(despues.status, 401);
   assert.deepEqual(await despues.json(), { error: "Token inválido" });
-  assert.equal(await vivo(env, a2.token), true, "otro dispositivo del mismo login sigue vivo");
+  assert.equal(await vivo(env, a2.token), true, "otro token del mismo login sigue vivo");
   assert.equal(await vivo(env, b.token), true, "el de otro login también");
-  assert.deepEqual((await dispositivos(env, "ana")).map((d) => d.nombre), ["Portátil"]);
+  assert.deepEqual((await listarTokensSubida(env.DB, "ana")).map((t) => t.nombre), ["Portátil"]);
 
   // Repetir con el token ya revocado: 401 genérico, sin distinguir «ya revocado» de «nunca existió».
   const otraVez = await pedir(API_REVOCAR, { env, method: "POST", bearer: a1.token });
@@ -210,7 +123,7 @@ test("api: POST /auth/app/revocar borra solo el token de la petición; la siguie
 
 test("api: POST /auth/app/revocar no exige Origin, pero un Origin ajeno se rechaza (403) sin revocar", async () => {
   const { env } = crearEnv();
-  const { token } = await emitir(env, { login: "ana" });
+  const { token } = insertarToken(env, { login: "ana" });
   for (const origin of ["https://evil.example", "x-cliente://localhost", "null"]) {
     const res = await pedir(API_REVOCAR, { env, method: "POST", bearer: token, headers: { origin } });
     assert.equal(res.status, 403, origin);
@@ -223,12 +136,12 @@ test("api: POST /auth/app/revocar no exige Origin, pero un Origin ajeno se recha
 
 test("api: sin binding DB o con D1 caído → 503 JSON sin detalles; el token no sale en logs ni en respuestas", async () => {
   const { env } = crearEnv();
-  const { token } = await emitir(env, { login: "ana" });
-  const sinDb = await pedir(API_LISTA, { env: { ...env, DB: undefined }, bearer: token });
+  const { token } = insertarToken(env, { login: "ana" });
+  const sinDb = await pedir(API_REVOCAR, { env: { ...env, DB: undefined }, method: "POST", bearer: token });
   assert.equal(sinDb.status, 503);
   esJson(sinDb);
 
-  // D1 responde a la lectura del Bearer y falla después (al listar o al borrar).
+  // D1 responde a la lectura del Bearer y falla después (al borrar).
   const real = env.DB;
   let n = 0;
   const roto = {
@@ -241,30 +154,25 @@ test("api: sin binding DB o con D1 caído → 503 JSON sin detalles; el token no
     },
   };
   const salida = await conConsola(async () => {
-    for (const [path, method] of [
-      [API_LISTA, "GET"],
-      [API_REVOCAR, "POST"],
-    ]) {
-      n = 0;
-      const res = await pedir(path, { env: { ...env, DB: roto }, method, bearer: token });
-      assert.equal(res.status, 503, `${method} ${path}`);
-      esJson(res);
-      const texto = await res.text();
-      assert.ok(!/D1_ERROR|secreta/.test(texto), "sin el mensaje de D1");
-      assert.ok(!texto.includes(token));
-    }
+    n = 0;
+    const res = await pedir(API_REVOCAR, { env: { ...env, DB: roto }, method: "POST", bearer: token });
+    assert.equal(res.status, 503, `POST ${API_REVOCAR}`);
+    esJson(res);
+    const texto = await res.text();
+    assert.ok(!/D1_ERROR|secreta/.test(texto), "sin el mensaje de D1");
+    assert.ok(!texto.includes(token));
   });
   assert.ok(!salida.includes(token) && !salida.includes(sha256hex(token)), "ni el token ni su hash aparecen en console.*");
-  assert.equal(await vivo(env, token), true, "si falló el borrado, el token sigue vivo y la app lo sabe por el 503");
+  assert.equal(await vivo(env, token), true, "si falló el borrado, el token sigue vivo y el cliente lo sabe por el 503");
 });
 
-// ---------- Criterio 4: revocar todos los tokens de un login que pierde el acceso ----------
+// ---------- Revocar todos los tokens de un login que pierde el acceso ----------
 
 test("callback: si GitHub confirma que el login ya no tiene acceso, se revocan todos sus tokens", async () => {
   const { env } = crearEnv();
-  const a1 = await emitir(env, { login: "ana", nombre: "PC de Ana" });
-  const a2 = await emitir(env, { login: "ana", nombre: "Portátil", plataforma: "linux" });
-  const b = await emitir(env, { login: "beto" });
+  const a1 = insertarToken(env, { login: "ana", nombre: "PC de Ana" });
+  const a2 = insertarToken(env, { login: "ana", nombre: "Portátil" });
+  const b = insertarToken(env, { login: "beto" });
 
   mockGitHub({ login: "Ana", miembro: 404, publico: 404 });
   const res = await callback(env);
@@ -281,7 +189,7 @@ test("callback: si GitHub confirma que el login ya no tiene acceso, se revocan t
 
 test("callback: un fallo de GitHub (5xx) no revoca nada; un login con acceso tampoco", async () => {
   const { env } = crearEnv();
-  const a = await emitir(env, { login: "ana" });
+  const a = insertarToken(env, { login: "ana" });
 
   for (const estados of [
     { miembro: 500, publico: 500 },
@@ -323,12 +231,12 @@ test("callback: si la revocación falla (D1 caído o sin binding), la respuesta 
   }
 });
 
-// ---------- Corrección tras la revisión (decisiones 10 a 12): no revocar sin motivo ----------
+// ---------- No revocar sin motivo ----------
 
 test("callback: un 403 de la membresía es «incierto» — no revoca nada, y la página 403 de «Sin acceso» no cambia", async () => {
   const { env } = crearEnv();
-  const a1 = await emitir(env, { login: "ana", nombre: "PC de Ana" });
-  const a2 = await emitir(env, { login: "ana", nombre: "Portátil", plataforma: "linux" });
+  const a1 = insertarToken(env, { login: "ana", nombre: "PC de Ana" });
+  const a2 = insertarToken(env, { login: "ana", nombre: "Portátil" });
 
   // GitHub responde 403 también por límite de tasa (primario o secundario) y cuando la org restringe la OAuth App:
   // con un 403 no se sabe si la persona perdió el acceso, responda lo que responda la consulta pública.
@@ -353,8 +261,8 @@ test("callback: guarda — la negativa concluyente sigue revocando (membresía 4
     { miembro: 200, estado: "pending", publico: 404 },
   ]) {
     const { env } = crearEnv();
-    await emitir(env, { login: "ana" });
-    await emitir(env, { login: "beto" });
+    insertarToken(env, { login: "ana" });
+    insertarToken(env, { login: "beto" });
     mockGitHub({ login: "ana", ...caso });
     assert.equal((await callback(env)).status, 403, JSON.stringify(caso));
     assert.deepEqual(filasTokens(env).map((f) => f.login), ["beto"], `${JSON.stringify(caso)}: se revocan los tokens de ana y solo esos`);
@@ -368,7 +276,7 @@ test("callback: guarda — la negativa concluyente sigue revocando (membresía 4
     { miembro: 429, publico: 404 },
   ]) {
     const { env } = crearEnv();
-    await emitir(env, { login: "ana" });
+    insertarToken(env, { login: "ana" });
     mockGitHub({ login: "ana", ...caso });
     assert.equal((await callback(env)).status, 403, JSON.stringify(caso));
     assert.equal(filasTokens(env).length, 1, `${JSON.stringify(caso)}: no se revoca`);
@@ -378,7 +286,7 @@ test("callback: guarda — la negativa concluyente sigue revocando (membresía 4
 test("callback: sin ALLOWED_ORG, un login fuera de ALLOWED_USERS recibe el 403 de siempre y conserva sus tokens", async () => {
   for (const extra of [{ ALLOWED_ORG: "" }, { ALLOWED_ORG: undefined }, { ALLOWED_ORG: "", ALLOWED_USERS: "beto, carla" }]) {
     const { env } = crearEnv(extra);
-    const a = await emitir(env, { login: "ana" });
+    const a = insertarToken(env, { login: "ana" });
     const vistas = mockGitHub({ login: "ana", miembro: 404, publico: 404 });
     const res = await callback(env);
     assert.equal(res.status, 403, `${JSON.stringify(extra)}: el acceso se niega igual que hoy`);
@@ -386,7 +294,7 @@ test("callback: sin ALLOWED_ORG, un login fuera de ALLOWED_USERS recibe el 403 d
     assert.match(html, /@ana no está en la lista de acceso/, "la misma página de siempre");
     assert.equal(res.headers.get("set-cookie"), null);
     assert.ok(!vistas.some((u) => u.includes("/memberships/") || u.includes("/public_members/")), "sin organización no se consulta ninguna membresía");
-    // Un error de configuración del operador (quitar ALLOWED_ORG) no puede borrar dispositivos.
+    // Un error de configuración del operador (quitar ALLOWED_ORG) no puede borrar tokens.
     assert.equal(filasTokens(env).length, 1, `${JSON.stringify(extra)}: sin organización configurada no se revoca nada`);
     globalThis.fetch = realFetch;
     assert.equal(await vivo(env, a.token), true);
@@ -430,7 +338,7 @@ test("core: revocarPropio distingue «revocado», «ya-revocado» y «no-identif
 
   // Petición identificada y fila presente.
   const { env } = crearEnv();
-  const { token } = await emitir(env, { login: "ana" });
+  const { token } = insertarToken(env, { login: "ana" });
   const req = peticionRevocar(token);
   assert.equal((await resolverBearer(req, env)).estado, "ok");
   assert.equal(await revocarPropio(req, env), "revocado");
@@ -440,7 +348,7 @@ test("core: revocarPropio distingue «revocado», «ya-revocado» y «no-identif
 
   // Petición con un Bearer vivo que NO pasó por resolverBearer: no se sabe qué token es y no se toca D1.
   const { env: env2 } = crearEnv();
-  const otro = await emitir(env2, { login: "ana" });
+  const otro = insertarToken(env2, { login: "ana" });
   assert.equal(await revocarPropio(peticionRevocar(otro.token), env2), "no-identificado");
   assert.equal(filasTokens(env2).length, 1, "sin identificar el token no se borra nada");
   // Lo mismo si la petición pasó por resolverBearer pero dejó de constar como validada.
@@ -452,7 +360,7 @@ test("core: revocarPropio distingue «revocado», «ya-revocado» y «no-identif
 
 test("api: POST /auth/app/revocar responde 503 JSON (nunca ok:true) si no pudo identificar el token de la petición", async () => {
   const { env } = crearEnv();
-  const { token } = await emitir(env, { login: "ana" });
+  const { token } = insertarToken(env, { login: "ana" });
   const worker = await cargarWorker();
   const enviar = async (req) => {
     let res;
@@ -474,7 +382,7 @@ test("api: POST /auth/app/revocar responde 503 JSON (nunca ok:true) si no pudo i
   req.headers.set("origin", ORIGIN);
   const { res, salida } = await enviar(req);
   assert.equal(filasTokens(env).length, 1, "condición del test: sin identificar el token no se borra nada");
-  assert.equal(res.status, 503, "el token sigue vivo: la app no puede recibir ok:true");
+  assert.equal(res.status, 503, "el token sigue vivo: el cliente no puede recibir ok:true");
   esJson(res);
   assert.match(res.headers.get("cache-control") ?? "", /no-store/);
   assert.equal(res.headers.get("set-cookie"), null);
@@ -485,24 +393,23 @@ test("api: POST /auth/app/revocar responde 503 JSON (nunca ok:true) si no pudo i
   for (const secreto of [token, sha256hex(token), "validadas", "WeakMap", "hash"]) {
     assert.ok(!texto.includes(secreto) && !salida.includes(secreto), `sin «${secreto.slice(0, 12)}» en la respuesta ni en console.*`);
   }
-  assert.equal(await vivo(env, token), true, "el token sigue vivo y la app lo sabe por el 503");
+  assert.equal(await vivo(env, token), true, "el token sigue vivo y el cliente lo sabe por el 503");
 });
 
 test("api: guarda — POST /auth/app/revocar sigue respondiendo ok:true si el token estaba identificado y la fila ya no existía", async () => {
   const { env } = crearEnv();
-  const { token } = await emitir(env, { login: "ana" });
+  const { token } = insertarToken(env, { login: "ana" });
   const res = await pedir(API_REVOCAR, { env: { ...env, DB: d1QueYaNoTieneLaFila(env.DB) }, method: "POST", bearer: token });
-  assert.equal(res.status, 200, "revocar es idempotente: el dispositivo ya estaba fuera");
+  assert.equal(res.status, 200, "revocar es idempotente: el token ya estaba fuera");
   assert.deepEqual(await res.json(), { ok: true });
   assert.equal(filasTokens(env).length, 0);
 });
 
-// ---------- Criterio 7: rutas de navegador con Bearer ----------
+// ---------- Rutas de navegador con Bearer ----------
 
-test("bearer: las rutas de navegador responden 400 JSON con un token válido (ni OAuth, ni cookies, ni HTML)", async () => {
+test("bearer: las rutas de navegador responden 403 alcance con un token válido (ni OAuth, ni cookies, ni HTML)", async () => {
   const { env, llamadas } = crearEnv();
-  const { token } = await emitir(env, { login: "ana" });
-  const id = (await dispositivos(env, "ana"))[0].id;
+  const { token, id } = insertarToken(env, { login: "ana" });
   const casos = [
     ["GET", "/auth/login"],
     ["GET", "/auth/login/?next=/uuv/"],
@@ -515,12 +422,7 @@ test("bearer: las rutas de navegador responden 400 JSON con un token válido (ni
   ];
   for (const [method, path] of casos) {
     const res = await pedir(path, { env, method, bearer: token, headers: method === "POST" ? FORM : {}, body: method === "POST" ? `id=${id}&csrf=x` : undefined });
-    assert.equal(res.status, 400, `${method} ${path}`);
-    esJson(res);
-    assert.deepEqual(await res.json(), { error: "Ruta solo para navegador" }, path);
-    assert.equal(res.headers.get("set-cookie"), null, `${path}: sin Set-Cookie`);
-    assert.equal(res.headers.get("location"), null, `${path}: sin redirección`);
-    assert.match(res.headers.get("cache-control") ?? "", /no-store/);
+    await esDenegada(res, `${method} ${path}`);
   }
   assert.equal(llamadas.length, 0);
   assert.equal(await vivo(env, token), true, "/auth/logout con Bearer no revoca ni finge cerrar sesión: para eso está /auth/app/revocar");

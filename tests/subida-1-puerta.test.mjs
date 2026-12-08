@@ -1,4 +1,4 @@
-// Lote G1 «token de subida»: puerta central de alcance. Un token que no es de dispositivo solo pasa por una lista
+// Lote G1 «token de subida»: puerta central de alcance. Un token de subida solo pasa por una lista
 // blanca de (método, ruta, parámetros); todo lo demás responde 403 JSON con `codigo: "alcance"`, y una ruta nueva
 // queda cerrada por defecto. Ver .factory/spec.md, criterios 2 a 6.
 // Las peticiones con Bearer de este archivo NO llevan `Origin`: un cliente que no es un navegador no lo envía.
@@ -6,7 +6,7 @@ import { test, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { T0, ORIGIN, SECRET, EDITOR, crearEnv, pedir, emitir, sesion, insertarToken, filaToken, cuantosTokens, esDenegada, esDenegadaPorPermiso } from "./fixtures/subida.mjs";
+import { T0, ORIGIN, SECRET, EDITOR, crearEnv, pedir, sesion, insertarToken, filaToken, cuantosTokens, esDenegada, esDenegadaPorPermiso } from "./fixtures/subida.mjs";
 
 const realFetch = globalThis.fetch;
 beforeEach(() => {
@@ -252,6 +252,7 @@ const RUTAS = [
   "/auth/app/iniciar",
   "/auth/app/autorizar",
   "/auth/app/dispositivos",
+  "/auth/app/canje",
   "/auth/app/revocar",
   "/auth/me",
   "/api",
@@ -267,8 +268,6 @@ const RUTAS = [
   "/api/nueva",
   "/api/hardware/nueva",
 ];
-// Pública por diseño (1A): no mira cookie, Bearer ni Origin, así que la puerta no la alcanza.
-const RUTA_PUBLICA = "/auth/app/canje";
 const METODOS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
 // Sin parámetros, lo único de la lista blanca: las rutas de /api piden parámetros exactos (test de arriba).
 const PERMITIDAS_SIN_PARAMETROS = new Set(["GET /auth/me", "POST /auth/app/revocar"]);
@@ -280,8 +279,8 @@ test("recorrido: la tabla de rutas del test incluye todas las rutas /auth y /api
   for (const f of fuentes) {
     for (const m of readFileSync(f, "utf8").matchAll(/["'`](\/(?:auth|api)(?:\/[a-z-]+)*)/g)) nombradas.add(m[1]);
   }
-  assert.ok(nombradas.has("/auth/me") && nombradas.has("/api/hardware") && nombradas.has("/auth/app/autorizar"), "el rastreo encuentra las rutas");
-  const conocidas = new Set([...RUTAS, RUTA_PUBLICA, "/auth", "/auth/app"]);
+  assert.ok(nombradas.has("/auth/me") && nombradas.has("/api/hardware") && nombradas.has("/auth/app/revocar"), "el rastreo encuentra las rutas");
+  const conocidas = new Set([...RUTAS, "/auth", "/auth/app"]);
   const faltan = [...nombradas].filter((r) => !conocidas.has(r));
   assert.deepEqual(faltan, [], "ruta nueva en el código: añádela a RUTAS y decide si entra en la lista blanca del token de subida");
 });
@@ -322,13 +321,6 @@ test("recorrido: con un token de subida, cada ruta y método del Worker da 403 s
   assert.equal(nuevas.length, peticiones, "una lectura del token por petición y nada más");
   assert.equal(cuantosTokens(env), tokensAntes);
 
-  // La ruta pública del canje responde lo mismo con token de subida que sin credencial: ni lo mira ni lo premia.
-  const cuerpoCanje = JSON.stringify({ code: "x", verifier: "y" });
-  const sinNada = await pedir(RUTA_PUBLICA, { env, method: "POST", headers: JSON_CT, body: cuerpoCanje });
-  const conToken = await pedir(RUTA_PUBLICA, { env, method: "POST", headers: JSON_CT, body: cuerpoCanje, bearer: token });
-  assert.equal(conToken.status, sinNada.status);
-  assert.equal(await conToken.text(), await sinNada.text());
-
   // Lo único que el token puede escribir fuera de la subida: revocarse a sí mismo.
   for (const path of ["/auth/app/revocar/", "/auth/app/revocar"]) {
     const res = await pedir(path, { env, bearer: path.endsWith("/") ? insertarToken(env, { login: EDITOR }).token : token, method: "POST" });
@@ -336,21 +328,6 @@ test("recorrido: con un token de subida, cada ruta y método del Worker da 403 s
     assert.deepEqual(await res.json(), { ok: true });
   }
   assert.equal(filaToken(env, id), undefined);
-});
-
-test("recorrido: un token de dispositivo no pasa por la puerta (las mismas rutas siguen abiertas para la app)", async () => {
-  const { env, llamadas } = crearEnv();
-  await inicializarHardware(env);
-  const { token } = await emitir(env, { login: EDITOR });
-  assert.equal((await pedir("/uuv/grafo/", { env, bearer: token })).status, 200);
-  assert.equal(llamadas.length, 1);
-  assert.equal((await pedir(`/api/comentarios/?pagina=${encodeURIComponent("/uuv/arquitectura/")}`, { env, bearer: token })).status, 200);
-  assert.equal((await pedir(`${HW}&papelera=1`, { env, bearer: token })).status, 200);
-  assert.equal((await pedir(`${HW}&pagina=arquitectura&revisiones=1`, { env, bearer: token })).status, 200);
-  assert.equal((await pedir("/auth/app/dispositivos", { env, bearer: token })).status, 200);
-  const navegador = await pedir("/auth/login", { env, bearer: token });
-  assert.equal(navegador.status, 400, "rutas de navegador con token de dispositivo: el 400 del 1B-1");
-  assert.deepEqual(await navegador.json(), { error: "Ruta solo para navegador" });
 });
 
 // ---------- Criterio 6: refuerzo en exigirSesion ----------
@@ -379,8 +356,4 @@ test("refuerzo: un token de subida que no pasó por la puerta no abre ninguna AP
   const comentarios = (await import("../lib/comentarios-core.mjs")).crearHandler({ env: e, redis: clienteD1(env.DB), proyectos, restringidos: {} });
   const res = await comentarios(peticion(`/api/comentarios/?pagina=${encodeURIComponent("/uuv/arquitectura/")}`, subida.token));
   assert.equal(res.status, 403, "handler de comentarios llamado sin pasar por manejarLogin");
-
-  // El de dispositivo sigue entrando por exigirSesion sin puerta, como en el 1A.
-  const app = await emitir(env, { login: "ana" });
-  assert.equal(await exigirSesion(peticion("/api/nueva", app.token), e), "ana");
 });

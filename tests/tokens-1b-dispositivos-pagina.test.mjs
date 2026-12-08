@@ -1,6 +1,5 @@
-// Lote 1B-1 de «tokens de dispositivo»: página /auth/dispositivos (lista y revocación por formulario, solo con la
-// cookie de sesión). Sin JavaScript: cada fila lleva su propio formulario con un token anti-CSRF ligado a la sesión.
-// Ver .factory/spec.md, criterios 5 y 6.
+// Página /auth/dispositivos: sección «Tokens de subida» y revocación por formulario, solo con la cookie de sesión.
+// Sin JavaScript: cada fila lleva su propio formulario con un token anti-CSRF ligado a la sesión.
 import { test, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -12,8 +11,8 @@ import {
   FORM,
   crearEnv,
   pedir,
-  emitir,
-  dispositivos,
+  insertarToken,
+  cargarCore,
   sesion,
   filasTokens,
   pagina,
@@ -35,22 +34,22 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
-const VACIO = "Ningún dispositivo tiene acceso. Se añaden al iniciar sesión desde la app.";
+const SIN_SECCION = "Los tokens de subida son para los editores de hardware.";
 const vivo = async (env, token) => (await pedir("/auth/me", { env, bearer: token })).status === 200;
 const texto = (el) => el.textContent.replace(/\s+/g, " ").trim();
 
-// Dos dispositivos de ana (el segundo, 5 s después y ya usado) y uno de beto.
+// Dos tokens de subida de ana (el segundo, 5 s después y ya usado) y uno de beto.
 async function escenario() {
   const { env, llamadas } = crearEnv();
-  const a1 = await emitir(env, { login: "ana", nombre: "PC de Ana" });
+  const a1 = insertarToken(env, { login: "ana", nombre: "PC de Ana" });
   mock.timers.tick(5000);
-  const a2 = await emitir(env, { login: "ana", nombre: "Portátil", plataforma: "linux" });
-  const b = await emitir(env, { login: "beto", nombre: "Equipo de Beto", plataforma: "macos" });
+  const a2 = insertarToken(env, { login: "ana", nombre: "Portátil" });
+  const b = insertarToken(env, { login: "beto", nombre: "Equipo de Beto" });
   assert.equal(await vivo(env, a2.token), true); // deja ultimo_uso en a2
   return { env, llamadas, a1, a2, b };
 }
 
-// ---------- Criterio 5: la página ----------
+// ---------- La página ----------
 
 test("página: solo con cookie de sesión — sin sesión redirige al login con next=/auth/dispositivos", async () => {
   const { env } = crearEnv();
@@ -71,7 +70,7 @@ test("página: solo con cookie de sesión — sin sesión redirige al login con 
   assert.ok(!html.includes("<h1>asset</h1>"), "/auth/dispositivos no debe caer en ASSETS");
 });
 
-test("página: lista los dispositivos del login (más reciente primero), con plataforma y último uso, y nada ajeno", async () => {
+test("página: lista los tokens de subida del login (más reciente primero), con último uso, y nada ajeno", async () => {
   const { env, llamadas, a1, a2, b } = await escenario();
   const { res, html, doc, filas } = await pagina(env, sesion("ana"));
   assert.equal(res.status, 200);
@@ -81,26 +80,21 @@ test("página: lista los dispositivos del login (más reciente primero), con pla
   assert.equal(texto(doc.querySelector("h1")), "Dispositivos");
   assert.match(doc.title, /Dispositivos/);
 
-  assert.equal(filas.length, 2, "un formulario de revocación por dispositivo");
-  assert.equal(doc.querySelectorAll("ul > li").length, 2, "una fila <li> por dispositivo");
+  assert.equal(filas.length, 2, "un formulario de revocación por token");
+  assert.equal(doc.querySelectorAll("ul > li").length, 2, "una fila <li> por token");
   assert.ok(filas.every((f) => f.fila), "cada formulario vive dentro de su <li>");
   assert.match(texto(filas[0].fila), /Portátil/);
-  assert.match(texto(filas[0].fila), /Linux/);
   assert.match(texto(filas[1].fila), /PC de Ana/);
-  assert.match(texto(filas[1].fila), /Windows/);
-  assert.ok(!texto(filas[0].fila).includes("PC de Ana"), "cada fila lleva solo su dispositivo");
+  assert.ok(!texto(filas[0].fila).includes("PC de Ana"), "cada fila lleva solo su token");
 
-  // Último uso: fecha legible con <time datetime> en ISO; si no se ha usado, se dice.
-  const lista = await dispositivos(env, "ana");
-  const usado = lista.find((d) => d.nombre === "Portátil");
-  assert.ok(usado.ultimoUso, "el escenario deja usado el Portátil");
-  assert.equal(filas[0].fila.querySelector("time")?.getAttribute("datetime"), new Date(usado.ultimoUso).toISOString());
+  // Último uso: si no se ha usado, se dice.
   assert.match(texto(filas[0].fila), /Último uso/);
   assert.match(texto(filas[1].fila), /Sin usar todavía/);
-  assert.equal(filas[1].fila.querySelector("time"), null);
 
   // Formularios: POST a la ruta de revocación, con el id público y un botón «Revocar» con nombre accesible propio.
-  assert.deepEqual(filas.map((f) => f.id), [usado.id, lista.find((d) => d.nombre === "PC de Ana").id]);
+  const { listarTokensSubida } = await cargarCore();
+  assert.deepEqual(filas.map((f) => f.id), (await listarTokensSubida(env.DB, "ana")).map((t) => t.id));
+  assert.deepEqual(filas.map((f) => f.id), [a2.id, a1.id]);
   for (const f of filas) {
     assert.equal(f.form.getAttribute("method").toLowerCase(), "post");
     assert.equal(f.boton.getAttribute("type") ?? "submit", "submit");
@@ -118,22 +112,23 @@ test("página: lista los dispositivos del login (más reciente primero), con pla
   assert.ok(!html.includes(sesion("ana").split("=")[1]), "la cookie de sesión no se copia al HTML");
 });
 
-test("página: estado vacío con el texto acordado y sin formularios", async () => {
+test("página: quien no es editor y no tiene tokens ve a quién van dirigidos, sin formularios", async () => {
   const { env, b } = await escenario();
   const { res, doc, filas, html } = await pagina(env, sesion("carla"));
   assert.equal(res.status, 200);
   assert.equal(filas.length, 0);
   assert.equal(doc.querySelectorAll("form").length, 0);
-  assert.ok(texto(doc.body).includes(VACIO), "falta el texto del estado vacío");
+  assert.ok(texto(doc.body).includes(SIN_SECCION), "falta el texto de quien no ve la sección");
+  assert.ok(doc.querySelector('a[href="/"]'), "con el enlace de vuelta al portal");
   assert.ok(!html.includes("Equipo de Beto") && !html.includes(b.token));
 
-  // Con dispositivos, el texto del estado vacío no aparece.
-  assert.ok(!texto((await pagina(env, sesion("ana"))).doc.body).includes(VACIO));
-  // Un token caducado deja de listarse.
+  // Con tokens, ese texto no aparece: sale la sección.
+  assert.ok(!texto((await pagina(env, sesion("beto"))).doc.body).includes(SIN_SECCION));
+  // Un token caducado deja de listarse y, sin ser editor, beto vuelve al texto de quien no ve la sección.
   mock.timers.tick(31 * 864e5);
-  const tarde = await pagina(env, sesion("ana"));
+  const tarde = await pagina(env, sesion("beto"));
   assert.equal(tarde.filas.length, 0);
-  assert.ok(texto(tarde.doc.body).includes(VACIO));
+  assert.ok(texto(tarde.doc.body).includes(SIN_SECCION));
 });
 
 test("página: cabeceras contra clickjacking y caché, CSP sin scripts y con form-action 'self'; sin JavaScript ni recursos externos", async () => {
@@ -164,21 +159,21 @@ test("página: cabeceras contra clickjacking y caché, CSP sin scripts y con for
   }
 });
 
-test("página: nombre y plataforma del dispositivo son entrada no confiable y salen escapados", async () => {
+test("página: el nombre del token es entrada no confiable y sale escapado", async () => {
   const { env } = crearEnv();
   const malo = `<img src=x onerror=alert(1)>"'&</li><script>`;
-  await emitir(env, { login: "ana", nombre: malo });
-  await emitir(env, { login: "ana", nombre: `" autofocus onfocus="alert(2)` });
-  // Filas manipuladas directamente en D1: plataforma fuera de la lista y nombre más largo de lo permitido.
-  await emitir(env, { login: "ana", nombre: "Tercero" });
-  env.DB.sqlite.prepare("UPDATE tokens SET plataforma = ?, nombre = ? WHERE nombre = 'Tercero'").run(`<i id="px">beos</i>`, `${"ñ".repeat(200)}<b id="nx">`);
+  insertarToken(env, { login: "ana", nombre: malo });
+  insertarToken(env, { login: "ana", nombre: `" autofocus onfocus="alert(2)` });
+  // Fila manipulada directamente en D1: nombre más largo de lo permitido.
+  insertarToken(env, { login: "ana", nombre: "Tercero" });
+  env.DB.sqlite.prepare("UPDATE tokens SET nombre = ? WHERE nombre = 'Tercero'").run(`${"ñ".repeat(200)}<b id="nx">`);
 
   const { res, html, doc, filas } = await pagina(env, sesion("ana"));
   assert.equal(res.status, 200);
   assert.equal(filas.length, 3, "las tres filas, ninguna rota por el marcado inyectado");
   assert.equal(doc.querySelectorAll("ul > li").length, 3);
-  assert.equal(doc.querySelectorAll("script, img, #px, #nx, [autofocus], [onfocus], [onerror]").length, 0);
-  assert.ok(!html.includes("<img") && !html.includes("<script>") && !html.includes(`<i id="px">`));
+  assert.equal(doc.querySelectorAll("script, img, #nx, [autofocus], [onfocus], [onerror]").length, 0);
+  assert.ok(!html.includes("<img") && !html.includes("<script>"));
   assert.ok(texto(doc.body).includes(malo), "el nombre se ve tal cual, como texto");
   for (const f of filas) {
     assert.match(f.id, /^[A-Za-z0-9_-]{16,64}$/);
@@ -188,8 +183,6 @@ test("página: nombre y plataforma del dispositivo son entrada no confiable y sa
   // El nombre demasiado largo se recorta al mostrarlo (60 caracteres como máximo, igual que al crearlo).
   const largo = filas.map((f) => texto(f.fila)).find((t) => t.includes("ñññ"));
   assert.ok((largo.match(/ñ/g) ?? []).length <= 60, "un nombre de más de 60 caracteres no se pinta entero");
-  // Una plataforma desconocida no se pinta con su valor crudo.
-  assert.ok(!texto(doc.body).includes("beos"), "plataforma fuera de la lista: etiqueta genérica, no el valor de D1");
 });
 
 test("página: solo GET; sin binding DB o con D1 caído → 503 sin detalles", async () => {
@@ -224,7 +217,7 @@ test("página: solo GET; sin binding DB o con D1 caído → 503 sin detalles", a
   assert.ok(!salida.includes(SECRET));
 });
 
-// ---------- Criterios 5 y 6: Referrer-Policy de la página y Origin del formulario ----------
+// ---------- Referrer-Policy de la página y Origin del formulario ----------
 // Defecto visto en Edge: con `Referrer-Policy: no-referrer` el navegador envía `Origin: null` en el POST del formulario
 // aunque sea del mismo origen, y la revocación exige el Origin propio. Los demás tests no lo veían porque ponen el
 // Origin a mano; aquí el Origin se deduce de la Referrer-Policy con la que se sirvió la página (origenDeNavegador).
@@ -232,7 +225,7 @@ test("página: solo GET; sin binding DB o con D1 caído → 503 sin detalles", a
 test("referrer: GET /auth/dispositivos se sirve con Referrer-Policy same-origin (con filas, vacía y con barra final)", async () => {
   const { env } = await escenario();
   const casos = [
-    ["con dispositivos", PAGINA, sesion("ana")],
+    ["con tokens", PAGINA, sesion("ana")],
     ["estado vacío", PAGINA, sesion("carla")],
     ["con barra final", `${PAGINA}/`, sesion("ana")],
   ];
@@ -344,9 +337,9 @@ test("referrer: guarda — un POST con Origin: null sigue dando 403 y no revoca,
   assert.equal((await pagina(env, cookie)).filas.length, 2);
 });
 
-// ---------- Criterio 6: revocar desde la página ----------
+// ---------- Revocar desde la página ----------
 
-test("revocar: con el formulario de la página → 303 a /auth/dispositivos, el dispositivo desaparece y su token da 401", async () => {
+test("revocar: con el formulario de la página → 303 a /auth/dispositivos, el token desaparece y da 401", async () => {
   const { env, a1, a2, b } = await escenario();
   const cookie = sesion("ana");
   const { filas } = await paginaCon(env, cookie, 2);
@@ -368,7 +361,9 @@ test("revocar: con el formulario de la página → 303 a /auth/dispositivos, el 
   // Con barra final también, y hasta quedar vacío.
   const ultimo = await pedir(`${REVOCAR}/`, { env, method: "POST", cookie, headers: FORM, body: new URLSearchParams({ id: despues.filas[0].id, csrf: despues.filas[0].csrf }).toString() });
   assert.equal(ultimo.status, 303);
-  assert.ok(texto((await pagina(env, cookie)).doc.body).includes(VACIO));
+  const vacia = await pagina(env, cookie);
+  assert.equal(vacia.filas.length, 0);
+  assert.equal(vacia.doc.querySelectorAll("ul > li").length, 0);
   assert.deepEqual(filasTokens(env).map((f) => f.login), ["beto"]);
 });
 
@@ -449,12 +444,12 @@ test("revocar: Origin propio obligatorio, solo POST, solo formulario urlencoded 
   assert.equal((await enviarRevocar(env, { cookie, campos })).status, 303, "y el formulario bien enviado sigue funcionando");
 });
 
-test("revocar: el id de otro login y un id que no existe dan la misma respuesta, y el dispositivo ajeno sigue vivo", async () => {
+test("revocar: el id de otro login y un id que no existe dan la misma respuesta, y el token ajeno sigue vivo", async () => {
   const { env, b } = await escenario();
   const cookie = sesion("ana");
   const { filas } = await paginaCon(env, cookie, 2);
   const csrf = filas[0].csrf;
-  const idAjeno = (await dispositivos(env, "beto"))[0].id;
+  const idAjeno = b.id;
   const idInexistente = "Z".repeat(idAjeno.length);
 
   const firma = async (res) => JSON.stringify([res.status, [...res.headers].sort(), await res.text()]);
