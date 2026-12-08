@@ -1,10 +1,22 @@
 // Service worker del portal. Script clásico y autocontenido (sin import/export). Guarda en el dispositivo las páginas ya
-// visitadas para abrirlas sin red. Nunca intercepta /auth, /api, /admin*, peticiones con Authorization, de otro origen
-// ni que no sean GET: esas van a la red tal cual. Una versión nueva toma el control en la siguiente navegación.
-const VERSION = "2";
+// visitadas para abrirlas sin red y sirve sin red la descarga que hace la página (src/lib/descarga.ts). Nunca intercepta
+// /auth, /api, /admin*, peticiones con Authorization, de otro origen ni que no sean GET: esas van a la red tal cual. La
+// única excepción son las lecturas exactas de /api/hardware/ (esLecturaHardware), que nunca se guardan aquí: sin red
+// salen solo de la descarga. Una versión nueva toma el control en la siguiente navegación.
+const VERSION = "3";
 const PREFIJO = "vtdocs-";
 const CACHE_BASE = PREFIJO + "base-" + VERSION;
 const CACHE_PAGINAS = PREFIJO + "paginas-" + VERSION;
+// La descarga va por versión del despliegue (vtdocs-descarga-<version>-<ms>), no del service worker.
+const PREFIJO_DESCARGA = PREFIJO + "descarga-";
+const RUTA_LISTA = "/descarga.json";
+// Claves internas de la caché (la meta de la descarga): nunca se piden a la red ni se interceptan.
+const PREFIJO_INTERNO = "/__vtdocs/";
+// Cabecera que llevan las peticiones de la propia descarga: van a la red sin pasar por aquí (no se guardan dos veces).
+const CABECERA_DESCARGA = "x-vtdocs-descarga";
+const ID_PROYECTO = /^[A-Za-z0-9_-]+$/;
+const DISCIPLINA = /^[a-z0-9-]{1,30}$/;
+const SLUG = /^[a-z0-9-]{1,60}$/;
 const RUTA_SIN_CONEXION = "/sin-conexion/";
 // Rutas públicas de la PWA (comparación exacta): no se interceptan ni se guardan.
 const RUTAS_PUBLICAS = ["/sw.js", "/manifest.webmanifest", "/icono-192.png", "/icono-512.png", "/icono-maskable-512.png"];
@@ -35,6 +47,32 @@ function esRutaPrivada(pathname) {
   return primero === "auth" || primero === "api" || primero.startsWith("admin");
 }
 
+// Lecturas de hardware que se sirven sin red (las que pide src/scripts/hardware-editor.ts): mismo origen, ruta exacta
+// /api/hardware/, consulta exacta proyecto, disciplina[, pagina] en ese orden, sin codificaciones ni fragmento. Pura.
+// Igual que en src/lib/descarga.ts. Usa url.searchParams (sin el global URLSearchParams).
+function esLecturaHardware(entrada, origen) {
+  const texto = String(entrada);
+  if (texto.indexOf("#") !== -1) return false;
+  let url;
+  try {
+    url = new URL(texto);
+  } catch (e) {
+    return false;
+  }
+  if (url.origin !== origen || url.pathname !== "/api/hardware/" || url.hash !== "") return false;
+  const claves = [];
+  url.searchParams.forEach((_, k) => claves.push(k));
+  const conPagina = claves.length === 3;
+  if (claves.length !== 2 && !conPagina) return false;
+  if (claves[0] !== "proyecto" || claves[1] !== "disciplina" || (conPagina && claves[2] !== "pagina")) return false;
+  const proyecto = url.searchParams.get("proyecto");
+  const disciplina = url.searchParams.get("disciplina");
+  const pagina = conPagina ? url.searchParams.get("pagina") : null;
+  if (!ID_PROYECTO.test(proyecto) || !DISCIPLINA.test(disciplina) || (conPagina && !SLUG.test(pagina))) return false;
+  const exacta = "?proyecto=" + proyecto + "&disciplina=" + disciplina + (conPagina ? "&pagina=" + pagina : "");
+  return url.search === exacta;
+}
+
 function estrategiaPara(peticion, origen) {
   if (String(peticion.method).toUpperCase() !== "GET") return "red";
   let url;
@@ -45,7 +83,10 @@ function estrategiaPara(peticion, origen) {
   }
   if (url.origin !== origen) return "red";
   if (peticion.headers && peticion.headers.get("authorization") !== null) return "red";
+  if (peticion.headers && peticion.headers.get(CABECERA_DESCARGA) !== null) return "red";
+  if (url.pathname === RUTA_LISTA || url.pathname.startsWith(PREFIJO_INTERNO)) return "red";
   if (RUTAS_PUBLICAS.indexOf(url.pathname) !== -1) return "red";
+  if (peticion.mode !== "navigate" && esLecturaHardware(url.href, origen)) return "hardware";
   if (esRutaPrivada(url.pathname)) return "red";
   if (peticion.mode === "navigate") return "navegacion";
   if (url.pathname.startsWith("/_astro/") || url.pathname.startsWith("/vendor/")) return "estatico";
@@ -54,7 +95,9 @@ function estrategiaPara(peticion, origen) {
 
 function sePuedeGuardar(peticion, respuesta, origen) {
   if (!respuesta) return false;
-  if (estrategiaPara(peticion, origen) === "red") return false;
+  const estrategia = estrategiaPara(peticion, origen);
+  // Las lecturas de hardware nunca se guardan aquí: solo las guarda la descarga.
+  if (estrategia === "red" || estrategia === "hardware") return false;
   return respuesta.status === 200 && respuesta.type === "basic" && !respuesta.redirected;
 }
 
@@ -64,7 +107,22 @@ function decidirNavegacion(red, copia) {
 }
 
 function cachesViejas(nombres) {
-  return Array.from(nombres).filter((n) => n.startsWith(PREFIJO) && n !== CACHE_BASE && n !== CACHE_PAGINAS);
+  return Array.from(nombres).filter((n) => n.startsWith(PREFIJO) && !n.startsWith(PREFIJO_DESCARGA) && n !== CACHE_BASE && n !== CACHE_PAGINAS);
+}
+
+// Nombres de las cachés de descarga, la más reciente primero (sufijo -<ms>).
+async function cachesDescarga() {
+  const nombres = (await caches.keys()).filter((n) => n.startsWith(PREFIJO_DESCARGA));
+  const ms = (n) => Number(n.slice(n.lastIndexOf("-") + 1)) || 0;
+  return nombres.sort((a, b) => ms(b) - ms(a));
+}
+
+async function copiaDeDescarga(url) {
+  for (const nombre of await cachesDescarga()) {
+    const copia = await (await caches.open(nombre)).match(url);
+    if (copia) return copia;
+  }
+  return undefined;
 }
 
 // Qué hacer con la copia según lo que respondió la red: "url" (403/404: esa URL), "todo" (sesión perdida: todas las
@@ -103,11 +161,18 @@ function aplicarPurga(event, peticion, purga) {
   event.waitUntil(purga === "comprobar" ? comprobarSesion() : purgar(peticion, purga));
 }
 
+// "todo": las páginas guardadas y todas las descargas (nunca la base ni cachés ajenas). "url": esa URL de las páginas y de
+// cada descarga.
 async function purgar(peticion, decision) {
-  if (decision === "todo") await caches.delete(CACHE_PAGINAS);
-  else if (decision === "url") {
-    const cache = await caches.open(CACHE_PAGINAS);
-    await cache.delete(peticion.url);
+  if (decision === "todo") {
+    const descargas = await cachesDescarga();
+    await Promise.all([CACHE_PAGINAS].concat(descargas).map((n) => caches.delete(n)));
+  } else if (decision === "url") {
+    const nombres = [CACHE_PAGINAS].concat(await cachesDescarga());
+    for (const nombre of nombres) {
+      const cache = await caches.open(nombre);
+      await cache.delete(peticion.url);
+    }
   }
 }
 
@@ -171,7 +236,13 @@ async function actualizar(peticion) {
 
 async function estatico(event) {
   const peticion = event.request;
-  const copia = await caches.match(peticion.url);
+  // Copia en las páginas: se sirve y se refresca (O1a). Solo en la descarga: se sirve sin refrescar (nombres con hash).
+  const enPaginas = (await caches.has(CACHE_PAGINAS)) ? await (await caches.open(CACHE_PAGINAS)).match(peticion.url) : undefined;
+  if (!enPaginas) {
+    const deDescarga = await copiaDeDescarga(peticion.url);
+    if (deDescarga) return deDescarga;
+  }
+  const copia = enPaginas || (await caches.match(peticion.url));
   if (copia) {
     event.waitUntil(actualizar(peticion).catch(() => {}));
     return copia;
@@ -192,6 +263,21 @@ async function redPrimero(event) {
   } catch (e) {
     return (await caches.match(peticion.url)) || Response.error();
   }
+}
+
+// Lectura de hardware: con red, la respuesta tal cual y sin guardar (401 o login purgan todo; 403/404 esa URL). Sin red,
+// solo la copia de la descarga.
+async function hardware(event) {
+  const peticion = event.request;
+  let res;
+  try {
+    res = await fetch(peticion);
+  } catch (e) {
+    return (await copiaDeDescarga(peticion.url)) || Response.error();
+  }
+  const purga = purgaPara(res);
+  if (purga !== "nada") aplicarPurga(event, peticion, purga);
+  return res;
 }
 
 async function instalar() {
@@ -229,7 +315,7 @@ self.addEventListener("message", (event) => {
   const d = event.data;
   if (d && typeof d === "object" && Object.keys(d).length === 1 && d.tipo === "salir") {
     saliendo = true;
-    event.waitUntil(caches.delete(CACHE_PAGINAS));
+    event.waitUntil(purgar(null, "todo"));
   }
 });
 
@@ -256,5 +342,6 @@ self.addEventListener("fetch", (event) => {
   if (estrategia === "red") return;
   if (estrategia === "navegacion") event.respondWith(navegar(event));
   else if (estrategia === "estatico") event.respondWith(estatico(event));
+  else if (estrategia === "hardware") event.respondWith(hardware(event));
   else event.respondWith(redPrimero(event));
 });

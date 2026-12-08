@@ -2,6 +2,8 @@
 // Los prefijos deben coincidir con public/sw.js. Nada aquí lanza: la salida y la navegación no dependen de la caché.
 export const PREFIJO_CACHE = "vtdocs-";
 export const PREFIJO_PAGINAS = "vtdocs-paginas-";
+// Descarga para leer sin conexión (src/lib/descarga.ts): mismo prefijo que en descarga.ts y sw.js.
+export const PREFIJO_DESCARGA = "vtdocs-descarga-";
 export const CLAVE_USUARIO = "vtdocs-usuario";
 
 type CachesLike = { keys(): Promise<string[]>; delete(nombre: string): Promise<boolean> } | undefined | null;
@@ -38,10 +40,10 @@ export function debePurgar(anterior: string | null | undefined, actual: string |
   return anterior.toLowerCase() !== actual.toLowerCase();
 }
 
-async function borrarCaches(caches: CachesLike, prefijo: string): Promise<void> {
+async function borrarCaches(caches: CachesLike, ...prefijos: string[]): Promise<void> {
   if (!caches) return;
   const nombres = await caches.keys();
-  for (const n of nombres) if (n.startsWith(prefijo)) await caches.delete(n);
+  for (const n of nombres) if (prefijos.some((p) => n.startsWith(p))) await caches.delete(n);
 }
 
 // Devuelve true si el login guardado se actualizó (hubo purga o no había Cache API).
@@ -53,7 +55,7 @@ export async function comprobarUsuario(actual: string | null | undefined, { cach
       anterior = almacen.getItem(CLAVE_USUARIO);
     } catch {}
     if (!debePurgar(anterior, actual)) return false;
-    await borrarCaches(caches, PREFIJO_PAGINAS);
+    await borrarCaches(caches, PREFIJO_PAGINAS, PREFIJO_DESCARGA);
     almacen.setItem(CLAVE_USUARIO, String(actual));
     return true;
   } catch {
