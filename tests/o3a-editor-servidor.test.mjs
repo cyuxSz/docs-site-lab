@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { createHmac } from "node:crypto";
 import { almacenMemoria as fakeRedis } from "./fixtures/almacen-memoria.mjs";
 import { DEMO } from "./fixtures/acceso-demo.mjs";
+import { sinLoPermitidoO4b } from "./fixtures/permitido-o4b.mjs";
 
 const leer = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), "utf8");
 
@@ -114,7 +115,8 @@ test("o3a · el editor sigue sin innerHTML y los archivos compartidos con otros 
   const src = leer("src/scripts/hardware-editor.ts");
   assert.doesNotMatch(src, /innerHTML|outerHTML|insertAdjacentHTML/);
   // Lo de O3 vive en módulos propios: ni el layout, ni el service worker, ni pwa.ts, ni el Worker los importan.
+  // O4b: «Salir» (pwa.ts y su diálogo en Base.astro) borra la base de borradores; solo eso se admite (ver la fixture).
   for (const rel of ["src/layouts/Base.astro", "public/sw.js", "src/lib/pwa.ts", "worker/index.mjs"]) {
-    assert.doesNotMatch(leer(rel), /borradores/, rel);
+    assert.doesNotMatch(sinLoPermitidoO4b(rel, leer(rel)), /borradores/, rel);
   }
 });

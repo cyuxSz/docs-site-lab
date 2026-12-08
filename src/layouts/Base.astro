@@ -121,6 +121,15 @@ const pestanasSoftware = !esDisciplina && current !== "caratula";
       <p class="atajos-nota">Con un diálogo abierto los atajos se pausan. Esta ayuda se cierra con ? o Esc.</p>
     </dialog>
 
+    <dialog class="atajos-dialog" id="salir-borradores" aria-labelledby="salir-borradores-titulo" aria-describedby="salir-borradores-texto" data-pagefind-ignore="all">
+      <div class="atajos-bar"><h2 id="salir-borradores-titulo">Cerrar sesión</h2></div>
+      <p class="atajos-nota" id="salir-borradores-texto" data-salir-borradores-texto></p>
+      <div class="atajos-bar">
+        <button type="button" data-salir-ok>Salir y borrarlos</button>
+        <button type="button" data-salir-no>Cancelar</button>
+      </div>
+    </dialog>
+
     <script>
       import "../scripts/atajos";
       // Buscador (Pagefind UI, recientes y ?q=): carga diferida, Ctrl/Cmd+K y "/".
@@ -232,7 +241,7 @@ const pestanasSoftware = !esDisciplina && current !== "caratula";
       }
 
       // Salir: borra lo guardado en el dispositivo antes de navegar (la lógica y sus casos están en src/lib/pwa.ts).
-      conectarSalir(document, { caches: window.caches, almacen: () => localStorage, nav: navigator, navegar: (u) => location.assign(u) });
+      conectarSalir(document, { caches: window.caches, almacen: () => localStorage, idb: () => indexedDB, nav: navigator, navegar: (u) => location.assign(u) });
 
       conectarConexion(document, window);
 

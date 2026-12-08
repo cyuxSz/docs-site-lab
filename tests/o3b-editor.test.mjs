@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { sinComentarios } from "./fixtures/sin-comentarios.mjs";
+import { sinLoPermitidoO4b } from "./fixtures/permitido-o4b.mjs";
 
 const leer = (rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
 // Las guardas estructurales miran el código de hardware-editor.ts sin comentarios: un comentario no puede satisfacer
@@ -98,7 +99,8 @@ test("o3b · no toca los archivos compartidos con O2b", () => {
   for (const rel of ["../public/sw.js", "../src/lib/pwa.ts", "../src/lib/descarga.ts", "../src/layouts/Base.astro", "../worker/index.mjs"]) {
     const url = new URL(rel, import.meta.url);
     if (!existsSync(url)) continue;
-    const src = readFileSync(url, "utf8");
+    // O4b: «Salir» (pwa.ts y su diálogo en Base.astro) borra la base de borradores; solo eso se admite (ver la fixture).
+    const src = sinLoPermitidoO4b(rel, readFileSync(url, "utf8"));
     assert.doesNotMatch(src, /borradores|resolverConflicto|badge-borradores/, rel);
   }
 });
