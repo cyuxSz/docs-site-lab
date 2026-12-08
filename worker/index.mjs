@@ -23,6 +23,8 @@ const GLOBALES = {
   "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
   "Cross-Origin-Opener-Policy": "same-origin",
 };
+// Rutas públicas de la PWA: conjunto cerrado de rutas exactas (sin prefijos ni comodines). /sw.js ya lo era en O1a.
+const PUBLICAS = new Set(["/sw.js", "/manifest.webmanifest", "/icono-192.png", "/icono-512.png", "/icono-maskable-512.png"]);
 const SANDBOX = "sandbox allow-scripts allow-downloads allow-popups; frame-ancestors 'none'; object-src 'none'; base-uri 'self'";
 
 // /:project/arch/* (sin distinguir mayúsculas, ruta decodificada). Si no se puede decodificar, falla cerrado: sandbox.
@@ -96,10 +98,12 @@ export function crearWorker({ restringidos, proyectos = PROYECTOS } = {}) {
   return {
     async fetch(request, env, ctx) {
       const url = new URL(request.url);
-      // Lo único público: GET/HEAD a exactamente /sw.js y sin Authorization (con Authorization pasa por la puerta del
+      // Lo único público: GET/HEAD a exactamente una de PUBLICAS y sin Authorization (con Authorization pasa por la puerta del
       // Bearer como cualquier ruta). No contiene rutas ni datos privados. no-cache: el navegador revalida siempre.
-      if ((request.method === "GET" || request.method === "HEAD") && url.pathname === "/sw.js" && !request.headers.has("Authorization")) {
-        return conCabeceras(await env.ASSETS.fetch(request), { ...GLOBALES, "Cache-Control": "no-cache" });
+      if ((request.method === "GET" || request.method === "HEAD") && PUBLICAS.has(url.pathname) && !request.headers.has("Authorization")) {
+        const fijas = { ...GLOBALES, "Cache-Control": "no-cache" };
+        if (url.pathname === "/manifest.webmanifest") fijas["Content-Type"] = "application/manifest+json";
+        return conCabeceras(await env.ASSETS.fetch(request), fijas);
       }
       const propias = new WeakSet();
       const continuar = async (extra) => {

@@ -167,3 +167,45 @@ export async function alCargarUsuario(me: any, { doc, caches, almacen }: { doc: 
     return false;
   }
 }
+
+// theme-color del navegador: sigue al tema elegido (data-theme), no a prefers-color-scheme. Iguales al --bg de global.css.
+export const COLOR_TEMA = { oscuro: "#020830", claro: "#f6f8fa" };
+
+export function sincronizarThemeColor(doc: any): void {
+  try {
+    const meta = doc?.querySelector?.('meta[name="theme-color"]');
+    if (!meta) return;
+    const claro = doc.documentElement?.dataset?.theme === "light";
+    meta.setAttribute("content", claro ? COLOR_TEMA.claro : COLOR_TEMA.oscuro);
+  } catch {}
+}
+
+// Chip «Sin conexión»: región viva siempre presente; su texto sigue a navigator.onLine. Devuelve la función que quita los
+// oyentes. Nunca lanza (si no se puede leer navigator se da por en línea). No toca [data-salir-aviso].
+export function conectarConexion(doc: any, win: any): () => void {
+  try {
+    const chip = doc?.querySelector?.("[data-sin-conexion]");
+    if (!chip || !win) return () => {};
+    const actualizar = () => {
+      let sinRed = false;
+      try {
+        sinRed = win.navigator?.onLine === false;
+      } catch {}
+      const texto = sinRed ? "Sin conexión" : "";
+      try {
+        if (chip.textContent !== texto) chip.textContent = texto;
+      } catch {}
+    };
+    actualizar();
+    win.addEventListener("online", actualizar);
+    win.addEventListener("offline", actualizar);
+    return () => {
+      try {
+        win.removeEventListener("online", actualizar);
+        win.removeEventListener("offline", actualizar);
+      } catch {}
+    };
+  } catch {
+    return () => {};
+  }
+}

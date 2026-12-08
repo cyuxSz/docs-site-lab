@@ -37,6 +37,8 @@ const pestanasSoftware = !esDisciplina && current !== "caratula";
     <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#020830" />
     <script is:inline set:html={temaScript} />
     <slot name="head" />
   </head>
@@ -57,6 +59,7 @@ const pestanasSoftware = !esDisciplina && current !== "caratula";
         <span class="user" id="user"></span>
         <a href="/auth/logout" data-salir>Salir</a>
         <span class="salir-aviso" role="status" data-salir-aviso></span>
+        <span class="badge badge-sin-conexion" role="status" data-sin-conexion></span>
       </nav>
     </header>
 
@@ -124,7 +127,7 @@ const pestanasSoftware = !esDisciplina && current !== "caratula";
       import "../scripts/busqueda";
       import { pestanaActiva } from "../lib/caratula.ts";
       import { fondoCabecera } from "../lib/cabecera";
-      import { registrarServiceWorker, conectarSalir, alCargarUsuario } from "../lib/pwa";
+      import { registrarServiceWorker, conectarSalir, alCargarUsuario, conectarConexion, sincronizarThemeColor } from "../lib/pwa";
       // En pantallas estrechas las pestañas desbordan: la activa se acerca a la vista (sin animar si se pidió menos movimiento).
       // Solo se desplaza .ptabs en horizontal (scrollIntoView podía mover también ancestros verticales).
       // Diagramas es un ancla de /<id>/software/: con #diagramas, aria-current pasa de Resumen a Diagramas (y vuelve).
@@ -184,6 +187,8 @@ const pestanasSoftware = !esDisciplina && current !== "caratula";
         temaBtn.setAttribute("aria-label", claro ? "Tema claro activo. Cambiar a oscuro" : "Tema oscuro activo. Cambiar a claro");
       };
       syncTema();
+      sincronizarThemeColor(document);
+      document.addEventListener("tema-cambio", _ => sincronizarThemeColor(document));
       temaBtn.addEventListener("click", () => {
         const claro = document.documentElement.dataset.theme !== "light";
         if (claro) document.documentElement.dataset.theme = "light";
@@ -228,6 +233,8 @@ const pestanasSoftware = !esDisciplina && current !== "caratula";
 
       // Salir: borra lo guardado en el dispositivo antes de navegar (la lógica y sus casos están en src/lib/pwa.ts).
       conectarSalir(document, { caches: window.caches, almacen: () => localStorage, nav: navigator, navegar: (u) => location.assign(u) });
+
+      conectarConexion(document, window);
 
       registrarServiceWorker(navigator);
 
