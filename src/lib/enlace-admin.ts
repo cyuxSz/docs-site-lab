@@ -4,7 +4,7 @@ import { CLAVE_USUARIO } from "./pwa.ts";
 
 type Respuesta = { ok: boolean; json(): Promise<unknown> };
 type Pedir = (url: string, init: { credentials: "same-origin"; cache: "no-store" }) => Promise<Respuesta>;
-type DocLike = { querySelector(sel: string): Element | null; location?: { pathname?: string } | null };
+type DocLike = { querySelector(sel: string): Element | null; activeElement?: Element | null; location?: { pathname?: string } | null };
 type WinLike = { addEventListener(tipo: string, fn: (e: Event) => void): void };
 
 export function esAdminSesion(me: unknown): boolean {
@@ -29,6 +29,10 @@ export async function conectarEnlaceAdmin(doc: DocLike, win: WinLike, { pedir }:
   const ocultar = () => {
     if (!enlace) return;
     try {
+      if (doc.activeElement === enlace) {
+        const destino = doc.querySelector(".topnav #tema") as HTMLElement | null;
+        destino?.focus();
+      }
       enlace.hidden = true;
       enlace.removeAttribute("aria-current");
     } catch {}

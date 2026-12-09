@@ -416,6 +416,7 @@ a.badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .topnav-admin { justify-content: center; min-width: 24px; min-height: 24px; }
   .topnav-admin .ico-admin { display: block; }
   .topnav-admin-texto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .topnav-admin[aria-current="page"] { box-shadow: inset 0 -2px var(--accent); }
   .hero { padding-top: 28px; }
   .hero-home { padding-top: 36px; }
   .phero { grid-template-columns: 1fr; }
