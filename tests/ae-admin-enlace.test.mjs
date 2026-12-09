@@ -395,7 +395,43 @@ test("6 · el rol se llama igual en el selector, la tarjeta, el diálogo de quit
   for (const rel of ["src/pages/admin/index.astro", "src/lib/admin-roles.ts", "src/scripts/admin-roles.ts"]) {
     assert.doesNotMatch(leer(rel), /Editor de todo el portal/, `${rel}: sin el nombre viejo`);
   }
-  assert.match(leer("src/scripts/admin-roles.ts"), /etiquetaAlcance\(item, proyectos\)\}\$\{sufijoProy\}\?/, "el diálogo de quitar sigue usando etiquetaAlcance");
+});
+
+test("6 · /admin en jsdom: la tarjeta, el botón Quitar y el diálogo de un editor global dicen «Editor global (todo el portal)»", async () => {
+  const astro = leer("src/pages/admin/index.astro").replace(/^---[^]*?---/, "");
+  const marcado = astro.match(/<main[\s\S]*<\/dialog>/);
+  assert.ok(marcado, "se extrae el marcado de admin/index.astro");
+  const dom = new JSDOM(`<!doctype html><html lang="es"><body>${marcado[0]}</body></html>`, { url: "https://docs.ejemplo/admin/" });
+  const w = dom.window;
+  const doc = w.document;
+  w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  w.HTMLDialogElement.prototype.close = function () { this.open = false; };
+  const root = doc.querySelector("[data-admin-roles]");
+  assert.ok(root, "falta [data-admin-roles]");
+  const proyectos = [{ id: "uuv", name: "UUV · uuv_software", disciplinas: {} }];
+  root.dataset.proyectos = JSON.stringify(proyectos);
+  const roles = [
+    { id: null, login: "cyuxSz", rol: "admin", origen: "env" },
+    { id: 20, login: "gina", nombre: "Gina", rol: "editor-global", proyecto: "", disciplina: "", origen: "d1", otorgadoPor: "cyuxSz", creado: "2026-12-01T12:00:00Z" },
+  ];
+  const fetchFn = async (url, init = {}) =>
+    String(url) === "/api/admin/roles" && (!init.method || init.method === "GET")
+      ? new Response(JSON.stringify({ yo: "cyuxSz", roles, proyectos }), { status: 200, headers: { "content-type": "application/json" } })
+      : new Response(JSON.stringify({ error: "No encontrado" }), { status: 404, headers: { "content-type": "application/json" } });
+  const { iniciarAdminRoles } = await import("../src/scripts/admin-roles.ts");
+  await iniciarAdminRoles(root, { fetchFn });
+
+  const tarjeta = doc.querySelector("[data-admin-lista-globales] > li");
+  assert.ok(tarjeta, "gina aparece en «Editores globales»");
+  assert.match(tarjeta.textContent, /@gina/);
+  assert.ok(tarjeta.textContent.includes(NOMBRE_GLOBAL), "la tarjeta usa el nombre unificado");
+  const quitar = tarjeta.querySelector("[data-admin-quitar-btn]");
+  assert.ok(quitar, "rol de D1: tiene «Quitar»");
+  assert.equal(quitar.getAttribute("aria-label"), `Quitar permiso de ${NOMBRE_GLOBAL} a @gina`);
+  quitar.click();
+  assert.equal(doc.querySelector("#admin-confirmar-quitar").open, true);
+  assert.equal(doc.querySelector("[data-admin-quitar-texto]").textContent, `¿Quitar a @gina el permiso de ${NOMBRE_GLOBAL}?`);
+  assert.doesNotMatch(doc.body.textContent, /Editor de todo el portal/, "el nombre viejo no sale en ningún sitio");
 });
 
 test("6 · la ayuda de «Editores globales» dice que también aprueban envíos a la papelera y pueden publicar", () => {
