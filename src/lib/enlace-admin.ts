@@ -25,6 +25,7 @@ export async function conectarEnlaceAdmin(doc: DocLike, win: WinLike, { pedir }:
     enlace = null;
   }
   let secuencia = 0;
+  let focoMovido = false;
 
   const ocultar = () => {
     if (!enlace) return;
@@ -32,6 +33,7 @@ export async function conectarEnlaceAdmin(doc: DocLike, win: WinLike, { pedir }:
       if (doc.activeElement === enlace) {
         const destino = doc.querySelector(".topnav #tema") as HTMLElement | null;
         destino?.focus();
+        focoMovido = true;
       }
       enlace.hidden = true;
       enlace.removeAttribute("aria-current");
@@ -40,6 +42,8 @@ export async function conectarEnlaceAdmin(doc: DocLike, win: WinLike, { pedir }:
 
   const aplicar = (me: unknown) => {
     if (!enlace) return;
+    const devolverFoco = focoMovido;
+    focoMovido = false;
     try {
       const visible = esAdminSesion(me);
       enlace.hidden = !visible;
@@ -49,6 +53,10 @@ export async function conectarEnlaceAdmin(doc: DocLike, win: WinLike, { pedir }:
       } catch {}
       if (visible && esRutaAdmin(ruta)) enlace.setAttribute("aria-current", "page");
       else enlace.removeAttribute("aria-current");
+      if (visible && devolverFoco) {
+        const destino = doc.querySelector(".topnav #tema");
+        if (destino && doc.activeElement === destino) enlace.focus();
+      }
     } catch {}
   };
 
