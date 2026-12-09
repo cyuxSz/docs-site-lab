@@ -7,13 +7,18 @@
 import { test, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { JSDOM } from "jsdom";
+import { buildSync } from "esbuild";
 import { T0, alta, crearEnv, darRol, pedir, sql, PROYECTOS_BASE } from "./fixtures/r8-borrado.mjs";
 import { insertarToken } from "./fixtures/subida.mjs";
 import { ID_DEMO } from "./fixtures/acceso-demo.mjs";
 
 const leer = (rel) => {
   const url = new URL(`../${rel}`, import.meta.url);
-  return existsSync(url) ? readFileSync(url, "utf8").replace(/\r\n/g, "\n") : "";
+  // Revisión 1: si el archivo falta, el test falla (antes devolvía "" y los doesNotMatch pasaban en falso).
+  assert.ok(existsSync(url), `falta ${rel}`);
+  return readFileSync(url, "utf8").replace(/\r\n/g, "\n");
 };
 // Más estricta que la de lotes anteriores: también `.innerHTML +=`, `outerHTML` e `insertAdjacentHTML`.
 const SIN_HTML = /\.(inner|outer)HTML\b|insertAdjacentHTML|document\.write|\beval\(|new Function/;
@@ -339,7 +344,9 @@ test("7 · scripts/auditoria.ts: pregunta al servidor, muestra el botón solo si
   assert.match(src, /data-auditoria-publicar/);
   assert.match(src, /data-publicar-btn/);
   assert.match(src, /aria-busy/, "estado ocupado accesible");
-  assert.match(src, /\.disabled\s*=\s*true/);
+  // Revisión 1: el estado ocupado usa aria-disabled, no disabled (Chromium quita el foco a un botón deshabilitado).
+  assert.match(src, /aria-disabled/);
+  assert.doesNotMatch(src, /\.disabled\s*=\s*true/, "sin disabled: el botón no pierde el foco");
   assert.match(src, /Publicando…/);
   assert.match(src, /["']Content-Type["']\s*:\s*["']application\/json["']/i);
   assert.match(src, /method:\s*["']POST["']/);
@@ -358,4 +365,136 @@ test("8 · README: documenta POST /api/proyectos/publicar, quién publica (tambi
   assert.match(r, /\/<id>\/auditoria\//);
   assert.match(r, /editores_docs/);
   assert.doesNotMatch(r, /hoy además hace falta ser admin/, "ya no hace falta ser admin para publicar");
+});
+
+// ---------- Revisión 1 ----------
+
+// src/scripts/auditoria.ts empaquetado con esbuild y ejecutado sobre jsdom con el bloque real de auditoria.astro.
+let guionAuditoria;
+async function montarAuditoria({ publicar }) {
+  guionAuditoria ??= buildSync({
+    entryPoints: [fileURLToPath(new URL("../src/scripts/auditoria.ts", import.meta.url))],
+    bundle: true,
+    write: false,
+    format: "iife",
+    platform: "neutral",
+  }).outputFiles[0].text;
+  const pagina = leer("src/pages/[project]/auditoria.astro");
+  const bloque = /<div class="auditoria-publicar"[^]*?<\/div>/.exec(pagina)?.[0];
+  assert.ok(bloque, "bloque .auditoria-publicar en auditoria.astro");
+  const marcado = `<section data-auditoria data-proyecto="p-uno" data-disciplinas="[]">${bloque}
+    <p data-auditoria-estado aria-live="polite">Cargando…</p><p data-auditoria-error role="alert" hidden></p>
+    <p class="admin-aviso" data-auditoria-borrado role="status" hidden></p>
+    <ul data-auditoria-lista="sin-auditar"></ul><p data-auditoria-vacio="sin-auditar" hidden></p>
+    <ul data-auditoria-lista="en-revision"></ul><p data-auditoria-vacio="en-revision" hidden></p>
+    <ul data-auditoria-lista="revisiones"></ul><p data-auditoria-vacio="revisiones" hidden></p></section>`;
+  const dom = new JSDOM(`<!doctype html><html><body>${marcado}</body></html>`, { url: "https://docs.example/p-uno/auditoria/" });
+  const w = dom.window;
+  const doc = w.document;
+  const posts = [];
+  const fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (init.method === "POST") {
+      posts.push(u);
+      return publicar();
+    }
+    if (u.startsWith("/api/proyectos/publicar?")) return respuestaJson(200, { puedePublicar: true });
+    if (u.startsWith("/api/comentarios")) return respuestaJson(200, { paginas: [] });
+    return respuestaJson(403, { error: "no" });
+  };
+  new Function("window", "document", "location", "fetch", guionAuditoria)(w, doc, w.location, fetch);
+  const esperar = async () => {
+    for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
+  };
+  await esperar();
+  const btn = doc.querySelector("[data-publicar-btn]");
+  return { doc, btn, posts, esperar };
+}
+
+const respuestaJson = (status, cuerpo) => ({ ok: status < 400, status, headers: { get: () => null }, json: async () => cuerpo });
+const XSS = '<img src=x onerror="globalThis.__xss=1">';
+
+test("R1 · auditoría (jsdom): un error o un mensaje del servidor con HTML se pinta como texto", async () => {
+  for (const [status, cuerpo, sel] of [
+    [403, { error: XSS }, "[data-publicar-error]"],
+    [200, { publicado: false, mensaje: XSS }, "[data-publicar-aviso]"],
+  ]) {
+    const { doc, btn, esperar } = await montarAuditoria({ publicar: async () => respuestaJson(status, cuerpo) });
+    assert.equal(doc.querySelector("[data-auditoria-publicar]").hidden, false, "el servidor dijo puedePublicar: true");
+    btn.click();
+    await esperar();
+    const p = doc.querySelector(sel);
+    assert.equal(p.hidden, false, `${status}: se muestra ${sel}`);
+    assert.equal(p.textContent, XSS, `${status}: el texto llega tal cual`);
+    assert.equal(doc.querySelectorAll("img").length, 0, `${status}: no se crea ningún elemento`);
+    assert.equal(p.children.length, 0);
+  }
+  // La lógica pura tampoco transforma el texto.
+  assert.equal(PUB.resultadoPublicar?.(403, { error: XSS })?.texto, XSS);
+});
+
+test("R1 · auditoría (jsdom): durante la petición el botón conserva el foco (aria-disabled, sin disabled) y no se reenvía", async () => {
+  let soltar;
+  const pendiente = new Promise((r) => (soltar = r));
+  const { doc, btn, posts, esperar } = await montarAuditoria({ publicar: () => pendiente });
+  btn.focus();
+  assert.equal(doc.activeElement, btn);
+  btn.click();
+  await esperar();
+  assert.equal(btn.getAttribute("aria-disabled"), "true", "ocupado: aria-disabled=true");
+  assert.equal(btn.hasAttribute("disabled"), false, "ocupado: sin disabled (Chromium le quitaría el foco)");
+  assert.equal(btn.getAttribute("aria-busy"), "true");
+  assert.equal(btn.textContent.trim(), "Publicando…");
+  assert.equal(doc.activeElement, btn, "el foco sigue en el botón");
+  btn.click();
+  await esperar();
+  assert.equal(posts.length, 1, "no se puede reenviar mientras está ocupado");
+
+  soltar(respuestaJson(200, { publicado: false, despachado: true, mensaje: AVISO_DESPACHO }));
+  await esperar();
+  assert.notEqual(btn.getAttribute("aria-disabled"), "true", "al terminar ya no está ocupado");
+  assert.equal(btn.hasAttribute("aria-busy"), false);
+  assert.equal(btn.textContent.trim(), "Publicar");
+  assert.equal(doc.activeElement, btn, "al terminar el foco sigue en el botón");
+  btn.click();
+  await esperar();
+  assert.equal(posts.length, 2, "después sí se puede volver a pulsar");
+});
+
+test("R1 · la ruta de admin no aplica canAccess a un admin; la ruta de editores sí", async () => {
+  const env = crearEnv();
+  await alta(env, { id: ID_DEMO, editores: ["ana"] });
+  // jefe es admin (ADMIN_USERS) pero no está en la lista de acceso de ID_DEMO.
+  const admin = await pedir(env, RUTA_ADMIN, { login: "jefe", method: "POST", body: { proyecto: ID_DEMO } });
+  assert.equal(admin.status, 200, "un admin publica un proyecto restringido por /api/admin/proyectos/publicar, como antes");
+  assert.equal((await publicar(env, "jefe", ID_DEMO)).status, 403, "por la ruta de editores, canAccess manda");
+  assert.equal((await publicar(env, "ana", ID_DEMO)).status, 403, "un editor sin acceso tampoco");
+});
+
+test("R1 · puedePublicar: para un id de projects.json no cuentan los editores_docs de una fila del registro con ese id", async () => {
+  const { puedePublicar } = await import("../lib/proyectos-core.mjs");
+  const env = crearEnv();
+  sql(env)
+    .prepare("INSERT INTO proyectos_registro (id, nombre, resumen, editores_docs, estado, creado_por, creado, actualizado) VALUES ('uuv', 'Sombra', 'x', ?, 'activo', 'jefe', ?, ?)")
+    .run(JSON.stringify(["intruso"]), T0, T0);
+  const op = { env: {}, db: env.DB, proyectos: PROYECTOS_BASE };
+  assert.equal(await puedePublicar("intruso", "uuv", op), false, "uuv está en projects.json: manda su editoresDocs");
+  assert.equal(await puedePublicar("cyuxSz", "uuv", op), true);
+  assert.equal((await publicar(env, "intruso", "uuv")).status, 403);
+  assert.deepEqual(await (await consultar(env, "intruso", "proyecto=uuv")).json(), { puedePublicar: false });
+  assert.equal(llamadas.length, 0);
+});
+
+test("R1 · CSS: el botón ocupado se ve apagado, como el resto de botones deshabilitados", () => {
+  const css = leer("src/styles/global.css");
+  const regla = /\.auditoria-publicar \.btn\[aria-disabled="true"\][^{]*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+  assert.ok(regla, 'falta .auditoria-publicar .btn[aria-disabled="true"]');
+  assert.match(regla, /opacity:\s*0?\.[4-6]\b/, "opacidad reducida como .btn:disabled (.4 a .6)");
+  assert.match(regla, /cursor:\s*default/);
+});
+
+test("R1 · auditoria.astro: la ayuda del botón sin jerga", () => {
+  const src = leer("src/pages/[project]/auditoria.astro");
+  assert.match(src, /Vuelve a publicar la web de este proyecto con los últimos cambios; tarda unos minutos\./);
+  assert.doesNotMatch(src, /GitHub Actions|desplegar/, "sin jerga en la ayuda");
 });
