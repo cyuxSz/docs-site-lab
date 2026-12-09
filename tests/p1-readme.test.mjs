@@ -31,16 +31,33 @@ const codigoFuente = () =>
 
 // ---------- Árbol de archivos y migraciones ----------
 
-test("c18 · el árbol inicial nombra las siete migraciones (0001 a 0007), no solo dos", () => {
+// Lote editor-global: se suma 0008_editor_global.sql. Las siete primeras siguen fijadas por número y además por nombre
+// exacto, y 0008 tiene que ser exactamente esa y la última, nombrada en el árbol.
+test("c18 · el árbol inicial nombra las ocho migraciones (0001 a 0008), no solo dos", () => {
   const a = arbol();
   const reales = readdirSync(new URL("../migrations/", import.meta.url)).filter((f) => f.endsWith(".sql")).sort();
-  assert.deepEqual(reales.map((f) => f.slice(0, 4)), ["0001", "0002", "0003", "0004", "0005", "0006", "0007"], "control: hay siete migraciones");
+  assert.deepEqual(reales.map((f) => f.slice(0, 4)), ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008"], "control: hay ocho migraciones");
+  assert.deepEqual(
+    reales,
+    [
+      "0001_almacen.sql",
+      "0002_tokens.sql",
+      "0003_roles.sql",
+      "0004_proyectos.sql",
+      "0005_auditoria.sql",
+      "0006_borrado.sql",
+      "0007_quitar_tokens_completos.sql",
+      "0008_editor_global.sql",
+    ],
+    "nombres exactos; 0008_editor_global.sql es la última",
+  );
   const linea = a.split("\n").find((l) => l.startsWith("migrations/")) ?? "";
   assert.ok(linea, "el árbol tiene la línea de migrations/");
   assert.doesNotMatch(a, /\(0001_almacen\.sql, 0002_tokens\.sql\)/, "ya no dice que solo hay dos");
   const bloque = a.slice(a.indexOf("migrations/"), a.indexOf("plantillas/"));
-  assert.match(bloque, /0001[\s\S]*0007/, "nombra el rango 0001 a 0007");
-  for (const tema of [/almac[eé]n/i, /tokens/i, /roles/i, /proyectos/i, /auditor[ií]a/i, /papelera|borrado/i, /alcance completo/i]) assert.match(bloque, tema, `dice para qué es cada una: ${tema}`);
+  assert.match(bloque, /0001[\s\S]*0007[\s\S]*0008/, "nombra el rango 0001 a 0008");
+  for (const tema of [/almac[eé]n/i, /tokens/i, /roles/i, /proyectos/i, /auditor[ií]a/i, /papelera|borrado/i, /alcance completo/i, /editores globales/i]) assert.match(bloque, tema, `dice para qué es cada una: ${tema}`);
+  assert.match(README, /0008_editor_global\.sql/, "el README nombra la migración 0008 por su archivo");
 });
 
 test("c18 · toda migración citada en el README existe, y las cinco están citadas", () => {
