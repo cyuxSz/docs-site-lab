@@ -56,6 +56,9 @@ const pestanasSoftware = !esDisciplina && current !== "caratula";
           <svg class="ico-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
           <svg class="ico-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z"></path></svg>
         </button>
+        <a href="/admin/" class="topnav-admin" data-admin-enlace hidden>
+          <svg class="ico-admin" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.4 8.2 8 9 4.6-.8 8-4.5 8-9V6l-8-3Z"></path><path d="m9 12 2 2 4-4"></path></svg><span class="topnav-admin-texto">Administración</span>
+        </a>
         <span class="user" id="user"></span>
         <a href="/auth/logout" data-salir>Salir</a>
         <span class="salir-aviso" role="status" data-salir-aviso></span>
@@ -137,6 +140,7 @@ const pestanasSoftware = !esDisciplina && current !== "caratula";
       import { pestanaActiva } from "../lib/caratula.ts";
       import { fondoCabecera } from "../lib/cabecera";
       import { registrarServiceWorker, conectarSalir, alCargarUsuario, conectarConexion, sincronizarThemeColor } from "../lib/pwa";
+      import { conectarEnlaceAdmin } from "../lib/enlace-admin.ts";
       // En pantallas estrechas las pestañas desbordan: la activa se acerca a la vista (sin animar si se pidió menos movimiento).
       // Solo se desplaza .ptabs en horizontal (scrollIntoView podía mover también ancestros verticales).
       // Diagramas es un ancla de /<id>/software/: con #diagramas, aria-current pasa de Resumen a Diagramas (y vuelve).
@@ -247,8 +251,8 @@ const pestanasSoftware = !esDisciplina && current !== "caratula";
 
       registrarServiceWorker(navigator);
 
-      fetch("/auth/me")
-        .then((r) => (r.ok ? r.json() : null))
+      // Una sola petición a /auth/me por carga: muestra «Administración» a los admins y pasa la respuesta a alCargarUsuario.
+      conectarEnlaceAdmin(document, window, { pedir: (u, i) => fetch(u, i) })
         .then((me) => alCargarUsuario(me, { doc: document, caches: window.caches, almacen: () => localStorage, idb: () => indexedDB }))
         .catch(() => {});
     </script>
