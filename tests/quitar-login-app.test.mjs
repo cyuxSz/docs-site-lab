@@ -347,12 +347,18 @@ const HUELLAS = {
   "0005_auditoria.sql": "38e6fe3412d8a0a5875c7e9b41c0c4e6b5b2fc64bf72147e56bca1c27fa653b6",
   "0006_borrado.sql": "7acf34fc804d804b238e07b16da5a049efbfa034b8f3d56bb74557936a45b945",
 };
+// Huella de 0007 tal como se publicó (aparte de HUELLAS porque c11 aplica a mano solo las seis anteriores).
+const HUELLA_0007 = "88aae292a4f856f8c431cae533760a39687bbd97047910a0e6f0369cf3c7f549";
 const migracion0007 = () => archivosMigracion().filter((f) => f.startsWith("0007_"));
 
 test("c10 · hay una sola migración 0007, sin DROP ni control de transacción, y las seis anteriores no cambian", () => {
   const nuevas = migracion0007();
   assert.equal(nuevas.length, 1, "falta migrations/0007_*.sql (una sola)");
-  assert.deepEqual(archivosMigracion(), [...Object.keys(HUELLAS), nuevas[0]], "0007 es la última");
+  // Lote editor-global: después de 0007 solo puede venir 0008_editor_global.sql (índice de editores globales), y 0007
+  // queda fijada por su huella para que añadir 0008 no permita reescribirla.
+  assert.deepEqual(archivosMigracion(), [...Object.keys(HUELLAS), nuevas[0], "0008_editor_global.sql"], "0007 va justo antes de 0008_editor_global.sql, que es la última");
+  assert.equal(nuevas[0], "0007_quitar_tokens_completos.sql");
+  assert.equal(createHash("sha256").update(leer(`migrations/${nuevas[0]}`)).digest("hex"), HUELLA_0007, "migrations/0007 no se toca");
   const sql = leer(`migrations/${nuevas[0]}`);
   assert.doesNotMatch(sql, /\bDROP\b/i, "solo borra filas: las tablas se quedan");
   assert.doesNotMatch(sql, /\bBEGIN\b|\bCOMMIT\b|\bROLLBACK\b/i, "wrangler ya envuelve cada migración en una transacción");

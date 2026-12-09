@@ -12,7 +12,8 @@ lib/                         login-core.mjs (login con GitHub), almacen-d1.mjs y
                              y el núcleo de las APIs de comentarios, hardware y archivos
 migrations/                  esquema de D1: 0001 almacén (comentarios, hardware, archivos), 0002 tokens,
                              0003 roles, 0004 proyectos (registro), 0005 auditoría de páginas, 0006 papelera de proyectos
-                             y 0007 (borra las filas de tokens de alcance completo, que ya no se admiten)
+                             0007 (borra las filas de tokens de alcance completo, que ya no se admiten)
+                             y 0008 (índice de editores globales)
 plantillas/                  plantillas de Electrónica y Mecánica
 plantillas/kit/              kit que se copia al repo de un proyecto: PROMPT-WIKI.md y skills de Claude Code
 tools/fetch.mjs              paso 1: clona solo openwiki/ y docs/arch/ de cada repo y deja todo en .content/
@@ -45,7 +46,8 @@ El registro de proyectos vive en la tabla `proyectos_registro` de D1 (`migration
 - Cada proyecto tiene un estado: `borrador` (no se publica) o `activo`. El botón «Publicar» de `/admin/proyectos/` llama a `POST /api/admin/proyectos/publicar`.
 - El despliegue exporta los proyectos `activo` a `.registro-d1.json` y `tools/registro-proyectos.mjs` los une a `projects.json`. Una fila con un id reservado se descarta.
 - Un proyecto solo de hardware no tiene repositorio en GitHub: solo usa las disciplinas de Electrónica y Mecánica.
-- Sin `DEPLOY_DISPATCH_TOKEN`, «Publicar» responde «Se publicará en el próximo despliegue». Con él, lanza `deploy-cloudflare.yml` (`DEPLOY_REPO` y `DEPLOY_REF` son opcionales; por defecto `cyuxSz/docs-site-lab` y `main`).
+- Solo publica un admin, un editor global, un editor de todo el proyecto o alguien de `editoresDocs` (el Worker lo comprueba con `puedePublicar`; un editor de una sola disciplina no publica). La ruta sigue bajo `/api/admin`, así que hoy además hace falta ser admin.
+- Sin `DEPLOY_DISPATCH_TOKEN`, «Publicar» responde «Se publicará en el próximo despliegue». Con él, despacha `deploy-cloudflare.yml` con `inputs: { proyecto, origen: "portal", solicitante: <login> }` (`DEPLOY_REPO` y `DEPLOY_REF` son opcionales; por defecto `cyuxSz/docs-site-lab` y `main`). Si GitHub acepta el despacho responde `{ publicado: false, despachado: true, mensaje: "Despliegue solicitado: GitHub Actions lo valida y lo publica en unos minutos" }`: el workflow solo queda en cola y el portal no sabe si termina bien. Si GitHub falla, 502.
 
 **Papelera de proyectos.** Desde la web ningún proyecto se borra de verdad: `DELETE /api/admin/proyectos` responde 405. Un proyecto del registro, borrador o activo, se manda a una papelera de la que se puede restaurar (`/api/borrado`, `lib/borrado-core.mjs`, `migrations/0006_borrado.sql`). Los proyectos de `projects.json` no pasan por ella.
 - Un administrador abre la solicitud y cuenta como la primera aprobación. Hacen falta 3 aprobaciones de personas distintas, entre administradores y editores de todo el proyecto (un editor de una sola disciplina no cuenta). La solicitud caduca a los 7 días y solo hay una abierta por proyecto.
@@ -74,6 +76,8 @@ Todo pasa por el login del Worker (`lib/login-core.mjs`); los contenidos nunca s
    Las sesiones ya iniciadas siguen valiendo hasta que caduca su cookie firmada (7 días), porque `comprobarAcceso` solo se comprueba en el login. Para cortarlas ya, rota `SESSION_SECRET` con un valor aleatorio nuevo: `npx wrangler secret put SESSION_SECRET --name docs`. Esto cierra todas las sesiones de navegador (las cookies); los de `ALLOWED_USERS` vuelven a entrar con login. No afecta a los tokens de subida: ver «Tokens de subida».
 
 **Administradores y editores.** Los administradores salen del secret `ADMIN_USERS` (logins separados por coma) o del rol «Administrador general» en la tabla `roles` de D1 (`migrations/0003_roles.sql`). Solo ellos entran a `/admin/`, donde asignan el rol «Editor de proyecto», por proyecto o por disciplina, a un usuario de GitHub. Los `editoresDocs` y los `editores` de `projects.json` siguen valiendo.
+
+**Editor global.** En `/admin/` también se puede dar el rol «Editor global (todo el portal)» (`POST /api/admin/roles` con `{ login, rol: "editor-global" }`, sin proyecto ni disciplina). Se guarda en `roles` como `rol='editor'` con `proyecto=''` y `disciplina=''` (`migrations/0008_editor_global.sql` añade un índice para esas filas). Un editor global vale como editor en cualquier proyecto y disciplina: edita hardware y su estado de auditoría, archivos y comentarios de revisión, abre y aprueba envíos a la papelera (su aprobación deja de contar si pierde el rol) y puede publicar. No es admin: no entra a `/admin*` ni a `/api/admin*`, y no recibe tokens de subida si no es editor de alguna disciplina. La migración 0008 hay que aplicarla en remoto (`npx wrangler d1 migrations apply docs-site --remote`); el despliegue también la aplica.
 
 `ALLOWED_USERS` son logins de GitHub separados por coma (sin distinguir mayúsculas). La org `vanttec` aprobó la OAuth App el 26 de noviembre de 2026, así que ya se puede configurar `ALLOWED_ORG`. Pon en `ALLOWED_ORG` solo una org que tenga la OAuth App aprobada: si la org la restringe, GitHub puede contestar 404 a un miembro con membresía privada, y el callback lo tomaría como «no es miembro» y borraría sus tokens.
 
@@ -253,5 +257,7 @@ Necesita los secrets `CLOUDFLARE_API_TOKEN` y `CLOUDFLARE_ACCOUNT_ID`. Sin ellos
 Con un disparo por proyecto, el build corre `tools/fetch.mjs` con `DOCS_SOLO_PROYECTO=<id>`: vuelve a traer solo ese proyecto y conserva los demás del `.content/` restaurado de la caché, pero solo si están completos y su `sha` sigue siendo el HEAD remoto de su rama (`git ls-remote`); si avanzó, falta algo o la consulta falla, lo trae de nuevo. La clave de caché es única por ejecución e intento (`run_id` y `run_attempt`) y `restore-keys` toma la más reciente. Sin la variable (push) se descarga todo.
 
 Quién puede disparar un proyecto lo define `editoresDocs` en `projects.json` (logins de GitHub; sin esa lista nadie puede, se actualiza con el build completo). No llega a `.content/` ni al sitio. El workflow valida proyecto, sha y remitente con `tools/proyecto-valido.mjs` antes de construir.
+
+«Publicar» despacha con la cuenta dueña de `DEPLOY_DISPATCH_TOKEN`, que no suele estar en `editoresDocs`. Para eximirla, crea la variable de repositorio `PORTAL_SERVICE_LOGIN` (*Settings → Secrets and variables → Actions → Variables*) con el login de GitHub de esa cuenta (o `nombre[bot]` si es una GitHub App). La validación la deja pasar solo si el remitente es esa cuenta y el input `origen` es `portal`; con la variable vacía o inválida nadie queda exento. El input `solicitante` (quien pulsó «Publicar») solo se escribe en el log («Solicitado desde el portal por @login») y nunca autoriza ni bloquea. `origen` y `solicitante` solo se leen de `workflow_dispatch`, nunca de `client_payload`.
 
 El repo de código avisa con `docs/notify-docs-site.cloudflare.yml.example` (renombrar a `notify-docs-site.yml` en ese repo), que usa el secret `DOCS_SITE_DISPATCH_TOKEN`: un token fine-grained solo sobre `docs-site-lab` con permiso Actions: Read and write.

@@ -138,6 +138,8 @@ export async function iniciarAdminRoles(root: HTMLElement, deps: { fetchFn?: typ
 
   const listaAdmins = $("[data-admin-lista-admins]");
   const vacioAdmins = $("[data-admin-admins-vacio]");
+  const listaGlobales = $("[data-admin-lista-globales]");
+  const vacioGlobales = $("[data-admin-globales-vacio]");
   const listaProyectos = $("[data-admin-lista-proyectos]");
 
   const dlgQuitar = $<HTMLDialogElement>("#admin-confirmar-quitar");
@@ -172,7 +174,7 @@ export async function iniciarAdminRoles(root: HTMLElement, deps: { fetchFn?: typ
   };
 
   const sincronizarVisibilidadAlcance = () => {
-    const esEditor = selectRol.value !== "admin";
+    const esEditor = selectRol.value === "editor";
     grupoAlcance.hidden = !esEditor;
     selectProyecto.disabled = !esEditor || proyectos.length === 0;
     selectDisciplina.disabled = !esEditor || proyectos.length === 0;
@@ -328,6 +330,10 @@ export async function iniciarAdminRoles(root: HTMLElement, deps: { fetchFn?: typ
     const nodosAdmins = agrupados.admins.map((item) => crearTarjetaRol(item));
     listaAdmins.replaceChildren(...nodosAdmins);
     vacioAdmins.hidden = nodosAdmins.length > 0;
+
+    const nodosGlobales = agrupados.editoresGlobales.map((item) => crearTarjetaRol(item));
+    listaGlobales.replaceChildren(...nodosGlobales);
+    vacioGlobales.hidden = nodosGlobales.length > 0;
 
     if (agrupados.proyectos.length === 0) {
       const vacio = doc.createElement("p");
@@ -532,7 +538,7 @@ export async function iniciarAdminRoles(root: HTMLElement, deps: { fetchFn?: typ
       mostrarAlerta(errAsignar, "");
       mostrarAlerta(lblExito, "");
 
-      const rol: TipoRol = selectRol.value === "admin" ? "admin" : "editor";
+      const rol: TipoRol = selectRol.value === "admin" ? "admin" : selectRol.value === "editor-global" ? "editor-global" : "editor";
       if (rol === "editor" && !selectProyecto.value) {
         mostrarAlerta(errAsignar, "Selecciona un proyecto para asignar el permiso de editor.");
         selectProyecto.focus();

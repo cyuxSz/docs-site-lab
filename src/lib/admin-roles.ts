@@ -1,6 +1,6 @@
 // Lógica pura del panel de administración de roles (/admin/), sin dependencias de DOM.
 
-export type TipoRol = "admin" | "editor";
+export type TipoRol = "admin" | "editor" | "editor-global";
 
 export interface RolItem {
   id?: number | string | null;
@@ -60,11 +60,13 @@ export interface GrupoProyectoRoles {
 
 export interface RolesAgrupados {
   admins: RolItem[];
+  editoresGlobales: RolItem[];
   proyectos: GrupoProyectoRoles[];
 }
 
 export const RE_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 export const ALCANCE_PROYECTO_COMPLETO = "Todo el proyecto (software y hardware)";
+export const ALCANCE_EDITOR_GLOBAL = "Editor de todo el portal";
 
 const ETIQUETA_DISCIPLINA: Record<string, string> = {
   electronica: "Electrónica",
@@ -194,6 +196,7 @@ export function opcionesDisciplina(proyectoId: string, proyectos: ProyectoInfo[]
 /** Etiqueta de alcance mostrada en las tarjetas de rol. */
 export function etiquetaAlcance(rol: Pick<RolItem, "rol" | "proyecto" | "disciplina">, proyectos: ProyectoInfo[] = []): string {
   if (rol.rol === "admin") return "Administrador general";
+  if (rol.rol === "editor-global") return ALCANCE_EDITOR_GLOBAL;
   const disc = typeof rol.disciplina === "string" ? rol.disciplina.trim() : "";
   if (!disc) return ALCANCE_PROYECTO_COMPLETO;
   const proyecto = typeof rol.proyecto === "string" ? proyectos.find((p) => p.id === rol.proyecto) ?? null : null;
@@ -261,10 +264,11 @@ export function formatearFechaRol(valor: string | number | null | undefined, aho
   return `${d.getUTCDate()} de ${MESES[d.getUTCMonth()]} de ${d.getUTCFullYear()}`;
 }
 
-/** Separa administradores generales y agrupa editores por proyecto (incluyendo huérfanos). */
+/** Separa administradores generales y editores globales, y agrupa editores por proyecto (incluyendo huérfanos). */
 export function agruparRolesPorProyecto(roles: RolItem[] | null | undefined, proyectos: ProyectoInfo[] = []): RolesAgrupados {
   const lista = Array.isArray(roles) ? roles : [];
   const admins: RolItem[] = [];
+  const editoresGlobales: RolItem[] = [];
   const gruposMap = new Map<string, GrupoProyectoRoles>();
 
   for (const p of proyectos) {
@@ -278,6 +282,10 @@ export function agruparRolesPorProyecto(roles: RolItem[] | null | undefined, pro
       admins.push(r);
       continue;
     }
+    if (r.rol === "editor-global") {
+      editoresGlobales.push(r);
+      continue;
+    }
     if (r.rol === "editor") {
       const pid = typeof r.proyecto === "string" && r.proyecto.trim() ? r.proyecto.trim() : "sin-proyecto";
       let g = gruposMap.get(pid);
@@ -289,7 +297,7 @@ export function agruparRolesPorProyecto(roles: RolItem[] | null | undefined, pro
     }
   }
 
-  return { admins, proyectos: [...gruposMap.values()] };
+  return { admins, editoresGlobales, proyectos: [...gruposMap.values()] };
 }
 
 function normalizarItem(raw: unknown, respaldoPorDefecto = false): RolItem | null {
@@ -297,7 +305,7 @@ function normalizarItem(raw: unknown, respaldoPorDefecto = false): RolItem | nul
   const r = raw as Record<string, unknown>;
   const login = limpiarLogin(r.login);
   if (!login) return null;
-  const rol: TipoRol = r.rol === "admin" ? "admin" : "editor";
+  const rol: TipoRol = r.rol === "admin" ? "admin" : r.rol === "editor-global" ? "editor-global" : "editor";
   const origen = typeof r.origen === "string" ? r.origen : respaldoPorDefecto ? (rol === "admin" ? "env" : "projects.json") : undefined;
   return {
     id: (r.id as number | string | null | undefined) ?? null,
@@ -455,6 +463,9 @@ export function cuerpoCrearRol(params: { login: string; rol: TipoRol; proyecto?:
   const login = limpiarLogin(params.login);
   if (params.rol === "admin") {
     return { login, rol: "admin" };
+  }
+  if (params.rol === "editor-global") {
+    return { login, rol: "editor-global" };
   }
   return {
     login,
