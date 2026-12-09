@@ -91,7 +91,8 @@ test("restringido: variables de un Preview de Vercel (VERCEL_ENV, PREVIEW_TRUST_
 test("no restringido: el resto del portal sigue igual para cualquier sesión válida", async () => {
   for (const path of ["/", "/uuv/", "/uuv/ros.json", "/restringido-demo-bis/"]) assert.ok(passes(await get(path, session("otro"))), path);
   const me = await get("/auth/me", session("otro"));
-  assert.deepEqual(await me.json(), { login: "otro" });
+  // Lote admin-enlace: con la cookie, /auth/me añade `admin` (otro no es admin).
+  assert.deepEqual(await me.json(), { login: "otro", admin: false });
 });
 
 // Simula GitHub para /auth/callback: token válido, /user con el login dado y membresía no confirmable.

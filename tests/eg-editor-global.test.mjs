@@ -381,7 +381,8 @@ test("8 · /admin: la plantilla ofrece «Editor global» y el script lo pinta si
   const script = leer("src/scripts/admin-roles.ts");
   assert.match(script, /editor-global/);
   assert.match(script, /editoresGlobales/);
-  assert.doesNotMatch(script, /\.innerHTML\s*=|insertAdjacentHTML/, "datos del usuario solo por textContent");
+  // Lote admin-enlace: regex ampliada (también `.innerHTML +=`, `outerHTML` y lecturas de innerHTML).
+  assert.doesNotMatch(script, /\.(inner|outer)HTML\b|insertAdjacentHTML/, "datos del usuario solo por textContent");
 });
 
 // ---------- 9. README ----------

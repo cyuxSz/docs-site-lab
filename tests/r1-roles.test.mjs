@@ -388,10 +388,10 @@ test("puertas /admin/* y /api/admin/roles: sin sesión, no admin, vts_ y /auth/m
   assert.equal((await pedirWorker("/%61dmin/..%2fadmin/", { env, login: "jefe" })).status, 403);
   assert.equal(llamadas.length, 2);
 
-  // /auth/me intacto
+  // /auth/me: mismo login y, desde el lote admin-enlace, `admin` con la cookie (jefe es admin por ADMIN_USERS)
   const me = await pedirWorker("/auth/me", { env, login: "jefe" });
   assert.equal(me.status, 200);
-  assert.deepEqual(await me.json(), { login: "jefe" });
+  assert.deepEqual(await me.json(), { login: "jefe", admin: true });
 });
 
 // ---------- 4. API /api/admin/roles: GET, buscar, avatar, POST, DELETE ----------
