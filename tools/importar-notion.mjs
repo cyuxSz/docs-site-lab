@@ -7,9 +7,9 @@ import http from "node:http";
 import https from "node:https";
 import { BlockList, isIP } from "node:net";
 import { dirname, posix, resolve, sep } from "node:path";
-import { pipeline } from "node:stream";
+import { Duplex, pipeline } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { constants as zlibConstantes, crc32, createBrotliDecompress, createGunzip, createInflate, deflateRawSync } from "node:zlib";
+import { constants as zlibConstantes, crc32, createBrotliDecompress, createGunzip, createInflate, createInflateRaw, deflateRawSync } from "node:zlib";
 
 export const NOTION_API_BASE = "https://api.notion.com/v1";
 export const NOTION_VERSION = "2022-06-28";
@@ -856,6 +856,34 @@ async function direccionesPublicasDe(url, resolverFn) {
   return publicas;
 }
 
+/** Paso DEFLATE que elige zlib o crudo según los 2 primeros bytes del cuerpo de su capa, en flujo. */
+function pasoDeflate() {
+  const opciones = { flush: zlibConstantes.Z_SYNC_FLUSH, finishFlush: zlibConstantes.Z_SYNC_FLUSH };
+  return Duplex.from(async function* (fuente) {
+    let cabecera = Buffer.alloc(0);
+    const trozos = fuente[Symbol.asyncIterator]();
+    let fin = false;
+    while (cabecera.length < 2 && !fin) {
+      const { value, done } = await trozos.next();
+      if (done) fin = true;
+      else cabecera = Buffer.concat([cabecera, value]);
+    }
+    if (!cabecera.length) return;
+    const esZlib = cabecera.length >= 2 && (cabecera[0] & 0x0f) === 8 && ((cabecera[0] << 8) | cabecera[1]) % 31 === 0;
+    const descompresor = esZlib ? createInflate(opciones) : createInflateRaw(opciones);
+    const entrada = (async function* () {
+      yield cabecera;
+      if (!fin) for (;;) {
+        const { value, done } = await trozos.next();
+        if (done) return;
+        yield value;
+      }
+    })();
+    pipeline(entrada, descompresor, () => {});
+    yield* descompresor;
+  });
+}
+
 /** Cuerpo de la respuesta ya decodificado según `Content-Encoding` (gzip, deflate, br), como lo entregaba fetch. */
 function decodificarCuerpo(res) {
   const codificaciones = String(res.headers["content-encoding"] ?? "")
@@ -872,7 +900,7 @@ function decodificarCuerpo(res) {
     if (c === "gzip" || c === "x-gzip") {
       pasos.push(createGunzip({ flush: zlibConstantes.Z_SYNC_FLUSH, finishFlush: zlibConstantes.Z_SYNC_FLUSH }));
     } else if (c === "deflate") {
-      pasos.push(createInflate({ flush: zlibConstantes.Z_SYNC_FLUSH, finishFlush: zlibConstantes.Z_SYNC_FLUSH }));
+      pasos.push(pasoDeflate());
     } else if (c === "br") {
       pasos.push(createBrotliDecompress({ flush: zlibConstantes.BROTLI_OPERATION_FLUSH, finishFlush: zlibConstantes.BROTLI_OPERATION_FLUSH }));
     } else {
