@@ -4,6 +4,7 @@
 import { pendientesHardware, revisionesAbiertas, type Pendiente, type RevisionAbierta } from "../lib/auditoria";
 import { avisoAuditoriaBorrado, normalizarEstadoBorrado, urlBorrado } from "../lib/borrado";
 import { fechaRelativa, urlProyecto } from "../lib/comentarios";
+import { URL_PUBLICAR, cuerpoPublicar, puedeMostrarPublicar, resultadoPublicar, urlPuedePublicar } from "../lib/publicar";
 
 const raiz = document.querySelector<HTMLElement>("[data-auditoria][data-proyecto]");
 if (raiz) void iniciar(raiz);
@@ -57,9 +58,71 @@ async function avisarBorrado(root: HTMLElement, proyecto: string) {
   linea.hidden = false;
 }
 
+// Botón «Publicar» ([data-auditoria-publicar]): el servidor decide si la sesión puede publicar; con cualquier otra
+// respuesta el bloque sigue oculto. El resultado se pinta con textContent en el aviso que toca.
+async function prepararPublicar(root: HTMLElement, proyecto: string) {
+  const bloque = root.querySelector<HTMLElement>("[data-auditoria-publicar]");
+  const btn = bloque?.querySelector<HTMLButtonElement>("[data-publicar-btn]");
+  const aviso = bloque?.querySelector<HTMLElement>("[data-publicar-aviso]");
+  const exito = bloque?.querySelector<HTMLElement>("[data-publicar-exito]");
+  const fallo = bloque?.querySelector<HTMLElement>("[data-publicar-error]");
+  if (!bloque || !btn || !aviso || !exito || !fallo || !proyecto) return;
+
+  const r = await pedirJson(urlPuedePublicar(proyecto));
+  if (!puedeMostrarPublicar(r.status, r.json)) return;
+  bloque.hidden = false;
+
+  const textoBoton = btn.textContent ?? "Publicar";
+  let ocupado = false;
+  btn.addEventListener("click", async () => {
+    if (ocupado) return;
+    ocupado = true;
+    for (const p of [aviso, exito, fallo]) {
+      p.hidden = true;
+      p.textContent = "";
+    }
+    btn.disabled = true;
+    btn.setAttribute("aria-busy", "true");
+    btn.textContent = "Publicando…";
+    try {
+      let status: number | "red" = "red";
+      let data: unknown = null;
+      let retryAfter: string | null = null;
+      try {
+        const res = await fetch(URL_PUBLICAR, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          cache: "no-store",
+          body: JSON.stringify(cuerpoPublicar(proyecto)),
+        });
+        status = res.status;
+        retryAfter = res.headers.get("Retry-After");
+        try {
+          data = await res.json();
+        } catch {
+          data = null;
+        }
+      } catch {
+        status = "red";
+      }
+      const resultado = resultadoPublicar(status, data, retryAfter);
+      const destino = resultado.tipo === "exito" ? exito : resultado.tipo === "aviso" ? aviso : fallo;
+      destino.textContent = resultado.texto;
+      destino.hidden = false;
+    } finally {
+      btn.disabled = false;
+      btn.removeAttribute("aria-busy");
+      btn.textContent = textoBoton;
+      ocupado = false;
+    }
+  });
+}
+
 async function iniciar(root: HTMLElement) {
   const proyecto = root.dataset.proyecto ?? "";
   void avisarBorrado(root, proyecto);
+  void prepararPublicar(root, proyecto);
   const disciplinas = leerDisciplinas(root.dataset.disciplinas);
   const estado = root.querySelector<HTMLElement>("[data-auditoria-estado]")!;
   const error = root.querySelector<HTMLElement>("[data-auditoria-error]")!;

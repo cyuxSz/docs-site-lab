@@ -757,6 +757,7 @@ export function mensajeErrorProyectos(
     case 401:
       return "Tu sesión no es válida o caducó: inicia sesión de nuevo para continuar.";
     case 403:
+      if (opts.contexto === "publicar") return srv ?? "Solo los editores del proyecto pueden publicarlo.";
       return "Solo quienes administran el portal pueden gestionar proyectos.";
     case 404:
       return "El proyecto no existe o fue eliminado.";
