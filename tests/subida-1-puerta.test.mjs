@@ -260,6 +260,7 @@ const RUTAS = [
   "/api/admin/roles",
   "/api/admin/proyectos",
   "/api/admin/proyectos/publicar",
+  "/api/proyectos/publicar",
   "/api/borrado",
   "/auth/nueva",
   "/auth/app/nueva",

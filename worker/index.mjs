@@ -67,7 +67,7 @@ function crearAtenderApi(restringidos, proyectos) {
                 ? crearRoles({ env, proyectos: proyectosTodos, redis })
                 : nombre === "borrado"
                   ? crearBorrado({ env, estaticos: proyectos, redis, restringidos })
-                  : crearProyectos({ env, estaticos: proyectos, redis });
+                  : crearProyectos({ env, estaticos: proyectos, redis, restringidos });
     }
     return h[nombre];
   }
@@ -80,6 +80,7 @@ function crearAtenderApi(restringidos, proyectos) {
     if (path === "/api/admin/proyectos" || path === "/api/admin/proyectos/publicar") return handlerDe(env, "proyectos")(request);
     // Fuera de /api/admin/: también la usan los editores del proyecto. Los permisos los comprueba el propio core.
     if (path === "/api/borrado") return handlerDe(env, "borrado")(request);
+    if (path === "/api/proyectos/publicar") return handlerDe(env, "proyectos")(request);
     return Response.json({ error: "No encontrado" }, { status: 404 });
   };
 }

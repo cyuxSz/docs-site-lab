@@ -28,6 +28,13 @@ const disciplinas = JSON.stringify(nav.disciplinas.map((d) => ({ id: d.id, etiqu
         <p class="eyebrow page-eyebrow">{p.tagline ?? p.name}</p>
         <h1>Auditoría</h1>
         <p class="hint">Páginas que falta revisar y revisiones que siguen abiertas. Solo los editores cambian el estado de una página.</p>
+        <div class="auditoria-publicar" data-auditoria-publicar hidden>
+          <p class="hint">Vuelve a publicar la web de este proyecto con los últimos cambios; tarda unos minutos.</p>
+          <button type="button" class="btn btn-primary" data-publicar-btn>Publicar</button>
+          <p class="admin-aviso" data-publicar-aviso role="status" aria-live="polite" hidden></p>
+          <p class="admin-exito" data-publicar-exito role="status" aria-live="polite" hidden></p>
+          <p class="admin-error" data-publicar-error role="alert" hidden></p>
+        </div>
         <p class="auditoria-estado" data-auditoria-estado aria-live="polite">Cargando…</p>
         <p class="auditoria-error" data-auditoria-error role="alert" hidden></p>
         <p class="admin-aviso" data-auditoria-borrado role="status" hidden></p>

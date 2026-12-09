@@ -348,7 +348,14 @@ test("c14 · /<id>/auditoria/ trae una línea oculta para el aviso de borrado y 
   assert.doesNotMatch(script, /["'`]\/api\/borrado/, "la ruta sale de urlBorrado, no se repite a mano");
   assert.doesNotMatch(script, /["'`]\/borrado\//, "el enlace sale de avisoAuditoriaBorrado");
   assert.doesNotMatch(script, SIN_HTML);
-  assert.doesNotMatch(script, /method:\s*["']POST["']|borrado-dialogo/, "desde la auditoría no se aprueba: solo se enlaza");
+  // Desde la auditoría no se aprueba: solo se enlaza. Lote publicar-editores: el único POST permitido es el de
+  // «Publicar» a /api/proyectos/publicar (URL_PUBLICAR); /api/borrado solo se lee (pedirJson hace GET).
+  assert.doesNotMatch(script, /borrado-dialogo/, "desde la auditoría no se aprueba: solo se enlaza");
+  assert.doesNotMatch(script, /method:\s*["'](DELETE|PUT|PATCH)["']/, "ninguna otra escritura");
+  assert.equal((script.match(/method:\s*["']POST["']/g) ?? []).length, 1, "un solo POST");
+  assert.match(script, /fetch\(\s*URL_PUBLICAR\s*,\s*\{\s*method:\s*["']POST["']/, "y es el de publicar");
+  const usosBorrado = (script.match(/urlBorrado\(/g) ?? []).length;
+  assert.equal((script.match(/pedirJson\(\s*urlBorrado\(/g) ?? []).length, usosBorrado, "/api/borrado solo se consulta con GET");
 });
 
 // ---------- 3. Documentación ----------

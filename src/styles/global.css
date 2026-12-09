@@ -255,6 +255,9 @@ a.badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .auditoria-lista li > span { font-size: 13px; color: var(--muted); }
 .auditoria-vacio, .auditoria-estado { margin: 0 0 12px; color: var(--muted); }
 .auditoria-error { margin: 0 0 12px; color: var(--danger); overflow-wrap: anywhere; }
+.auditoria-publicar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin: 0 0 20px; min-width: 0; }
+.auditoria-publicar > p { flex: 1 1 100%; margin: 0; min-width: 0; }
+.auditoria-publicar .btn[aria-disabled="true"] { opacity: .6; cursor: default; }
 
 /* Página de la wiki: navegación | artículo | metadatos */
 .doc { display: grid; grid-template-columns: 240px minmax(0, 1fr) 220px; gap: 40px; align-items: start; padding-top: 28px; }
