@@ -29,8 +29,12 @@ const RE_LOGIN_SERVICIO = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?$/;
 
 // La cuenta de servicio del portal solo queda exenta de editoresDocs si la variable es un login válido,
 // el remitente coincide con ella y el disparo viene del portal. Sin variable no exime a nadie.
+// github-actions[bot] (o github-actions) no vale: es el actor de cualquier workflow, así que nadie queda exento.
+const SERVICIOS_PROHIBIDOS = new Set(["github-actions[bot]", "github-actions"]);
+
 export function esServicioPortal(remitente, origen, servicio) {
   if (typeof servicio !== "string" || !RE_LOGIN_SERVICIO.test(servicio)) return false;
+  if (SERVICIOS_PROHIBIDOS.has(servicio.toLowerCase())) return false;
   if (typeof remitente !== "string" || remitente.toLowerCase() !== servicio.toLowerCase()) return false;
   return origen === "portal";
 }

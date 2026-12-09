@@ -91,7 +91,8 @@ test("el resto del portal no mira iat: una cookie sin iat o con iat antiguo sigu
     assert.equal(pag.headers.get("set-cookie"), null);
     const me = await pedir("/auth/me", { env, cookie });
     assert.equal(me.status, 200);
-    assert.deepEqual(await me.json(), { login: "ana" });
+    // Lote admin-enlace: con la cookie, /auth/me añade `admin` (ana no es admin).
+    assert.deepEqual(await me.json(), { login: "ana", admin: false });
     assert.equal((await pedir("/api/comentarios?ruta=/uuv/arquitectura/", { env, cookie })).status !== 401, true, "las APIs siguen aceptando la sesión");
   }
   // La página de tokens y su revocación tampoco exigen login reciente.

@@ -160,7 +160,8 @@ test("worker: /auth/me sin sesión 401 {login:null}; con sesión {login}", async
   assert.deepEqual(await sin.json(), { login: null });
   const con = await pedir("/auth/me/", { cookie: sesion("ana") });
   assert.equal(con.status, 200);
-  assert.deepEqual(await con.json(), { login: "ana" });
+  // Lote admin-enlace: con la cookie, /auth/me añade `admin` (ana no es admin).
+  assert.deepEqual(await con.json(), { login: "ana", admin: false });
 });
 
 test("worker: cookie válida pasa a ASSETS con las cabeceras globales y Cache-Control private, no-store", async () => {

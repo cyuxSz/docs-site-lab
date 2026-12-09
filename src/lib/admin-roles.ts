@@ -66,7 +66,7 @@ export interface RolesAgrupados {
 
 export const RE_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 export const ALCANCE_PROYECTO_COMPLETO = "Todo el proyecto (software y hardware)";
-export const ALCANCE_EDITOR_GLOBAL = "Editor de todo el portal";
+export const ALCANCE_EDITOR_GLOBAL = "Editor global (todo el portal)";
 
 const ETIQUETA_DISCIPLINA: Record<string, string> = {
   electronica: "Electrónica",
