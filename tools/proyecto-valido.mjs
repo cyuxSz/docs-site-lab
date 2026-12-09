@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Valida proyecto, sha y remitente antes de construir en deploy-cloudflare.yml. Sin dependencias.
 // CLI: node tools/proyecto-valido.mjs <proyecto> <sha> <remitente>  (sha puede ser ""). Sale con 0 si es válido, con 1 si no.
+// Del entorno lee PORTAL_SERVICE_LOGIN (cuenta de servicio del portal), ORIGEN y SOLICITANTE (solo se registra).
 // Los mensajes de error nunca repiten la entrada (evita inyectar comandos de workflow en el log).
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -23,11 +24,31 @@ export function puedeDisparar(login, id, proyectos) {
   return p.editoresDocs.some((e) => typeof e === "string" && e.toLowerCase() === l);
 }
 
-export function validarDisparo({ proyecto, sha, remitente } = {}, proyectos) {
+const RE_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+const RE_LOGIN_SERVICIO = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?$/;
+
+// La cuenta de servicio del portal solo queda exenta de editoresDocs si la variable es un login válido,
+// el remitente coincide con ella y el disparo viene del portal. Sin variable no exime a nadie.
+export function esServicioPortal(remitente, origen, servicio) {
+  if (typeof servicio !== "string" || !RE_LOGIN_SERVICIO.test(servicio)) return false;
+  if (typeof remitente !== "string" || remitente.toLowerCase() !== servicio.toLowerCase()) return false;
+  return origen === "portal";
+}
+
+export function validarDisparo({ proyecto, sha, remitente, origen, servicio } = {}, proyectos) {
   if (!esProyectoValido(proyecto, proyectos)) return { ok: false, error: "El proyecto no es válido o no existe en projects.json." };
   if (sha !== undefined && sha !== null && sha !== "" && !esShaValido(sha)) return { ok: false, error: "El sha no es válido (40 hex en minúsculas)." };
-  if (!puedeDisparar(remitente, proyecto, proyectos)) return { ok: false, error: "El remitente no está autorizado para disparar este proyecto (editoresDocs)." };
+  if (!puedeDisparar(remitente, proyecto, proyectos) && !esServicioPortal(remitente, origen, servicio)) {
+    return { ok: false, error: "El remitente no está autorizado para disparar este proyecto (editoresDocs o cuenta de servicio del portal)." };
+  }
   return { ok: true };
+}
+
+// Línea de log con quién pidió el despliegue desde el portal. No autoriza ni bloquea, y nunca repite una entrada inválida.
+export function lineaSolicitante(solicitante) {
+  if (solicitante === undefined || solicitante === null || solicitante === "") return "";
+  if (typeof solicitante !== "string" || !RE_LOGIN.test(solicitante)) return "Solicitado desde el portal por un usuario no válido";
+  return `Solicitado desde el portal por @${solicitante}`;
 }
 
 function cli() {
@@ -45,9 +66,23 @@ function cli() {
     return 1;
   }
   const proyectos = cargarProyectos(root, estaticos);
-  const r = validarDisparo({ proyecto: args[0], sha: args[1], remitente: args[2] }, proyectos);
-  if (!r.ok) console.error(r.error);
-  return r.ok ? 0 : 1;
+  const r = validarDisparo(
+    {
+      proyecto: args[0],
+      sha: args[1],
+      remitente: args[2],
+      origen: process.env.ORIGEN ?? "",
+      servicio: process.env.PORTAL_SERVICE_LOGIN ?? "",
+    },
+    proyectos,
+  );
+  if (!r.ok) {
+    console.error(r.error);
+    return 1;
+  }
+  const linea = lineaSolicitante(process.env.SOLICITANTE ?? "");
+  if (linea) console.log(linea);
+  return 0;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) process.exit(cli());

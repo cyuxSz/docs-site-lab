@@ -75,6 +75,7 @@ try {
                 <label for="admin-rol">Rol</label>
                 <select id="admin-rol" name="rol">
                   <option value="editor">Editor de proyecto</option>
+                  <option value="editor-global">Editor global (todo el portal)</option>
                   <option value="admin">Administrador general</option>
                 </select>
               </div>
@@ -105,6 +106,13 @@ try {
         <p class="hint">Tienen acceso completo a todos los proyectos y a la gestión de permisos del portal.</p>
         <ul class="admin-lista" data-admin-lista-admins></ul>
         <p class="hint admin-vacio" data-admin-admins-vacio hidden>No hay administradores generales registrados.</p>
+      </section>
+
+      <section class="admin-bloque" aria-labelledby="admin-globales-titulo">
+        <h2 id="admin-globales-titulo">Editores globales</h2>
+        <p class="hint">Pueden editar y auditar todos los proyectos del portal, pero no gestionan permisos ni entran a este panel.</p>
+        <ul class="admin-lista" data-admin-lista-globales></ul>
+        <p class="hint admin-vacio" data-admin-globales-vacio hidden>No hay editores globales registrados.</p>
       </section>
 
       <section class="admin-bloque" aria-labelledby="admin-editores-titulo">
