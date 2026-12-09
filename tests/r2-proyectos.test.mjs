@@ -502,7 +502,9 @@ test("API /api/admin/proyectos/publicar: sin token, con token (204/2xx) y fallo 
   assert.equal(sinTok.status, 200);
   assert.deepEqual(await sinTok.json(), { publicado: false, mensaje: "Se publicará en el próximo despliegue" });
 
-  // Con DEPLOY_DISPATCH_TOKEN -> llama GitHub workflow_dispatch y responde 200 publicado: true
+  // Con DEPLOY_DISPATCH_TOKEN -> llama GitHub workflow_dispatch y responde 200 despachado: true.
+  // Lote editor-global: antes respondía publicado: true; un despacho aceptado aún no es un despliegue hecho (el workflow
+  // puede fallar después), y los inputs llevan origen y solicitante (hilo 3 de CodeRabbit, PR 83).
   const llamadasGh = [];
   globalThis.fetch = async (url, init = {}) => {
     llamadasGh.push({ url: String(url), init });
@@ -511,19 +513,19 @@ test("API /api/admin/proyectos/publicar: sin token, con token (204/2xx) y fallo 
   const envTok = { ...env, DEPLOY_DISPATCH_TOKEN: "ghp_SECRETO_DISPATCH_999" };
   const conTok = await publicar({ proyecto: "asv-pub" }, envTok);
   assert.equal(conTok.status, 200);
-  assert.deepEqual(await conTok.json(), { publicado: true, mensaje: "Despliegue iniciado en GitHub Actions" });
+  assert.deepEqual(await conTok.json(), { publicado: false, despachado: true, mensaje: "Despliegue solicitado: GitHub Actions lo valida y lo publica en unos minutos" });
   assert.equal(llamadasGh.length, 1);
   assert.equal(llamadasGh[0].url, "https://api.github.com/repos/cyuxSz/docs-site-lab/actions/workflows/deploy-cloudflare.yml/dispatches");
   assert.equal(llamadasGh[0].init.method, "POST");
   assert.equal(llamadasGh[0].init.headers["User-Agent"] ?? llamadasGh[0].init.headers["user-agent"], "docs-site-lab");
   assert.equal(llamadasGh[0].init.headers.Authorization ?? llamadasGh[0].init.headers.authorization, "Bearer ghp_SECRETO_DISPATCH_999");
-  assert.deepEqual(JSON.parse(llamadasGh[0].init.body), { ref: "main", inputs: { proyecto: "asv-pub" } });
+  assert.deepEqual(JSON.parse(llamadasGh[0].init.body), { ref: "main", inputs: { proyecto: "asv-pub", origen: "portal", solicitante: "jefe" } });
 
   // Respeta DEPLOY_REPO y DEPLOY_REF
   const envCustom = { ...env, DEPLOY_DISPATCH_TOKEN: "ghp_SECRETO_DISPATCH_999", DEPLOY_REPO: "vanttec/portal", DEPLOY_REF: "produccion" };
   assert.equal((await publicar({ proyecto: "uuv" }, envCustom)).status, 200);
   assert.equal(llamadasGh[1].url, "https://api.github.com/repos/vanttec/portal/actions/workflows/deploy-cloudflare.yml/dispatches");
-  assert.deepEqual(JSON.parse(llamadasGh[1].init.body), { ref: "produccion", inputs: { proyecto: "uuv" } });
+  assert.deepEqual(JSON.parse(llamadasGh[1].init.body), { ref: "produccion", inputs: { proyecto: "uuv", origen: "portal", solicitante: "jefe" } });
 
   // GitHub falla (403 o error de red) -> 502 sin filtrar token
   globalThis.fetch = async () => new Response("bad token ghp_SECRETO_DISPATCH_999", { status: 403 });
