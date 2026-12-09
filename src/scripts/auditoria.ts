@@ -59,7 +59,8 @@ async function avisarBorrado(root: HTMLElement, proyecto: string) {
 }
 
 // Botón «Publicar» ([data-auditoria-publicar]): el servidor decide si la sesión puede publicar; con cualquier otra
-// respuesta el bloque sigue oculto. El resultado se pinta con textContent en el aviso que toca.
+// respuesta el bloque sigue oculto. El resultado se pinta con textContent en el aviso que toca. Mientras dura la
+// petición el botón queda con aria-disabled (no disabled) para que no pierda el foco; un segundo clic no reenvía.
 async function prepararPublicar(root: HTMLElement, proyecto: string) {
   const bloque = root.querySelector<HTMLElement>("[data-auditoria-publicar]");
   const btn = bloque?.querySelector<HTMLButtonElement>("[data-publicar-btn]");
@@ -81,7 +82,7 @@ async function prepararPublicar(root: HTMLElement, proyecto: string) {
       p.hidden = true;
       p.textContent = "";
     }
-    btn.disabled = true;
+    btn.setAttribute("aria-disabled", "true");
     btn.setAttribute("aria-busy", "true");
     btn.textContent = "Publicando…";
     try {
@@ -111,7 +112,7 @@ async function prepararPublicar(root: HTMLElement, proyecto: string) {
       destino.textContent = resultado.texto;
       destino.hidden = false;
     } finally {
-      btn.disabled = false;
+      btn.removeAttribute("aria-disabled");
       btn.removeAttribute("aria-busy");
       btn.textContent = textoBoton;
       ocupado = false;
