@@ -512,15 +512,38 @@ async function existeRef(ejecutar, repoDir, ref) {
   return (await intentarEjecutar(ejecutar, "git", ["-C", repoDir, "show-ref", "--verify", "--quiet", ref])).ok;
 }
 
+async function refBaseDe(ejecutar, workDir, rama) {
+  if (await existeRef(ejecutar, workDir, `refs/heads/${rama}`)) return `refs/heads/${rama}`;
+  if (await existeRef(ejecutar, workDir, `refs/remotes/origin/${rama}`)) return `refs/remotes/origin/${rama}`;
+  return null;
+}
+
+// Aborta si docs/kit-portal lleva, sobre la base, cambios en rutas que no son del kit. Sin base no se comprueba.
+async function verificarRamaSoloKit(ejecutar, workDir, rama, dirPlantillas) {
+  const refBase = await refBaseDe(ejecutar, workDir, rama);
+  if (!refBase) return;
+  const cambiadas = String(
+    await ejecutar("git", ["-C", workDir, "diff", "--name-only", "--no-renames", `${refBase}...refs/heads/${RAMA_KIT}`])
+  )
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const permitidas = new Set(archivosDelKit({ ros: true, dirPlantillas }));
+  const ajenas = cambiadas.filter((r) => !permitidas.has(r));
+  if (ajenas.length === 0) return;
+  const lista = ajenas.slice(0, 5).join(", ");
+  const resto = ajenas.length > 5 ? ` y ${ajenas.length - 5} más` : "";
+  throw new Error(
+    `La rama ${RAMA_KIT} lleva cambios que no son del kit: ${lista}${resto}. No se publica nada. Mueve esos commits a otra rama o quítalos de ${RAMA_KIT} y vuelve a intentarlo.`
+  );
+}
+
 // Reanuda push y PR pendientes de un intento anterior. Devuelve null si el kit no lleva commits sobre la base.
-async function resolverPublicacionPendiente(ejecutar, workDir, repo, rama, id) {
-  const refBase = (await existeRef(ejecutar, workDir, `refs/heads/${rama}`))
-    ? `refs/heads/${rama}`
-    : (await existeRef(ejecutar, workDir, `refs/remotes/origin/${rama}`))
-      ? `refs/remotes/origin/${rama}`
-      : null;
+async function resolverPublicacionPendiente(ejecutar, workDir, repo, rama, id, dirPlantillas) {
+  const refBase = await refBaseDe(ejecutar, workDir, rama);
   if (!refBase) return null;
   if ((await contarCommits(ejecutar, workDir, refBase, `refs/heads/${RAMA_KIT}`)) === 0) return null;
+  await verificarRamaSoloKit(ejecutar, workDir, rama, dirPlantillas);
 
   const refRemota = `refs/remotes/origin/${RAMA_KIT}`;
   const hayRemota = await existeRef(ejecutar, workDir, refRemota);
@@ -724,6 +747,7 @@ export async function instalarKitProyecto(opcionesCrudas, deps = {}) {
 
     const rama = ramaSolicitada ?? (await detectarRamaPrincipal(ejecutar, workDir));
     await prepararRamaKit(ejecutar, workDir, rama);
+    await verificarRamaSoloKit(ejecutar, workDir, rama, dirPlantillas);
 
     const resultadoKit = aplicarKitEnDir(workDir, {
       id,
@@ -738,7 +762,7 @@ export async function instalarKitProyecto(opcionesCrudas, deps = {}) {
 
     const rutasTocadas = [...resultadoKit.creados, ...resultadoKit.sobrescritos];
     if (rutasTocadas.length === 0) {
-      const pendiente = await resolverPublicacionPendiente(ejecutar, workDir, repo, rama, id);
+      const pendiente = await resolverPublicacionPendiente(ejecutar, workDir, repo, rama, id, dirPlantillas);
       if (pendiente) {
         return {
           seco: false,
