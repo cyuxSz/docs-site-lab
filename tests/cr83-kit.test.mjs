@@ -1,6 +1,7 @@
 // Lote cr83-kit · Defectos 10 a 13 del PR 83 en tools/kit-proyecto.mjs.
 // Sin red ni GitHub real: repos bare locales y un ejecutor inyectado que contesta por gh
 // y por `git remote get-url --push origin` (la URL que tendría un clon real de GitHub).
+// bajas-servidor (al final): --dir valida todas las pushurl de origin, no solo la primera.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -411,6 +412,75 @@ test("cr83 #13: con cambios ya preparados en el índice del --dir se rechaza ant
     assert.equal(existeRef(repo.semilla, `refs/heads/${RAMA_KIT}`), false);
     assert.equal(existsSync(join(repo.semilla, "openwiki", "index.md")), false);
     assert.equal(existeRef(repo.bare, `refs/heads/${RAMA_KIT}`), false);
+  } finally {
+    rmSync(repo.base, { recursive: true, force: true });
+  }
+});
+
+// ---------- bajas-servidor · 4. --dir con varias pushurl en origin ----------
+
+/**
+ * Ejecutor que contesta `remote get-url --push origin` como git cuando origin tiene varias pushurl:
+ * sin `--all` solo la primera; con `--all`, todas (una por línea). Lo demás va al ejecutor de siempre,
+ * cuyo push real sale al bare local (la URL de origin del clon sigue siendo la ruta local).
+ */
+function ejecutorVariasPushurl(pushurls) {
+  const base = crearEjecutor({ origen: pushurls[0] });
+  const ejecutar = (cmd, args, opts) => {
+    if (esGetUrlOrigen(cmd, args)) {
+      base.estado.llamadas.push([cmd, ...args]);
+      return args.includes("--all") ? `${pushurls.join("\n")}\n` : `${pushurls[0]}\n`;
+    }
+    return base.ejecutar(cmd, args, opts);
+  };
+  return { ejecutar, estado: base.estado };
+}
+
+test("bs4 · --dir: si alguna pushurl de origin no es del repo pedido (aunque la primera sí) se rechaza antes de tocar el clon", async () => {
+  const { instalarKitProyecto } = await modulo();
+  for (const pushurls of [
+    [`git@github.com:${REPO}.git`, "git@github.com:otra-org/proyecto.git"],
+    [`https://github.com/${REPO}.git`, `https://github.com/${REPO}.git`, "https://gitlab.com/vanttec/proyecto.git"],
+  ]) {
+    const repo = crearRepo();
+    try {
+      const { ejecutar, estado } = ejecutorVariasPushurl(pushurls);
+      await assert.rejects(
+        () => instalarKitProyecto({ repo: REPO, id: "proyecto", dir: repo.semilla }, { ejecutar }),
+        (err) => {
+          assert.match(err.message, /origin/i);
+          assert.match(err.message, /vanttec\/proyecto/);
+          assert.match(err.message, /--dir/);
+          assert.doesNotMatch(err.message, /otra-org|gitlab/, "no repite las URL de origin");
+          return true;
+        },
+        `debe rechazar ${pushurls.join(" + ")}`
+      );
+      assert.ok(
+        estado.llamadas.some((c) => c.includes("get-url") && c.includes("--push") && c.includes("--all")),
+        "pide todas las pushurl de origin"
+      );
+      assert.equal(estado.pushes, 0, "no empuja");
+      assert.equal(estado.creates, 0, "no abre PR");
+      assert.equal(gitLocal(["-C", repo.semilla, "symbolic-ref", "--short", "HEAD"]).trim(), "main");
+      assert.equal(existeRef(repo.semilla, `refs/heads/${RAMA_KIT}`), false, "no crea la rama del kit");
+      assert.equal(existsSync(join(repo.semilla, "openwiki", "index.md")), false, "no escribe archivos del kit");
+      assert.equal(existeRef(repo.bare, `refs/heads/${RAMA_KIT}`), false);
+    } finally {
+      rmSync(repo.base, { recursive: true, force: true });
+    }
+  }
+});
+
+test("bs4 · no regresión: --dir con varias pushurl, todas del repo pedido (SSH y HTTPS), instala el kit y abre el PR", async () => {
+  const { instalarKitProyecto } = await modulo();
+  const repo = crearRepo();
+  try {
+    const { ejecutar, estado } = ejecutorVariasPushurl([`git@github.com:${REPO}.git`, "https://github.com/Vanttec/Proyecto"]);
+    const res = await instalarKitProyecto({ repo: REPO, id: "proyecto", dir: repo.semilla }, { ejecutar });
+    assert.equal(res.prUrl, URL_PR);
+    assert.equal(estado.pushes, 1);
+    assert.equal(commitsDelKit(repo.bare), 1);
   } finally {
     rmSync(repo.base, { recursive: true, force: true });
   }

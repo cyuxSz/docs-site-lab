@@ -7,9 +7,11 @@ o #L11-L23. Este script guarda el hash de las líneas citadas en
 openwiki/.claims/claims.json y luego avisa si cambiaron.
 
 Uso:
-  python3 tools/wiki_claims.py check              # falla (exit 1) si hay citas rotas, cambiadas o sin registrar
+  python3 tools/wiki_claims.py check              # falla (exit 1) si hay citas rotas, cambiadas o sin registrar,
+                                                  # o un bloque de código sin cerrar (SIN_CERRAR)
   python3 tools/wiki_claims.py check --fix-moved  # reescribe citas cuyo código solo se movió (sin ambigüedad)
   python3 tools/wiki_claims.py stamp              # registra los hashes; se niega si hay citas CAMBIADA/FALTA/FUERA/MOVIDA
+                                                  # o un bloque SIN_CERRAR
   python3 tools/wiki_claims.py stamp --revisado   # registra también las CAMBIADA, tras confirmar que siguen siendo ciertas
 """
 import argparse
@@ -26,7 +28,7 @@ README = ROOT / "README.md"
 CLAIMS = WIKI / ".claims" / "claims.json"
 LINK = re.compile(r"\[([^\]]*)\]\(([^)#\s]+)#L(\d+)(?:-L(\d+))?\)")
 EXTERNAL_SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
-BLOCKING = ("CAMBIADA", "FALTA", "FUERA", "ILEGIBLE", "MOVIDA")
+BLOCKING = ("CAMBIADA", "FALTA", "FUERA", "ILEGIBLE", "MOVIDA", "SIN_CERRAR")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 TICKS = re.compile(r"`+")
 
@@ -73,14 +75,14 @@ def code_spans(line):
 
 
 def scan():
-    """Devuelve (citas encontradas, páginas ilegibles)."""
-    found, unreadable = [], []
+    """Devuelve (citas encontradas, páginas ilegibles, bloques de código sin cerrar como «página:línea»)."""
+    found, unreadable, unclosed = [], [], []
     for md in pages():
         lines = read_lines(md)
         if lines is None:
             unreadable.append(md.relative_to(ROOT).as_posix())
             continue
-        fence = None
+        fence, fence_line = None, 0
         for n, line in enumerate(lines, 1):
             fm = FENCE.match(line)
             if fence:
@@ -88,7 +90,7 @@ def scan():
                     fence = None
                 continue
             if fm:
-                fence = fm.group(1)
+                fence, fence_line = fm.group(1), n
                 continue
             spans = code_spans(line)
             for m in LINK.finditer(line):
@@ -110,7 +112,9 @@ def scan():
                     "lines": [start, end],
                     "link": m.group(0),
                 })
-    return found, unreadable
+        if fence:
+            unclosed.append(f"{md.relative_to(ROOT).as_posix()}:{fence_line}")
+    return found, unreadable, unclosed
 
 
 def key(c):
@@ -141,8 +145,11 @@ def load_stored():
 def audit():
     """Devuelve (citas, problemas) donde cada problema es (tipo, cita, mensaje, nueva_ubicación)."""
     stored = load_stored()
-    claims, unreadable = scan()
+    claims, unreadable, unclosed = scan()
     problems = [("ILEGIBLE", None, f"{p} no se puede leer como UTF-8", None) for p in unreadable]
+    problems += [
+        ("SIN_CERRAR", None, f"{w}  bloque de código sin cerrar: las citas que siguen no se revisan", None) for w in unclosed
+    ]
     for c in claims:
         a, b = c["lines"]
         where = f'{c["page"]}:{c["page_line"]}'

@@ -1,6 +1,7 @@
 // Lote cr83-plantillas · Defectos 6, 7 y 8 del PR 83 en las plantillas del kit (plantillas/kit/tools/).
 // Las herramientas son Python: se ejecutan con el intérprete del sistema sobre copias en carpetas
 // temporales (nunca sobre plantillas/kit/). Sin Python disponible, cada test se marca como omitido.
+// bajas-servidor (al final): un bloque de código sin cerrar da SIN_CERRAR en check y bloquea stamp.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -240,4 +241,46 @@ test("8 · no regresión: CAMBIADA bloquea stamp y stamp --revisado la registra"
   const revisado = correr(raiz, "wiki_claims.py", ["stamp", "--revisado"]);
   assert.equal(revisado.status, 0, revisado.out);
   assert.equal(correr(raiz, "wiki_claims.py", ["check"]).status, 0);
+});
+
+// ---------- bajas-servidor · 5. Bloque de código sin cerrar ----------
+
+const PAGINA_SIN_CERRAR = [
+  "# Guía",
+  "",
+  "```python",
+  "x = 1",
+  "",
+  "- Cita rota que el bloque abierto esconde [`borrado.py:2`](../src/borrado.py#L2)",
+  "",
+].join("\n");
+
+test("bs5 · check: un bloque de código sin cerrar da SIN_CERRAR con la página y la línea donde se abrió, y sale con 1", (t) => {
+  if (!conPython(t)) return;
+  const raiz = proyectoClaims(t, { "src/a.py": "x = 1\n", "openwiki/guia.md": PAGINA_SIN_CERRAR });
+  const r = correr(raiz, "wiki_claims.py", ["check"]);
+  const avisos = lineasProblema(r.out, "SIN_CERRAR");
+  assert.equal(avisos.length, 1, `debe avisar del bloque sin cerrar:\n${r.out}`);
+  assert.match(avisos[0], /openwiki\/guia\.md:3\b/, "página y línea donde se abrió el bloque");
+  assert.equal(r.status, 1, `check debe fallar:\n${r.out}`);
+});
+
+test("bs5 · stamp se niega con un bloque sin cerrar y no escribe claims.json", (t) => {
+  if (!conPython(t)) return;
+  const raiz = proyectoClaims(t, { "src/a.py": "x = 1\n", "openwiki/guia.md": PAGINA_SIN_CERRAR });
+  const r = correr(raiz, "wiki_claims.py", ["stamp"]);
+  assert.equal(r.status, 1, `stamp debe negarse:\n${r.out}`);
+  assert.ok(lineasProblema(r.out, "SIN_CERRAR").length === 1, r.out);
+  assert.equal(existsSync(join(raiz, CLAIMS)), false, "no se registra nada");
+});
+
+test("bs5 · no regresión: bloques cerrados (``` y ~~~, también con más comillas al cerrar) no avisan y las citas siguientes se revisan", (t) => {
+  if (!conPython(t)) return;
+  const raiz = proyectoClaims(t, {
+    "src/a.py": "x = 1\n",
+    "openwiki/guia.md": ["# Guía", "", "```python", "x = 1", "````", "", "~~~", "y", "~~~", "", "- Rota [`borrado.py:2`](../src/borrado.py#L2)", ""].join("\n"),
+  });
+  const r = correr(raiz, "wiki_claims.py", ["check"]);
+  assert.deepEqual(lineasProblema(r.out, "SIN_CERRAR"), [], r.out);
+  assert.match(r.out, /FALTA\s+openwiki\/guia\.md:11\s+src\/borrado\.py/);
 });
