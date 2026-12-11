@@ -694,13 +694,17 @@ export async function instalarKitProyecto(opcionesCrudas, deps = {}) {
     }
 
     if (dir && !necesitaClone) {
-      const origen = await intentarEjecutar(ejecutar, "git", ["-C", workDir, "remote", "get-url", "--push", "origin"]);
+      const origen = await intentarEjecutar(ejecutar, "git", ["-C", workDir, "remote", "get-url", "--push", "--all", "origin"]);
       if (!origen.ok || !origen.salida) {
         throw new Error(
           `El clon indicado en --dir no tiene remoto origin. Usa un clon de ${repo} o quita --dir para que la herramienta lo clone en un directorio temporal.`
         );
       }
-      if (!urlOrigenEsRepo(origen.salida, repo)) {
+      const urlsOrigen = String(origen.salida)
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+      if (urlsOrigen.length === 0 || !urlsOrigen.every((url) => urlOrigenEsRepo(url, repo))) {
         throw new Error(
           `El clon indicado en --dir no es de ${repo}: su remoto origin apunta a otro repositorio. Usa un clon de ${repo} o quita --dir para que la herramienta lo clone en un directorio temporal.`
         );
