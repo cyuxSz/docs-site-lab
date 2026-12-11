@@ -381,8 +381,8 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
       versionSitio = null;
     }
     if (!enCurso) {
-      pintar(vistaActual(estadoBase()));
-      if (borradoFallido && el.mensaje) el.mensaje.textContent = NO_SE_BORRO;
+      const v = vistaActual(estadoBase());
+      pintar(borradoFallido ? { ...v, mensaje: NO_SE_BORRO } : v);
     }
   } catch {}
 }

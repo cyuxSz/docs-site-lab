@@ -415,6 +415,12 @@ a.badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   :root:has(.badge-sin-conexion:not(:empty)) .topbar { padding-bottom: 40px; }
   .search-btn span, .search-btn kbd { display: none; }
   .topnav { gap: 12px; }
+  /* La nav se disuelve en la cabecera para que el aviso de Salir ocupe su propia línea sin tapar los botones. */
+  .topbar { flex-wrap: wrap; }
+  .topnav { display: contents; }
+  .topnav .search-btn { margin-left: auto; }
+  .topnav .salir-aviso { flex-basis: 100%; text-align: center; margin-left: 0; }
+  .topnav .salir-aviso:empty { display: none; }
   .topnav .user, .topnav .hide-sm { display: none; }
   .topnav-admin { justify-content: center; min-width: 24px; min-height: 24px; }
   .topnav-admin .ico-admin { display: block; }

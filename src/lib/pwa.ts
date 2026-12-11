@@ -325,7 +325,7 @@ export function conectarSalir(doc: any, { caches, almacen, nav, idb, navegar, ma
       try {
         enlace.setAttribute("aria-disabled", "true");
         avisar(aviso, AVISO_CERRANDO);
-        const n = idb === undefined ? 0 : await contarBorradoresAConservar(idb, { maxMs });
+        const n = idb === undefined || avisado ? 0 : await contarBorradoresAConservar(idb, { maxMs });
         if (n !== 0) {
           avisar(aviso, "");
           let respuesta: boolean | null = null;
