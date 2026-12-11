@@ -180,6 +180,7 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
     let marca: number | null = null;
     let versionSitio: string | null = null;
     let enCurso = false;
+    let borradoFallido = false;
 
     const anunciar = (texto: string) => {
       if (el.estado) el.estado.textContent = texto;
@@ -292,6 +293,7 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
     el.descargar?.addEventListener?.("click", async () => {
       if (enCurso || sinMarca) return;
       enCurso = true;
+      borradoFallido = false;
       const foco = doc.activeElement;
       let estado = "fallo";
       try {
@@ -354,6 +356,7 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
         meta = null;
       }
       enCurso = false;
+      borradoFallido = !!meta;
       if (meta) {
         // El borrado no se completó: se sigue mostrando lo que queda, con el error a la vista y el foco en Borrar.
         pintar(vistaActual(estadoBase()));
@@ -377,6 +380,9 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
     } catch {
       versionSitio = null;
     }
-    if (!enCurso) pintar(vistaActual(estadoBase()));
+    if (!enCurso) {
+      pintar(vistaActual(estadoBase()));
+      if (borradoFallido && el.mensaje) el.mensaje.textContent = NO_SE_BORRO;
+    }
   } catch {}
 }
