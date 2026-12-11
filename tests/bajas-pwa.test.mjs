@@ -453,3 +453,145 @@ test("bajas-pwa 7 · la confirmación de /auth/logout desde otro sitio no cambia
   assert.match(html, /¿Cerrar la sesión\?/);
   assert.doesNotMatch(estilo(html), /prefers-color-scheme/);
 });
+
+// ================= Revisión 2 =================
+import { BD, borrador, idbFalsa } from "./fixtures/o4b-dobles.mjs";
+
+// ---------- r2-1. Segundo clic en Salir: se vuelve a contar y se pregunta si hay más que lo confirmado ----------
+
+test("bajas-pwa r2-1 · 0 borradores al primer clic, luego aparecen cambios sin enviar: el segundo clic pregunta (y Cancelar no sale)", async () => {
+  const { conectarSalir, AVISO_SALIR_INCOMPLETO, textoAvisoSalir } = await import("../src/lib/pwa.ts");
+  const s = escenario({ idbOpts: { borrarBd: "error" } });
+  s.deps.maxMs = 100;
+  conectarSalir(s.d.doc, s.deps);
+  clic(s.d);
+  await esperar(() => s.d.aviso.textContent === AVISO_SALIR_INCOMPLETO || s.destinos.length > 0);
+  assert.equal(s.d.aperturas(), 0, "primer clic sin cambios: no pregunta");
+  // Otra pestaña (la que bloquea la base) guarda un cambio sin enviar.
+  s.idb.sembrar(BD, [borrador("p1", "pendiente")]);
+  clic(s.d);
+  await esperar(() => s.d.dlg.open || s.destinos.length > 0);
+  assert.deepEqual(s.destinos, [], "no sale sin preguntar");
+  assert.equal(s.d.aperturas(), 1, "pregunta antes de borrar los cambios nuevos");
+  assert.equal(s.d.texto.textContent, textoAvisoSalir(1));
+  s.d.no.click();
+  await pausa();
+  assert.deepEqual(s.destinos, [], "Cancelar no sale");
+});
+
+test("bajas-pwa r2-1 · si ya se confirmó y el número no subió, el segundo clic no repite la pregunta y sale", async () => {
+  const { conectarSalir, AVISO_SALIR_INCOMPLETO } = await import("../src/lib/pwa.ts");
+  const s = escenario({ registros: [borrador("p1", "pendiente")], idbOpts: { borrarBd: "error" } });
+  s.deps.maxMs = 100;
+  conectarSalir(s.d.doc, s.deps);
+  clic(s.d);
+  await esperar(() => s.d.dlg.open);
+  s.d.ok.click();
+  await esperar(() => s.d.aviso.textContent === AVISO_SALIR_INCOMPLETO || s.destinos.length > 0);
+  assert.deepEqual(s.destinos, []);
+  clic(s.d);
+  await esperar(() => s.destinos.length === 1 || s.d.dlg.open);
+  assert.equal(s.d.aperturas(), 1, "misma cantidad ya confirmada: no se vuelve a preguntar");
+  assert.deepEqual(s.destinos, ["https://docs.ejemplo.dev/auth/logout"]);
+});
+
+test("bajas-pwa r2-1 · si el número subió respecto a lo confirmado, el segundo clic vuelve a preguntar con el número nuevo", async () => {
+  const { conectarSalir, AVISO_SALIR_INCOMPLETO, textoAvisoSalir } = await import("../src/lib/pwa.ts");
+  const s = escenario({ registros: [borrador("p1", "pendiente")], idbOpts: { borrarBd: "error" } });
+  s.deps.maxMs = 100;
+  conectarSalir(s.d.doc, s.deps);
+  clic(s.d);
+  await esperar(() => s.d.dlg.open);
+  s.d.ok.click();
+  await esperar(() => s.d.aviso.textContent === AVISO_SALIR_INCOMPLETO || s.destinos.length > 0);
+  s.idb.sembrar(BD, [borrador("p1", "pendiente"), borrador("p2", "conflicto")]);
+  clic(s.d);
+  await esperar(() => s.d.dlg.open || s.destinos.length > 0);
+  assert.deepEqual(s.destinos, []);
+  assert.equal(s.d.aperturas(), 2);
+  assert.equal(s.d.texto.textContent, textoAvisoSalir(2));
+});
+
+test("bajas-pwa r2-1 · si en el segundo clic no se pueden contar (null), pregunta con el texto genérico", async () => {
+  const { conectarSalir, AVISO_SALIR_INCOMPLETO, textoAvisoSalir } = await import("../src/lib/pwa.ts");
+  const s = escenario({ idbOpts: { borrarBd: "error" } });
+  let actual = s.idb;
+  conectarSalir(s.d.doc, { ...s.deps, idb: () => actual, maxMs: 100 });
+  clic(s.d);
+  await esperar(() => s.d.aviso.textContent === AVISO_SALIR_INCOMPLETO || s.destinos.length > 0);
+  assert.equal(s.d.aperturas(), 0);
+  actual = idbFalsa({ abrir: "error", borrarBd: "error" });
+  clic(s.d);
+  await esperar(() => s.d.dlg.open || s.destinos.length > 0);
+  assert.deepEqual(s.destinos, [], "sin poder contar no sale sin preguntar");
+  assert.equal(s.d.texto.textContent, textoAvisoSalir(null));
+});
+
+// ---------- r2-2 y r2-3. Cabecera a ≤760 px sin disolver la nav; aviso de Salir como el chip ----------
+
+test("bajas-pwa r2-2 · a ≤760 px la nav no se disuelve (sin display: contents) y la cabecera no parte línea (el crumb encoge)", () => {
+  const css = leer("src/styles/global.css");
+  const movil = reglas(bloqueMedia(css, "(max-width: 760px)"));
+  for (const r of movil.filter((r) => selectores(r).some((s) => /(^|\s)\.topnav$/.test(s)))) {
+    assert.doesNotMatch(r.cuerpo, /display:\s*contents/, "la nav «Principal» sigue siendo su propio elemento (landmark)");
+  }
+  for (const r of movil.filter((r) => selectores(r).includes(".topbar"))) {
+    assert.doesNotMatch(r.cuerpo, /flex-wrap:\s*wrap/, "la cabecera no pasa a dos líneas");
+  }
+  const crumb = reglas(sinMedias(css)).find((r) => selectores(r).includes(".crumb"));
+  assert.match(crumb?.cuerpo ?? "", /text-overflow:\s*ellipsis/);
+  assert.match(crumb?.cuerpo ?? "", /min-width:\s*0/);
+});
+
+test("bajas-pwa r2-2 · a ≤760 px el aviso de Salir va como el chip: absolute, sin flex-basis 100% y con reserva solo cuando tiene texto", () => {
+  const movil = reglas(bloqueMedia(leer("src/styles/global.css"), "(max-width: 760px)"));
+  const aviso = movil.filter((r) => selectores(r).some((s) => /\.salir-aviso$/.test(s)));
+  assert.ok(aviso.length > 0, "el aviso tiene su regla en móvil");
+  assert.ok(aviso.some((r) => /position:\s*absolute/.test(r.cuerpo)), "sale del flujo");
+  for (const r of aviso) assert.doesNotMatch(r.cuerpo, /flex-basis:\s*100%/, "no fuerza una segunda línea");
+  const reserva = movil.filter((r) => selectores(r).some((s) => /:has\(\s*\.salir-aviso:not\(:empty\)\s*\)/.test(s) && /\.topbar\b/.test(s)));
+  assert.ok(reserva.length > 0, "la cabecera reserva sitio con :has(.salir-aviso:not(:empty))");
+  assert.ok(reserva.some((r) => /padding-bottom/.test(r.cuerpo)));
+});
+
+test("bajas-pwa r2-3 · la región role=status del aviso de Salir nunca se oculta con display: none (ni vacía)", () => {
+  const css = leer("src/styles/global.css").replace(/\/\*[\s\S]*?\*\//g, "");
+  for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (/\.salir-aviso/.test(m[1])) assert.doesNotMatch(m[2], /display:\s*none/, `${m[1].trim()}: sale del árbol de accesibilidad`);
+  }
+  const base = leer("src/layouts/Base.astro");
+  assert.match(base, /<span class="salir-aviso" role="status" data-salir-aviso><\/span>/, "la región sigue en el HTML");
+});
+
+// ---------- r2-4. El mensaje de estado normal nunca llega a [data-lsc-mensaje] tras un borrado fallido ----------
+
+test("bajas-pwa r2-4 · tras un borrado fallido, [data-lsc-mensaje] solo recibe el aviso (ni un instante el mensaje de «Lista»)", async () => {
+  const { conectarLeerSinConexion, vistaPara } = await import("../src/lib/leer-sin-conexion.ts");
+  const m = montarLsc({ borrado: () => false });
+  const hecho = conectarLeerSinConexion(m.doc, m.deps);
+  await turno();
+  await turno();
+  const el = m.$("mensaje");
+  const escritos = [];
+  const desc = Object.getOwnPropertyDescriptor(m.dom.window.Node.prototype, "textContent");
+  Object.defineProperty(el, "textContent", {
+    configurable: true,
+    get() {
+      return desc.get.call(this);
+    },
+    set(v) {
+      escritos.push(v);
+      desc.set.call(this, v);
+    },
+  });
+  m.$("borrar").click();
+  await turno();
+  await turno();
+  m.resolverVersion("fedcba9876543210");
+  await hecho;
+  const lista = vistaPara({ estado: "lista", meta: META }).mensaje;
+  assert.ok(escritos.length > 0);
+  assert.ok(!escritos.includes(lista), "el mensaje de «Lista» no se escribe ni de paso");
+  assert.ok(escritos.every((t) => t === NO_BORRO), JSON.stringify(escritos));
+  m.dom.window.close();
+});
