@@ -567,14 +567,16 @@ test("o2b r1 · durante la descarga el botón queda desactivado y el foco pasa a
   assert.match(s.match(/<[^>]*data-lsc-progreso[^>]*>/)?.[0] ?? "", /tabindex="-1"/, "la barra se puede enfocar por programa");
 });
 
+// Ajuste (lote bajas-pwa): el estilo pasa a la regla general .btn:disabled (sin duplicado en .lsc-acciones); se
+// comprueban las mismas propiedades en ella.
 test("o2b r1 · CSS del botón desactivado: opacidad .6, cursor normal y el hover no cambia el borde", () => {
   const css = leer("src/styles/global.css");
   const reglas = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim(), cuerpo: m[2] }));
-  const desactivado = reglas.find((r) => r.sel.split(",").some((s) => /^\.lsc-acciones \.btn:disabled$/.test(s.trim())));
-  assert.ok(desactivado, "falta .lsc-acciones .btn:disabled");
+  const desactivado = reglas.find((r) => r.sel.split(",").some((s) => /^\.btn:disabled$/.test(s.trim())));
+  assert.ok(desactivado, "falta .btn:disabled");
   assert.match(desactivado.cuerpo, /opacity:\s*\.6/);
   assert.match(desactivado.cuerpo, /cursor:\s*default/);
-  const hover = reglas.filter((r) => /\.lsc-acciones \.btn(-primary)?:disabled:hover/.test(r.sel));
+  const hover = reglas.filter((r) => r.sel.split(",").some((s) => /^\.btn(-primary)?:disabled:hover$/.test(s.trim())));
   assert.ok(hover.length > 0, "el hover de un botón desactivado tiene su regla");
   assert.ok(hover.every((r) => /border-color:\s*var\(--(line|brand)\)/.test(r.cuerpo)), "el borde se queda como sin hover");
 });

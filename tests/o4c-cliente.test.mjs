@@ -146,11 +146,15 @@ test("o4c c8 · sin red y con la base sin borrar: no navega y el aviso no dice q
   assert.deepEqual(s.destinos, []);
 });
 
-test("o4c c8 · con red y la base sin borrar: navega igual a /auth/logout (la página de salida lo reintenta)", async () => {
-  const { conectarSalir } = await cargar();
+// Ajuste (lote bajas-pwa): ya no navega a la primera; avisa (AVISO_SALIR_INCOMPLETO) y sale si se pulsa Salir otra vez.
+test("o4c c8 · con red y la base sin borrar: avisa y, al pulsar Salir otra vez, navega a /auth/logout (la página de salida lo reintenta)", async () => {
+  const { conectarSalir, AVISO_SALIR_INCOMPLETO } = await cargar();
   const s = escenario({ idbOpts: { borrarBd: "error" } });
   s.deps.maxMs = 100;
   conectarSalir(s.d.doc, s.deps);
+  clic(s.d);
+  await esperar(() => s.d.aviso.textContent === AVISO_SALIR_INCOMPLETO || s.destinos.length > 0);
+  assert.deepEqual(s.destinos, [], "a la primera no navega");
   clic(s.d);
   await esperar(() => s.destinos.length === 1);
   assert.deepEqual(s.destinos, ["https://docs.ejemplo.dev/auth/logout"]);
