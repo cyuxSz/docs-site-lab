@@ -304,6 +304,7 @@ export function conectarSalir(doc: any, { caches, almacen, nav, idb, navegar, ma
     if (!enlace) return;
     let enCurso = false;
     let avisado = false;
+    let confirmado = 0;
     const avisar = (aviso: any, texto: string) => {
       try {
         if (aviso) aviso.textContent = texto;
@@ -325,8 +326,8 @@ export function conectarSalir(doc: any, { caches, almacen, nav, idb, navegar, ma
       try {
         enlace.setAttribute("aria-disabled", "true");
         avisar(aviso, AVISO_CERRANDO);
-        const n = idb === undefined || avisado ? 0 : await contarBorradoresAConservar(idb, { maxMs });
-        if (n !== 0) {
+        const n = idb === undefined ? 0 : await contarBorradoresAConservar(idb, { maxMs });
+        if (n === null || n > confirmado) {
           avisar(aviso, "");
           let respuesta: boolean | null = null;
           try {
@@ -339,6 +340,7 @@ export function conectarSalir(doc: any, { caches, almacen, nav, idb, navegar, ma
             soltar();
             return;
           }
+          if (typeof n === "number") confirmado = n;
           avisar(aviso, AVISO_CERRANDO);
         }
         let usuarioAntes: string | null = null;

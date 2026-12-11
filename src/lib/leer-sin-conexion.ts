@@ -359,8 +359,7 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
       borradoFallido = !!meta;
       if (meta) {
         // El borrado no se completó: se sigue mostrando lo que queda, con el error a la vista y el foco en Borrar.
-        pintar(vistaActual(estadoBase()));
-        if (el.mensaje) el.mensaje.textContent = NO_SE_BORRO;
+        pintar({ ...vistaActual(estadoBase()), mensaje: NO_SE_BORRO });
         anunciar(NO_SE_BORRO);
         try {
           el.borrar?.focus?.();

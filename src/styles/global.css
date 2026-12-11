@@ -409,18 +409,17 @@ a.badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 }
 
 @media (max-width: 760px) {
-  /* El chip sale del flujo y queda dentro de la cabecera, que le reserva sitio mientras tiene texto (.topbar es sticky, ancla del absolute). */
-  .badge-sin-conexion { pointer-events: none; position: absolute; bottom: 6px; left: 50%; transform: translateX(-50%); margin: 0; background: var(--surface); }
+  /* El chip y el aviso de Salir salen del flujo y quedan dentro de la cabecera, que les reserva sitio mientras tienen texto (.topbar es sticky, ancla del absolute). Con los dos a la vez, el chip sube encima del aviso. */
+  :root { --chip-alto: 34px; --salir-aviso-linea: 16px; --salir-aviso-alto: calc(4 * var(--salir-aviso-linea)); --cabecera-hueco: 6px; }
+  .badge-sin-conexion { pointer-events: none; position: absolute; bottom: var(--cabecera-hueco); left: 50%; transform: translateX(-50%); margin: 0; background: var(--surface); }
   .badge-sin-conexion:empty { margin: 0; }
-  :root:has(.badge-sin-conexion:not(:empty)) .topbar { padding-bottom: 40px; }
+  :root:has(.badge-sin-conexion:not(:empty)) .topbar { padding-bottom: calc(var(--chip-alto) + var(--cabecera-hueco)); }
+  .topnav .salir-aviso { position: absolute; bottom: var(--cabecera-hueco); left: 18px; right: 18px; margin: 0; max-height: var(--salir-aviso-alto); overflow: hidden; line-height: var(--salir-aviso-linea); text-align: center; }
+  :root:has(.salir-aviso:not(:empty)) .topbar { padding-bottom: calc(var(--salir-aviso-alto) + 2 * var(--cabecera-hueco)); }
+  :root:has(.salir-aviso:not(:empty)) .badge-sin-conexion { bottom: calc(var(--salir-aviso-alto) + 2 * var(--cabecera-hueco)); }
+  :root:has(.salir-aviso:not(:empty)):has(.badge-sin-conexion:not(:empty)) .topbar { padding-bottom: calc(var(--salir-aviso-alto) + var(--chip-alto) + 2 * var(--cabecera-hueco)); }
   .search-btn span, .search-btn kbd { display: none; }
   .topnav { gap: 12px; }
-  /* La nav se disuelve en la cabecera para que el aviso de Salir ocupe su propia línea sin tapar los botones. */
-  .topbar { flex-wrap: wrap; }
-  .topnav { display: contents; }
-  .topnav .search-btn { margin-left: auto; }
-  .topnav .salir-aviso { flex-basis: 100%; text-align: center; margin-left: 0; }
-  .topnav .salir-aviso:empty { display: none; }
   .topnav .user, .topnav .hide-sm { display: none; }
   .topnav-admin { justify-content: center; min-width: 24px; min-height: 24px; }
   .topnav-admin .ico-admin { display: block; }
