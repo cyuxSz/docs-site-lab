@@ -2,6 +2,7 @@
 //  1. deploy-cloudflare.yml: la exportación del registro de D1 no traga el fallo de Wrangler y las migraciones van antes;
 //  2. una sola regla de ramas de git (tools/rama-git.mjs) para la API, el formulario de alta, el lector del registro y el kit;
 //  4. PATCH /api/admin/proyectos escribe solo lo que trae el cuerpo y no revierte una revocación hecha en paralelo.
+// bajas-servidor (al final): validar el despacho antes de migrar D1 y las invariantes repo/rama/disciplinas del PATCH en paralelo.
 import { test, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -53,19 +54,25 @@ function pasos(y) {
 
 const GUARDA = /^\s*if:\s*steps\.cf\.outputs\.listo\s*==\s*'true'\s*$/m;
 const pasosWf = () => pasos(sinComentarios(leer(WF)));
-const iExportar = (ps) => ps.findIndex((p) => /wrangler d1 execute docs-site --remote --json --command/.test(p));
+const indicesExportar = (ps) => ps.flatMap((p, i) => (/wrangler d1 execute docs-site --remote --json --command/.test(p) ? [i] : []));
+const iExportarBuild = (ps) => indicesExportar(ps).at(-1) ?? -1;
 const iMigrar = (ps) => ps.findIndex((p) => /d1 migrations apply docs-site --remote/.test(p));
 
 test("c1 · deploy-cloudflare: si la exportación del registro de D1 falla, el paso falla (sin `|| rm -f`, sin `||`, sin continue-on-error)", () => {
   const ps = pasosWf();
-  const i = iExportar(ps);
-  assert.ok(i >= 0, "hay un paso que exporta proyectos_registro con wrangler d1 execute");
-  const paso = ps[i];
-  assert.doesNotMatch(paso, /\|\|/, "ningún `||` que trague el fallo de Wrangler");
-  assert.doesNotMatch(paso, /rm\s+-f\s+\.registro-d1\.json/, "no borra la exportación para seguir solo con projects.json");
-  assert.doesNotMatch(paso, /continue-on-error/, "el fallo no se ignora");
-  assert.match(paso, />\s*\.registro-d1\.json/, "sigue escribiendo .registro-d1.json");
-  assert.match(paso, GUARDA, "solo corre con los secrets de Cloudflare");
+  // bajas-servidor: puede haber dos exportaciones (la que valida un despacho antes de migrar y la del build).
+  // Todas cumplen el contrato; la última, la que alimenta el build, conserva la guarda exacta de siempre.
+  const exps = indicesExportar(ps);
+  assert.ok(exps.length >= 1, "hay un paso que exporta proyectos_registro con wrangler d1 execute");
+  for (const i of exps) {
+    const paso = ps[i];
+    assert.doesNotMatch(paso, /\|\|/, "ningún `||` que trague el fallo de Wrangler");
+    assert.doesNotMatch(paso, /rm\s+-f\s+\.registro-d1\.json/, "no borra la exportación para seguir solo con projects.json");
+    assert.doesNotMatch(paso, /continue-on-error/, "el fallo no se ignora");
+    assert.match(paso, />\s*\.registro-d1\.json/, "sigue escribiendo .registro-d1.json");
+    assert.match(paso, /^\s*if:.*steps\.cf\.outputs\.listo\s*==\s*'true'/m, "solo corre con los secrets de Cloudflare");
+  }
+  assert.match(ps[iExportarBuild(ps)], GUARDA, "la exportación del build solo depende de los secrets");
   assert.doesNotMatch(sinComentarios(leer(WF)), /rm\s+-f\s+\.registro-d1\.json/, "ningún paso borra la exportación");
 });
 
@@ -73,12 +80,13 @@ test("c2 · deploy-cloudflare: las migraciones de D1 van después de npm ci y an
   const ps = pasosWf();
   const iCi = ps.findIndex((p) => /run:\s*npm ci\b/.test(p));
   const iM = iMigrar(ps);
-  const iE = iExportar(ps);
+  // bajas-servidor: cuenta la exportación del build (la última); la que valida un despacho va, a propósito, antes de migrar.
+  const iE = iExportarBuild(ps);
   const iBuild = ps.findIndex((p) => /run:\s*npm run build\b/.test(p));
   const iDeploy = ps.findIndex((p) => /command:\s*deploy\s*$/m.test(p));
   assert.ok(iCi >= 0 && iM >= 0 && iE >= 0 && iBuild >= 0 && iDeploy >= 0, "están todos los pasos");
   assert.ok(iM > iCi, "las migraciones van después de instalar");
-  assert.ok(iM < iE, "las migraciones van antes de la primera consulta a D1 (la exportación)");
+  assert.ok(iM < iE, "las migraciones van antes de la exportación que usa el build");
   assert.ok(iE < iBuild && iBuild < iDeploy, "exportar, construir y desplegar, en ese orden");
   assert.match(ps[iM], GUARDA, "migraciones solo con los secrets");
   assert.match(ps[iM], /uses:\s*cloudflare\/wrangler-action@[0-9a-f]{40}/, "misma acción fijada por SHA");
@@ -353,4 +361,156 @@ test("c8 · el candado de la papelera sigue igual: PATCH (con o sin editores) de
   }
   assert.deepEqual(filaCompleta(env), antes);
   assert.deepEqual(rolesEditor(env), roles);
+});
+
+// ---------- bajas-servidor · 1. Validar el despacho antes de tocar D1 ----------
+
+// Evalúa las condiciones `if:` del workflow que usa este job (comparaciones `==`/`!=` con literal y `&&`).
+// Una condición que no sabe evaluar hace fallar el test en vez de suponer nada.
+function evaluarIf(expr, ctx) {
+  return expr.split("&&").every((termino) => {
+    const m = termino.trim().replace(/^\(|\)$/g, "").match(/^([\w.]+)\s*(==|!=)\s*'([^']*)'$/);
+    assert.ok(m, `condición no soportada por el test: ${expr}`);
+    assert.ok(Object.hasOwn(ctx, m[1]), `variable desconocida en if: ${m[1]}`);
+    return m[2] === "==" ? ctx[m[1]] === m[3] : ctx[m[1]] !== m[3];
+  });
+}
+
+const tipoPaso = (p) =>
+  /run:\s*npm ci\b/.test(p)
+    ? "instalar"
+    : /wrangler d1 execute docs-site --remote --json --command/.test(p)
+      ? "exportar"
+      : /node tools\/proyecto-valido\.mjs/.test(p)
+        ? "validar"
+        : /d1 migrations apply docs-site --remote/.test(p)
+          ? "migrar"
+          : /run:\s*npm run build\b/.test(p)
+            ? "build"
+            : /command:\s*deploy\s*$/m.test(p)
+              ? "deploy"
+              : null;
+
+// Tipos de los pasos que de verdad corren para un evento, con o sin secrets de Cloudflare (desde main).
+function pasosQueCorren(evento, listo) {
+  const ctx = { "github.event_name": evento, "steps.cf.outputs.listo": listo ? "true" : "false", "github.ref": "refs/heads/main" };
+  return pasosWf()
+    .filter((p) => {
+      const m = p.match(/^\s*(?:-\s+)?if:\s*(.+?)\s*$/m);
+      return !m || evaluarIf(m[1].replace(/^"(.*)"$/, "$1"), ctx);
+    })
+    .map(tipoPaso)
+    .filter(Boolean);
+}
+
+test("bs1 · deploy-cloudflare: en un despacho la validación corre antes de las migraciones y la exportación del build va después de migrar", () => {
+  for (const evento of ["workflow_dispatch", "repository_dispatch"]) {
+    assert.deepEqual(
+      pasosQueCorren(evento, true),
+      ["instalar", "exportar", "validar", "migrar", "exportar", "build", "deploy"],
+      `${evento}: exportar para validar, validar, migrar, exportar de nuevo, build y deploy`,
+    );
+  }
+});
+
+test("bs1 · deploy-cloudflare: en un push no se valida ni se exporta dos veces (migrar, exportar, build y deploy)", () => {
+  assert.deepEqual(pasosQueCorren("push", true), ["instalar", "migrar", "exportar", "build", "deploy"]);
+});
+
+test("bs1 · deploy-cloudflare: sin secrets no se toca D1 y el despacho se sigue validando (con projects.json)", () => {
+  assert.deepEqual(pasosQueCorren("workflow_dispatch", false), ["instalar", "validar", "build"]);
+  assert.deepEqual(pasosQueCorren("push", false), ["instalar", "build"]);
+});
+
+test("bs1 · deploy-cloudflare: las dos exportaciones hacen la misma consulta y escriben el mismo archivo; la validación no se puede saltar", () => {
+  const ps = pasosWf();
+  const exps = indicesExportar(ps);
+  assert.equal(exps.length, 2, "una exportación para validar y otra para el build");
+  const run = (p) => p.match(/run:\s*(npx wrangler d1 execute[^\n]*)/)?.[1]?.trim();
+  assert.ok(run(ps[exps[0]]), "la primera exportación es un run: de wrangler");
+  assert.equal(run(ps[exps[0]]), run(ps[exps[1]]), "misma consulta, mismo destino");
+  assert.match(ps[exps[0]], /github\.event_name\s*!=\s*'push'/, "la exportación previa solo corre en despachos");
+  for (const i of exps) {
+    assert.match(ps[i], /CLOUDFLARE_API_TOKEN:\s*\$\{\{\s*secrets\.CLOUDFLARE_API_TOKEN\s*\}\}/, "el token sale del mismo secret, por env:");
+    assert.match(ps[i], /CLOUDFLARE_ACCOUNT_ID:\s*\$\{\{\s*secrets\.CLOUDFLARE_ACCOUNT_ID\s*\}\}/);
+  }
+  const iVal = ps.findIndex((p) => tipoPaso(p) === "validar");
+  assert.ok(exps[0] < iVal && iVal < iMigrar(ps), "exportar para validar < validar < migrar");
+  assert.doesNotMatch(ps[iVal], /continue-on-error/, "si la validación falla, el job se para antes de migrar");
+});
+
+// ---------- bajas-servidor · 3. Invariantes entre campos del PATCH con escrituras en paralelo ----------
+
+// Como colarTrasLeer, pero la acción es una escritura directa en la fila (otro PATCH que ya terminó).
+const colarEscritura = (env, sentencia) => colarTrasLeer(env, async () => sql(env).prepare(sentencia).run());
+
+async function esperar409SinEscribir(env, cuerpo, sentencia) {
+  let tras = null;
+  let rolesTras = null;
+  const colado = colarTrasLeer(env, async () => {
+    sql(env).prepare(sentencia).run();
+    tras = filaCompleta(env);
+    rolesTras = rolesEditor(env);
+  });
+  mock.timers.setTime(T0 + 60_000);
+  const r = await patch(env, { id: "p-uno", ...cuerpo });
+  assert.equal(colado(), true, "la escritura se coló entre la lectura y la escritura del PATCH");
+  assert.equal(r.status, 409, `PATCH ${JSON.stringify(cuerpo)} con una lectura obsoleta`);
+  const { error } = await r.json();
+  assert.equal(typeof error, "string");
+  assert.doesNotMatch(error, /papelera/i, "no es el 409 de la papelera");
+  assert.deepEqual(filaCompleta(env), tras, "la fila queda como la dejó la otra escritura (ni el cambio ni `actualizado`)");
+  assert.deepEqual(rolesEditor(env), rolesTras, "ni roles nuevos ni borrados");
+  const f = filaCompleta(env);
+  assert.ok(f.repo !== "" || Object.keys(JSON.parse(f.disciplinas)).length > 0, "nunca queda un proyecto sin repo ni disciplinas");
+  assert.ok(f.repo !== "" || f.rama === "", "nunca queda una rama sin repo");
+}
+
+test("bs3 · PATCH {disciplinas: []} mientras otro PATCH ya quitó el repo: 409 y no deja un proyecto sin repo ni disciplinas", async () => {
+  const env = envConPropietario();
+  await alta(env);
+  await esperar409SinEscribir(env, { disciplinas: [] }, "UPDATE proyectos_registro SET repo = '', rama = '' WHERE id = 'p-uno'");
+});
+
+test("bs3 · PATCH {repo: ''} mientras otro PATCH ya quitó las disciplinas: 409 y no escribe", async () => {
+  const env = envConPropietario();
+  await alta(env);
+  await esperar409SinEscribir(env, { repo: "" }, "UPDATE proyectos_registro SET disciplinas = '{}' WHERE id = 'p-uno'");
+});
+
+test("bs3 · PATCH {rama} mientras otro PATCH ya quitó el repo: 409 (no queda una rama sin repo)", async () => {
+  const env = envConPropietario();
+  await alta(env);
+  await esperar409SinEscribir(env, { rama: "develop" }, "UPDATE proyectos_registro SET repo = '', rama = '' WHERE id = 'p-uno'");
+});
+
+test("bs3 · PATCH {repo: '', editores} con las disciplinas cambiadas en paralelo: 409 y el batch entero se deshace (sin roles nuevos ni borrados)", async () => {
+  const env = envConPropietario();
+  await alta(env);
+  await esperar409SinEscribir(env, { repo: "", editores: ["ana", "beto", "dani"] }, "UPDATE proyectos_registro SET disciplinas = '{}' WHERE id = 'p-uno'");
+  assert.equal(sql(env).prepare("SELECT count(*) AS n FROM roles WHERE lower(login) = 'dani'").get().n, 0);
+  assert.deepEqual(rolesEditor(env), ["ana:", "beto:", "carla:"], "carla conserva su rol");
+});
+
+test("bs3 · no regresión: un cambio en paralelo de otros campos no bloquea un PATCH de repo/rama/disciplinas, ni al revés", async () => {
+  for (const [cuerpo, sentencia] of [
+    [{ disciplinas: ["electronica"] }, "UPDATE proyectos_registro SET nombre = 'Otro nombre' WHERE id = 'p-uno'"],
+    [{ repo: "vanttec/otro_software" }, "UPDATE proyectos_registro SET tagline = 'Otro' WHERE id = 'p-uno'"],
+    [{ rama: "develop" }, "UPDATE proyectos_registro SET estado = 'borrador' WHERE id = 'p-uno'"],
+    [{ nombre: "Renombrado" }, "UPDATE proyectos_registro SET repo = '', rama = '' WHERE id = 'p-uno'"],
+  ]) {
+    const env = envConPropietario();
+    await alta(env);
+    const colado = colarEscritura(env, sentencia);
+    const r = await patch(env, { id: "p-uno", ...cuerpo });
+    assert.equal(colado(), true);
+    assert.equal(r.status, 200, `PATCH ${JSON.stringify(cuerpo)} con «${sentencia}» en paralelo`);
+  }
+});
+
+test("bs3 · no regresión: en secuencia, quitar el repo y después todas las disciplinas sigue dando 400", async () => {
+  const env = envConPropietario();
+  await alta(env);
+  assert.equal((await patch(env, { id: "p-uno", repo: "" })).status, 200);
+  assert.equal((await patch(env, { id: "p-uno", disciplinas: [] })).status, 400);
 });
