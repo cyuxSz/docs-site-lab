@@ -32,7 +32,7 @@ const revocables = (raiz) =>
 
 // Pide /auth/dispositivos y separa la sección «Tokens de subida» del resto. `seccion` es el <section> cuyo <h2> dice
 // «Tokens de subida» (null si no aparece); `crear` es el formulario de creación y `campos` sus campos (name → value);
-// `tokens` son las filas revocables de la sección y `dispositivos` las de fuera.
+// `tokens` son las filas revocables de la sección y `fuera` las de fuera.
 export async function paginaSubida(env, cookie, extra = {}) {
   const res = await pedir(PAGINA, { env, cookie, ...extra });
   const html = await res.clone().text();
@@ -42,8 +42,8 @@ export async function paginaSubida(env, cookie, extra = {}) {
   const crear = doc.querySelector(`form[action="${CREAR}"]`);
   const campos = Object.fromEntries([...(crear?.querySelectorAll("input") ?? [])].map((i) => [i.getAttribute("name"), i.value]));
   const tokens = revocables(seccion);
-  const dispositivos = revocables(doc).filter((f) => !seccion || !seccion.contains(f.form));
-  return { res, html, doc, h2, seccion, crear, campos, tokens, dispositivos };
+  const fuera = revocables(doc).filter((f) => !seccion || !seccion.contains(f.form));
+  return { res, html, doc, h2, seccion, crear, campos, tokens, fuera };
 }
 
 // Envía el formulario de creación como lo haría el navegador (urlencoded, con Origin propio).

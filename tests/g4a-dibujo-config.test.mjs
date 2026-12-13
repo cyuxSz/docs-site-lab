@@ -3,6 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { posix, win32 } from "node:path";
 
+import { PREFIJO_RETIRADO } from "./fixtures/retirado.mjs";
+
 const cargar = () => import("../tools/dibujo/config.mjs");
 
 const TOKEN = "vts_" + "A".repeat(20) + "b".repeat(20) + "_-9";
@@ -11,7 +13,8 @@ test("tokenValido: solo vts_ con 43 caracteres base64url", async () => {
   const { tokenValido } = await cargar();
   assert.equal(TOKEN.length, 47);
   assert.equal(tokenValido(TOKEN), true);
-  assert.equal(tokenValido("vtd_" + TOKEN.slice(4)), false, "un token de dispositivo no vale");
+  assert.equal(tokenValido(PREFIJO_RETIRADO + TOKEN.slice(4)), false, "el prefijo retirado no vale");
+  assert.equal(tokenValido("vtx_" + TOKEN.slice(4)), false, "otro prefijo no vale");
   assert.equal(tokenValido("VTS_" + TOKEN.slice(4)), false);
   assert.equal(tokenValido(TOKEN.slice(0, -1)), false, "42 caracteres");
   assert.equal(tokenValido(TOKEN + "x"), false, "44 caracteres");

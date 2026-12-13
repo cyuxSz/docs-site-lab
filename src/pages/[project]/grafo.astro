@@ -9,7 +9,7 @@ import { insignias } from "../../lib/estados";
 import { enlacesHardware } from "../../lib/hw-enlaces";
 
 export function getStaticPaths() {
-  return builtProjects().map((p) => ({ params: { project: p.id } }));
+  return builtProjects().filter((p) => Boolean(p.repo)).map((p) => ({ params: { project: p.id } }));
 }
 
 const p = load(Astro.params.project!);

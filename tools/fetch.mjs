@@ -4,21 +4,26 @@
 //   .content/docs/<id>/<ruta>.md   páginas con enlaces reescritos y metadatos de git en el frontmatter
 //   .content/data/<id>.json        resumen del proyecto, grafo ROS (si hay) y grafo de enlaces entre páginas
 //   .content/arch/<id>/*.html      diagramas de Archify (tools/postbuild.mjs los copia a dist/<id>/arch/)
+//   .content/img/<id>/<nombre>     imágenes de la wiki (tools/postbuild.mjs las copia a dist/<id>/img/)
 //   .content/projects.json         portada: proyectos, estado y avisos
 // No llama a ningún LLM. Para repos privados necesita DOCS_GITHUB_TOKEN con permiso de lectura de contenido.
 // DOCS_STRICT=1 (CI) termina con error si algún proyecto falla, salvo repos privados cuando no hay token.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { walk, leerDentro } from "./archivos.mjs";
+import { walk, leerBytesDentro, leerDentro } from "./archivos.mjs";
+import { leerEstado } from "./auditoria.mjs";
+import { idsAPodar, mismosDatosPublicos, quitarEntrada } from "./cache-contenido.mjs";
 import { citasDe, extraerLineas } from "./citas.mjs";
 import { codigoSalida } from "./salida.mjs";
 import { clasificarError, limpiarControl } from "./estado.mjs";
 import { marcarGlosario, parseGlosario } from "./glosario.mjs";
 import { historial } from "./historial.mjs";
+import { NOMBRE_PUBLICO, TOPE_IMAGEN, contenidoValido, nombrePublico, resolverImagen } from "./imagenes-sitio.mjs";
 import { neutralizeHtml, statusBadges } from "./neutralizar.mjs";
 import { esProyectoValido } from "./proyecto-valido.mjs";
+import { cargarProyectos } from "./registro-proyectos.mjs";
 import { pageRoute, parseRutas, parseTutorial } from "./rutas.mjs";
 import { corregirH1, tituloPagina } from "./titulos.mjs";
 
@@ -135,9 +140,20 @@ function leerCitas(dir, sha, citas) {
   return out;
 }
 
-// Enlaces de la wiki: .md -> ruta del portal; código -> GitHub en el commit construido.
-function rewriteLinks(body, id, rel, repoUrl, sha, links) {
-  return body.replace(/\]\((?!https?:|mailto:|#)([^)\s]+?)(#[^)\s]*)?\)/g, (all, target, anchor = "") => {
+// Texto literal en markdown: escapa la puntuación ASCII que marked podría interpretar (énfasis, código, HTML, enlaces).
+const escaparMarkdown = (s) => s.replace(/[\\`*_{}\[\]()#+\-.!|~<>&"']/g, "\\$&");
+
+// Enlaces de la wiki: .md -> ruta del portal; código -> GitHub en el commit construido. Las imágenes relativas
+// (`![alt](ruta)`) las resuelve `imagen`: devuelve la URL pública o null, y entonces queda el marcador
+// `*[imagen: alt]*` con el alt escapado (o nada si no hay alt).
+function rewriteLinks(body, id, rel, repoUrl, sha, links, imagen) {
+  return body.replace(/(!\[([^\]]*))?\]\((?!https?:|mailto:|#)([^)\s]+?)(#[^)\s]*)?\)/g, (all, img, alt, target, anchor = "") => {
+    if (img !== undefined) {
+      const url = imagen(target, alt);
+      if (url) return `![${alt}](${url})`;
+      const texto = alt.trim();
+      return texto ? `*\\[imagen: ${escaparMarkdown(texto)}\\]*` : "";
+    }
     const abs = posix.normalize(posix.join(posix.dirname(`openwiki/${rel}`), target));
     if (abs.startsWith("..")) return all;
     if (abs.startsWith("openwiki/") && (abs.endsWith(".md") || abs.endsWith("/"))) {
@@ -154,6 +170,25 @@ const publico = ({ editoresDocs, ...resto }) => resto;
 
 function buildProject(project) {
   project = publico(project);
+  if (!project.repo) {
+    const summary = {
+      ...project,
+      repoUrl: "",
+      sha: "",
+      soloHardware: true,
+      pages: 0,
+      claims: 0,
+      diagrams: 0,
+      rosNodes: 0,
+      updated: null,
+    };
+    mkdirSync(join(OUT, "data"), { recursive: true });
+    writeFileSync(
+      join(OUT, "data", `${project.id}.json`),
+      JSON.stringify({ ...summary, lastUpdate: null, pageList: [], diagramList: [], imagenes: [], links: [], ros: null, citas: {} }, null, 1),
+    );
+    return summary;
+  }
   const dir = fetchRepo(project);
   const sha = git(["-C", dir, "rev-parse", "HEAD"]);
   const repoUrl = `https://github.com/${project.repo}`;
@@ -169,6 +204,28 @@ function buildProject(project) {
   const glosario = glosarioTxt !== null ? parseGlosario(splitFrontmatter(glosarioTxt).body) : [];
   const pages = [];
   const edges = [];
+  // Imágenes publicadas: ruta en el repo -> nombre público (una copia por archivo de origen).
+  const imagenes = new Map();
+  const imgDir = join(OUT, "img", project.id);
+  const imagenDe = (rel) => (target, alt) => {
+    const omitir = (motivo) => {
+      console.warn(`⚠ ${project.id}: openwiki/${limpiarControl(rel)}: imagen omitida (${motivo}): ${limpiarControl(target).slice(0, 160)}`);
+      return null;
+    };
+    const r = resolverImagen(rel, target);
+    if (!r.ruta) return omitir(r.motivo);
+    if (!imagenes.has(r.ruta)) {
+      const bytes = leerBytesDentro(dir, join(dir, ...r.ruta.split("/")), TOPE_IMAGEN);
+      if (bytes === null) return omitir("no existe, es un enlace o pasa de 10 MB");
+      if (!contenidoValido(r.ext, bytes)) return omitir("el contenido no corresponde a la extensión");
+      const nombre = nombrePublico(r.ruta);
+      mkdirSync(imgDir, { recursive: true });
+      writeFileSync(join(imgDir, nombre), bytes);
+      imagenes.set(r.ruta, { nombre, kb: Math.round(bytes.length / 1024) });
+    }
+    if (!alt.trim()) console.warn(`⚠ ${project.id}: openwiki/${limpiarControl(rel)}: imagen sin texto alternativo: ${limpiarControl(target)}`);
+    return `/${project.id}/img/${imagenes.get(r.ruta).nombre}`;
+  };
   const citas = [];
   for (const file of walk(wikiRoot, dir)) {
     const rel = toPosix(relative(wikiRoot, file));
@@ -176,9 +233,14 @@ function buildProject(project) {
     const contenido = leerDentro(dir, file);
     if (contenido === null) continue;
     const { fields, body } = splitFrontmatter(contenido);
+    // Estado de auditoría: solo pasa un valor válido; uno inválido se avisa y la página se publica sin insignia.
+    const auditoria = leerEstado(fields.estado);
+    delete fields.estado;
+    if (auditoria.estado) fields.estado = auditoria.estado;
+    if (auditoria.aviso) console.warn(`⚠ ${project.id}: openwiki/${limpiarControl(rel)}: ${auditoria.aviso}`);
     const links = new Set();
     const title = tituloPagina(fields, body, rel);
-    const linked = rewriteLinks(statusBadges(neutralizeHtml(corregirH1(body, title, rel))), project.id, rel, repoUrl, sha, links);
+    const linked = rewriteLinks(statusBadges(neutralizeHtml(corregirH1(body, title, rel))), project.id, rel, repoUrl, sha, links, imagenDe(rel));
     citas.push(...citasDe(linked, repoUrl, sha));
     // Tooltips del glosario (después de neutralizeHtml: el <abbr> lo genera el portal). El glosario no se marca a sí mismo.
     const text = rel === "glosario.md" ? linked : marcarGlosario(linked, glosario);
@@ -195,6 +257,7 @@ function buildProject(project) {
       author: author || null,
       commit: commit || null,
       historial: historial(dir, `openwiki/${rel}`, { repoUrl }),
+      ...(auditoria.estado ? { estado: auditoria.estado } : {}),
     };
     pages.push(page);
     for (const to of links) if (to !== rel) edges.push({ source: rel, target: to });
@@ -268,12 +331,19 @@ function buildProject(project) {
   mkdirSync(join(OUT, "data"), { recursive: true });
   writeFileSync(
     join(OUT, "data", `${project.id}.json`),
-    JSON.stringify({ ...summary, lastUpdate, pageList: pages, diagramList: diagrams, links: edges.filter((e) => known.has(e.target)), ros, citas: leerCitas(dir, sha, citas), ...(rutas.length ? { rutas } : {}), ...(tutoriales.length ? { tutoriales } : {}) }, null, 1),
+    JSON.stringify({ ...summary, lastUpdate, pageList: pages, diagramList: diagrams, imagenes: [...imagenes.values()].map((i) => ({ file: `/${project.id}/img/${i.nombre}`, kb: i.kb })), links: edges.filter((e) => known.has(e.target)), ros, citas: leerCitas(dir, sha, citas), ...(rutas.length ? { rutas } : {}), ...(tutoriales.length ? { tutoriales } : {}) }, null, 1),
   );
   return summary;
 }
 
-const projects = JSON.parse(readFileSync(join(ROOT, "projects.json"), "utf8"));
+const estaticos = JSON.parse(readFileSync(join(ROOT, "projects.json"), "utf8"));
+let projects;
+try {
+  projects = cargarProyectos(ROOT, estaticos, { avisar: (m) => console.warn(m), estricto: STRICT });
+} catch (err) {
+  console.error(`✗ ${err instanceof Error ? err.message : String(err)} Sin el registro de D1 se podarían sus proyectos: no se sigue.`);
+  process.exit(1);
+}
 if (SOLO && !esProyectoValido(SOLO, projects)) {
   console.error("DOCS_SOLO_PROYECTO no es un proyecto válido de projects.json.");
   process.exit(1);
@@ -292,20 +362,27 @@ if (!previo) rmSync(OUT, { recursive: true, force: true });
 rmSync(WORK, { recursive: true, force: true });
 mkdirSync(join(OUT, "docs"), { recursive: true });
 
-// Conserva un proyecto de la caché solo si está íntegro (data, páginas y diagramas en disco) y su sha sigue siendo el
-// HEAD remoto de su rama; si no, devuelve null y se reconstruye.
+// Conserva un proyecto de la caché solo si está íntegro (data, páginas, diagramas e imágenes en disco), sus datos públicos
+// del registro son los mismos con los que se construyó y su sha sigue siendo el HEAD remoto de su rama; si no, devuelve
+// null y se reconstruye (así .content/projects.json y data/<id>.json salen con los datos actuales).
 const conservable = (p) => {
+  if (!p.repo) return null;
   const e = previo?.find((x) => x && x.id === p.id);
   if (!e || e.error || !e.sha) return null;
+  if (!mismosDatosPublicos(publico(p), e)) return null;
   try {
     const dataTxt = leerDentro(OUT, join(OUT, "data", `${p.id}.json`));
     if (dataTxt === null) return null;
     const data = JSON.parse(dataTxt);
-    if (!Array.isArray(data.pageList) || !Array.isArray(data.diagramList)) return null;
+    if (!Array.isArray(data.pageList) || !Array.isArray(data.diagramList) || !Array.isArray(data.imagenes)) return null;
     for (const pg of data.pageList) if (typeof pg?.path !== "string" || !existsSync(join(OUT, "docs", p.id, pg.path))) return null;
     for (const d of data.diagramList) {
       const name = typeof d?.file === "string" ? d.file.split("/").pop() : "";
       if (!name || !existsSync(join(OUT, "arch", p.id, name))) return null;
+    }
+    for (const i of data.imagenes) {
+      const name = typeof i?.file === "string" ? i.file.split("/").pop() : "";
+      if (!NOMBRE_PUBLICO.test(name) || !existsSync(join(OUT, "img", p.id, name))) return null;
     }
   } catch {
     return null;
@@ -324,12 +401,19 @@ for (const p of projects) {
   if (previo) {
     rmSync(join(OUT, "docs", p.id), { recursive: true, force: true });
     rmSync(join(OUT, "arch", p.id), { recursive: true, force: true });
+    rmSync(join(OUT, "img", p.id), { recursive: true, force: true });
     rmSync(join(OUT, "data", `${p.id}.json`), { force: true });
   }
   try {
     const result = buildProject(p);
     summary.push(result);
-    console.log(result.empty ? `○ ${p.id}: sin openwiki/ ni docs/arch/ en ${p.branch}` : `✓ ${p.id}: ${result.pages} páginas, ${result.rosNodes} nodos ROS`);
+    console.log(
+      result.empty
+        ? `○ ${p.id}: sin openwiki/ ni docs/arch/ en ${p.branch}`
+        : result.soloHardware
+          ? `✓ ${p.id}: solo hardware`
+          : `✓ ${p.id}: ${result.pages} páginas, ${result.rosNodes} nodos ROS`,
+    );
   } catch (err) {
     const causa = clasificarError(err, { token: Boolean(TOKEN) });
     const linea = hideToken(err instanceof Error ? err.message : String(err)).split(/\r?\n/).find((l) => l.trim()) ?? "";
@@ -337,6 +421,32 @@ for (const p of projects) {
     summary.push({ ...publico(p), error: true, auth: causa === "sin-token" || causa === "sin-acceso", causa });
   }
 }
+// Poda: con caché previa, lo que haya en .content de un id que ya no está en el registro (papelera, baja o restos) no se
+// publica. Solo docs/, arch/, img/ y data/; borra la entrada del directorio y nunca atraviesa un enlace.
+function podar(vigentes) {
+  for (const [sub, sufijo] of [["docs", ""], ["arch", ""], ["img", ""], ["data", ".json"]]) {
+    const dir = join(OUT, sub);
+    let nombres;
+    try {
+      const st = lstatSync(dir);
+      if (!st.isDirectory() || st.isSymbolicLink()) continue;
+      nombres = readdirSync(dir);
+    } catch {
+      continue;
+    }
+    for (const nombre of idsAPodar(nombres, vigentes, sufijo)) {
+      try {
+        quitarEntrada(join(dir, nombre), { lstatSync, rmSync, unlinkSync, rmdirSync });
+        console.log(`− ${limpiarControl(nombre).slice(0, 80)}: fuera del registro, se quita de .content/${sub}/`);
+      } catch (err) {
+        // Sin podar se publicaría algo que ya no está en el registro: mejor fallar que desplegarlo.
+        console.error(`✗ no se pudo podar .content/${sub}/${limpiarControl(nombre).slice(0, 80)}: ${limpiarControl(err instanceof Error ? err.message : String(err)).slice(0, 160)}`);
+        process.exit(1);
+      }
+    }
+  }
+}
+if (previo) podar(projects.map((p) => p.id));
 writeFileSync(join(OUT, "projects.json"), JSON.stringify({ builtAt: new Date().toISOString(), alerts, projects: summary }, null, 2));
 rmSync(WORK, { recursive: true, force: true });
 

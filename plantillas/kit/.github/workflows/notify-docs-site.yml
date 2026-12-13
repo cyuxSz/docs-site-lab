@@ -1,0 +1,38 @@
+# Avisa al portal de documentación (docs-site-lab) para que reconstruya el proyecto {{PROYECTO_ID}}.
+#
+# Token (DOCS_SITE_DISPATCH_TOKEN): crear un fine-grained personal access token con acceso SOLO al repo
+# del portal (por defecto cyuxSz/docs-site-lab) y el permiso "Actions: Read and write", nada más.
+# Guardarlo en este repo ({{REPO}}) en Settings > Secrets and variables > Actions con el nombre
+# DOCS_SITE_DISPATCH_TOKEN.
+# El dueño del token debe figurar como editor autorizado del proyecto en el portal.
+name: notify-docs-site
+
+on:
+  push:
+    branches: [{{RAMA}}]
+    paths:
+      - "openwiki/**"
+      - "docs/arch/**"
+  workflow_dispatch:
+    inputs:
+      proyecto:
+        description: "Id del proyecto en el portal"
+        required: true
+        type: string
+        default: "{{PROYECTO_ID}}"
+
+permissions:
+  contents: read
+
+jobs:
+  avisar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Disparar deploy-cloudflare en docs-site-lab
+        env:
+          GH_TOKEN: ${{ secrets.DOCS_SITE_DISPATCH_TOKEN }}
+          PROYECTO: ${{ inputs.proyecto || '{{PROYECTO_ID}}' }}
+          SHA: ${{ github.sha }}
+          RAMA_PORTAL: main
+          PORTAL_REPO: ${{ vars.DOCS_SITE_REPO || 'cyuxSz/docs-site-lab' }}
+        run: gh api --method POST "repos/$PORTAL_REPO/actions/workflows/deploy-cloudflare.yml/dispatches" -f ref="$RAMA_PORTAL" -f "inputs[proyecto]=$PROYECTO" -f "inputs[sha]=$SHA"

@@ -1,0 +1,19 @@
+---
+// El service worker precarga esta página y la sirve sin red cuando una página no está guardada.
+// Sin proyecto: el HTML precargado es igual para todos. No entra al buscador.
+import Base from "../layouts/Base.astro";
+---
+<Base title="Sin conexión · VantTec Docs">
+  <main class="container narrow" id="contenido" tabindex="-1">
+    <section class="hero">
+      <h1>Sin conexión</h1>
+      <p class="lead">Esta página no está guardada en este dispositivo. Cuando vuelvas a tener red podrás abrirla.</p>
+      <div class="hero-cta">
+        <button class="btn btn-primary btn-lg" type="button" id="reintentar">Reintentar</button>
+      </div>
+    </section>
+  </main>
+  <script>
+    document.getElementById("reintentar")?.addEventListener("click", () => location.reload());
+  </script>
+</Base>

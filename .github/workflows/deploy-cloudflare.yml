@@ -15,6 +15,14 @@ on:
         description: "Commit del repo de código (opcional; se valida pero no entra en la clave de caché)"
         required: false
         type: string
+      origen:
+        description: "Quién despacha: \"portal\" cuando lo pide «Publicar» desde /admin/proyectos/"
+        required: false
+        type: string
+      solicitante:
+        description: "Login de quien pulsó «Publicar» en el portal (solo se registra; no autoriza)"
+        required: false
+        type: string
   repository_dispatch:
     types: [docs-actualizados]
     # client_payload: { proyecto, sha }
@@ -46,24 +54,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "26"
-      - name: Validar proyecto, sha y remitente
-        if: github.event_name != 'push'
-        run: node tools/proyecto-valido.mjs "$PROYECTO" "$SHA" "$REMITENTE"
-      - name: Instalar
-        run: npm ci --no-audit --no-fund
-      - name: Caché de .content
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .content/
-          key: content-${{ hashFiles('projects.json', 'tools/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            content-${{ hashFiles('projects.json', 'tools/**') }}-
-      - name: Build
-        env:
-          DOCS_STRICT: "1"
-          DOCS_GITHUB_TOKEN: ${{ secrets.DOCS_GITHUB_TOKEN }}
-          DOCS_SOLO_PROYECTO: ${{ env.PROYECTO }}
-        run: npm run build
       - name: Comprobar secrets de Cloudflare
         id: cf
         env:
@@ -76,6 +66,21 @@ jobs:
           else
             echo "listo=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: Instalar
+        run: npm ci --no-audit --no-fund
+      - name: Exportar registro de D1 para validar
+        if: steps.cf.outputs.listo == 'true' && github.event_name != 'push'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler d1 execute docs-site --remote --json --command "SELECT id, nombre, resumen, repo, rama, kind, tagline, theme_accent, theme_deep, theme_warm, disciplinas, editores_docs, estado FROM proyectos_registro WHERE estado = 'activo'" > .registro-d1.json
+      - name: Validar proyecto, sha y remitente
+        if: github.event_name != 'push'
+        env:
+          PORTAL_SERVICE_LOGIN: ${{ vars.PORTAL_SERVICE_LOGIN }}
+          ORIGEN: ${{ inputs.origen }}
+          SOLICITANTE: ${{ inputs.solicitante }}
+        run: node tools/proyecto-valido.mjs "$PROYECTO" "$SHA" "$REMITENTE"
       - name: Migraciones de D1
         if: steps.cf.outputs.listo == 'true'
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
@@ -83,6 +88,25 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: d1 migrations apply docs-site --remote
+      - name: Exportar registro de D1
+        if: steps.cf.outputs.listo == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler d1 execute docs-site --remote --json --command "SELECT id, nombre, resumen, repo, rama, kind, tagline, theme_accent, theme_deep, theme_warm, disciplinas, editores_docs, estado FROM proyectos_registro WHERE estado = 'activo'" > .registro-d1.json
+      - name: Caché de .content
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .content/
+          key: content-${{ hashFiles('projects.json', '.registro-d1.json', 'tools/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            content-${{ hashFiles('projects.json', '.registro-d1.json', 'tools/**') }}-
+      - name: Build
+        env:
+          DOCS_STRICT: "1"
+          DOCS_GITHUB_TOKEN: ${{ secrets.DOCS_GITHUB_TOKEN }}
+          DOCS_SOLO_PROYECTO: ${{ env.PROYECTO }}
+        run: npm run build
       - name: Deploy
         if: steps.cf.outputs.listo == 'true'
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3

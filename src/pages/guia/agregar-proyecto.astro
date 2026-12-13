@@ -1,0 +1,63 @@
+---
+import Base from "../../layouts/Base.astro";
+---
+<Base title="Agregar un proyecto" description="Pasos para meter un proyecto al portal: alta, kit, wiki, Notion, publicación, editores, auditoría y revisión.">
+  <div class="container">
+    <main id="contenido" tabindex="-1" class="prose">
+      <h1>Agregar un proyecto</h1>
+      <p class="lead">Esta guía sigue el orden de la lista de pasos que muestra <a href="/admin/proyectos/">/admin/proyectos/</a>. En los comandos, <code>&lt;owner/repo&gt;</code>, <code>&lt;id&gt;</code> y <code>&lt;url&gt;</code> son datos que reemplazas por los tuyos.</p>
+
+      <h2 id="alta">1. Dar de alta el proyecto</h2>
+      <p>El alta la hace un administrador en <a href="/admin/proyectos/">/admin/proyectos/</a>. Ahí se escribe el nombre, el id y el repositorio de GitHub.</p>
+      <p>El id usa minúsculas, números y guiones, y empieza por una letra o un número. Algunos ids están reservados porque el portal ya los usa como ruta: <code>admin</code>, <code>api</code>, <code>auth</code>, <code>acerca</code> y <code>guia</code>, entre otros.</p>
+      <p>Un proyecto nuevo nace en estado «Borrador» y no se publica. Cuando esté listo, pásalo a «Activo» y pulsa «Publicar». Si el panel no puede lanzar el despliegue, la publicación espera al próximo despliegue.</p>
+      <p>Si el proyecto es solo de hardware y no tiene repositorio en GitHub, marca la casilla del formulario y salta los pasos 2 y 3.</p>
+
+      <h2 id="kit">2. Instalar el kit en el repositorio</h2>
+      <p>El kit copia al repositorio del proyecto el prompt y las skills que generan y validan la wiki. Corre este comando desde la raíz del portal:</p>
+      <pre><code>node tools/kit-proyecto.mjs &lt;owner/repo&gt; --id &lt;id&gt;</code></pre>
+      <p>El comando usa la sesión local de <code>gh</code>. Comprueba que la tienes con <code>gh auth status</code>; si no, entra con <code>gh auth login</code>. El kit no acepta tokens por argumento.</p>
+      <p>No escribe en la rama principal: crea la rama <code>docs/kit-portal</code> y abre un PR. Estas opciones son opcionales:</p>
+      <ul>
+        <li><code>--seco</code> muestra los archivos y las acciones, pero no hace push ni abre el PR.</li>
+        <li><code>--ros</code> añade el grafo ROS: <code>tools/ros_graph.py</code>, su configuración y un workflow de GitHub.</li>
+        <li><code>--nombre</code> fija el nombre legible, <code>--rama</code> la rama base del PR, <code>--forzar</code> sobrescribe los archivos del kit que ya existan y <code>--dir</code> usa un clon local en vez de uno temporal.</li>
+      </ul>
+      <p>Revisa y mergea el PR en el repositorio del proyecto.</p>
+
+      <h2 id="wiki">3. Generar la wiki en local</h2>
+      <p>La wiki se genera en tu equipo, dentro de un clon del repositorio del proyecto. No se genera desde la web.</p>
+      <p>En ese repositorio abre Claude Code y corre <code>/generar-wiki</code>. Si prefieres otra herramienta, pásale el contenido de <code>PROMPT-WIKI.md</code>.</p>
+      <p>Lo que el repositorio ya tenía se guarda tal cual en <code>openwiki/importado/</code>, sin reescribirlo, con <code>estado: sin-auditar</code> en el encabezado de cada página. Nada se borra.</p>
+      <p>Haz commit de <code>openwiki/</code> y mergea. Con eso el portal ya puede construir el proyecto.</p>
+
+      <h2 id="notion">4. Traer lo que hay en Notion (opcional)</h2>
+      <p>Si parte de la documentación vive en Notion, impórtala antes de auditar. Hay dos salidas. La primera escribe Markdown en el repositorio:</p>
+      <pre><code>node tools/importar-notion.mjs --pagina &lt;url&gt; --salida openwiki/importado</code></pre>
+      <p>La segunda crea un paquete <code>.zip</code>, pensado para un proyecto solo de hardware. Ese archivo se sube desde la web con «Importar»:</p>
+      <pre><code>node tools/importar-notion.mjs --db &lt;url&gt; --zip &lt;nombre&gt;.zip</code></pre>
+      <p>Usa <code>--pagina</code> para una página y <code>--db</code> para una base de datos. Con <code>--seco</code> ves qué se importaría.</p>
+      <p>El token de la integración de Notion va en la variable <code>NOTION_TOKEN</code> del entorno. Nunca lo pases en los argumentos del comando ni lo escribas en un archivo del repositorio.</p>
+      <p>Todo lo importado entra con <code>estado: sin-auditar</code>.</p>
+
+      <h2 id="publicar">5. Activar y publicar</h2>
+      <p>Vuelve a <a href="/admin/proyectos/">/admin/proyectos/</a>, cambia el proyecto a «Activo» y pulsa «Publicar». El portal lanza el despliegue y el proyecto aparece al terminar.</p>
+      <p>Sin el token de despliegue, el botón avisa «Se publicará en el próximo despliegue». El proyecto sale en el siguiente despliegue normal.</p>
+
+      <h2 id="editores">6. Dar acceso a los editores</h2>
+      <p>Los administradores dan permisos en <a href="/admin/">/admin/</a>. Se busca a la persona por su usuario de GitHub y se le asigna el rol «Editor de proyecto». El permiso puede ser para todo el proyecto o solo para una disciplina.</p>
+      <p>Los administradores generales salen del secret <code>ADMIN_USERS</code>, con logins separados por coma, o del rol «Administrador general» en esa misma página.</p>
+
+      <h2 id="auditar">7. Auditar</h2>
+      <p>Auditar es comparar cada página de la wiki con el código. En el repositorio del proyecto corre:</p>
+      <pre><code>/actualizar-docs validar</code></pre>
+      <p>La skill da un veredicto por cada afirmación: Confirmada, Parcial, Falsa, No verificable o No documentado.</p>
+      <p>Cada página lleva un estado en su encabezado: <code>sin-auditar</code>, <code>en-revision</code> o <code>auditada</code>. Escríbelo sin tilde. Ningún agente pone <code>auditada</code>: solo la pone un editor, cuando revisó la página.</p>
+      <p>En una disciplina de hardware, el editor cambia el estado con el selector «Estado de auditoría» de cada página. La lista de lo que falta auditar y de las revisiones abiertas está en <code>/&lt;id&gt;/auditoria/</code>.</p>
+
+      <h2 id="revision">8. Pedir revisión</h2>
+      <p>En software, pide la revisión en el PR. Si el repositorio tiene un archivo CODEOWNERS, GitHub la pide solo a las personas que figuran ahí.</p>
+      <p>Dentro del portal, un editor del proyecto puede dejar un comentario de tipo «Revisión» en una página. Solo los editores crean estos comentarios y solo ellos los resuelven o los reabren. Cualquiera con acceso al proyecto puede responder.</p>
+    </main>
+  </div>
+</Base>

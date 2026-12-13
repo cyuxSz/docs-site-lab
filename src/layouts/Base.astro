@@ -20,7 +20,7 @@ interface Props {
   title: string;
   description?: string;
   // Con proyecto: pestañas Resumen / Wiki / Grafo / Diagramas y sus colores (projectNav en lib/data.ts).
-  project?: { id: string; name: string; theme?: ProjectTheme; wiki?: string; diagrams?: boolean; repoUrl?: string; sugerencias?: Sugerencia[]; disciplinas?: { id: string; etiqueta: string; href: string }[] };
+  project?: { id: string; name: string; theme?: ProjectTheme; wiki?: string; diagrams?: boolean; software?: boolean; repoUrl?: string; sugerencias?: Sugerencia[]; disciplinas?: { id: string; etiqueta: string; href: string }[] };
   current?: "resumen" | "wiki" | "grafo" | "electronica" | "mecanica" | "caratula";
 }
 const { title, description = "Documentación de los proyectos de software de VantTec.", project, current } = Astro.props;
@@ -28,7 +28,7 @@ const sugerencias = project?.sugerencias ?? [];
 // Electrónica y Mecánica se editan en la propia web (no viven en openwiki/ del repo).
 const esDisciplina = current === "electronica" || current === "mecanica";
 // Las pestañas son de Software: ni la carátula (su navegación son las tarjetas) ni las disciplinas las muestran.
-const pestanasSoftware = !esDisciplina && current !== "caratula";
+const pestanasSoftware = !esDisciplina && current !== "caratula" && project?.software !== false;
 ---
 <!doctype html>
 <html lang="es">
@@ -41,6 +41,8 @@ const pestanasSoftware = !esDisciplina && current !== "caratula";
     <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#020830" />
     <script is:inline set:html={temaScript} />
     <slot name="head" />
   </head>
@@ -58,8 +60,13 @@ const pestanasSoftware = !esDisciplina && current !== "caratula";
           <svg class="ico-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
           <svg class="ico-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z"></path></svg>
         </button>
+        <a href="/admin/" class="topnav-admin" data-admin-enlace hidden>
+          <svg class="ico-admin" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.4 8.2 8 9 4.6-.8 8-4.5 8-9V6l-8-3Z"></path><path d="m9 12 2 2 4-4"></path></svg><span class="topnav-admin-texto">Administración</span>
+        </a>
         <span class="user" id="user"></span>
-        <a href="/auth/logout">Salir</a>
+        <a href="/auth/logout" data-salir>Salir</a>
+        <span class="salir-aviso" role="status" data-salir-aviso></span>
+        <span class="badge badge-sin-conexion" role="status" data-sin-conexion></span>
       </nav>
     </header>
 
@@ -83,7 +90,7 @@ const pestanasSoftware = !esDisciplina && current !== "caratula";
     <slot />
 
     <footer class="footer">
-      <p class="footer-acerca"><a href="/acerca/">Acerca de esta documentación · cómo se actualiza</a></p>
+      <p class="footer-acerca"><a href="/acerca/">Acerca de esta documentación · cómo se actualiza</a> · <a href="/leer-sin-conexion/">Leer sin conexión</a></p>
       <slot name="footer" />
     </footer>
 
@@ -121,12 +128,23 @@ const pestanasSoftware = !esDisciplina && current !== "caratula";
       <p class="atajos-nota">Con un diálogo abierto los atajos se pausan. Esta ayuda se cierra con ? o Esc.</p>
     </dialog>
 
+    <dialog class="atajos-dialog" id="salir-borradores" aria-labelledby="salir-borradores-titulo" aria-describedby="salir-borradores-texto" data-pagefind-ignore="all">
+      <div class="atajos-bar"><h2 id="salir-borradores-titulo">Cerrar sesión</h2></div>
+      <p class="atajos-nota" id="salir-borradores-texto" data-salir-borradores-texto></p>
+      <div class="atajos-bar">
+        <button type="button" data-salir-ok>Salir y borrarlos</button>
+        <button type="button" data-salir-no>Cancelar</button>
+      </div>
+    </dialog>
+
     <script>
       import "../scripts/atajos";
       // Buscador (Pagefind UI, recientes y ?q=): carga diferida, Ctrl/Cmd+K y "/".
       import "../scripts/busqueda";
       import { pestanaActiva } from "../lib/caratula.ts";
       import { fondoCabecera } from "../lib/cabecera";
+      import { registrarServiceWorker, conectarSalir, alCargarUsuario, conectarConexion, sincronizarThemeColor } from "../lib/pwa";
+      import { conectarEnlaceAdmin } from "../lib/enlace-admin.ts";
       // En pantallas estrechas las pestañas desbordan: la activa se acerca a la vista (sin animar si se pidió menos movimiento).
       // Solo se desplaza .ptabs en horizontal (scrollIntoView podía mover también ancestros verticales).
       // Diagramas es un ancla de /<id>/software/: con #diagramas, aria-current pasa de Resumen a Diagramas (y vuelve).
@@ -186,6 +204,8 @@ const pestanasSoftware = !esDisciplina && current !== "caratula";
         temaBtn.setAttribute("aria-label", claro ? "Tema claro activo. Cambiar a oscuro" : "Tema oscuro activo. Cambiar a claro");
       };
       syncTema();
+      sincronizarThemeColor(document);
+      document.addEventListener("tema-cambio", _ => sincronizarThemeColor(document));
       temaBtn.addEventListener("click", () => {
         const claro = document.documentElement.dataset.theme !== "light";
         if (claro) document.documentElement.dataset.theme = "light";
@@ -228,11 +248,16 @@ const pestanasSoftware = !esDisciplina && current !== "caratula";
         if (typeof ResizeObserver !== "undefined") new ResizeObserver(medirCabecera).observe(cabecera);
       }
 
-      fetch("/auth/me")
-        .then((r) => (r.ok ? r.json() : null))
-        .then((me) => {
-          if (me?.login) document.getElementById("user")!.textContent = `@${me.login}`;
-        })
+      // Salir: borra lo guardado en el dispositivo antes de navegar (la lógica y sus casos están en src/lib/pwa.ts).
+      conectarSalir(document, { caches: window.caches, almacen: () => localStorage, idb: () => indexedDB, nav: navigator, navegar: (u) => location.assign(u) });
+
+      conectarConexion(document, window);
+
+      registrarServiceWorker(navigator);
+
+      // Una sola petición a /auth/me por carga: muestra «Administración» a los admins y pasa la respuesta a alCargarUsuario.
+      conectarEnlaceAdmin(document, window, { pedir: (u, i) => fetch(u, i) })
+        .then((me) => alCargarUsuario(me, { doc: document, caches: window.caches, almacen: () => localStorage, idb: () => indexedDB }))
         .catch(() => {});
     </script>
   </body>

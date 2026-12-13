@@ -1,0 +1,34 @@
+{
+  "_doc": "Configuración base de tools/ros_graph.py para {{PROYECTO_NOMBRE}} ({{PROYECTO_ID}}). Declara aquí lo que no se deduce automáticamente del código: qué launches se usan hoy (configs), a qué capa pertenece cada paquete (layers), el hardware conectado (hardware) y, opcionalmente, la arquitectura objetivo (plan).",
+  "configs": [],
+  "layers": {},
+  "hardware": [],
+  "plan": {
+    "_doc": "Opcional: aristas planeadas de arquitectura objetivo. Requiere file, line y edges con {from, to, label} cuyos nodos existan en el grafo.",
+    "edges": []
+  },
+  "_guia": {
+    "configs": [
+      { "id": "real", "label": "Operación real", "launch": "src/mi_paquete/launch/real_launch.py" },
+      { "id": "sim", "label": "Simulación", "launch": "src/mi_paquete/launch/sim_launch.py" },
+      { "id": "legado", "label": "Launch anterior", "launch": "src/mi_paquete/launch/old_launch.py", "legado": true }
+    ],
+    "layers": {
+      "mi_paquete_control": "control",
+      "mi_paquete_mision": "mision",
+      "mi_paquete_navegacion": "navegacion",
+      "mi_paquete_vision": "vision",
+      "mi_paquete_sim": "simulacion"
+    },
+    "hardware": [
+      {
+        "id": "hw:sensor_principal",
+        "label": "Sensor / actuador",
+        "to": "mi_paquete_navegacion/driver_node",
+        "edge": "USB / serial",
+        "file": "src/mi_paquete_navegacion/src/driver_node.py",
+        "line": 1
+      }
+    ]
+  }
+}

@@ -1,5 +1,5 @@
 // Lote «sueltos-docs». Ver .factory/spec.md.
-// D1–D3: README alineado con el código (comprobarAcceso, revocación a mano completa, cuándo sale «Tokens de subida»).
+// D1–D3: README alineado con el código (comprobarAcceso, revocación a mano, cuándo sale «Tokens de subida»).
 // K1–K2: «/» no abre la búsqueda con el foco dentro de un componente con shadow DOM (visor KiCad), igual que «?».
 // E1:    esbuild, que importan los tests, figura en devDependencies con la versión exacta que ya resuelve el lock.
 // R1–R2: una sola normalización de la barra final, compartida por la puerta G1 (login) y el despacho del Worker.
@@ -23,18 +23,13 @@ test("D1 README: nombra comprobarAcceso (la función real de lib/login-core.mjs)
   assert.match(read("lib/login-core.mjs"), /async function comprobarAcceso\(/, "guarda: la función sigue llamándose así");
 });
 
-test("D2 README: la revocación a mano borra también los códigos pendientes de codigos_app de ese login", () => {
+test("D2 README: la revocación a mano es un solo DELETE FROM tokens de ese login y no nombra codigos_app", () => {
   const bloques = [...README.matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1]);
   const bloque = bloques.find((b) => b.includes("DELETE FROM tokens WHERE lower(login) = 'login-en-minusculas'"));
   assert.ok(bloque, "falta el bloque de revocación a mano");
-  assert.match(
-    bloque,
-    /npx wrangler d1 execute docs-site --remote --command "DELETE FROM codigos_app WHERE lower\(login\) = 'login-en-minusculas'"/,
-    "mismo login en minúsculas, misma base y en el mismo bloque",
-  );
-  // guarda: la columna existe en el esquema.
-  const esquema = read("migrations/0002_tokens.sql");
-  assert.match(esquema.slice(esquema.indexOf("CREATE TABLE IF NOT EXISTS codigos_app")), /^\s*login TEXT NOT NULL,/m);
+  assert.equal(bloque.trim().split("\n").length, 1, "un solo comando");
+  assert.match(bloque, /npx wrangler d1 execute docs-site --remote --command "DELETE FROM tokens WHERE lower\(login\) = 'login-en-minusculas'"/);
+  assert.doesNotMatch(README, /codigos_app/, "el README no nombra la tabla de códigos");
 });
 
 test("D3 README: «Crear un token de subida» dice que la sección también sale a quien conserva tokens vivos sin ser editor (solo para revocarlos)", () => {

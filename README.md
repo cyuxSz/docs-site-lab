@@ -1,20 +1,30 @@
 # docs-site-lab · portal de documentación
 
-Sitio que junta la documentación de varios repos en un solo portal con login de GitHub. Producción: **https://docs.vanttec.workers.dev** (Worker de Cloudflare), desplegado desde la rama `main`. **No tiene contenido propio**: en cada build trae `openwiki/` y `docs/arch/` de cada repo listado en [`projects.json`](projects.json).
+Sitio que junta la documentación de varios repos en un solo portal con login de GitHub. Producción: **https://docs.vanttec.workers.dev** (Worker de Cloudflare), desplegado desde la rama `main`. **No tiene contenido propio**: en cada build trae `openwiki/` y `docs/arch/` de cada repo listado en [`projects.json`](projects.json) o dado de alta en el registro de proyectos de D1 (`/admin/proyectos/`).
 
 ```
-projects.json                qué repos se publican
+projects.json                qué repos se publican (el registro de D1 suma los dados de alta en /admin/proyectos/)
 access.config.js             proyectos restringidos (RESTRICTED, isRestricted, canAccess)
 worker/index.mjs             Worker de Cloudflare: login, cabeceras, redirecciones y /api/* delante de dist/
 wrangler.jsonc               Worker `docs`: assets de dist/, D1 `DB`, R2 `ARCHIVOS`
 lib/                         login-core.mjs (login con GitHub), almacen-d1.mjs y almacen-r2.mjs (D1 y R2),
+                             roles-core.mjs (roles y administradores), proyectos-core.mjs (registro de proyectos)
                              y el núcleo de las APIs de comentarios, hardware y archivos
-migrations/                  esquema de D1 (0001_almacen.sql, 0002_tokens.sql)
+migrations/                  esquema de D1: 0001 almacén (comentarios, hardware, archivos), 0002 tokens,
+                             0003 roles, 0004 proyectos (registro), 0005 auditoría de páginas, 0006 papelera de proyectos
+                             0007 (borra las filas de tokens de alcance completo, que ya no se admiten)
+                             y 0008 (índice de editores globales)
 plantillas/                  plantillas de Electrónica y Mecánica
+plantillas/kit/              kit que se copia al repo de un proyecto: PROMPT-WIKI.md y skills de Claude Code
 tools/fetch.mjs              paso 1: clona solo openwiki/ y docs/arch/ de cada repo y deja todo en .content/
+tools/registro-proyectos.mjs une los proyectos activos de D1 a projects.json
+tools/kit-proyecto.mjs       instala el kit en un repo mediante un PR
+tools/importar-notion.mjs    exporta páginas de Notion a Markdown o a un .zip de hardware
 src/                         paso 2: sitio Astro estático (páginas ya renderizadas, sin fetch en el navegador)
   pages/index.astro          portada multi-proyecto
-  pages/[project]/           resumen, páginas de la wiki, grafo y sus JSON (ros.json, paginas.json)
+  pages/[project]/           resumen, páginas de la wiki, auditoría, grafo y sus JSON (ros.json, paginas.json)
+  pages/admin/               panel de administración: roles y registro de proyectos
+  pages/guia/                guía «Agregar un proyecto»
   components/RoboticsGraph   grafo con Sigma.js + React (client:visible): filtros, vecindario y panel lateral
   lib/graph.ts               layout ForceAtlas2 calculado en el build, uno por configuración
 tools/postbuild.mjs          paso 3: copia los diagramas de Archify a dist/<id>/arch/
@@ -30,7 +40,32 @@ docs/                        notify-docs-site.cloudflare.yml.example (aviso desd
 
 Un push a `main` (p. ej. al mergear un PR) construye todo y despliega.
 
-Para agregar un proyecto, se suma una entrada a `projects.json` y se le da acceso de lectura al token `DOCS_GITHUB_TOKEN`.
+Para agregar un proyecto, un administrador lo da de alta en `/admin/proyectos/` (los pasos completos están en `/guia/agregar-proyecto/`), o se suma una entrada a `projects.json`. En los dos casos hay que dar acceso de lectura al token `DOCS_GITHUB_TOKEN`.
+
+El registro de proyectos vive en la tabla `proyectos_registro` de D1 (`migrations/0004_proyectos.sql`):
+- Cada proyecto tiene un estado: `borrador` (no se publica) o `activo`. El botón «Publicar» de `/admin/proyectos/` llama a `POST /api/admin/proyectos/publicar`.
+- El despliegue exporta los proyectos `activo` a `.registro-d1.json` y `tools/registro-proyectos.mjs` los une a `projects.json`. Una fila con un id reservado se descarta.
+- Un proyecto solo de hardware no tiene repositorio en GitHub: solo usa las disciplinas de Electrónica y Mecánica.
+- Solo publica un admin, un editor global, un editor de todo el proyecto, alguien de `editoresDocs` de `projects.json` o alguien de `editores_docs` de un proyecto activo del registro (el Worker lo comprueba con `puedePublicar`; un editor de una sola disciplina no publica y los `editores_docs` de un borrador o de un proyecto en la papelera no cuentan). Con D1 caído falla cerrado.
+- Los editores que no son admin publican desde `/<id>/auditoria/`: el bloque «Publicar» solo aparece si `GET /api/proyectos/publicar?proyecto=<id>` responde `{ puedePublicar: true }`, y el botón llama a `POST /api/proyectos/publicar` con `{ proyecto }`. Las dos rutas solo admiten la cookie de sesión (un token `vts_` recibe 403), las escrituras exigen JSON y el mismo origen, y quien no puede publicar recibe siempre el mismo 403 («Solo los editores del proyecto pueden publicarlo») exista o no el proyecto, antes de mirar su estado. La consulta GET no mira si el proyecto existe. `POST /api/admin/proyectos/publicar` sigue siendo solo de admins; las dos rutas comparten el despacho y el límite de 10 por minuto y login.
+- Sin `DEPLOY_DISPATCH_TOKEN`, «Publicar» responde «Se publicará en el próximo despliegue». Con él, despacha `deploy-cloudflare.yml` con `inputs: { proyecto, origen: "portal", solicitante: <login> }` (`DEPLOY_REPO` y `DEPLOY_REF` son opcionales; por defecto `cyuxSz/docs-site-lab` y `main`). Si GitHub acepta el despacho responde `{ publicado: false, despachado: true, mensaje: "Despliegue solicitado: GitHub Actions lo valida y lo publica en unos minutos" }`: el workflow solo queda en cola y el portal no sabe si termina bien. Si GitHub falla, 502.
+
+**Papelera de proyectos.** Desde la web ningún proyecto se borra de verdad: `DELETE /api/admin/proyectos` responde 405. Un proyecto del registro, borrador o activo, se manda a una papelera de la que se puede restaurar (`/api/borrado`, `lib/borrado-core.mjs`, `migrations/0006_borrado.sql`). Los proyectos de `projects.json` no pasan por ella.
+- Un administrador abre la solicitud y cuenta como la primera aprobación. Hacen falta 3 aprobaciones de personas distintas, entre administradores y editores de todo el proyecto (un editor de una sola disciplina no cuenta). La solicitud caduca a los 7 días y solo hay una abierta por proyecto.
+- Quien abre o aprueba teclea el identificador exacto del proyecto y el servidor lo comprueba. Si alguien pierde su rol, su aprobación deja de contar.
+- El propietario (`PROPIETARIO_PORTAL`) no necesita a nadie más, pero también teclea el identificador.
+- En la papelera el proyecto queda como `borrador`: no se publica, no se edita ni se activa (`PATCH` responde 409) y `/api/hardware` responde 404. Conserva sus editores, su auditoría y su contenido de hardware, y su id sigue ocupado. Si estaba activo, sus páginas salen de la web en el próximo despliegue.
+- Cualquier administrador lo restaura; vuelve como `borrador`.
+- En `/admin/proyectos/` cada proyecto del registro tiene «Mandar a la papelera» (tres pasos: aviso, identificador tecleado y botón final), la tarjeta muestra cómo va la solicitud y la sección «Papelera» tiene «Restaurar». Los editores no entran a `/admin`: aprueban en `/borrado/?proyecto=<id>`, y `/<id>/auditoria/` les avisa con un enlace cuando hay una solicitud abierta. Para un borrador, el enlace está en la línea de la solicitud de su tarjeta.
+- `/api/borrado` solo acepta la cookie de sesión: con un token (`Authorization: Bearer`) responde 403.
+
+Para dejar listo el repo de un proyecto de software:
+- `node tools/kit-proyecto.mjs <owner/repo> --id <id>` copia `plantillas/kit/` al repo (`PROMPT-WIKI.md` y las skills `generar-wiki` y `actualizar-docs`) y abre un PR desde la rama `docs/kit-portal`. Necesita `gh` autenticado en tu equipo (`gh auth status`); no acepta tokens. Opciones: `--nombre`, `--rama`, `--ros`, `--seco`, `--forzar` y `--dir`.
+- `node tools/importar-notion.mjs --pagina <id|url> --salida openwiki/importado` exporta Notion a Markdown. Con `--db <id|url> --zip <archivo>.zip` genera un paquete para el importador de hardware. El token va en `NOTION_TOKEN`, solo en el entorno: nunca como argumento.
+
+**Estado de auditoría.** Una página de la wiki puede llevar `estado` en su frontmatter: `sin-auditar`, `en-revision` (sin tilde) o `auditada`. Ejemplo: `estado: sin-auditar`. Un valor inválido da un aviso en el build y la página sale sin insignia. Ningún agente pone `auditada`: la marca un editor. `/<id>/auditoria/` lista las páginas con su estado.
+
+Los comentarios de tipo `revision` los crean y los resuelven solo los editores; cualquiera con acceso responde.
 
 ## Acceso
 Todo pasa por el login del Worker (`lib/login-core.mjs`); los contenidos nunca se sirven sin sesión. Entra quien está en `ALLOWED_USERS` o pertenece a la org `ALLOWED_ORG`.
@@ -39,7 +74,13 @@ Todo pasa por el login del Worker (`lib/login-core.mjs`); los contenidos nunca s
 2. Guarda `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `SESSION_SECRET`, `ALLOWED_ORG` y `ALLOWED_USERS` como **Secrets** del Worker (`npx wrangler secret put <NOMBRE> --name docs`), no como Variables: `wrangler deploy` borra las Variables que no están en `wrangler.jsonc`.
 3. **Abrir el acceso a la org:** `npx wrangler secret put ALLOWED_ORG --name docs` (valor: la org, p. ej. `vanttec`). Si la org restringe apps de terceros, solo se ven los miembros con membresía pública; el aviso de «Sin acceso» explica cómo cambiarla, o la org aprueba la OAuth App.
 4. **Cerrar el acceso a la org:** `npx wrangler secret delete ALLOWED_ORG --name docs`. Quedan solo los logins de `ALLOWED_USERS`.
-   Las sesiones ya iniciadas siguen valiendo hasta que caduca su cookie firmada (7 días), porque `comprobarAcceso` solo se comprueba en el login. Para cortarlas ya, rota `SESSION_SECRET` con un valor aleatorio nuevo: `npx wrangler secret put SESSION_SECRET --name docs`. Esto cierra todas las sesiones de navegador (las cookies); los de `ALLOWED_USERS` vuelven a entrar con login. No afecta a los tokens de dispositivo: ver «Tokens de dispositivo».
+   Las sesiones ya iniciadas siguen valiendo hasta que caduca su cookie firmada (7 días), porque `comprobarAcceso` solo se comprueba en el login. Para cortarlas ya, rota `SESSION_SECRET` con un valor aleatorio nuevo: `npx wrangler secret put SESSION_SECRET --name docs`. Esto cierra todas las sesiones de navegador (las cookies); los de `ALLOWED_USERS` vuelven a entrar con login. No afecta a los tokens de subida: ver «Tokens de subida».
+
+**Administradores y editores.** Los administradores salen del secret `ADMIN_USERS` (logins separados por coma) o del rol «Administrador general» en la tabla `roles` de D1 (`migrations/0003_roles.sql`). Solo ellos entran a `/admin/`, donde asignan el rol «Editor de proyecto», por proyecto o por disciplina, a un usuario de GitHub. Los `editoresDocs` y los `editores` de `projects.json` siguen valiendo.
+
+**Enlace «Administración».** Con la cookie de sesión, `GET /auth/me` responde `{ login, admin }`: `admin` es `true` solo si el login es administrador (`ADMIN_USERS` o rol de D1, sin distinguir mayúsculas) y `false` en cualquier otro caso, también con D1 caído. Con un Bearer `vts_` la respuesta no cambia (`{ login }`, sin `admin` y sin consultar roles). La cabecera del portal usa ese campo para mostrar el enlace «Administración» (a `/admin/`) solo a los admins; en pantallas estrechas se ve solo su icono. Es un atajo visual: `/admin*` y `/api/admin*` siguen exigiendo admin en el Worker.
+
+**Editor global.** En `/admin/` también se puede dar el rol «Editor global (todo el portal)» (`POST /api/admin/roles` con `{ login, rol: "editor-global" }`, sin proyecto ni disciplina). Se guarda en `roles` como `rol='editor'` con `proyecto=''` y `disciplina=''` (`migrations/0008_editor_global.sql` añade un índice para esas filas). Un editor global vale como editor en cualquier proyecto y disciplina: edita hardware y su estado de auditoría, archivos y comentarios de revisión, abre y aprueba envíos a la papelera (su aprobación deja de contar si pierde el rol) y puede publicar. No es admin: no entra a `/admin*` ni a `/api/admin*`, y no recibe tokens de subida si no es editor de alguna disciplina. La migración 0008 hay que aplicarla en remoto (`npx wrangler d1 migrations apply docs-site --remote`); el despliegue también la aplica.
 
 `ALLOWED_USERS` son logins de GitHub separados por coma (sin distinguir mayúsculas). La org `vanttec` aprobó la OAuth App el 26 de noviembre de 2026, así que ya se puede configurar `ALLOWED_ORG`. Pon en `ALLOWED_ORG` solo una org que tenga la OAuth App aprobada: si la org la restringe, GitHub puede contestar 404 a un miembro con membresía privada, y el callback lo tomaría como «no es miembro» y borraría sus tokens.
 
@@ -48,7 +89,7 @@ El Worker `docs` (`worker/index.mjs`, `wrangler.jsonc`) sirve los assets de `dis
 
 | Binding | Qué es |
 |---|---|
-| `DB` | D1 `docs-site`: comentarios, páginas de hardware y metadatos de archivos (`migrations/0001_almacen.sql`, adaptador `lib/almacen-d1.mjs`) y tokens de dispositivo (`migrations/0002_tokens.sql`, `lib/dispositivos-core.mjs`) |
+| `DB` | D1 `docs-site`: comentarios, páginas de hardware y metadatos de archivos (`migrations/0001_almacen.sql`, adaptador `lib/almacen-d1.mjs`), tokens de subida (`migrations/0002_tokens.sql`, `lib/dispositivos-core.mjs`), roles (`migrations/0003_roles.sql`), registro de proyectos (`migrations/0004_proyectos.sql`) y estado de auditoría de páginas (`migrations/0005_auditoria.sql`) |
 | `ARCHIVOS` | R2 `docs-hardware`, privado: archivos de hardware (`lib/almacen-r2.mjs`) |
 | `ASSETS` | Static assets de `dist/` |
 
@@ -60,6 +101,10 @@ El Worker `docs` (`worker/index.mjs`, `wrangler.jsonc`) sirve los assets de `dis
 | `SESSION_SECRET` | 32+ caracteres aleatorios para firmar la cookie `docs_session` |
 | `ALLOWED_ORG` | Org cuyos miembros pueden entrar (opcional; ver «Acceso») |
 | `ALLOWED_USERS` | Logins con acceso, separados por coma |
+| `ADMIN_USERS` | Administradores del portal, logins separados por coma (opcional; ver «Acceso») |
+| `PROPIETARIO_PORTAL` | Opcional. Un solo login: el propietario del portal, que manda un proyecto a la papelera sin esperar aprobaciones. No da permisos de administración (tiene que estar además en `ADMIN_USERS` o tener el rol de administrador). Vacío o con un valor que no sea un único login, nadie es propietario |
+| `GITHUB_API_TOKEN` | Opcional. Solo autentica la consulta `GET https://api.github.com/users/<login>` al buscar un usuario en `/admin/` y da más cuota |
+| `DEPLOY_DISPATCH_TOKEN` | Opcional. Lo usa «Publicar» para lanzar `deploy-cloudflare.yml`; necesita permiso Actions: Read and write. Sin él, la publicación espera al próximo despliegue |
 
 **Secrets de GitHub Actions** (*Settings → Secrets and variables → Actions*, los usa `deploy-cloudflare.yml`):
 
@@ -71,28 +116,12 @@ El Worker `docs` (`worker/index.mjs`, `wrangler.jsonc`) sirve los assets de `dis
 
 La base D1 ya existe (se creó con `npx wrangler d1 create docs-site`) y su `database_id` está en `d1_databases` de `wrangler.jsonc` (no es un secreto). El workflow aplica las migraciones (`d1 migrations apply docs-site --remote`) antes de cada deploy. Para probar en local, `npm run cf:dev` con `.dev.vars` (ver «CI y probar en local»). En local, antes de `wrangler dev`: `npx wrangler d1 migrations apply docs-site --local`.
 
-**Tokens de dispositivo** (para clientes que no son un navegador, como la app de escritorio). La migración `0002_tokens.sql` crea las tablas `tokens` y `codigos_app`; solo guardan el SHA-256 del token y del código.
+**Tokens de subida** (para clientes que no son un navegador, como la CLI de dibujo). La tabla `tokens` (`migrations/0002_tokens.sql`) solo guarda el SHA-256 del token. El token (`vts_…`, `tipo='subida'`, `alcance='subida'`) sirve para subir adjuntos de hardware, leer hardware y guardar diagramas, y para nada más. No hay otra credencial de Bearer: cualquier otro valor responde 401.
 
-- `POST /auth/app/canje` con JSON `{ code, verifier }` es la única ruta pública: cambia un código de un solo uso (60 s, ligado a un challenge PKCE S256) por `{ token, expira, login }`. Límite de 10 peticiones por minuto por IP (`CF-Connecting-IP`). Los códigos los emite `POST /auth/app/autorizar`, tras el consentimiento en el navegador.
-- `GET /auth/app/iniciar?challenge=…&state=…&nombre=…&plataforma=…` (solo con la cookie de sesión) es la página de consentimiento que la app abre en el navegador del sistema. Admite exactamente esos cuatro parámetros, una vez cada uno: `challenge` (43 caracteres base64url, el SHA-256 del verifier; solo S256), `state` (22 a 128 caracteres base64url, opaco para el servidor), `nombre` (1 a 60 caracteres, sin controles) y `plataforma` (`windows`, `macos`, `linux`, `android` o `ios`). Si falta, sobra o se repite alguno, o no cumple su forma, responde 400 sin pasar por el login. Sin sesión, o con un login de hace más de 10 minutos, redirige a `/auth/login` y vuelve al mismo consentimiento. No escribe en D1 ni emite nada.
-- `POST /auth/app/autorizar` (solo con la cookie de sesión) es el formulario de esa página y la única ruta que emite códigos. Lleva los cuatro datos y `csrf`, un token anti-CSRF ligado a la sesión y a lo que se mostró (HMAC con `SESSION_SECRET`); exige `Origin` propio y un cuerpo `application/x-www-form-urlencoded` de 2048 bytes como mucho. El login sale de la sesión. Responde 200 con la página «Listo», que abre `vanttec-docs://auth?code=…&state=…` con un enlace y un `meta refresh` (sin JavaScript): el destino es fijo y el código solo va en el cuerpo, nunca en una cabecera. Tope de 5 códigos vivos por login: con 5 sin canjear ni caducar responde 429 con `Retry-After`.
-- Autorizar un dispositivo exige un login reciente: la sesión lleva `iat` (el instante, en ms, en que `/auth/callback` confirmó el acceso) y las dos rutas anteriores solo la aceptan si ese login tiene 10 minutos como mucho, medido también al enviar el formulario. Si no, `iniciar` manda al login (GitHub vuelve a confirmar el acceso) y `autorizar` responde 401. Por eso la sesión viva de quien perdió el acceso no sirve para sacar tokens nuevos, y las cookies emitidas antes de este cambio (sin `iat`) tienen que pasar por el login para autorizar. El resto del portal no mira `iat`: esa sesión sigue valiendo hasta que caduca (7 días), como se explica en «Acceso».
-- El token (`vtd_…`) va en `Authorization: Bearer <token>`, dura 30 días sin renovación y se consulta en D1 en cada petición, así que borrar su fila lo revoca al momento. Con Bearer los errores son JSON (401, nunca una redirección al login), las escrituras no exigen `Origin` y no hay CORS.
+- **Crear un token de subida.** En `/auth/dispositivos`, la sección «Tokens de subida» sale a los editores de hardware y también a quien ya no es editor pero conserva tokens de subida vivos (no caducados); quien ya no es editor ve solo la lista con «Revocar», sin el formulario. Quien no ve la sección encuentra un párrafo que dice que los tokens de subida son para los editores de hardware. Los editores escriben un nombre y pulsan «Crear token». El formulario envía `POST /auth/dispositivos/token` (solo con la cookie de sesión, `Origin` propio, cuerpo `application/x-www-form-urlencoded` de 1024 bytes como mucho y un anti-CSRF propio, distinto del de «Revocar»). El token se muestra una sola vez, en la página de respuesta: hay que copiarlo en ese momento, porque en D1 solo queda su SHA-256. Recargar esa página no crea otro (responde 409). Hace falta ser editor de alguna disciplina de un proyecto al que se tiene acceso y haber iniciado sesión hace 10 minutos como mucho: la sesión lleva `iat` (el instante, en ms, en que `/auth/callback` confirmó el acceso) y con una sesión más antigua, o sin `iat`, la página ofrece iniciar sesión de nuevo. Por eso la sesión viva de quien perdió el acceso no sirve para sacar tokens nuevos. El resto del portal no mira `iat`: esa sesión sigue valiendo hasta que caduca (7 días), como se explica en «Acceso». Cada persona puede tener 5 tokens de subida vivos: con 5 hay que revocar uno para crear otro. No hay ruta de API para crearlos ni listarlos.
+- El token va en `Authorization: Bearer <token>`, dura 30 días sin renovación y se consulta en D1 en cada petición, así que borrar su fila lo revoca al momento. Con Bearer los errores son JSON (401, nunca una redirección al login), las escrituras no exigen `Origin` (si viene, tiene que ser el propio) y no hay CORS. Un Bearer desconocido, caducado, revocado o mal formado responde 401 (`Token inválido`, con `WWW-Authenticate: Bearer`); sin binding `DB` o con D1 caído, 503 `Tokens no disponibles`.
 - Una petición lleva una sola credencial: con la cookie `docs_session` y un Bearer a la vez responde 400.
-- `GET /auth/app/dispositivos` (solo Bearer) devuelve `{ login, dispositivos: [{ id, nombre, plataforma, creado, ultimoUso, expira, actual }] }` con los dispositivos del login del token. `POST /auth/app/revocar` (solo Bearer) borra el token de la propia petición y responde `{ "ok": true }` (también si el token ya estaba revocado), o 503 si no pudo identificar el token de la petición; no lee cuerpo ni query, así que un token no puede revocar otro dispositivo. Sin Bearer las dos responden 401 JSON `Token requerido`.
-- `/auth/dispositivos` (solo con la cookie de sesión) es la página donde cada persona ve sus dispositivos y los revoca. La pinta el Worker, sin JavaScript: cada fila es un formulario que envía `POST /auth/dispositivos/revocar` con el `id` público y un token anti-CSRF ligado a la sesión (HMAC de la cookie con `SESSION_SECRET`); exige `Origin` propio y responde 303 de vuelta a la página.
-- Las rutas de navegador (`/auth/login`, `/auth/callback`, `/auth/logout`, `/auth/signed-out`, `/auth/dispositivos`, `/auth/dispositivos/revocar`, `/auth/dispositivos/token`, `/auth/app/iniciar` y `/auth/app/autorizar`) responden 400 JSON `Ruta solo para navegador` a una petición con un Bearer válido. `/auth/logout` no revoca un token: para eso está `POST /auth/app/revocar`.
-- Cuando alguien intenta entrar y GitHub confirma que ya no tiene acceso, `/auth/callback` borra todos sus tokens antes de responder el 403. Se borran solo cuando GitHub contesta que no es miembro (membresía 404 o no activa, y miembro público 404). Además hace falta el binding `DB` y que D1 no falle: si falta `DB` o D1 falla, no se borra nada y el callback no avisa (responde el mismo 403). No se borra nada con un 403 de GitHub (una restricción de la OAuth App puede darlo), con un error o límite de tasa, ni cuando falta `ALLOWED_ORG`. Por ejemplo, sin `ALLOWED_ORG`, quien se quita de `ALLOWED_USERS` conserva sus tokens. Con `ALLOWED_ORG`, quien se quita de `ALLOWED_USERS` y GitHub confirma que no es miembro de la org sí los pierde. En todos los casos en que no se borra nada, la revocación es a mano con el comando de abajo. Quien pierde el acceso y no vuelve a intentar entrar conserva su token hasta que caduque; para revocarlo a mano (login en minúsculas), borra primero sus códigos pendientes de `codigos_app` y después sus tokens, porque en el orden inverso un código sin canjear podría cambiarse por un token nuevo entre los dos borrados:
-
-  ```bash
-  npx wrangler d1 execute docs-site --remote --command "DELETE FROM codigos_app WHERE lower(login) = 'login-en-minusculas'"
-  npx wrangler d1 execute docs-site --remote --command "DELETE FROM tokens WHERE lower(login) = 'login-en-minusculas'"
-  ```
-
-  Ojo: si una restricción de la OAuth App hace que GitHub responda 404 a un miembro con membresía privada, el callback sí borra sus tokens (ver «Acceso»).
-
-- Los códigos caducados de `codigos_app` se purgan al crear un código nuevo (como mucho 50 por creación).
-- **Token de subida** (`vts_…`, `tipo='subida'`, `alcance='subida'`). Es un segundo tipo de token en la misma tabla. Sirve para subir adjuntos de hardware y leer hardware, y para nada más. Dura 30 días y se revoca igual que el otro. Solo puede pedir esto (las claves de la query tienen que ser exactamente las de un grupo, una vez cada una):
+- Con el token solo se puede pedir esto (las claves de la query tienen que ser exactamente las de un grupo, una vez cada una):
 
   | Método | Ruta | Claves de la query |
   |---|---|---|
@@ -101,10 +130,20 @@ La base D1 ya existe (se creó con `npx wrangler d1 create docs-site`) y su `dat
   | GET | `/api/archivos` | `capacidades` · `lista, proyecto` · `lista, proyecto, disciplina` · `proyecto, id` |
   | POST | `/api/archivos` | `proyecto, disciplina, id, nombre` |
   | GET | `/api/hardware` | `proyecto, disciplina` · `proyecto, disciplina, pagina` |
+  | POST | `/api/hardware` | ninguna; el cuerpo tiene que ser la acción `diagrama` con sus ocho campos exactos |
 
-  Todo lo demás responde 403 con JSON `{ "error": …, "codigo": "alcance" }`: el resto de rutas y métodos, las páginas del portal, los comentarios, y una query con claves de más, de menos o repetidas. Una ruta nueva queda cerrada hasta que se añada a la lista (`lib/alcance-subida.mjs`). El `codigo` distingue este 403 del 403 por permisos, que no lo lleva. Dentro de la lista mandan los permisos del login: solo sube quien es editor de la disciplina, y solo lee los proyectos a los que tiene acceso. El token de subida no sale en las listas de dispositivos. Si el `tipo` o el `alcance` de la fila no son exactamente esos, o no cuadran con el prefijo del token, la respuesta es el 401 de un token inválido.
-- **Crear un token de subida.** En `/auth/dispositivos`, debajo de los dispositivos, la sección «Tokens de subida» sale a los editores de hardware y también a quien ya no es editor pero conserva tokens de subida vivos (no caducados); quien ya no es editor ve solo la lista con «Revocar», sin el formulario. Los editores escriben un nombre y pulsan «Crear token». El formulario envía `POST /auth/dispositivos/token` (solo con la cookie de sesión, `Origin` propio, cuerpo `application/x-www-form-urlencoded` de 1024 bytes como mucho y un anti-CSRF propio, distinto del de «Revocar»). El token se muestra una sola vez, en la página de respuesta: hay que copiarlo en ese momento, porque en D1 solo queda su SHA-256. Recargar esa página no crea otro (responde 409). Hace falta ser editor de alguna disciplina de un proyecto al que se tiene acceso y haber iniciado sesión hace 10 minutos como mucho; con una sesión más antigua la página ofrece iniciar sesión de nuevo. Cada persona puede tener 5 tokens de subida vivos: con 5 hay que revocar uno para crear otro. Se revocan con el botón «Revocar» de su fila, igual que un dispositivo. No hay ruta de API para crearlos ni listarlos.
-- Rotar `SESSION_SECRET` no invalida los tokens de dispositivo: solo cierra las sesiones de navegador.
+  Todo lo demás responde 403 con JSON `{ "error": …, "codigo": "alcance" }`: el resto de rutas y métodos, las páginas del portal, los comentarios, `/admin` y `/api/admin` (ningún Bearer entra en la administración, aunque sea de un administrador), las rutas de navegador (`/auth/login`, `/auth/callback`, `/auth/logout`, `/auth/signed-out` y `/auth/dispositivos*`) y una query con claves de más, de menos o repetidas. Una ruta nueva queda cerrada hasta que se añada a la lista (`lib/alcance-subida.mjs`). El `codigo` distingue este 403 del 403 por permisos, que no lo lleva. Dentro de la lista mandan los permisos del login: solo sube quien es editor de la disciplina, y solo lee los proyectos a los que tiene acceso. Si el `tipo` o el `alcance` de la fila no son exactamente `subida`, o no cuadran con el prefijo del token, la respuesta es el 401 de un token inválido.
+- `POST /auth/app/revocar` (solo Bearer) borra el token de la propia petición y responde `{ "ok": true }` (también si el token ya estaba revocado), o 503 si no pudo identificar el token de la petición; no lee cuerpo ni query, así que un token no puede revocar otro. Sin Bearer, también con una cookie válida, responde 401 JSON `Token requerido`. `/auth/logout` no revoca un token: es una ruta de navegador.
+- `/auth/dispositivos` (solo con la cookie de sesión) es la página donde cada persona ve sus tokens de subida y los revoca. La pinta el Worker, sin JavaScript: cada fila es un formulario que envía `POST /auth/dispositivos/revocar` con el `id` público y un token anti-CSRF ligado a la sesión (HMAC de la cookie con `SESSION_SECRET`); exige `Origin` propio y responde 303 de vuelta a la página.
+- Cuando alguien intenta entrar y GitHub confirma que ya no tiene acceso, `/auth/callback` borra todos sus tokens antes de responder el 403. Se borran solo cuando GitHub contesta que no es miembro (membresía 404 o no activa, y miembro público 404). Además hace falta el binding `DB` y que D1 no falle: si falta `DB` o D1 falla, no se borra nada y el callback no avisa (responde el mismo 403). No se borra nada con un 403 de GitHub (una restricción de la OAuth App puede darlo), con un error o límite de tasa, ni cuando falta `ALLOWED_ORG`. Por ejemplo, sin `ALLOWED_ORG`, quien se quita de `ALLOWED_USERS` conserva sus tokens. Con `ALLOWED_ORG`, quien se quita de `ALLOWED_USERS` y GitHub confirma que no es miembro de la org sí los pierde. En todos los casos en que no se borra nada, la revocación es a mano con el comando de abajo. Quien pierde el acceso y no vuelve a intentar entrar conserva su token hasta que caduque; para revocarlo a mano (login en minúsculas):
+
+  ```bash
+  npx wrangler d1 execute docs-site --remote --command "DELETE FROM tokens WHERE lower(login) = 'login-en-minusculas'"
+  ```
+
+  Ojo: si una restricción de la OAuth App hace que GitHub responda 404 a un miembro con membresía privada, el callback sí borra sus tokens (ver «Acceso»).
+
+- Rotar `SESSION_SECRET` no invalida los tokens de subida: solo cierra las sesiones de navegador.
 
 El Markdown de hardware se renderiza en el navegador con marked + DOMPurify (carga diferida, solo en Electrónica y Mecánica); el servidor devuelve el Markdown tal cual.
 
@@ -112,6 +151,7 @@ El Markdown de hardware se renderiza en el navegador con marked + DOMPurify (car
 Cada proyecto puede documentar disciplinas de hardware con contenido guardado solo en la web (no en el GitHub del proyecto). Se activan con la clave opcional `disciplinas` de `projects.json`: `"disciplinas": { "electronica": { "plantilla": "electronica", "editores": ["login"] } }`. `plantilla` es un archivo de `plantillas/` y `editores` son los únicos logins que pueden escribir; todos los que ven el proyecto leen. No se usa `secciones` (es del grafo).
 
 - **Páginas** (`/api/hardware/`): Markdown con versiones, revisiones y papelera, guardado en D1 (binding `DB`).
+- **Auditoría**: la acción `auditoria` de `/api/hardware` (`{ proyecto, disciplina, accion: "auditoria", pagina, estado }`) la usan solo los editores de la disciplina. En la web es el selector «Estado de auditoría» de cada página. El estado se guarda en la tabla `auditoria_paginas` (`migrations/0005_auditoria.sql`).
 - **Archivos** (`/api/archivos/`): se suben directo al Worker (`POST /api/archivos/`, binario) y se guardan en el bucket R2 privado `ARCHIVOS` (`docs-hardware`); sus metadatos van en D1. Sin el binding `ARCHIVOS` responde 503. Se sirven siempre por el portal, con sesión; el bucket no tiene acceso público.
 - **Interfaz**: cada disciplina configurada añade una pestaña (`/<proyecto>/electronica/?p=<pagina>`). Los editores ven Editar, Nueva página, Subir/Bajar, Borrar, Historial y Adjuntar; el resto solo lee.
 - **PDF y BOM (D1a)**: ```` ```pdf ```` (`archivo: <uuid>`, `titulo:` opcional) muestra el PDF en un `<iframe>` del mismo origen (solo `/api/archivos` de tipo PDF responde con `frame-ancestors 'self'` y `X-Frame-Options: SAMEORIGIN`) y siempre deja el enlace "Abrir PDF". ```` ```bom ```` lleva un CSV en línea (referencia, descripcion, cantidad, costo_unitario; opcionales proveedor y enlace) y se ve como tabla con totales y "Exportar CSV" (celdas neutralizadas contra inyección de fórmulas). El editor los inserta con "Insertar PDF" e "Insertar BOM".
@@ -140,6 +180,12 @@ python tools/integrados.py --entrada tools/ejemplos/ne555.csv --salida salida/
 | `/<id>/<ruta>/` | Una página de la wiki (`openwiki/<ruta>.md`; `index.md` → carpeta) |
 | `/<id>/grafo/?config=<id>&node=<id>` | Grafo; los parámetros se pueden compartir |
 | `/<id>/arch/<archivo>.html` | Diagrama de Archify |
+| `/<id>/auditoria/` | Estado de auditoría de las páginas del proyecto |
+| `/admin/` | Administración: roles y editores (solo administradores) |
+| `/admin/proyectos/` | Registro de proyectos, botón «Publicar» y papelera (solo administradores) |
+| `/borrado/` | Solicitud de borrado de un proyecto: quien puede aprobarla la ve y la aprueba en `/borrado/?proyecto=<id>` |
+| `/guia/agregar-proyecto/` | Guía para agregar un proyecto |
+| `/guia/instalar-app/` | Guía para instalar el portal como app |
 
 Los enlaces viejos `/<id>/#/p/<ruta>.md` se redirigen en el navegador; `/<id>/wiki/` y `/<id>/content/*` los redirige el Worker.
 
@@ -177,6 +223,19 @@ Si el repo tiene `openwiki/.graph/ros.json` (lo genera `tools/ros_graph.py` en e
 - **No se pudo construir:** muestra el motivo (rama inexistente, repo privado sin token…). El token nunca aparece en el mensaje.
 - **Token:** si `DOCS_GITHUB_TOKEN` caduca en 14 días o menos, o ya no es válido, sale un aviso arriba.
 
+## App (PWA offline)
+El portal se puede instalar como app desde el navegador. Los pasos para cada sistema están en `/guia/instalar-app/`.
+- **Qué es**: el mismo portal como PWA, con manifest, iconos y un service worker en `public/sw.js`.
+- **Instalación**: Edge y Chrome en escritorio, Chrome en Android y Safari en iOS. Firefox de escritorio no la instala.
+- **Sin conexión hoy**: se ven las páginas que ya abriste con red. Lo demás avisa en `/sin-conexion/`.
+- **Descarga completa**: en `/leer-sin-conexion/` se descarga la documentación para leerla sin red. Ocupa unos 30 a 80 MB, según la página.
+- **Manifest e iconos**: son públicos y los sirve el Worker sin pasar por el login.
+- **Chip**: sin red, la página muestra el chip «Sin conexión».
+- **Caché**: el service worker versiona sus cachés con `VERSION`. Súbela en `public/sw.js` cuando cambie lo que guarda.
+- **Pruebas**: `npm test` revisa las fuentes. Los pasos de instalación se comprueban a mano en un navegador.
+- **Desinstalar**: desde la ventana de la app en escritorio, o con el icono en Android e iOS.
+- **Reloj**: los plazos de las copias usan el reloj del dispositivo; si va atrasado, siguen disponibles más tiempo del previsto.
+
 ## CI y probar en local
 `.github/workflows/build.yml` corre `npm test`, la comprobación de sintaxis y el build (`DOCS_STRICT=1`) en cada PR y en push a `main`. `DOCS_GITHUB_TOKEN` se pasa solo en push a `main`; en un PR los repos privados solo avisan.
 
@@ -201,5 +260,7 @@ Necesita los secrets `CLOUDFLARE_API_TOKEN` y `CLOUDFLARE_ACCOUNT_ID`. Sin ellos
 Con un disparo por proyecto, el build corre `tools/fetch.mjs` con `DOCS_SOLO_PROYECTO=<id>`: vuelve a traer solo ese proyecto y conserva los demás del `.content/` restaurado de la caché, pero solo si están completos y su `sha` sigue siendo el HEAD remoto de su rama (`git ls-remote`); si avanzó, falta algo o la consulta falla, lo trae de nuevo. La clave de caché es única por ejecución e intento (`run_id` y `run_attempt`) y `restore-keys` toma la más reciente. Sin la variable (push) se descarga todo.
 
 Quién puede disparar un proyecto lo define `editoresDocs` en `projects.json` (logins de GitHub; sin esa lista nadie puede, se actualiza con el build completo). No llega a `.content/` ni al sitio. El workflow valida proyecto, sha y remitente con `tools/proyecto-valido.mjs` antes de construir.
+
+«Publicar» despacha con la cuenta dueña de `DEPLOY_DISPATCH_TOKEN`, que no suele estar en `editoresDocs`. Para eximirla, crea la variable de repositorio `PORTAL_SERVICE_LOGIN` (*Settings → Secrets and variables → Actions → Variables*) con el login de GitHub de esa cuenta (o `nombre[bot]` si es una GitHub App). La validación la deja pasar solo si el remitente es esa cuenta y el input `origen` es `portal`; con la variable vacía o inválida nadie queda exento. `github-actions[bot]` (o `github-actions`) no sirve como `PORTAL_SERVICE_LOGIN`: es el actor de cualquier workflow, así que la validación lo rechaza y nadie queda exento; usa una cuenta propia (`vanttec-docs` o `vanttec-docs[bot]`). El input `solicitante` (quien pulsó «Publicar») solo se escribe en el log («Solicitado desde el portal por @login») y nunca autoriza ni bloquea. `origen` y `solicitante` solo se leen de `workflow_dispatch`, nunca de `client_payload`.
 
 El repo de código avisa con `docs/notify-docs-site.cloudflare.yml.example` (renombrar a `notify-docs-site.yml` en ese repo), que usa el secret `DOCS_SITE_DISPATCH_TOKEN`: un token fine-grained solo sobre `docs-site-lab` con permiso Actions: Read and write.
