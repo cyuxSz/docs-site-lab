@@ -220,8 +220,10 @@ export const entradaProyecto = (p: Pick<ProjectSummary, "id" | "disciplinas">) =
   Object.keys(p.disciplinas ?? {}).length > 0 ? `/${p.id}/` : `/${p.id}/software/`;
 
 // Slugs de la wiki que no se generan porque la ruta ya es de otra página (software.astro, grafo, etc.) o de una disciplina.
-const SLUGS_FIJOS = ["software", "grafo", "limpieza", "novedades", "comentarios", "auditoria"];
-export const slugReservado = (slug: string, disciplinas: string[] = []) => SLUGS_FIJOS.includes(slug) || disciplinas.includes(slug);
+const SLUGS_FIJOS = ["software", "grafo", "limpieza", "novedades", "comentarios", "auditoria", "img"];
+// img/ entero: /<id>/img/... es la carpeta de imágenes y el Worker le aplica la CSP sandbox sin distinguir mayúsculas.
+export const slugReservado = (slug: string, disciplinas: string[] = []) =>
+  SLUGS_FIJOS.includes(slug) || disciplinas.includes(slug) || /^img(\/|$)/i.test(slug);
 
 // Nombre corto para el título de la carátula: «UUV · uuv_software» -> «UUV»; sin « · », el nombre entero.
 export const nombreCorto = (name: string) => name.split(" · ")[0];
