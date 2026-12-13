@@ -764,6 +764,25 @@ test("g2 14 · sin --zip, cada imagen se escribe en --salida al descargarla (ant
   assert.equal(res.zipBytes, null);
 });
 
+test("g2 14 · si una imagen no se puede escribir en --salida, avisa y la página conserva su enlace original, no uno local roto", { timeout: 60_000 }, async (t) => {
+  const exportarNotion = fnNotion("exportarNotion");
+  const dir = mkdtempSync(join(tmpdir(), "g2-notion-disco-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // Un directorio donde iría foto-02.png: escribir ese archivo falla (EISDIR).
+  mkdirSync(join(dir, "imagenes", "foto-02.png"), { recursive: true });
+  const { opciones } = montarImagenes({ cuantas: 3, tamano: 1024 });
+  const res = await exportarNotion({ ...opciones, salidaDir: dir });
+
+  assert.deepEqual(res.imagenes.map((i) => i.ruta), ["imagenes/foto-01.png", "imagenes/foto-03.png"]);
+  assert.equal(res.avisos.length, 1, res.avisos.join("; "));
+  assert.match(res.avisos[0], /No se pudo guardar una imagen/);
+  const md = res.paginas[0].md;
+  assert.ok(md.includes(`![Foto](${urlImagen(2)})`), "la imagen que no se escribió queda con su enlace externo");
+  assert.ok(!md.includes("imagenes/foto-02.png"), "y no con un enlace local a un archivo que no existe");
+  assert.equal((md.match(/!\[Foto\]\(imagenes\//g) ?? []).length, 2);
+  assert.ok(!res.escritos.some((e) => e.endsWith("foto-02.png")), "no figura en «escritos»");
+});
+
 test("g2 14 (no regresión) · en modo seco, sin --zip, no se escribe ninguna imagen y los bytes siguen en el resultado", async (t) => {
   const exportarNotion = fnNotion("exportarNotion");
   const dir = mkdtempSync(join(tmpdir(), "g2-notion-seco-"));
