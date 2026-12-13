@@ -1,7 +1,7 @@
 ---
 title: Instrucciones de la wiki
 type: meta
-description: Convenciones de estructura, frontmatter, citas verificables y estado de auditoría para la wiki de {{PROYECTO_NOMBRE}}.
+description: "Convenciones de estructura, frontmatter, citas verificables y estado de auditoría para la wiki de {{PROYECTO_NOMBRE}}."
 estado: sin-auditar
 ---
 

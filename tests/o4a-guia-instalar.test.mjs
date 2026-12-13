@@ -165,7 +165,9 @@ test("o4a c4 · sección «sin conexión»: funciona lo que ya visitaste y la de
   const s = seccion(/sin conexi[oó]n/i);
   assert.match(s, /visitaste|abriste|ya viste/i, "lo que ya abriste con red");
   assert.match(s, /descarg/i, "nombra la descarga completa");
-  assert.match(s, /href="\/leer-sin-conexion\/"/, "enlaza la página de la descarga");
+  // `seccion` ya devuelve texto sin etiquetas: el href se busca en el HTML de la sección.
+  const html = cuerpo().split(/(?=<h2\b)/).find((p) => p.startsWith("<h2") && /sin conexi[oó]n/i.test(sinEtiquetas(p.match(/<h2\b[^>]*>([\s\S]*?)<\/h2>/)?.[1] ?? ""))) ?? "";
+  assert.match(html, /href="\/leer-sin-conexion\/"/, "enlaza la página de la descarga");
   assert.doesNotMatch(s, /otra versión|una versión (posterior|futura|nueva)|más adelante/i, "ya no la promete para otra versión");
   assert.doesNotMatch(texto(), FECHAS, "sin fechas ni plazos prometidos");
   // Ninguna cifra de tamaño en la página: la única permitida vive en el README.

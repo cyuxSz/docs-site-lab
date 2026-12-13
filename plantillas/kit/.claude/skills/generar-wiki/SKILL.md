@@ -1,6 +1,6 @@
 ---
 name: generar-wiki
-description: Inspecciona por completo el repositorio {{REPO}} (rama {{RAMA}}) y genera la wiki inicial en openwiki/ para {{PROYECTO_NOMBRE}} ({{PROYECTO_ID}}) con citas verificables por tools/wiki_claims.py y estado sin-auditar.
+description: "Inspecciona por completo el repositorio {{REPO}} (rama {{RAMA}}) y genera la wiki inicial en openwiki/ para {{PROYECTO_NOMBRE}} ({{PROYECTO_ID}}) con citas verificables por tools/wiki_claims.py y estado sin-auditar."
 argument-hint: "[ruta-o-enfoque opcional]"
 ---
 
