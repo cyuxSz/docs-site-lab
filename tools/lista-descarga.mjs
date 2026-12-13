@@ -51,16 +51,87 @@ function urlDe(segs) {
   return `/${ruta}`;
 }
 
-function atributo(etiqueta, nombre) {
-  const m = new RegExp(`\\s${nombre}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(etiqueta);
-  return m ? (m[1] ?? m[2] ?? m[3]) : null;
+const NOMBRADAS = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+
+function decodificar(v) {
+  return v.replace(/&(?:#([0-9]+)|#[xX]([0-9a-fA-F]+)|([A-Za-z][A-Za-z0-9]*));/g, (todo, dec, hex, nombre) => {
+    if (nombre !== undefined) return Object.hasOwn(NOMBRADAS, nombre) ? NOMBRADAS[nombre] : todo;
+    const n = dec !== undefined ? Number.parseInt(dec, 10) : Number.parseInt(hex, 16);
+    if (!Number.isFinite(n) || n === 0 || n > 0x10ffff || (n >= 0xd800 && n <= 0xdfff)) return "�";
+    return String.fromCodePoint(n);
+  });
+}
+
+// Atributos reales de una etiqueta de apertura (sin el «<» inicial ni el «>» final): nombre en minúsculas -> valor
+// decodificado. El texto dentro del valor de un atributo nunca cuenta como atributo.
+function atributos(cuerpo) {
+  const mapa = new Map();
+  const n = cuerpo.length;
+  let i = 0;
+  while (i < n && !/[\s/]/.test(cuerpo[i])) i++; // nombre de la etiqueta
+  while (i < n) {
+    while (i < n && /[\s/]/.test(cuerpo[i])) i++;
+    const ini = i;
+    while (i < n && !/[\s/=]/.test(cuerpo[i])) i++;
+    const nombre = cuerpo.slice(ini, i).toLowerCase();
+    while (i < n && /\s/.test(cuerpo[i])) i++;
+    let valor = "";
+    if (cuerpo[i] === "=") {
+      i++;
+      while (i < n && /\s/.test(cuerpo[i])) i++;
+      const q = cuerpo[i];
+      if (q === '"' || q === "'") {
+        const fin = cuerpo.indexOf(q, i + 1);
+        valor = cuerpo.slice(i + 1, fin === -1 ? n : fin);
+        i = fin === -1 ? n : fin + 1;
+      } else {
+        const v0 = i;
+        while (i < n && !/\s/.test(cuerpo[i])) i++;
+        valor = cuerpo.slice(v0, i);
+      }
+    }
+    if (nombre && !mapa.has(nombre)) mapa.set(nombre, decodificar(valor));
+  }
+  return mapa;
+}
+
+// Etiquetas de apertura respetando comillas: un «>» dentro de "…" o '…' no la corta.
+function* etiquetas(html) {
+  const n = html.length;
+  let i = 0;
+  while (i < n) {
+    const j = html.indexOf("<", i);
+    if (j === -1 || !/[A-Za-z]/.test(html[j + 1] ?? "")) {
+      if (j === -1) return;
+      i = j + 1;
+      continue;
+    }
+    let k = j + 1;
+    let q = null;
+    while (k < n) {
+      const c = html[k];
+      if (q) {
+        if (c === q) q = null;
+      } else if (c === '"' || c === "'") {
+        // Solo abre comillas si va tras «=» (con espacios); si no, es texto suelto.
+        let p = k - 1;
+        while (p > j && /\s/.test(html[p])) p--;
+        if (html[p] === "=") q = c;
+      } else if (c === ">") break;
+      k++;
+    }
+    if (k >= n) return;
+    yield html.slice(j + 1, k);
+    i = k + 1;
+  }
 }
 
 function hardwareDe(html) {
   const salida = [];
-  for (const etiqueta of html.match(/<[a-z][^>]*\sdata-hw-proyecto\s*=[^>]*>/gi) ?? []) {
-    const proyecto = atributo(etiqueta, "data-hw-proyecto");
-    const disciplina = atributo(etiqueta, "data-hw-disciplina");
+  for (const etiqueta of etiquetas(html)) {
+    const a = atributos(etiqueta);
+    const proyecto = a.get("data-hw-proyecto");
+    const disciplina = a.get("data-hw-disciplina");
     if (proyecto && disciplina && ID_PROYECTO.test(proyecto) && DISCIPLINA.test(disciplina)) salida.push({ proyecto, disciplina });
   }
   return salida;

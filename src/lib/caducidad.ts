@@ -57,7 +57,8 @@ export async function renovarMarca({
     if (!caches) return false;
     for (const f of ["has", "open", "keys", "delete"]) if (typeof caches[f] !== "function") return false;
     const t = ahora();
-    const vig = vigencia(await leerMarca(caches), t);
+    const marca = await leerMarca(caches);
+    const vig = vigencia(marca, t);
     const prefijos: string[] = [];
     if (!vig.paginas) prefijos.push(PREFIJO_PAGINAS);
     if (!vig.descarga) prefijos.push(PREFIJO_DESCARGA);
@@ -67,11 +68,33 @@ export async function renovarMarca({
       }
     }
     // Otra pestaña pudo salir o cambiar de usuario mientras se borraba: se comprueba antes de abrir (abrir recrea la
-    // caché) y otra vez justo antes de escribir. Si no es el mismo usuario (o la comprobación lanza), no se escribe.
-    const sigue = () => mismoUsuario === undefined || mismoUsuario() === true;
-    if (!sigue()) return false;
+    // caché) y otra vez justo antes de escribir. Si la segunda falla, abrir ya dejó la caché vacía: se intenta borrarla.
+    // Si no es el mismo usuario (o la comprobación lanza), no se escribe.
+    const sigue = () => {
+      try {
+        return mismoUsuario === undefined || mismoUsuario() === true;
+      } catch {
+        return false;
+      }
+    };
+    const borrarSesion = async () => {
+      try {
+        await caches.delete(CACHE_SESION);
+      } catch {}
+    };
+    if (!sigue()) {
+      // No se abre aquí, pero leerMarca pudo recrear la caché vacía si otra pestaña salió entre has y open: sin marca
+      // leída, una vtdocs-sesion que exista no sirve. Con marca anterior no se toca.
+      try {
+        if (marca === null && (await caches.has(CACHE_SESION))) await borrarSesion();
+      } catch {}
+      return false;
+    }
     const cache = await caches.open(CACHE_SESION);
-    if (!sigue()) return false;
+    if (!sigue()) {
+      await borrarSesion();
+      return false;
+    }
     await cache.put(CLAVE_SESION, new Response(JSON.stringify({ ms: t }), { headers: { "Content-Type": "application/json" } }));
     return true;
   } catch {

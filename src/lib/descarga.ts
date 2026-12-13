@@ -205,15 +205,16 @@ async function purgarSesion(caches: any): Promise<void> {
   } catch {}
 }
 
-// Lee el marcador de sesión; si el almacén no se puede leer, cuenta como null. Nunca lanza.
-function leerMarcador(almacen: DepsDescarga["almacen"] | undefined, porDefecto: boolean): string | null {
+// Lee el marcador de sesión. Distingue «no se pudo leer» (undefined: el almacén o la función lanza, o no hay getItem) de
+// «leído» (cadena o null). Nunca lanza.
+function leerMarcador(almacen: DepsDescarga["almacen"] | undefined, porDefecto: boolean): string | null | undefined {
   try {
     const a = porDefecto ? (globalThis as any).localStorage : typeof almacen === "function" ? almacen() : almacen;
-    if (!a || typeof a.getItem !== "function") return null;
+    if (!a || typeof a.getItem !== "function") return undefined;
     const v = a.getItem(CLAVE_USUARIO);
     return typeof v === "string" ? v : null;
   } catch {
-    return null;
+    return undefined;
   }
 }
 
@@ -390,7 +391,9 @@ async function descargarSinCapturar(deps: DepsDescarga): Promise<ResultadoDescar
     // Si se salió durante la descarga (la caché ya no está), no se vuelve a crear.
     if (!(await caches.keys()).includes(nombre)) return { estado: "cancelada" };
     // «Salir» (u otra persona) en otra pestaña durante la descarga: la caché nueva no se queda.
-    if (marcador() !== usuarioInicial) return { estado: "cancelada" };
+    // Si alguna de las dos lecturas no se pudo leer, se omite la comparación.
+    const usuarioFinal = marcador();
+    if (usuarioInicial !== undefined && usuarioFinal !== undefined && usuarioFinal !== usuarioInicial) return { estado: "cancelada" };
     const meta: MetaDescarga = { version: lista.version, fecha: new Date(t).toISOString(), bytes, guardadas, paginas, omitidas, fallidas, persistente };
     try {
       await cache.put(CLAVE_META, new Response(JSON.stringify(meta), { headers: { "Content-Type": "application/json" } }));
