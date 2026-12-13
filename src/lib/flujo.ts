@@ -122,7 +122,7 @@ export function construirFlujo(doc: Document, datos: Flujo): SVGSVGElement {
 
   type Rect = { x: number; y: number; w: number; h: number };
   type Etiqueta = { x: number; y: number; ancla: string };
-  type Cable = { d: string; p: number[]; linea: number; etiqueta?: Etiqueta; inclinado?: boolean };
+  type Cable = { d: string; p: number[]; linea: number; etiqueta?: Etiqueta; inclinado?: boolean; revisar?: boolean };
   // Todo el trazado se calcula con un desplazamiento vertical: si un arco sale por arriba, se vuelve a calcular bajando el dibujo.
   const disponer = (dy: number) => {
     const caja = new Map<string, Rect>();
@@ -159,7 +159,13 @@ export function construirFlujo(doc: Document, datos: Flujo): SVGSVGElement {
             etiqueta = { x: pico[0], y: pico[1] - 8, ancla: "middle" };
           }
           for (const q of muestrear(p)) arriba = Math.min(arriba, q[1]);
-          cables.push({ d: trazo(p), p, linea: i, etiqueta, inclinado: !etiqueta });
+          // Un cable recto que salta capas puede pasar por un hueco entre cajas: su etiqueta se revisa contra ellas.
+          const revisar = !!etiqueta && ct - co > 1 && !!l.etiqueta && (() => {
+            const w = cuenta(l.etiqueta as string) * LETRA;
+            const r = { x: (etiqueta as Etiqueta).x - w / 2, y: (etiqueta as Etiqueta).y - 14, w, h: 16 };
+            return ajenas.some((b) => r.x < b.x + b.w && b.x < r.x + r.w && r.y < b.y + b.h && b.y < r.y + r.h);
+          })();
+          cables.push({ d: trazo(p), p, linea: i, etiqueta, inclinado: !etiqueta, revisar });
         } else if (ct === co) {
           const salida = SALIDA + 14 * mismas++;
           const x1 = o.x + o.w;
@@ -192,15 +198,24 @@ export function construirFlujo(doc: Document, datos: Flujo): SVGSVGElement {
     const puestas: Rect[] = [];
     for (const c of cables) {
       const texto = datos.lineas[c.linea].etiqueta;
-      if (texto && c.etiqueta) puestas.push(rectDe(c.etiqueta, texto));
+      if (texto && c.etiqueta && !c.revisar) puestas.push(rectDe(c.etiqueta, texto));
     }
+    // Cable recto que salta capas: la etiqueta busca un tramo sin cajas, primero el hueco tras el origen y el previo al destino, y al final bajo el cable.
+    const huecosLibres = (cb: Cable, xmedio: number, y: number): Etiqueta[] => {
+      const o = cb.p[0], d = cb.p[6];
+      const ks = capas.map((_, k) => k).filter((k) => xCapa[k] > o && xCapa[k] + anchos[k] < d + 1);
+      const finales = [o, ...ks.map((k) => xCapa[k] + anchos[k])];
+      const inicios = [...ks.map((k) => xCapa[k]), d];
+      const medios = finales.map((f, j) => (f + inicios[j]) / 2).filter((m) => Number.isFinite(m));
+      return [...medios.flatMap((m) => [{ x: m, y: y - 7, ancla: "middle" }, { x: m, y: y + 16, ancla: "middle" }]), { x: xmedio, y: y + 16, ancla: "middle" }, { x: xmedio, y: y - 7, ancla: "middle" }];
+    };
     for (const c of cables) {
       const texto = datos.lineas[c.linea].etiqueta;
-      if (!c.inclinado || !texto) continue;
+      if (!(c.inclinado || c.revisar) || !texto) continue;
       const [x1, yo, , , , , x2, yt] = c.p;
       const xm = (x1 + x2) / 2;
       const sube = yt < yo;
-      const candidatos: Etiqueta[] = [
+      const candidatos: Etiqueta[] = c.revisar ? huecosLibres(c, xm, yo) : [
         { x: xm, y: sube ? yt - 6 : yt + 14, ancla: "middle" },
         { x: xm, y: sube ? yo + 14 : yo - 6, ancla: "middle" },
       ];
@@ -208,7 +223,10 @@ export function construirFlujo(doc: Document, datos: Flujo): SVGSVGElement {
         r.x >= 0 && r.y >= 0 && r.y + r.h <= fondoCajas + PAD &&
         !puntos.some(([px, py]) => px > r.x && px < r.x + r.w && py > r.y && py < r.y + r.h) &&
         !otras.some((b) => choca(r, b)) && !puestas.some((b) => choca(r, b));
-      c.etiqueta = candidatos.find((e) => valida(rectDe(e, texto))) ?? candidatos[0];
+      // Último recurso de un cable recto que salta capas: bajo la franja de cajas, donde ninguna caja puede tocar la etiqueta.
+      const libre: Etiqueta = { x: xm, y: fondoCajas + 16, ancla: "middle" };
+      c.etiqueta = candidatos.find((e) => valida(rectDe(e, texto))) ?? (c.revisar ? libre : candidatos[0]);
+      if (c.revisar) abajo = Math.max(abajo, c.etiqueta.y + 4);
       puestas.push(rectDe(c.etiqueta, texto));
     }
     for (const c of cables) if (c.etiqueta && datos.lineas[c.linea].etiqueta) arriba = Math.min(arriba, c.etiqueta.y - 14);

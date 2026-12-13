@@ -61,6 +61,34 @@ export function markdownParaGuardar({ actual, inicialEditor, origen }: { actual:
 
 // Tarjeta HTML de un bloque del portal, a partir del renderizador de la lectura (marked + DOMPurify). null = se ve como código.
 export function vistaBloque(html: (md: string) => string, lenguaje: string, contenido: string, { editable, doc }: { editable: boolean; doc?: any }): string | HTMLElement | null {
+  if (lenguaje === "mermaid") {
+    // Figura marcador: montarCrepe la dibuja tras la inserción de Crepe. Todo con el DOM y textContent, sin pasar por html.
+    const d = doc ?? (globalThis as any).document;
+    if (!d || String(contenido).trim() === "") return null;
+    try {
+      const figura = d.createElement("figure");
+      figura.className = "hw-mermaid-previa";
+      figura.setAttribute("role", "group");
+      figura.setAttribute("aria-label", "Diagrama Mermaid");
+      const pre = d.createElement("pre");
+      const code = d.createElement("code");
+      code.className = "language-mermaid";
+      code.textContent = String(contenido);
+      pre.append(code);
+      figura.append(pre);
+      if (editable) {
+        const boton = d.createElement("button");
+        boton.setAttribute("type", "button");
+        boton.className = "btn hw-mermaid-editar";
+        boton.setAttribute("data-mermaid-editar", "");
+        boton.textContent = "Editar diagrama";
+        figura.append(boton);
+      }
+      return figura;
+    } catch {
+      return null;
+    }
+  }
   if (lenguaje === "flujo") {
     // El diagrama se construye con el DOM (sin pasar por html): sin documento no hay con qué construirlo.
     const d = doc ?? (globalThis as any).document;

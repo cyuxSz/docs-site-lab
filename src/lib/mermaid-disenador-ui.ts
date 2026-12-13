@@ -9,6 +9,17 @@ export interface OpcionesDisenador {
   retardo?: number;
 }
 
+// Mermaid (useMaxWidth) deja width 100% y max-width en px: en el diseñador se fija el ancho natural para que el diagrama ancho se desplace
+// dentro de la vista en lugar de encogerse. Solo aquí: el editor visual comparte el dibujo pero conserva su max-width.
+export function fijarAnchoNatural(destino: HTMLElement): void {
+  const svg = destino.querySelector("svg");
+  if (!svg) return;
+  const natural = parseFloat(svg.style.maxWidth) || parseFloat((svg.getAttribute("viewBox") ?? "").split(/[\s,]+/)[2]);
+  if (!(natural > 0)) return;
+  svg.style.maxWidth = "none";
+  svg.style.width = `${natural}px`;
+}
+
 const AVISO_CON_ULTIMO = "No se puede dibujar este texto. Se muestra el último diagrama válido.";
 const AVISO_SIN_ULTIMO = "No se puede dibujar este texto.";
 const NOTA = "Los botones solo funcionan con un flowchart (flowchart o graph). Puedes seguir editando el texto a mano.";
@@ -100,9 +111,12 @@ export function abrirDisenador(opciones: OpcionesDisenador): Promise<string | nu
   const rotuloVista = el("p", "mdis-rotulo", "Vista previa");
   rotuloVista.id = `${prefijo}-rotulo`;
   const vista = el("div", "mdis-vista");
+  vista.setAttribute("role", "group");
   vista.setAttribute("aria-label", "Vista previa");
+  vista.setAttribute("aria-labelledby", rotuloVista.id);
   const aviso = el("p", "mdis-aviso");
   aviso.setAttribute("role", "status");
+  aviso.textContent = "Cargando vista previa…";
   colVista.append(rotuloVista, vista, aviso);
   cuerpo.append(colTexto, colVista);
 
@@ -125,6 +139,8 @@ export function abrirDisenador(opciones: OpcionesDisenador): Promise<string | nu
     for (const c of controlesBarra) c.disabled = !flow;
     nota.hidden = flow;
     const nodos = listarNodos(texto);
+    if (flow && nodos.length === 0) botonFlecha.disabled = botonForma.disabled = true;
+    botonNodo.setAttribute("aria-disabled", nodoTexto.value.trim() === "" ? "true" : "false");
     const nueva = JSON.stringify(nodos);
     if (nueva === firma) return;
     firma = nueva;
@@ -166,6 +182,7 @@ export function abrirDisenador(opciones: OpcionesDisenador): Promise<string | nu
       return;
     }
     if (ok) {
+      fijarAnchoNatural(destino);
       valido?.remove();
       valido = destino;
       destino.classList.remove("mdis-trabajo");
@@ -185,6 +202,7 @@ export function abrirDisenador(opciones: OpcionesDisenador): Promise<string | nu
   };
 
   area.addEventListener("input", cambio);
+  nodoTexto.addEventListener("input", sincronizar);
   const aplicar = (nuevo: string, limpiar: HTMLInputElement | null) => {
     if (nuevo === area.value) return;
     area.value = nuevo;
@@ -192,7 +210,7 @@ export function abrirDisenador(opciones: OpcionesDisenador): Promise<string | nu
     cambio();
   };
   botonNodo.addEventListener("click", () => {
-    if (botonNodo.disabled) return;
+    if (botonNodo.disabled || nodoTexto.value.trim() === "") return;
     aplicar(anadirNodo(area.value, nodoTexto.value), nodoTexto);
   });
   botonFlecha.addEventListener("click", () => {

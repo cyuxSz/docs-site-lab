@@ -529,7 +529,8 @@ test("vistaBloque: flujo inválido o sin documento da null; los demás lenguajes
   assert.equal(typeof bom, "string");
   assert.ok(bom.startsWith('<figure class="hw-bom">'));
   assert.equal(vistaBloque(html, "python", "print(1)", { editable: true, doc: win.document }), null);
-  assert.equal(vistaBloque(html, "mermaid", "flowchart LR\nA-->B", { editable: true, doc: win.document }), null);
+  // Desde el lote diag-disenador-reabrir «mermaid» también tiene vista previa: su figura marcador (antes era null).
+  assert.equal(vistaBloque(html, "mermaid", "flowchart LR\nA-->B", { editable: true, doc: win.document })?.className, "hw-mermaid-previa");
 });
 
 // ---------- 8. estilos y archivos vetados ----------
@@ -579,7 +580,7 @@ test("Base.astro importa flujo.css junto a la hoja de la chispa; global.css no s
   const base = leer("src/layouts/Base.astro");
   assert.match(base, /import\s+["']\.\.\/styles\/flujo\.css["'];/);
   assert.match(base, /import\s+["']\.\.\/styles\/mermaid-chispa\.css["'];/, "la hoja de la chispa sigue importada");
-  assert.doesNotMatch(leer("src/styles/global.css"), /flujo/i);
+  assert.doesNotMatch(sinComentarios(leer("src/styles/global.css")), /flujo/i);
   const chispa = leer("src/styles/mermaid-chispa.css");
   assert.match(chispa, /svg path\.chispa:not\(#_\)/, "el selector de la chispa no depende del contenedor: vale para .hw-flujo");
   assert.match(chispa, /prefers-reduced-motion:\s*reduce/);

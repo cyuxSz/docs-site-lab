@@ -170,7 +170,7 @@ export function cambiarForma(texto: string, id: string, forma: string): string {
   if (!def) return texto;
   const lineas = String(texto).split("\n");
   const cuerpo = lineasDeNodos(lineas);
-  const nueva = (e: string) => `${def.abre}"${e.replace(/"/g, "#quot;")}"${def.cierra}`;
+  const nueva = (e: string) => `${def.abre}"${e.replace(/"/g, "#quot;").replace(/\|/g, "#124;").replace(/#(?!(?:[A-Za-z][A-Za-z0-9]*|\d+);)/g, "#35;")}"${def.cierra}`;
   let sinForma: { i: number; f: Ficha } | null = null;
   for (const i of cuerpo) {
     for (const f of fichas(lineas[i])) {
