@@ -182,6 +182,7 @@ function aplicarFondo(doc: any, fondo: FondoKicad): void {
     if (!v) continue;
     // Si el tema no se aplicó a este visor, su botón conserva el estado (no dice «pulsado» con el lienzo sin cambiar).
     if (!aplicarFondoVisor(visorInternoKicad(v.embed), v.esquema, fondo)) continue;
+    fig.setAttribute("data-kicad-fondo", fondo);
     for (const b of fig.querySelectorAll(":scope > button.btn")) b.setAttribute("aria-pressed", String(fondo === "oscuro"));
   }
 }
@@ -205,6 +206,19 @@ function colocarBoton(doc: any, fig: any, fondo: FondoKicad): void {
   else fig.insertBefore(boton, fig.querySelector("figcaption"));
 }
 
+// Pasa la figura a «listo» y quita aria-busy: en un requestAnimationFrame pedido ahora (corre tras el on_draw del visor); sin rAF, en el acto.
+function descubrirKicad(doc: any, fig: any, enActo = false): void {
+  const listo = () => {
+    fig.setAttribute("data-kicad-estado", "listo");
+    for (const r of fig.querySelectorAll(":scope > [role=region]")) r.removeAttribute("aria-busy");
+  };
+  const win = doc.defaultView;
+  if (!enActo && win && typeof win.requestAnimationFrame === "function") {
+    try { win.requestAnimationFrame(listo); return; } catch { /* se descubre en el acto */ }
+  }
+  listo();
+}
+
 async function montarKicad(doc: any, fig: any, d: DatosKicad, proyecto: string, kicad: OpcionesKicad): Promise<void> {
   if (fig.querySelector("kicanvas-embed") || fig.querySelector("[role=status]") || fig.hasAttribute("data-kicad-montando")) return;
   fig.setAttribute("data-kicad-montando", "");
@@ -223,8 +237,14 @@ async function montarKicad(doc: any, fig: any, d: DatosKicad, proyecto: string, 
     embed = crearEmbed(doc, texto);
     region.appendChild(embed);
     visoresKicad.set(fig, { embed, esquema });
+    region.setAttribute("aria-busy", "true");
+    fig.setAttribute("data-kicad-fondo", fondoActual(doc));
+    fig.setAttribute("data-kicad-estado", "cargando");
     fig.insertBefore(region, fig.firstChild);
   } catch {
+    embed = null;
+    fig.removeAttribute("data-kicad-estado");
+    fig.removeAttribute("data-kicad-fondo");
     const aviso = doc.createElement("p");
     aviso.setAttribute("role", "status");
     aviso.textContent = "No se pudo mostrar el visor de KiCad. Usa el respaldo o descarga el archivo.";
@@ -236,10 +256,14 @@ async function montarKicad(doc: any, fig: any, d: DatosKicad, proyecto: string, 
   // En segundo plano: espera acotada al visor interno, aplica el fondo y solo entonces ofrece el botón (esquemático, y PCB si admite la paleta propia).
   const ms = kicad.esperaVisorMs ?? 20000;
   void esperarVisorKicad(embed, doc.defaultView, ms).then((visor) => {
-    if (!visor || !embed.isConnected) return;
+    if (!embed.isConnected) return;
+    if (!visor) return descubrirKicad(doc, fig, true); // nada que pintar: se descubre en el acto
     const fondo = fondoActual(doc);
-    if (aplicarFondoVisor(visor, esquema, fondo)) colocarBoton(doc, fig, fondo);
-  });
+    let ok = false;
+    try { ok = aplicarFondoVisor(visor, esquema, fondo); } catch { ok = false; }
+    if (ok) colocarBoton(doc, fig, fondo);
+    descubrirKicad(doc, fig);
+  }, () => { if (embed.isConnected) descubrirKicad(doc, fig, true); });
 }
 
 // Añade a los visores ya pintados (y saneados) lo que no puede venir del Markdown: el <iframe> del PDF y el botón "Exportar CSV".

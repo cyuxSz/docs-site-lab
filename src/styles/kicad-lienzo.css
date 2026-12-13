@@ -1,0 +1,20 @@
+/* Hueco del visor de KiCad: sin el cian del bundle y con el fondo de la preferencia vt:kicad-fondo desde el primer cuadro. */
+figure.hw-kicad kicanvas-embed {
+  background-color: transparent;
+}
+figure.hw-kicad[data-kicad-fondo="claro"] [role="region"] {
+  background-color: rgb(245, 244, 239);
+}
+figure.hw-kicad[data-kicad-fondo="oscuro"] [role="region"] {
+  background-color: rgb(19, 18, 24);
+}
+/* Oculto (no display: none) mientras carga: conserva el hueco y el tamaño del lienzo. */
+figure.hw-kicad[data-kicad-estado="cargando"] kicanvas-embed {
+  visibility: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  figure.hw-kicad kicanvas-embed {
+    transition: none;
+    animation: none;
+  }
+}
