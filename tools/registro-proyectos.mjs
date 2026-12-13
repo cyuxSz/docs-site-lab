@@ -22,6 +22,9 @@ const IDS_RESERVADOS = new Set([
   "vendor",
   "excalidraw",
   "404",
+  "sin-conexion",
+  "leer-sin-conexion",
+  "cdn-cgi",
 ]);
 const PLANTILLAS_VALIDAS = new Set(["electronica", "mecanica"]);
 const DEFAULT_THEME = { accent: "#49C1D2", deep: "#0491AD", warm: "#F0900D" };

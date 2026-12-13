@@ -9,11 +9,12 @@
 // No llama a ningún LLM. Para repos privados necesita DOCS_GITHUB_TOKEN con permiso de lectura de contenido.
 // DOCS_STRICT=1 (CI) termina con error si algún proyecto falla, salvo repos privados cuando no hay token.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { walk, leerBytesDentro, leerDentro } from "./archivos.mjs";
 import { leerEstado } from "./auditoria.mjs";
+import { idsAPodar, mismosDatosPublicos } from "./cache-contenido.mjs";
 import { citasDe, extraerLineas } from "./citas.mjs";
 import { codigoSalida } from "./salida.mjs";
 import { clasificarError, limpiarControl } from "./estado.mjs";
@@ -355,12 +356,14 @@ if (!previo) rmSync(OUT, { recursive: true, force: true });
 rmSync(WORK, { recursive: true, force: true });
 mkdirSync(join(OUT, "docs"), { recursive: true });
 
-// Conserva un proyecto de la caché solo si está íntegro (data, páginas, diagramas e imágenes en disco) y su sha sigue siendo el
-// HEAD remoto de su rama; si no, devuelve null y se reconstruye.
+// Conserva un proyecto de la caché solo si está íntegro (data, páginas, diagramas e imágenes en disco), sus datos públicos
+// del registro son los mismos con los que se construyó y su sha sigue siendo el HEAD remoto de su rama; si no, devuelve
+// null y se reconstruye (así .content/projects.json y data/<id>.json salen con los datos actuales).
 const conservable = (p) => {
   if (!p.repo) return null;
   const e = previo?.find((x) => x && x.id === p.id);
   if (!e || e.error || !e.sha) return null;
+  if (!mismosDatosPublicos(publico(p), e)) return null;
   try {
     const dataTxt = leerDentro(OUT, join(OUT, "data", `${p.id}.json`));
     if (dataTxt === null) return null;
@@ -412,6 +415,46 @@ for (const p of projects) {
     summary.push({ ...publico(p), error: true, auth: causa === "sin-token" || causa === "sin-acceso", causa });
   }
 }
+// Poda: con caché previa, lo que haya en .content de un id que ya no está en el registro (papelera, baja o restos) no se
+// publica. Solo docs/, arch/, img/ y data/; borra la entrada del directorio y nunca atraviesa un enlace.
+function quitarEntrada(ruta) {
+  let st;
+  try {
+    st = lstatSync(ruta);
+  } catch {
+    return;
+  }
+  if (st.isDirectory() && !st.isSymbolicLink()) return rmSync(ruta, { recursive: true, force: true });
+  try {
+    unlinkSync(ruta);
+  } catch {
+    rmdirSync(ruta); // junction de Windows: se quita el enlace, no su destino
+  }
+}
+function podar(vigentes) {
+  for (const [sub, sufijo] of [["docs", ""], ["arch", ""], ["img", ""], ["data", ".json"]]) {
+    const dir = join(OUT, sub);
+    let nombres;
+    try {
+      const st = lstatSync(dir);
+      if (!st.isDirectory() || st.isSymbolicLink()) continue;
+      nombres = readdirSync(dir);
+    } catch {
+      continue;
+    }
+    for (const nombre of idsAPodar(nombres, vigentes, sufijo)) {
+      try {
+        quitarEntrada(join(dir, nombre));
+        console.log(`− ${limpiarControl(nombre).slice(0, 80)}: fuera del registro, se quita de .content/${sub}/`);
+      } catch (err) {
+        // Sin podar se publicaría algo que ya no está en el registro: mejor fallar que desplegarlo.
+        console.error(`✗ no se pudo podar .content/${sub}/${limpiarControl(nombre).slice(0, 80)}: ${limpiarControl(err instanceof Error ? err.message : String(err)).slice(0, 160)}`);
+        process.exit(1);
+      }
+    }
+  }
+}
+if (previo) podar(projects.map((p) => p.id));
 writeFileSync(join(OUT, "projects.json"), JSON.stringify({ builtAt: new Date().toISOString(), alerts, projects: summary }, null, 2));
 rmSync(WORK, { recursive: true, force: true });
 

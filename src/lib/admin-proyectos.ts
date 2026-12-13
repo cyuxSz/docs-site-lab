@@ -97,7 +97,7 @@ export const RE_PROYECTO_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export const RE_REPO = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
 export { RE_RAMA };
 export const RE_HEX = /^#[0-9a-fA-F]{6}$/;
-export const IDS_RESERVADOS = new Set(["admin", "acerca", "guia", "borrado", "auth", "api", "pagefind", "_astro", "vendor", "excalidraw", "404"]);
+export const IDS_RESERVADOS = new Set(["admin", "acerca", "guia", "borrado", "auth", "api", "pagefind", "_astro", "vendor", "excalidraw", "404", "sin-conexion", "leer-sin-conexion", "cdn-cgi"]);
 
 export const PREFIJO_AVANCE = "admin-proyectos:pasos:";
 const RUTA_GUIA = "/guia/agregar-proyecto/";

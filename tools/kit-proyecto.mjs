@@ -39,6 +39,9 @@ export const IDS_RESERVADOS = Object.freeze([
   "vendor",
   "excalidraw",
   "404",
+  "sin-conexion",
+  "leer-sin-conexion",
+  "cdn-cgi",
 ]);
 
 const SET_RESERVADOS = new Set(IDS_RESERVADOS);
