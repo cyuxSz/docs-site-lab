@@ -223,7 +223,10 @@ export function construirFlujo(doc: Document, datos: Flujo): SVGSVGElement {
         r.x >= 0 && r.y >= 0 && r.y + r.h <= fondoCajas + PAD &&
         !puntos.some(([px, py]) => px > r.x && px < r.x + r.w && py > r.y && py < r.y + r.h) &&
         !otras.some((b) => choca(r, b)) && !puestas.some((b) => choca(r, b));
-      c.etiqueta = candidatos.find((e) => valida(rectDe(e, texto))) ?? candidatos[0];
+      // Último recurso de un cable recto que salta capas: bajo la franja de cajas, donde ninguna caja puede tocar la etiqueta.
+      const libre: Etiqueta = { x: xm, y: fondoCajas + 16, ancla: "middle" };
+      c.etiqueta = candidatos.find((e) => valida(rectDe(e, texto))) ?? (c.revisar ? libre : candidatos[0]);
+      if (c.revisar) abajo = Math.max(abajo, c.etiqueta.y + 4);
       puestas.push(rectDe(c.etiqueta, texto));
     }
     for (const c of cables) if (c.etiqueta && datos.lineas[c.linea].etiqueta) arriba = Math.min(arriba, c.etiqueta.y - 14);

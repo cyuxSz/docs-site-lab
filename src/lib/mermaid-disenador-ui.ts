@@ -9,6 +9,17 @@ export interface OpcionesDisenador {
   retardo?: number;
 }
 
+// Mermaid (useMaxWidth) deja width 100% y max-width en px: en el diseñador se fija el ancho natural para que el diagrama ancho se desplace
+// dentro de la vista en lugar de encogerse. Solo aquí: el editor visual comparte el dibujo pero conserva su max-width.
+export function fijarAnchoNatural(destino: HTMLElement): void {
+  const svg = destino.querySelector("svg");
+  if (!svg) return;
+  const natural = parseFloat(svg.style.maxWidth) || parseFloat((svg.getAttribute("viewBox") ?? "").split(/[\s,]+/)[2]);
+  if (!(natural > 0)) return;
+  svg.style.maxWidth = "none";
+  svg.style.width = `${natural}px`;
+}
+
 const AVISO_CON_ULTIMO = "No se puede dibujar este texto. Se muestra el último diagrama válido.";
 const AVISO_SIN_ULTIMO = "No se puede dibujar este texto.";
 const NOTA = "Los botones solo funcionan con un flowchart (flowchart o graph). Puedes seguir editando el texto a mano.";
@@ -171,6 +182,7 @@ export function abrirDisenador(opciones: OpcionesDisenador): Promise<string | nu
       return;
     }
     if (ok) {
+      fijarAnchoNatural(destino);
       valido?.remove();
       valido = destino;
       destino.classList.remove("mdis-trabajo");
