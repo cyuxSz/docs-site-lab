@@ -1316,6 +1316,16 @@ export async function exportarNotion(opciones = {}) {
           }
           const nombrePath = new URL(segura).pathname.split("/").pop() || `${r.ruta.replace(/\.md$/, "")}-img`;
           const rutaImg = asignarNombreImagenUnico("imagenes", nombrePath, ext, rutasUsadas);
+          // Con --salida se escribe antes de enlazarla: si el disco falla, la página conserva el enlace original.
+          let destino = null;
+          if (escribirImagenAlDescargar) {
+            try {
+              destino = escribirArchivoEnDirectorio(opciones.salidaDir, { ruta: rutaImg, bytes });
+            } catch {
+              avisos.push(`No se pudo guardar una imagen de «${r.titulo}» en la carpeta de salida; la página conserva su enlace original.`);
+              continue;
+            }
+          }
           imagenesPorUrl.set(rawUrl, rutaImg);
           bytesImagenes += bytes.length;
           const imagen = {
@@ -1324,8 +1334,8 @@ export async function exportarNotion(opciones = {}) {
             bytes,
             origenUrl: segura,
           };
-          if (escribirImagenAlDescargar) {
-            escritos.push(escribirArchivoEnDirectorio(opciones.salidaDir, { ruta: rutaImg, bytes }));
+          if (destino) {
+            escritos.push(destino);
             imagen.bytes = new Uint8Array(0);
             imagen.escrita = true;
           }
