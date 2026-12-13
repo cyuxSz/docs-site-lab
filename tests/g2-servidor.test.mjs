@@ -49,12 +49,13 @@ function repo(id, archivos) {
   return dir;
 }
 
-function fetch({ solo, locales }) {
+function fetch({ solo, locales, strict }) {
   const env = { ...process.env, DOCS_LOCAL_REPOS: Object.entries(locales).map(([id, d]) => `${id}=${d}`).join(",") };
   delete env.DOCS_GITHUB_TOKEN;
   delete env.DOCS_STRICT;
   delete env.DOCS_SOLO_PROYECTO;
   if (solo !== undefined) env.DOCS_SOLO_PROYECTO = solo;
+  if (strict) env.DOCS_STRICT = "1";
   return spawnSync(process.execPath, [join(SITIO(), "tools", "fetch.mjs")], { cwd: SITIO(), env, encoding: "utf8" });
 }
 
@@ -479,4 +480,91 @@ test("C2 · el kit rechaza un id reservado nuevo en --id y no lo infiere del nom
     assert.throws(() => parsearArgs(["vanttec/asv_software", "--id", id, "--seco"]), /reservado/i, `--id ${id}`);
     assert.throws(() => parsearArgs([`vanttec/${id}`, "--seco"]), /--id/, `vanttec/${id}: no se infiere un id reservado`);
   }
+});
+
+// ---------- D. Revisión 1: la poda y el registro de D1 fallan cerrados ----------
+
+test("D1 · quitarEntrada: si lstat falla por algo que no es ENOENT (EACCES, EPERM), relanza y no borra nada", async () => {
+  const { quitarEntrada } = await import("../tools/cache-contenido.mjs");
+  assert.equal(typeof quitarEntrada, "function", "cache-contenido exporta quitarEntrada");
+  for (const code of ["EACCES", "EPERM", "EIO"]) {
+    const borrados = [];
+    const fs = {
+      lstatSync() { throw Object.assign(new Error(`${code}: lstat`), { code }); },
+      rmSync: (r) => borrados.push(["rm", r]),
+      unlinkSync: (r) => borrados.push(["unlink", r]),
+      rmdirSync: (r) => borrados.push(["rmdir", r]),
+    };
+    assert.throws(() => quitarEntrada("/x/docs/b", fs), (e) => e.code === code, code);
+    assert.deepEqual(borrados, [], `${code}: no borra`);
+  }
+});
+
+test("D1 · quitarEntrada: ENOENT (ya no existe) no hace nada ni lanza; un directorio real se borra entero", async () => {
+  const { quitarEntrada } = await import("../tools/cache-contenido.mjs");
+  const borrados = [];
+  const base = { rmSync: (r, o) => borrados.push(["rm", r, o]), unlinkSync: (r) => borrados.push(["unlink", r]), rmdirSync: (r) => borrados.push(["rmdir", r]) };
+  quitarEntrada("/x/docs/b", { ...base, lstatSync() { throw Object.assign(new Error("ENOENT"), { code: "ENOENT" }); } });
+  assert.deepEqual(borrados, []);
+  quitarEntrada("/x/docs/b", { ...base, lstatSync: () => ({ isDirectory: () => true, isSymbolicLink: () => false }) });
+  assert.deepEqual(borrados, [["rm", "/x/docs/b", { recursive: true, force: true }]]);
+});
+
+const REGISTROS_MALOS = [
+  ["vacío", ""],
+  ["solo espacios", "  \n"],
+  ["no es JSON", "✘ [ERROR] A request to the Cloudflare API failed."],
+  ["JSON sin results", JSON.stringify({ error: "Authentication error" })],
+  ["array vacío", "[]"],
+  ["array con algo que no es un objeto", JSON.stringify([{ results: [] }, 3])],
+];
+
+for (const [caso, texto] of REGISTROS_MALOS) {
+  test(`D2 · DOCS_STRICT=1 con .registro-d1.json ${caso}: fetch termina con error claro y no poda lo que venía de D1`, () => {
+    const { a, b } = inicialConRegistro();
+    exigirBCompleto();
+    writeFileSync(REGISTRO(), texto);
+    const r = fetch({ solo: "a", locales: { a, b }, strict: true });
+    assert.notEqual(r.status, 0, "falla cerrado");
+    assert.match(r.stderr, /\.registro-d1\.json/, "el error nombra el archivo");
+    assert.doesNotMatch(r.stdout, /fuera del registro/, "no anuncia ninguna poda");
+    exigirBCompleto();
+    assert.equal(entrada("b")?.name, "B de D1", ".content/projects.json no se reescribió sin b");
+  });
+}
+
+test("D2 · cargarProyectos con estricto: archivo vacío o ilegible lanza; sin estricto sigue solo con projects.json", async () => {
+  const { cargarProyectos } = await import("../tools/registro-proyectos.mjs");
+  const dir = mkdtempSync(join(tmpdir(), "g2-registro-"));
+  try {
+    for (const [caso, texto] of REGISTROS_MALOS) {
+      writeFileSync(join(dir, ".registro-d1.json"), texto);
+      assert.throws(() => cargarProyectos(dir, [A], { estricto: true, avisar() {} }), /\.registro-d1\.json/, caso);
+      assert.deepEqual(cargarProyectos(dir, [A], { avisar() {} }).map((p) => p.id), ["a"], `${caso} sin estricto`);
+    }
+    // Una exportación válida sin filas (todos en la papelera) no es un error.
+    writeFileSync(join(dir, ".registro-d1.json"), JSON.stringify([{ results: [], success: true }]));
+    assert.deepEqual(cargarProyectos(dir, [A], { estricto: true }).map((p) => p.id), ["a"]);
+    // Sin archivo tampoco (build local).
+    rmSync(join(dir, ".registro-d1.json"));
+    assert.deepEqual(cargarProyectos(dir, [A], { estricto: true }).map((p) => p.id), ["a"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("D2 · no regresión: sin DOCS_STRICT, un .registro-d1.json vacío sigue solo con projects.json (exit 0)", () => {
+  const { a, b } = inicialConRegistro();
+  writeFileSync(REGISTRO(), "");
+  const r = fetch({ solo: "a", locales: { a, b } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(entrada("b"), undefined);
+});
+
+test("D2 · no regresión: DOCS_STRICT=1 con una exportación válida de wrangler publica igual", () => {
+  const { a, b } = inicialConRegistro();
+  registroD1(filaD1({ nombre: "B estricto" }));
+  const r = fetch({ solo: "a", locales: { a, b }, strict: true });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(entrada("b")?.name, "B estricto");
 });

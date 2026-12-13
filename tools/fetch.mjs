@@ -14,7 +14,7 @@ import { dirname, join, posix, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { walk, leerBytesDentro, leerDentro } from "./archivos.mjs";
 import { leerEstado } from "./auditoria.mjs";
-import { idsAPodar, mismosDatosPublicos } from "./cache-contenido.mjs";
+import { idsAPodar, mismosDatosPublicos, quitarEntrada } from "./cache-contenido.mjs";
 import { citasDe, extraerLineas } from "./citas.mjs";
 import { codigoSalida } from "./salida.mjs";
 import { clasificarError, limpiarControl } from "./estado.mjs";
@@ -337,7 +337,13 @@ function buildProject(project) {
 }
 
 const estaticos = JSON.parse(readFileSync(join(ROOT, "projects.json"), "utf8"));
-const projects = cargarProyectos(ROOT, estaticos, { avisar: (m) => console.warn(m) });
+let projects;
+try {
+  projects = cargarProyectos(ROOT, estaticos, { avisar: (m) => console.warn(m), estricto: STRICT });
+} catch (err) {
+  console.error(`✗ ${err instanceof Error ? err.message : String(err)} Sin el registro de D1 se podarían sus proyectos: no se sigue.`);
+  process.exit(1);
+}
 if (SOLO && !esProyectoValido(SOLO, projects)) {
   console.error("DOCS_SOLO_PROYECTO no es un proyecto válido de projects.json.");
   process.exit(1);
@@ -417,20 +423,6 @@ for (const p of projects) {
 }
 // Poda: con caché previa, lo que haya en .content de un id que ya no está en el registro (papelera, baja o restos) no se
 // publica. Solo docs/, arch/, img/ y data/; borra la entrada del directorio y nunca atraviesa un enlace.
-function quitarEntrada(ruta) {
-  let st;
-  try {
-    st = lstatSync(ruta);
-  } catch {
-    return;
-  }
-  if (st.isDirectory() && !st.isSymbolicLink()) return rmSync(ruta, { recursive: true, force: true });
-  try {
-    unlinkSync(ruta);
-  } catch {
-    rmdirSync(ruta); // junction de Windows: se quita el enlace, no su destino
-  }
-}
 function podar(vigentes) {
   for (const [sub, sufijo] of [["docs", ""], ["arch", ""], ["img", ""], ["data", ".json"]]) {
     const dir = join(OUT, sub);
@@ -444,7 +436,7 @@ function podar(vigentes) {
     }
     for (const nombre of idsAPodar(nombres, vigentes, sufijo)) {
       try {
-        quitarEntrada(join(dir, nombre));
+        quitarEntrada(join(dir, nombre), { lstatSync, rmSync, unlinkSync, rmdirSync });
         console.log(`− ${limpiarControl(nombre).slice(0, 80)}: fuera del registro, se quita de .content/${sub}/`);
       } catch (err) {
         // Sin podar se publicaría algo que ya no está en el registro: mejor fallar que desplegarlo.

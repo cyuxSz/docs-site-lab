@@ -34,3 +34,22 @@ export function idsAPodar(nombres, idsVigentes, sufijo = "") {
     return !vigentes.has(n.slice(0, n.length - sufijo.length).toLowerCase());
   });
 }
+
+// Borra la entrada `ruta` de un subdirectorio de .content sin atravesar enlaces. `fs` trae lstatSync, rmSync, unlinkSync
+// y rmdirSync (de node:fs en fetch.mjs). Si ya no existe (ENOENT) no hace nada; cualquier otro fallo de lstat (EACCES,
+// EPERM…) se relanza para que la poda falle cerrada en vez de dar por quitado algo que sigue ahí.
+export function quitarEntrada(ruta, fs) {
+  let st;
+  try {
+    st = fs.lstatSync(ruta);
+  } catch (err) {
+    if (err && err.code === "ENOENT") return;
+    throw err;
+  }
+  if (st.isDirectory() && !st.isSymbolicLink()) return fs.rmSync(ruta, { recursive: true, force: true });
+  try {
+    fs.unlinkSync(ruta);
+  } catch {
+    fs.rmdirSync(ruta); // junction de Windows: se quita el enlace, no su destino
+  }
+}

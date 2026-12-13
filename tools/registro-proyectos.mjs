@@ -116,6 +116,23 @@ export function parsearRegistroD1(texto) {
 }
 
 /**
+ * ¿`texto` tiene la forma de una salida de `wrangler d1 execute --json`? Un objeto con `results` (array) o un array no
+ * vacío de esos objetos o de filas. Vacío, no JSON, `[]` o un objeto sin `results` (un error de wrangler) no lo son.
+ */
+export function esExportacionD1(texto) {
+  if (typeof texto !== "string" || !texto.trim()) return false;
+  let parsed;
+  try {
+    parsed = JSON.parse(texto);
+  } catch {
+    return false;
+  }
+  const esObjeto = (x) => Boolean(x) && typeof x === "object" && !Array.isArray(x);
+  if (Array.isArray(parsed)) return parsed.length > 0 && parsed.every(esObjeto);
+  return esObjeto(parsed) && Array.isArray(parsed.results);
+}
+
+/**
  * Valida y normaliza una fila proveniente de `proyectos_registro` al esquema de `projects.json`.
  * Devuelve `null` si cualquier campo es inválido o el estado no es `activo`.
  */
@@ -219,6 +236,8 @@ export function combinarProyectos(estaticos, dinamicos, { avisar } = {}) {
 
 /**
  * Lee `<root>/.registro-d1.json` si existe y lo combina de forma segura con `estaticos`.
+ * Con `estricto` (DOCS_STRICT=1), un archivo que existe pero no se puede leer o no es una salida de wrangler lanza:
+ * seguir solo con projects.json dejaría fuera (y la poda borraría) todos los proyectos de D1.
  */
 export function cargarProyectos(root, estaticos, opts = {}) {
   const base = Array.isArray(estaticos) ? estaticos : [];
@@ -228,8 +247,12 @@ export function cargarProyectos(root, estaticos, opts = {}) {
   try {
     texto = readFileSync(ruta, "utf8");
   } catch {
+    if (opts.estricto) throw new Error("No se pudo leer .registro-d1.json (modo estricto).");
     opts.avisar?.("⚠ No se pudo leer .registro-d1.json; se continúa solo con projects.json.");
     return [...base];
+  }
+  if (opts.estricto && !esExportacionD1(texto)) {
+    throw new Error(".registro-d1.json está vacío o no es una salida de «wrangler d1 execute --json» (modo estricto).");
   }
   const filas = parsearRegistroD1(texto);
   return combinarProyectos(base, filas, opts);
