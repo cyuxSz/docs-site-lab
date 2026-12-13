@@ -23,5 +23,7 @@ export async function cargarReglas() {
     if (fuenteAnterior && !bloqueCambiable(md, fuenteAnterior)) return false;
     return !diagramas(md).some((b) => [fuente, svg].includes(b.datos.fuente) || [fuente, svg].includes(b.datos.svg));
   };
-  return { bloqueCambiable, puedeReintentar };
+  // Bloques `diagrama` de primer nivel (cualquier editor), en el orden de la página.
+  const listarDiagramas = (md) => diagramas(md).map((b) => ({ fuente: b.datos.fuente, editor: b.datos.editor, titulo: b.datos.titulo ?? "" }));
+  return { bloqueCambiable, puedeReintentar, listarDiagramas };
 }

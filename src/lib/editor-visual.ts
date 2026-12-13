@@ -2,6 +2,7 @@
 // sin arrastrar el editor. Aquí se fija qué funciones de Crepe se usan, el estilo de Markdown al serializar, los lenguajes de
 // CodeMirror, los textos en español, qué Markdown se guarda y las tarjetas de los bloques del portal (pdf, bom, diagrama).
 import { diagramasDe } from "./hardware-md.ts";
+import { construirFlujo, parsearFlujo } from "./flujo.ts";
 
 // Funciones de Crepe que se montan. Cada una es una subruta `@milkdown/crepe/feature/<nombre>` (la entrada principal de Crepe
 // importa KaTeX, remark-math y todos los lenguajes de CodeMirror, y no se usa).
@@ -16,6 +17,9 @@ export const OPCIONES_MARKDOWN = { bullet: "-", emphasis: "*", strong: "*", rule
 export const LENGUAJES_CODEMIRROR: string[] = ["C", "C++", "Python", "JSON", "YAML", "XML", "Shell", "CMake", "Markdown", "JavaScript", "TypeScript", "HTML", "CSS"];
 
 export const ETIQUETA_EDITOR = "Contenido de la página";
+
+// Bloque ```flujo que inserta el menú «/».
+export const EJEMPLO_FLUJO = "Sensor -> Jetson: datos\nJetson -> Motores, Luces";
 
 export const TEXTOS = {
   placeholder: { text: "Escribe, o teclea / para insertar…", mode: "block" as const },
@@ -35,6 +39,8 @@ export const TEXTOS = {
     listGroup: { label: "Listas", bulletList: { label: "Lista" }, orderedList: { label: "Lista numerada" }, taskList: { label: "Tareas" } },
     advancedGroup: { label: "Avanzado", codeBlock: { label: "Código" }, table: { label: "Tabla" } },
   },
+  flujo: { label: "Diagrama de flujo" },
+  mermaid: { label: "Diagrama Mermaid" },
   codeMirror: {
     searchPlaceholder: "Buscar lenguaje",
     noResultText: "Sin resultados",
@@ -54,7 +60,52 @@ export function markdownParaGuardar({ actual, inicialEditor, origen }: { actual:
 }
 
 // Tarjeta HTML de un bloque del portal, a partir del renderizador de la lectura (marked + DOMPurify). null = se ve como código.
-export function vistaBloque(html: (md: string) => string, lenguaje: string, contenido: string, { editable }: { editable: boolean }): string | null {
+export function vistaBloque(html: (md: string) => string, lenguaje: string, contenido: string, { editable, doc }: { editable: boolean; doc?: any }): string | HTMLElement | null {
+  if (lenguaje === "mermaid") {
+    // Figura marcador: montarCrepe la dibuja tras la inserción de Crepe. Todo con el DOM y textContent, sin pasar por html.
+    const d = doc ?? (globalThis as any).document;
+    if (!d || String(contenido).trim() === "") return null;
+    try {
+      const figura = d.createElement("figure");
+      figura.className = "hw-mermaid-previa";
+      figura.setAttribute("role", "group");
+      figura.setAttribute("aria-label", "Diagrama Mermaid");
+      const pre = d.createElement("pre");
+      const code = d.createElement("code");
+      code.className = "language-mermaid";
+      code.textContent = String(contenido);
+      pre.append(code);
+      figura.append(pre);
+      if (editable) {
+        const boton = d.createElement("button");
+        boton.setAttribute("type", "button");
+        boton.className = "btn hw-mermaid-editar";
+        boton.setAttribute("data-mermaid-editar", "");
+        boton.textContent = "Editar diagrama";
+        figura.append(boton);
+      }
+      return figura;
+    } catch {
+      return null;
+    }
+  }
+  if (lenguaje === "flujo") {
+    // El diagrama se construye con el DOM (sin pasar por html): sin documento no hay con qué construirlo.
+    const d = doc ?? (globalThis as any).document;
+    const datos = parsearFlujo(contenido);
+    if (!d || !datos) return null;
+    try {
+      const figura = d.createElement("figure");
+      figura.className = "hw-flujo";
+      figura.setAttribute("tabindex", "0");
+      figura.setAttribute("role", "region");
+      figura.setAttribute("aria-label", "Diagrama de flujo");
+      figura.append(construirFlujo(d, datos));
+      return figura;
+    } catch {
+      return null;
+    }
+  }
   if (lenguaje !== "pdf" && lenguaje !== "kicad" && lenguaje !== "modelo" && lenguaje !== "bom" && lenguaje !== "diagrama") return null;
   // Un título con marcas HTML no se pinta como tarjeta (se ve como código): el saneado lo escaparía, pero así no entra ni como texto.
   if (lenguaje !== "bom" && /^\s*titulo\s*:.*[<>]/im.test(contenido)) return null;

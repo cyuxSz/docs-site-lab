@@ -2,8 +2,10 @@
 // Hechos comprobados con el bundle real: el atributo theme="…" de <kicanvas-embed> NO cambia el lienzo. El tema solo se
 // aplica en el visor interno (<kc-schematic-viewer> / <kc-board-viewer>, dentro de los shadow roots anidados del embed):
 //   v.theme = "kicad"; v.update_theme(); v.viewer.paint(); v.viewer.draw();   // con v.loaded === true
-// en caliente, sin recrear el embed ni volver a descargar. El bundle no trae tema claro de PCB: la placa recibe el mismo
-// tema pero no lleva botón. Aquí el visor interno es un doble: un custom element "kicanvas-embed" definido en jsdom que,
+// en caliente, sin recrear el embed ni volver a descargar. El bundle no trae tema claro de PCB. Desde el lote vw-pcb-claro
+// la placa usa una paleta clara propia y lleva botón (tests/vw-pcb-claro.test.mjs); el doble de ESTE archivo no expone
+// `viewer.theme`, así que aquí la placa es el caso de tolerancia: recibe el tema del bundle y no lleva botón.
+// Aquí el visor interno es un doble: un custom element "kicanvas-embed" definido en jsdom que,
 // como el real, abre su shadow root al conectarse y crea el visor interno después (primero sin cargar, luego loaded).
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -344,7 +346,7 @@ test("C3: teclado; es un <button> nativo, enfocable, y conserva el foco tras alt
   assert.equal(b.isConnected, true);
 });
 
-// ---------- C4. PCB: mismo tema, sin botón ----------
+// ---------- C4. PCB cuyo visor no expone viewer.theme (sin paleta propia posible): mismo tema del bundle, sin botón ----------
 
 test("C4: el PCB recibe el tema elegido en <kc-board-viewer> pero su figura no tiene botón de fondo", async () => {
   const win = ventana();

@@ -41,6 +41,7 @@ import {
   validarArchivo,
   type PaginaIndice,
 } from "../lib/hardware-editor";
+import { dibujarMermaidEn } from "./mermaid";
 import { conectarInsertarModelo } from "./hardware-insertar-modelo";
 import { altoAviso } from "../lib/cabecera";
 import { archivosKicad, bloqueKicad, bloquePdf, bomDeArchivo, bloqueBom, insertarBloqueTexto, tituloDeArchivo } from "../lib/visores";
@@ -257,6 +258,7 @@ async function iniciar(root: HTMLElement) {
       frag.prepend(h1);
     }
     destino.replaceChildren(frag);
+    dibujarMermaidEn(destino);
     // Iframe del PDF y botón "Exportar CSV": los crea montarVisores con createElement a partir de los bloques (no vienen del HTML).
     try {
       void montarVisores(destino, md, { proyecto, slug: pagina?.slug ?? "", vistaPrevia: destino === previa, descargar: descargarCsv });
@@ -527,6 +529,8 @@ async function iniciar(root: HTMLElement) {
         editor,
         fuente,
         titulo,
+        proyecto,
+        disciplina,
         disparador,
         alGuardar: (r) => guardarDiagrama(ctx, r),
         confirmarDescartar: () => preguntar(dlgDescartar),

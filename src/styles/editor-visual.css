@@ -116,6 +116,61 @@ html .hw-visual .milkdown {
   outline-offset: 2px;
 }
 
+/* Vista previa de ```mermaid: mismo recuadro sobrio que hw-flujo. El botón va en su propia fila, a la derecha, sobre el dibujo. */
+.hw-visual .milkdown figure.hw-mermaid-previa {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  position: relative;
+}
+/* Dibujo en curso: fuera del flujo y sin verse hasta que sustituye al anterior. */
+.hw-visual .milkdown figure.hw-mermaid-previa .hw-mermaid-trabajo {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+}
+.hw-visual .milkdown figure.hw-mermaid-previa svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+.hw-visual .milkdown figure.hw-mermaid-previa .hw-mermaid-editar {
+  order: -1;
+  align-self: flex-end;
+  margin: 0 0 8px;
+  min-height: 36px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 7px 14px;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.hw-visual .milkdown figure.hw-mermaid-previa .hw-mermaid-editar:hover {
+  border-color: var(--accent);
+}
+.hw-visual .milkdown figure.hw-mermaid-previa .hw-mermaid-editar:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 720px) {
+  .hw-visual .milkdown figure.hw-mermaid-previa .hw-mermaid-editar {
+    min-height: 44px;
+  }
+}
+
 /* C16: mismos tokens --hw-* (global.css) que la lectura de hardware */
 .hw-visual .milkdown .ProseMirror h1 { font-size: var(--hw-h1-size); font-weight: var(--hw-titulo-peso); }
 .hw-visual .milkdown .ProseMirror h2 { font-size: var(--hw-h2-size); font-weight: var(--hw-titulo-peso); }
