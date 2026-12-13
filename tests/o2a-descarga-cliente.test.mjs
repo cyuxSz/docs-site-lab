@@ -301,13 +301,14 @@ test("o2a · 403, 404, 3xx, redirected y respuestas no basic se omiten (no se gu
   assert.deepEqual(await rutasEn(c, descargasDe(c)[0]), ["/__vtdocs/descarga", "/ok/"]);
 });
 
-test("o2a · un 5xx cuenta en fallidas y la descarga sigue", async () => {
+// Lote g2-offline: con fallidas ya no se da por «lista»; sin una anterior completa queda como «parcial».
+test("o2a · un 5xx cuenta en fallidas y la descarga sigue (queda «parcial»)", async () => {
   const { descargar } = await cargar();
   const lista = { version: VERSION, urls: ["/a/", "/b/"], hardware: [] };
   const f = fetchFalso({ "/a/": () => respuesta(503) }, { lista });
   const c = cachesFalsas();
   const r = await descargar(deps({ caches: c, fetch: f.fn }));
-  assert.equal(r.estado, "lista");
+  assert.equal(r.estado, "parcial");
   assert.equal(r.fallidas, 1);
   assert.equal(r.guardadas, 1);
 });

@@ -1,7 +1,12 @@
 // Descarga del sitio para leer sin conexión. La página pide /descarga.json (lista con versión que genera el build en
 // tools/lista-descarga.mjs), guarda cada URL en una caché nueva vtdocs-descarga-<version>-<ms> (más las lecturas de
-// hardware de /api/hardware/), escribe la meta dentro de la propia caché y, solo si todo fue bien, borra las descargas
-// anteriores. El service worker (public/sw.js) la sirve sin red y la borra con la purga, al salir y con un 401.
+// hardware de /api/hardware/) y la cierra dentro del candado "vtdocs-descarga-commit" (navigator.locks; sin él, igual):
+// - sin archivos fallidos (5xx): escribe la meta en la propia caché, borra las descargas más antiguas y queda «lista»;
+// - con fallidos y ninguna página guardada: «fallo», se descarta la nueva y las anteriores no se tocan;
+// - con fallidos y otra descarga completa: «incompleta», se descarta la nueva y la anterior sigue;
+// - con fallidos y sin otra completa: «parcial», la nueva se queda con su meta (fallidas > 0) y se borran las más antiguas.
+// Solo se borran copias más antiguas que la propia (por el <ms> del nombre): la de otra pestaña que empezó después se
+// queda. El service worker (public/sw.js) la sirve sin red y la borra con la purga, al salir y con un 401.
 // Las constantes y esLecturaHardware deben coincidir con public/sw.js. Nada aquí lanza.
 import { CLAVE_USUARIO, PREFIJO_PAGINAS } from "./pwa.ts";
 
@@ -23,7 +28,12 @@ export type Lista = { version: string; urls: string[]; hardware: Hardware[] };
 // `paginas`: cuántas de las guardadas son páginas (rutas con barra final y páginas de hardware). Una meta de O2a no lo trae.
 export type MetaDescarga = { version: string; fecha: string; bytes: number; guardadas: number; paginas?: number; omitidas: number; fallidas: number; persistente: boolean };
 export type EstadoFallo = "fallo" | "sesion" | "red" | "espacio" | "cancelada";
-export type ResultadoDescarga = ({ estado: "lista" } & MetaDescarga) | { estado: EstadoFallo };
+export type ResultadoDescarga =
+  | ({ estado: "lista" } & MetaDescarga)
+  | ({ estado: "parcial" } & MetaDescarga)
+  | { estado: "incompleta"; fallidas: number }
+  | { estado: EstadoFallo };
+export const CANDADO_CIERRE = "vtdocs-descarga-commit";
 
 type CacheLike = { put(req: string, res: Response): Promise<void>; match(req: string): Promise<Response | undefined> };
 type CachesLike = { open(n: string): Promise<CacheLike>; keys(): Promise<string[]>; delete(n: string): Promise<boolean> };
@@ -178,7 +188,41 @@ type DepsDescarga = {
   ahora?: () => number;
   alAvanzar?: (avance: { hechas: number; total: number }) => void;
   concurrencia?: number;
+  // Web Locks (por defecto navigator.locks) para cerrar la descarga sin pisarse con otra pestaña.
+  locks?: any;
 };
+
+// Corre `fn` dentro del candado de cierre. Sin candado utilizable, o si pedirlo falla antes de entrar, la corre sin él.
+// Si `fn` llegó a empezar, su resultado o su error son los que valen (no se repite).
+async function conCandado<T>(locks: any, fn: () => Promise<T>): Promise<T> {
+  if (!locks || typeof locks.request !== "function") return fn();
+  let empezada = false;
+  let resultado: T | undefined;
+  try {
+    resultado = await locks.request(CANDADO_CIERRE, () => {
+      empezada = true;
+      return fn();
+    });
+  } catch (e) {
+    if (empezada) throw e;
+    return fn();
+  }
+  return empezada ? (resultado as T) : fn();
+}
+
+// Meta guardada en la caché `nombre`, o null. Nunca lanza.
+async function metaDe(caches: CachesLike, nombre: string): Promise<MetaDescarga | null> {
+  try {
+    const res = await (await caches.open(nombre)).match(CLAVE_META);
+    if (!res) return null;
+    const meta = await res.json();
+    return meta && typeof meta === "object" && typeof meta.version === "string" ? (meta as MetaDescarga) : null;
+  } catch {
+    return null;
+  }
+}
+
+const esCompleta = (meta: MetaDescarga | null) => !!meta && !(typeof meta.fallidas === "number" && meta.fallidas > 0);
 
 export async function descargar(deps: DepsDescarga = {}): Promise<ResultadoDescarga> {
   let resultado: ResultadoDescarga;
@@ -225,6 +269,7 @@ async function descargarSinCapturar(deps: DepsDescarga): Promise<ResultadoDescar
   const storage = "storage" in deps ? deps.storage : g.navigator?.storage;
   const origen = deps.origen ?? g.location?.origin;
   const ahora = deps.ahora ?? Date.now;
+  const locks = "locks" in deps ? deps.locks : g.navigator?.locks;
   const marcadorPorDefecto = !("almacen" in deps);
   const marcador = () => leerMarcador(deps.almacen, marcadorPorDefecto);
   const usuarioInicial = marcador();
@@ -388,28 +433,39 @@ async function descargarSinCapturar(deps: DepsDescarga): Promise<ResultadoDescar
     while (cola.length && fatal === null) await Promise.all(Array.from({ length: concurrencia }, trabajador));
     if (fatal !== null) throw fatal;
 
-    // Si se salió durante la descarga (la caché ya no está), no se vuelve a crear.
-    if (!(await caches.keys()).includes(nombre)) return { estado: "cancelada" };
-    // «Salir» (u otra persona) en otra pestaña durante la descarga: la caché nueva no se queda.
-    // Si la lectura inicial falló, se omite la comparación; si la inicial fue una cadena y la final falla, falla cerrado.
-    const usuarioFinal = marcador();
-    if (typeof usuarioInicial === "string" && usuarioFinal === undefined) return { estado: "cancelada" };
-    if (usuarioInicial !== undefined && usuarioFinal !== undefined && usuarioFinal !== usuarioInicial) return { estado: "cancelada" };
-    const meta: MetaDescarga = { version: lista.version, fecha: new Date(t).toISOString(), bytes, guardadas, paginas, omitidas, fallidas, persistente };
-    try {
-      await cache.put(CLAVE_META, new Response(JSON.stringify(meta), { headers: { "Content-Type": "application/json" } }));
-    } catch (e: any) {
-      throw new Fatal(e?.name === "QuotaExceededError" ? "espacio" : "fallo");
-    }
-    if (!(await caches.keys()).includes(nombre)) return { estado: "cancelada" };
-    exito = true;
-    for (const n of await nombresDescarga(caches)) {
-      if (n === nombre) continue;
+    const cerrar = async (): Promise<ResultadoDescarga> => {
+      // Si se salió durante la descarga, u otra pestaña más reciente la borró (la caché ya no está), no se vuelve a crear.
+      if (!(await caches.keys()).includes(nombre)) return { estado: "cancelada" };
+      // «Salir» (u otra persona) en otra pestaña durante la descarga: la caché nueva no se queda.
+      // Si la lectura inicial falló, se omite la comparación; si la inicial fue una cadena y la final falla, falla cerrado.
+      const usuarioFinal = marcador();
+      if (typeof usuarioInicial === "string" && usuarioFinal === undefined) return { estado: "cancelada" };
+      if (usuarioInicial !== undefined && usuarioFinal !== undefined && usuarioFinal !== usuarioInicial) return { estado: "cancelada" };
+      const otras = (await nombresDescarga(caches)).filter((n) => n !== nombre);
+      if (fallidas > 0) {
+        if (paginas === 0) return { estado: "fallo" };
+        for (const n of otras) {
+          if (esCompleta(await metaDe(caches, n))) return { estado: "incompleta", fallidas };
+        }
+      }
+      const meta: MetaDescarga = { version: lista.version, fecha: new Date(t).toISOString(), bytes, guardadas, paginas, omitidas, fallidas, persistente };
       try {
-        await caches.delete(n);
-      } catch {}
-    }
-    return { estado: "lista", ...meta };
+        await cache.put(CLAVE_META, new Response(JSON.stringify(meta), { headers: { "Content-Type": "application/json" } }));
+      } catch (e: any) {
+        throw new Fatal(e?.name === "QuotaExceededError" ? "espacio" : "fallo");
+      }
+      if (!(await caches.keys()).includes(nombre)) return { estado: "cancelada" };
+      exito = true;
+      const propio = msDe(nombre);
+      for (const n of otras) {
+        if (msDe(n) >= propio) continue;
+        try {
+          await caches.delete(n);
+        } catch {}
+      }
+      return fallidas > 0 ? { estado: "parcial", ...meta } : { estado: "lista", ...meta };
+    };
+    return await conCandado(locks, cerrar);
   } finally {
     if (!exito) {
       try {

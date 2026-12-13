@@ -173,33 +173,54 @@ async function deLaBase(url) {
   return (await caches.open(CACHE_BASE)).match(url);
 }
 
-// Copia vigente de la URL: lo visitado (si vigente), las descargas (si vigentes, la más reciente primero) y la base.
-// Nunca de cachés ajenas ni de otra versión de las páginas.
+// Copia vigente de la URL: entre lo visitado (si vigente) y las descargas (si vigentes, la más reciente primero), la
+// más reciente; si no hay ninguna, la base. La fecha de cada copia es su cabecera Date; la descargada sin Date válida usa
+// el <ms> del nombre de su caché. Gana la descargada solo si es estrictamente más reciente: con empate o sin Date válida
+// en la visitada gana la visitada. Lo vencido no entra en la comparación. Nunca de cachés ajenas ni de otra versión de
+// las páginas.
 async function copiaVigente(url, vig) {
-  if (vig.paginas && (await caches.has(CACHE_PAGINAS))) {
-    const copia = await (await caches.open(CACHE_PAGINAS)).match(url);
-    if (copia) return copia;
+  let visitada;
+  if (vig.paginas && (await caches.has(CACHE_PAGINAS))) visitada = await (await caches.open(CACHE_PAGINAS)).match(url);
+  const descargada = vig.descarga ? await copiaDeDescargaConNombre(url) : undefined;
+  if (visitada && descargada) {
+    const fechaVisitada = fechaDe(visitada);
+    if (fechaVisitada === null) return visitada;
+    const fechaDescargada = fechaDe(descargada.copia) ?? msDeCache(descargada.nombre);
+    return fechaDescargada > fechaVisitada ? descargada.copia : visitada;
   }
-  if (vig.descarga) {
-    const copia = await copiaDeDescarga(url);
-    if (copia) return copia;
-  }
+  if (visitada) return visitada;
+  if (descargada) return descargada.copia;
   return deLaBase(url);
 }
+
+// Fecha (ms) de la cabecera Date de una respuesta, o null si falta o no es válida.
+function fechaDe(respuesta) {
+  const texto = respuesta && respuesta.headers ? respuesta.headers.get("date") : null;
+  if (!texto) return null;
+  const ms = Date.parse(texto);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+const msDeCache = (n) => Number(n.slice(n.lastIndexOf("-") + 1)) || 0;
 
 // Nombres de las cachés de descarga, la más reciente primero (sufijo -<ms>).
 async function cachesDescarga() {
   const nombres = (await caches.keys()).filter((n) => n.startsWith(PREFIJO_DESCARGA));
-  const ms = (n) => Number(n.slice(n.lastIndexOf("-") + 1)) || 0;
-  return nombres.sort((a, b) => ms(b) - ms(a));
+  return nombres.sort((a, b) => msDeCache(b) - msDeCache(a));
+}
+
+// Copia de la URL en la descarga más reciente que la tenga, con el nombre de su caché.
+async function copiaDeDescargaConNombre(url) {
+  for (const nombre of await cachesDescarga()) {
+    const copia = await (await caches.open(nombre)).match(url);
+    if (copia) return { copia, nombre };
+  }
+  return undefined;
 }
 
 async function copiaDeDescarga(url) {
-  for (const nombre of await cachesDescarga()) {
-    const copia = await (await caches.open(nombre)).match(url);
-    if (copia) return copia;
-  }
-  return undefined;
+  const r = await copiaDeDescargaConNombre(url);
+  return r ? r.copia : undefined;
 }
 
 // Qué hacer con la copia según lo que respondió la red: "url" (403/404: esa URL), "todo" (sesión perdida: todas las

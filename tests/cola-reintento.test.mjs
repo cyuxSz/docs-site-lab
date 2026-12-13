@@ -154,7 +154,8 @@ test("cola-reintento · 2 · sin respuesta (sin red o tiempo agotado) el borrado
 test("cola-reintento · 2 · con respuesta del servidor (503, 429, 409 de candado) el tope de MAX_INTENTOS sigue: queda no enviable por reintentos", async () => {
   const { MAX_INTENTOS } = await cola();
   for (const r0 of [resp(503, { error: "x" }), resp(429, { error: "x" }, { headers: { "retry-after": "5" } }), resp(409, { codigo: "candado" })]) {
-    const a = almacenMemoria([borrador({ intentos: MAX_INTENTOS - 1 })]);
+    // Lote g2-offline: el tope se compara con intentosServidor (solo sube con respuesta), no con intentos.
+    const a = almacenMemoria([borrador({ intentos: MAX_INTENTOS - 1, intentosServidor: MAX_INTENTOS - 1 })]);
     const r = await procesar(a, fetchFalso(r0));
     assert.equal(a.m.get("b1").estado, "no-enviable");
     assert.equal(a.m.get("b1").motivo, "reintentos");
