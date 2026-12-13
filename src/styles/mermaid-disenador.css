@@ -135,7 +135,7 @@ dialog.mermaid-disenador[open] {
 }
 .mermaid-disenador .mdis-vista svg {
   display: block;
-  max-width: 100%;
+  max-width: none;
   height: auto;
   margin: 0 auto;
 }

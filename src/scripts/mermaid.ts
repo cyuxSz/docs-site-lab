@@ -209,7 +209,15 @@ export async function dibujarMermaidTexto(destino: HTMLElement, texto: string, o
     destino.replaceChildren();
     fuentes.set(destino, texto);
     await dibuja(mermaid, [destino], destino.ownerDocument, true, false);
-    if (destino.querySelector("svg")) return true;
+    const svg = destino.querySelector("svg");
+    if (svg) {
+      // Mermaid (useMaxWidth) deja width 100% y max-width en px: se fija el ancho natural para que el diagrama ancho se desplace
+      // dentro de la vista del diseñador y no se encoja hasta ser ilegible.
+      const natural = parseFloat(svg.style.maxWidth) || parseFloat((svg.getAttribute("viewBox") ?? "").split(/[\s,]+/)[2]);
+      svg.style.maxWidth = "none";
+      if (natural > 0) svg.style.width = `${natural}px`;
+      return true;
+    }
   } catch {
     /* sin dibujo */
   }
