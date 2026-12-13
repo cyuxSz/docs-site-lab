@@ -538,7 +538,7 @@ export interface OpcionesEsperarSesion {
 // cola (15 s a 5 min), y también al volver «online» o a la pestaña visible. Con sesión válida llama a alSesion; con
 // cualquier otra respuesta (401, redirección, sin usuario) para sin reintentar. Un solo temporizador, sin intentos con
 // la pestaña oculta y cancelable. Nunca lanza.
-export function esperarSesion(opciones: OpcionesEsperarSesion): { intentar(): Promise<void>; cancelar(): void } {
+export function esperarSesion(opciones: OpcionesEsperarSesion): { intentar(): Promise<void>; programar(): void; cancelar(): void } {
   const { pedir, alSesion, visible, senal, win, doc } = opciones;
   let temporizador: ReturnType<typeof setTimeout> | null = null;
   let generacion = 0;
@@ -605,6 +605,12 @@ export function esperarSesion(opciones: OpcionesEsperarSesion): { intentar(): Pr
       cancelar(); // 401, redirección o respuesta sin sesión: nada que reintentar
       return;
     }
+    programar();
+  }
+  // Arma la siguiente espera tras un fallo de red ya ocurrido (el de quien crea la espera), sin repetir la petición ya.
+  function programar(): void {
+    if (terminado || abortada()) return;
+    quitar();
     fallos++;
     temporizador = setTimeout(() => {
       temporizador = null;
@@ -613,7 +619,7 @@ export function esperarSesion(opciones: OpcionesEsperarSesion): { intentar(): Pr
     }, esperaReintento(fallos));
   }
   const alEvento = () => {
-    void intentar();
+    if (esVisible()) void intentar();
   };
   const alVolver = () => {
     if (esVisible() && doc?.visibilityState !== "hidden") void intentar();
@@ -635,5 +641,5 @@ export function esperarSesion(opciones: OpcionesEsperarSesion): { intentar(): Pr
   } catch {
     // nada
   }
-  return { intentar, cancelar };
+  return { intentar, programar, cancelar };
 }

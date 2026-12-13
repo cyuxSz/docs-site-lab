@@ -711,6 +711,9 @@ async function iniciar(root: HTMLElement) {
     if (typeof r.json.yo === "string") usuarioSesion = r.json.yo;
     for (const el of soloEditor) el.hidden = !editable;
     sesionViva?.cancelar();
+    sesionViva = null;
+    // Límite: si la sesión llega por reintento, la página sigue como la dejó el fallo de carga (hay que recargar para
+    // ver el índice); solo se arman los borradores y su cola.
     void prepararBorradores();
     return true;
   }
@@ -748,11 +751,14 @@ async function iniciar(root: HTMLElement) {
       win: conSenal(window),
       doc: conSenal(document),
     });
+    // La petición que acaba de fallar es la de cargarIndice: la primera espera (15 s) se arma ya.
+    sesionViva.programar();
   }
   // Otra pestaña cerró la base (subió su versión o la borró): se deja de autoguardar y, si no fue un borrado, se pide
   // recargar. No se reabre sola.
   function alCerrarAlmacen({ borrada }: { borrada: boolean }) {
     sesionViva?.cancelar();
+    sesionViva = null;
     almacenBorradores = null;
     colaViva?.cancelar();
     void auto?.terminar({ borrar: false });

@@ -270,3 +270,34 @@ test("cola-reintento-auth · 11 · cableado: el editor reintenta la sesión cuan
   const alCerrar = fuente.slice(fuente.indexOf("function alCerrarAlmacen"));
   assert.match(alCerrar.slice(0, 400), /sesionViva/);
 });
+
+test("cola-reintento-auth · 12 · tras un fallo ya ocurrido, programar() arma la primera espera sin intentar a mano ni eventos: a los 15 s sale la petición y al responder con yo se arma la cola", async (t) => {
+  const pedir = pedirFalso(SIN_RED, SESION);
+  const { avanzar, usuarios, h } = await armar(t, pedir);
+  h.programar();
+  assert.equal(pedir.n, 0, "no repite al instante la petición que acaba de fallar");
+  await avanzar(14_999);
+  assert.equal(pedir.n, 0);
+  await avanzar(1);
+  assert.equal(pedir.n, 1, "a los 15 s sale la petición");
+  await avanzar(30_000);
+  assert.equal(pedir.n, 2, "sigue el ritmo (30 s) y responde con sesión");
+  assert.deepEqual(usuarios, ["Edi"]);
+});
+
+test("cola-reintento-auth · 13 · «online» con la pestaña oculta no intenta", async (t) => {
+  const pedir = pedirFalso(SIN_RED);
+  const { win, doc, h } = await armar(t, pedir);
+  h.programar();
+  doc.visibilityState = "hidden";
+  await win.emitir("online");
+  assert.equal(pedir.n, 0);
+});
+
+test("cola-reintento-auth · 14 · cableado: el editor arma la primera espera al crearla y suelta la referencia al cancelar", () => {
+  const fuente = sinComentarios(readFileSync(new URL("../src/scripts/hardware-editor.ts", import.meta.url), "utf8"));
+  assert.match(fuente, /sesionViva\.programar\(\)/);
+  assert.match(fuente, /sesionViva\?\.cancelar\(\);\s*sesionViva = null;/);
+  const alCerrar = fuente.slice(fuente.indexOf("function alCerrarAlmacen"));
+  assert.match(alCerrar.slice(0, 400), /sesionViva = null/);
+});
