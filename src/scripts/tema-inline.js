@@ -7,7 +7,13 @@
   } catch (e) {}
   try {
     var d = document.documentElement.dataset;
-    if (localStorage.getItem("tema") === "light") d.theme = "light";
+    if (localStorage.getItem("tema") === "light") {
+      d.theme = "light";
+      try {
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute("content", "#f6f8fa");
+      } catch (e) {}
+    }
     // Letra y ancho de lectura (lote 4b-1), con lista blanca; el valor por defecto no pone atributo.
     var letra = localStorage.getItem("lectura:letra");
     if (letra === "s" || letra === "l") d.letra = letra;

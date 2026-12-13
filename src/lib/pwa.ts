@@ -285,6 +285,8 @@ export function preguntarSalir(doc: any, n: number | null): Promise<boolean | nu
 
 export const AVISO_CERRANDO = "Cerrando sesión…";
 export const AVISO_SIN_DIALOGO = "No se pudo abrir la confirmación para salir. Recarga la página e inténtalo de nuevo.";
+export const AVISO_SALIR_INCOMPLETO =
+  "No se pudo borrar todo lo guardado en este dispositivo. Pulsa Salir otra vez para salir de todos modos; se volverá a intentar al entrar.";
 export const AVISO_SIN_RED = "Necesitas conexión para cerrar la sesión. Lo guardado en este dispositivo ya se borró.";
 export const AVISO_SIN_RED_INCOMPLETO =
   "Necesitas conexión para cerrar la sesión. No se pudo borrar todo lo guardado en este dispositivo; se volverá a intentar al entrar.";
@@ -301,6 +303,8 @@ export function conectarSalir(doc: any, { caches, almacen, nav, idb, navegar, ma
     const enlace = doc?.querySelector?.("a[data-salir]");
     if (!enlace) return;
     let enCurso = false;
+    let avisado = false;
+    let confirmado = 0;
     const avisar = (aviso: any, texto: string) => {
       try {
         if (aviso) aviso.textContent = texto;
@@ -323,7 +327,7 @@ export function conectarSalir(doc: any, { caches, almacen, nav, idb, navegar, ma
         enlace.setAttribute("aria-disabled", "true");
         avisar(aviso, AVISO_CERRANDO);
         const n = idb === undefined ? 0 : await contarBorradoresAConservar(idb, { maxMs });
-        if (n !== 0) {
+        if (n === null || n > confirmado) {
           avisar(aviso, "");
           let respuesta: boolean | null = null;
           try {
@@ -336,6 +340,7 @@ export function conectarSalir(doc: any, { caches, almacen, nav, idb, navegar, ma
             soltar();
             return;
           }
+          if (typeof n === "number") confirmado = n;
           avisar(aviso, AVISO_CERRANDO);
         }
         let usuarioAntes: string | null = null;
@@ -358,6 +363,12 @@ export function conectarSalir(doc: any, { caches, almacen, nav, idb, navegar, ma
           }
           avisar(aviso, incompleto ? AVISO_SIN_RED_INCOMPLETO : AVISO_SIN_RED);
           enlace.removeAttribute("aria-disabled");
+          return;
+        }
+        if (informe?.borradores === false && !avisado) {
+          avisado = true;
+          avisar(aviso, AVISO_SALIR_INCOMPLETO);
+          soltar();
           return;
         }
         navegar(enlace.href);

@@ -485,10 +485,11 @@ test("R1 · puedePublicar: para un id de projects.json no cuentan los editores_d
   assert.equal(llamadas.length, 0);
 });
 
+// Ajuste (lote bajas-pwa): la regla pasa a ser la general .btn[aria-disabled="true"] (sin duplicado por sección).
 test("R1 · CSS: el botón ocupado se ve apagado, como el resto de botones deshabilitados", () => {
   const css = leer("src/styles/global.css");
-  const regla = /\.auditoria-publicar \.btn\[aria-disabled="true"\][^{]*\{([^}]*)\}/.exec(css)?.[1] ?? "";
-  assert.ok(regla, 'falta .auditoria-publicar .btn[aria-disabled="true"]');
+  const regla = /(?:^|[},])\s*\.btn\[aria-disabled="true"\][^{]*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+  assert.ok(regla, 'falta .btn[aria-disabled="true"]');
   assert.match(regla, /opacity:\s*0?\.[4-6]\b/, "opacidad reducida como .btn:disabled (.4 a .6)");
   assert.match(regla, /cursor:\s*default/);
 });

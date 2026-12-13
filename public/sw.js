@@ -340,10 +340,18 @@ async function navegar(event) {
   }
   if (decision === "copia") {
     // Aunque se sirva una copia vigente (p. ej. de la descarga), lo visitado vencido se borra igual.
-    await atenderVencidas(event, vig);
+    try {
+      await atenderVencidas(event, vig);
+    } catch (e) {}
     return copia;
   }
-  if (await atenderVencidas(event, vig)) return copiaVencida();
+  let hayVencida = false;
+  try {
+    hayVencida = await atenderVencidas(event, vig);
+  } catch (e) {
+    hayVencida = false;
+  }
+  if (hayVencida) return copiaVencida();
   return (await deLaBase(RUTA_SIN_CONEXION)) || sinConexionMinima();
 }
 
