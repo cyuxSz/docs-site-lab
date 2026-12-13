@@ -391,8 +391,9 @@ async function descargarSinCapturar(deps: DepsDescarga): Promise<ResultadoDescar
     // Si se salió durante la descarga (la caché ya no está), no se vuelve a crear.
     if (!(await caches.keys()).includes(nombre)) return { estado: "cancelada" };
     // «Salir» (u otra persona) en otra pestaña durante la descarga: la caché nueva no se queda.
-    // Si alguna de las dos lecturas no se pudo leer, se omite la comparación.
+    // Si la lectura inicial falló, se omite la comparación; si la inicial fue una cadena y la final falla, falla cerrado.
     const usuarioFinal = marcador();
+    if (typeof usuarioInicial === "string" && usuarioFinal === undefined) return { estado: "cancelada" };
     if (usuarioInicial !== undefined && usuarioFinal !== undefined && usuarioFinal !== usuarioInicial) return { estado: "cancelada" };
     const meta: MetaDescarga = { version: lista.version, fecha: new Date(t).toISOString(), bytes, guardadas, paginas, omitidas, fallidas, persistente };
     try {

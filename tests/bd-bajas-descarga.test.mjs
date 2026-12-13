@@ -1,7 +1,7 @@
 // Lote bajas-descarga · hallazgos BAJA pendientes de O2a (descarga) y O2b (leer sin conexión).
-// - src/lib/descarga.ts: si una de las dos lecturas del marcador de sesión (vtdocs-usuario) lanza y la otra funciona, la
-//   descarga no se cancela por eso (la spec de O2a: «si el almacén no se puede leer, no cancela»). Un cambio real del
-//   marcador leído en las dos lecturas sigue cancelando.
+// - src/lib/descarga.ts: si la lectura inicial del marcador de sesión (vtdocs-usuario) falla, la descarga no se cancela
+//   por eso. Si la inicial es una cadena y la final falla, se cancela (falla cerrado). Un cambio real del marcador
+//   leído en las dos lecturas sigue cancelando.
 // - tools/lista-descarga.mjs: data-hw-proyecto / data-hw-disciplina se leen bien con entidades HTML, comillas simples
 //   o dobles, «>» dentro de otro atributo entre comillas, y sin confundir el texto de otro atributo con el atributo. El
 //   valor se valida (y se comprueba si es restringido) después de decodificar.
@@ -132,31 +132,52 @@ test("bd · descargar(): si la primera lectura del marcador lanza y la segunda f
   }
 });
 
-test("bd · descargar(): si la primera lectura del marcador funciona y la segunda lanza, no se cancela", async () => {
+test("bd · descargar(): si la primera lectura del marcador es una cadena y la segunda lanza, se cancela (falla cerrado)", async () => {
   const { descargar } = await import("../src/lib/descarga.ts");
   for (const forma of ["objeto", "función"]) {
     const c = cachesFalsas();
-    const a = almacenQueFalla([2]);
+    const a = almacenQueFalla([2], "ana");
     const r = await descargar(deps({ caches: c, fetch: fetchFalso(), almacen: forma === "objeto" ? a : () => a }));
-    assert.equal(r.estado, "lista", `${forma}: un fallo de lectura no cancela`);
-    assert.equal(descargasDe(c).length, 1, `${forma}: la descarga queda guardada`);
+    assert.equal(r.estado, "cancelada", `${forma}: lectura final fallida tras usuario conocido cancela`);
+    assert.deepEqual(descargasDe(c), [], `${forma}: sin caché nueva`);
   }
 });
 
-test("bd · descargar(): si la función del almacén lanza en una sola de las lecturas, tampoco se cancela", async () => {
+test("bd · descargar(): si la primera lectura lanza y la segunda devuelve \"ana\", sigue sin cancelar", async () => {
   const { descargar } = await import("../src/lib/descarga.ts");
-  for (const falla of [1, 2]) {
-    const c = cachesFalsas();
-    let llamadas = 0;
-    const almacen = () => {
-      llamadas++;
-      if (llamadas === falla) throw new DOMException("Acceso denegado", "SecurityError");
-      return { getItem: (k) => (k === "vtdocs-usuario" ? "cyuxSz" : null) };
-    };
-    const r = await descargar(deps({ caches: c, fetch: fetchFalso(), almacen }));
-    assert.equal(r.estado, "lista", `falla la lectura ${falla}`);
-    assert.equal(descargasDe(c).length, 1);
-  }
+  const c = cachesFalsas();
+  const a = almacenQueFalla([1], "ana");
+  const r = await descargar(deps({ caches: c, fetch: fetchFalso(), almacen: a }));
+  assert.equal(r.estado, "lista");
+  assert.equal(descargasDe(c).length, 1);
+});
+
+test("bd · descargar(): si la función del almacén lanza solo en la lectura final tras un usuario conocido, se cancela", async () => {
+  const { descargar } = await import("../src/lib/descarga.ts");
+  const c = cachesFalsas();
+  let llamadas = 0;
+  const almacen = () => {
+    llamadas++;
+    if (llamadas === 2) throw new DOMException("Acceso denegado", "SecurityError");
+    return { getItem: (k) => (k === "vtdocs-usuario" ? "ana" : null) };
+  };
+  const r = await descargar(deps({ caches: c, fetch: fetchFalso(), almacen }));
+  assert.equal(r.estado, "cancelada");
+  assert.deepEqual(descargasDe(c), []);
+});
+
+test("bd · descargar(): si la función del almacén lanza solo en la lectura inicial, no se cancela", async () => {
+  const { descargar } = await import("../src/lib/descarga.ts");
+  const c = cachesFalsas();
+  let llamadas = 0;
+  const almacen = () => {
+    llamadas++;
+    if (llamadas === 1) throw new DOMException("Acceso denegado", "SecurityError");
+    return { getItem: (k) => (k === "vtdocs-usuario" ? "ana" : null) };
+  };
+  const r = await descargar(deps({ caches: c, fetch: fetchFalso(), almacen }));
+  assert.equal(r.estado, "lista");
+  assert.equal(descargasDe(c).length, 1);
 });
 
 test("bd · descargar(): con las dos lecturas legibles, un cambio real del marcador sigue cancelando", async () => {
