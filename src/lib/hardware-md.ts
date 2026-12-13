@@ -259,6 +259,7 @@ async function montarKicad(doc: any, fig: any, d: DatosKicad, proyecto: string, 
     if (!embed.isConnected) return;
     if (!visor) return descubrirKicad(doc, fig, true); // nada que pintar: se descubre en el acto
     const fondo = fondoActual(doc);
+    fig.setAttribute("data-kicad-fondo", fondo); // la preferencia pudo cambiar (otra figura) mientras cargaba
     let ok = false;
     try { ok = aplicarFondoVisor(visor, esquema, fondo); } catch { ok = false; }
     if (ok) colocarBoton(doc, fig, fondo);

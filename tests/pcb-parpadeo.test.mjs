@@ -271,6 +271,17 @@ test("C2: con la preferencia oscura guardada (vt:kicad-fondo) nace con data-kica
   }
 });
 
+test("C2: si la preferencia cambia mientras el visor carga, al terminar la figura sincroniza data-kicad-fondo con el fondo aplicado", async () => {
+  const { guardarFondoKicad } = await fondo();
+  const win = ventana({ doble: { retraso: 40 } });
+  await montar(win, bloque(`archivo: ${C}`));
+  const [fig] = figuras(win);
+  assert.equal(fondoDe(fig), "claro");
+  guardarFondoKicad(win, "oscuro"); // como pulsar «Fondo oscuro» en otra figura ya cargada
+  await hasta(() => botones(win).length === 1, "botón del PCB");
+  assert.equal(fondoDe(fig), "oscuro", "el hueco de la región no se queda con el color anterior");
+});
+
 test("C2: nada de estilos en línea: figura, región y embed no llevan atributo style", async () => {
   const win = ventana();
   await montar(win, bloque(`archivo: ${C}`));

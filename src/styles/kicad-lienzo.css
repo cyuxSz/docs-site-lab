@@ -12,9 +12,3 @@ figure.hw-kicad[data-kicad-fondo="oscuro"] [role="region"] {
 figure.hw-kicad[data-kicad-estado="cargando"] kicanvas-embed {
   visibility: hidden;
 }
-@media (prefers-reduced-motion: reduce) {
-  figure.hw-kicad kicanvas-embed {
-    transition: none;
-    animation: none;
-  }
-}
