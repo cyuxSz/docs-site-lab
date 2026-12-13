@@ -5,6 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
+import { sinComentarios } from "./fixtures/sin-comentarios.mjs";
 
 const leer = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), "utf8");
 const existe = (rel) => existsSync(new URL(`../${rel}`, import.meta.url));
@@ -112,13 +113,27 @@ test("[disciplina].astro: conmutador «Markdown» y contenedor del editor visual
 // ---------- script ----------
 
 test("hardware-editor.ts: lo que se guarda es markdownParaGuardar (sin tocar nada, el original) y el aviso de cambios lo usa", () => {
-  const js = leer(SCRIPT);
+  const js = sinComentarios(leer(SCRIPT)); // sobre el código: un comentario no satisface la guarda
   assert.match(js, /markdownParaGuardar\(/);
   const cambios = js.match(/const hayCambios = [^\n]*/)?.[0] ?? "";
   assert.match(cambios, /contenido\w*\(\)|markdownParaGuardar/, "hayCambios compara el contenido del modo activo, no solo textarea.value");
-  const put = js.match(/api\("PUT", \{ cuerpo: \{ pagina: actual\.slug, md: [^,]+/)?.[0] ?? "";
-  assert.ok(put, "PUT del guardado");
-  assert.doesNotMatch(put, /md: textarea\.value/, "en modo visual se manda el Markdown del editor");
+  // El PUT de guardar arma el cuerpo con cuerpoGuardar (su contenido lo cubre el test de comportamiento
+  // de cuerpoGuardar en tests/o3b-revision1.test.mjs); aquí se exige la llamada dentro de guardar.
+  const i = js.indexOf("async function guardar(");
+  assert.ok(i >= 0, "existe guardar");
+  const g = js.slice(i, js.indexOf("\n  }\n", i));
+  const put = g.match(/api\("PUT",\s*\{\s*cuerpo:\s*cuerpoGuardar\(\{[^}]*\}\)\s*\}\)/)?.[0] ?? "";
+  assert.ok(put, "PUT del guardado: api(\"PUT\", { cuerpo: cuerpoGuardar({ … }) }) dentro de guardar");
+  assert.match(put, /pagina:\s*actual\.slug/, "el PUT lleva la página abierta");
+  const md = put.match(/\bmd(?:\s*:\s*([^,}]+))?\s*[,}]/);
+  assert.ok(md, "el PUT lleva md");
+  assert.doesNotMatch(put, /md:\s*textarea\.value/, "en modo visual se manda el Markdown del editor");
+  if (!md[1]) assert.match(g, /const md = [^;\n]*(markdownParaGuardar|contenido\w*\(\))/, "md (abreviado) sale de markdownParaGuardar o del contenido del modo activo");
+});
+
+test("hardware-editor.ts: no queda la forma literal antigua del PUT (ni en comentarios)", () => {
+  const js = leer(SCRIPT);
+  assert.doesNotMatch(js, /api\("PUT", \{ cuerpo: \{ pagina: actual\.slug, md: /, "la forma api(\"PUT\", { cuerpo: { pagina: actual.slug, md: … } }) se sustituyó por cuerpoGuardar; quitar el comentario de compatibilidad");
 });
 
 test("hardware-editor.ts: conmutador con aria-pressed y los dos modos editan el mismo contenido", () => {

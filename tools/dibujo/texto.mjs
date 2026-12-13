@@ -11,5 +11,5 @@ export function limpiarTexto(texto) {
 
 // Reemplaza por [oculto] todo lo que parezca un token.
 export function ocultarTokens(texto) {
-  return String(texto).replace(/vt[ds]_[A-Za-z0-9_-]*/g, "[oculto]").replace(/[A-Za-z0-9_-]{32,}/g, "[oculto]");
+  return String(texto).replace(/vt[a-z]_[A-Za-z0-9_-]*/g, "[oculto]").replace(/[A-Za-z0-9_-]{32,}/g, "[oculto]");
 }

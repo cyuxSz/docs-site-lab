@@ -8,6 +8,9 @@ import { crearHandler as crearArchivos } from "../lib/archivos-core.mjs";
 import { clienteD1 } from "../lib/almacen-d1.mjs";
 import { crearAlmacenR2 } from "../lib/almacen-r2.mjs";
 import { crearHandler as crearHardware } from "../lib/hardware-core.mjs";
+import { crearHandler as crearRoles } from "../lib/roles-core.mjs";
+import { crearHandler as crearProyectos, cargarProyectosRuntime } from "../lib/proyectos-core.mjs";
+import { crearHandler as crearBorrado } from "../lib/borrado-core.mjs";
 import PROYECTOS from "../projects.json" with { type: "json" };
 import electronica from "../plantillas/electronica.json" with { type: "json" };
 import mecanica from "../plantillas/mecanica.json" with { type: "json" };
@@ -20,6 +23,8 @@ const GLOBALES = {
   "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
   "Cross-Origin-Opener-Policy": "same-origin",
 };
+// Rutas públicas de la PWA: conjunto cerrado de rutas exactas (sin prefijos ni comodines). /sw.js ya lo era en O1a.
+const PUBLICAS = new Set(["/sw.js", "/manifest.webmanifest", "/icono-192.png", "/icono-512.png", "/icono-maskable-512.png"]);
 const SANDBOX = "sandbox allow-scripts allow-downloads allow-popups; frame-ancestors 'none'; object-src 'none'; base-uri 'self'";
 
 // /:project/arch/* (sin distinguir mayúsculas, ruta decodificada). Si no se puede decodificar, falla cerrado: sandbox.
@@ -49,12 +54,20 @@ function crearAtenderApi(restringidos, proyectos) {
     if (!h[nombre]) {
       // Con binding D1 el almacén es D1; sin él, null y las APIs responden 503.
       const redis = env.DB ? clienteD1(env.DB) : null;
+      const proyectosActivos = () => cargarProyectosRuntime(proyectos, env?.DB, { soloActivos: true });
+      const proyectosTodos = () => cargarProyectosRuntime(proyectos, env?.DB, { soloActivos: false });
       h[nombre] =
         nombre === "comentarios"
-          ? crearComentarios({ env, proyectos, redis, restringidos })
+          ? crearComentarios({ env, proyectos: proyectosActivos, redis, restringidos })
           : nombre === "hardware"
-            ? crearHardware({ env, proyectos, redis, plantillas: { electronica, mecanica }, restringidos })
-            : crearArchivos({ env, proyectos, redis, blob: env.ARCHIVOS ? crearAlmacenR2(env.ARCHIVOS) : null, restringidos });
+            ? crearHardware({ env, proyectos: proyectosActivos, redis, plantillas: { electronica, mecanica }, restringidos })
+            : nombre === "archivos"
+              ? crearArchivos({ env, proyectos: proyectosActivos, redis, blob: env.ARCHIVOS ? crearAlmacenR2(env.ARCHIVOS) : null, restringidos })
+              : nombre === "roles"
+                ? crearRoles({ env, proyectos: proyectosTodos, redis })
+                : nombre === "borrado"
+                  ? crearBorrado({ env, estaticos: proyectos, redis, restringidos })
+                  : crearProyectos({ env, estaticos: proyectos, redis, restringidos });
     }
     return h[nombre];
   }
@@ -63,6 +76,11 @@ function crearAtenderApi(restringidos, proyectos) {
     if (path === "/api/comentarios") return handlerDe(env, "comentarios")(request);
     if (path === "/api/archivos") return handlerDe(env, "archivos")(request);
     if (path === "/api/hardware") return handlerDe(env, "hardware")(request);
+    if (path === "/api/admin/roles") return handlerDe(env, "roles")(request);
+    if (path === "/api/admin/proyectos" || path === "/api/admin/proyectos/publicar") return handlerDe(env, "proyectos")(request);
+    // Fuera de /api/admin/: también la usan los editores del proyecto. Los permisos los comprueba el propio core.
+    if (path === "/api/borrado") return handlerDe(env, "borrado")(request);
+    if (path === "/api/proyectos/publicar") return handlerDe(env, "proyectos")(request);
     return Response.json({ error: "No encontrado" }, { status: 404 });
   };
 }
@@ -81,6 +99,17 @@ export function crearWorker({ restringidos, proyectos = PROYECTOS } = {}) {
   return {
     async fetch(request, env, ctx) {
       const url = new URL(request.url);
+      // Lo único público: GET/HEAD a exactamente una de PUBLICAS y sin Authorization (con Authorization pasa por la puerta del
+      // Bearer como cualquier ruta). No contiene rutas ni datos privados. no-cache: el navegador revalida siempre.
+      if ((request.method === "GET" || request.method === "HEAD") && PUBLICAS.has(url.pathname) && !request.headers.has("Authorization")) {
+        const fijas = { ...GLOBALES, "Cache-Control": "no-cache" };
+        if (url.pathname === "/manifest.webmanifest") fijas["Content-Type"] = "application/manifest+json";
+        const res = await env.ASSETS.fetch(request);
+        if (res.status !== 200 && res.status !== 304) {
+          return conCabeceras(new Response(null, { status: 404 }), { ...GLOBALES, "Cache-Control": "no-store" });
+        }
+        return conCabeceras(res, fijas);
+      }
       const propias = new WeakSet();
       const continuar = async (extra) => {
         const extras = extra instanceof Headers ? Object.fromEntries(extra) : { ...extra };
@@ -105,7 +134,8 @@ export function crearWorker({ restringidos, proyectos = PROYECTOS } = {}) {
         propias.add(out);
         return out;
       };
-      const res = await manejarLogin(request, env, { continuar, restringidos, proyectos });
+      const proyectosActivos = () => cargarProyectosRuntime(proyectos, env?.DB, { soloActivos: true });
+      const res = await manejarLogin(request, env, { continuar, restringidos, proyectos: proyectosActivos });
       // Las páginas propias del login conservan sus cabeceras; solo se añaden las globales que falten.
       return propias.has(res) ? res : conCabeceras(res, GLOBALES, true);
     },

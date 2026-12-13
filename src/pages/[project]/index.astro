@@ -17,7 +17,7 @@ const resumen = projects.find((x) => x.id === Astro.params.project)!;
 const sinConstruir = Boolean(resumen.error || resumen.empty);
 const p = (sinConstruir ? resumen : load(resumen.id)) as ProjectData;
 const tarjetas = sinConstruir ? [] : tarjetasCaratula(p);
-const conSoloSoftware = tarjetas.length <= 1;
+const conSoloSoftware = tarjetas.length <= 1 && tarjetas[0]?.id === "software";
 const corto = nombreCorto(p.name);
 const repoNombre = nombreRepo(p.name);
 ---
