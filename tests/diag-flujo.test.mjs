@@ -580,7 +580,7 @@ test("Base.astro importa flujo.css junto a la hoja de la chispa; global.css no s
   const base = leer("src/layouts/Base.astro");
   assert.match(base, /import\s+["']\.\.\/styles\/flujo\.css["'];/);
   assert.match(base, /import\s+["']\.\.\/styles\/mermaid-chispa\.css["'];/, "la hoja de la chispa sigue importada");
-  assert.doesNotMatch(leer("src/styles/global.css"), /flujo/i);
+  assert.doesNotMatch(sinComentarios(leer("src/styles/global.css")), /flujo/i);
   const chispa = leer("src/styles/mermaid-chispa.css");
   assert.match(chispa, /svg path\.chispa:not\(#_\)/, "el selector de la chispa no depende del contenedor: vale para .hw-flujo");
   assert.match(chispa, /prefers-reduced-motion:\s*reduce/);

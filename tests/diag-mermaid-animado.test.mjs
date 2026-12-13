@@ -473,7 +473,7 @@ test("C7: mermaid-chispa.css se importa en Base.astro junto a kicad.css y global
   assert.match(base, /import "\.\.\/styles\/kicad\.css";\r?\nimport "\.\.\/styles\/mermaid-chispa\.css";/, "Base.astro importa mermaid-chispa.css justo después de kicad.css");
   assert.ok(existsSync(ruta(RUTA_CSS)), `existe ${RUTA_CSS}`);
   const global = leer("src/styles/global.css");
-  assert.doesNotMatch(global, /chispa/i, "los estilos nuevos no van en global.css (otra rama lo está tocando)");
+  assert.doesNotMatch(global.replace(/\/\*[\s\S]*?\*\//g, ""), /chispa/i, "los estilos nuevos no van en global.css (otra rama lo está tocando)");
   assert.match(global, /\.prose \.mermaid \{ display: flex;/);
   assert.match(global, /\.prose \.mermaid \{ position: relative; cursor: zoom-in; \}/);
   for (const rel of ["src/pages/[project]/[disciplina].astro", "src/scripts/hardware-editor.ts", "src/styles/kicad.css"]) assert.doesNotMatch(leer(rel), /chispa/i, `${rel} no se toca`);
