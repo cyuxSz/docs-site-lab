@@ -99,8 +99,17 @@ def launch_nodes(path):
     # ¿está dentro de la LaunchDescription final o solo definido?
     used = set(re.findall(r"^\s*(\w+),?\s*$", "\n".join(lines[-80:]), re.M))
     used |= set(re.findall(r"add_action\((\w+)\)", text))
-    for body in re.findall(r"LaunchDescription\(\s*\[(.*?)\]", text, re.S):
-        used |= set(re.findall(r"\w+", body))
+    opening = re.compile(r"LaunchDescription\(\s*\[")
+    pos = 0
+    while True:
+        m = opening.search(text, pos)
+        if not m:
+            break
+        end = text.find("]", m.end())
+        if end < 0:
+            break
+        used |= set(re.findall(r"\w+", text[m.end():end]))
+        pos = end + 1
     for n in nodes:
         n["in_description"] = (n["var"] is None) or (n["var"] in used)
     return nodes

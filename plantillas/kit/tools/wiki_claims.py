@@ -15,6 +15,7 @@ Uso:
   python3 tools/wiki_claims.py stamp --revisado   # registra también las CAMBIADA, tras confirmar que siguen siendo ciertas
 """
 import argparse
+import bisect
 import hashlib
 import json
 import re
@@ -62,13 +63,22 @@ def pages():
 def code_spans(line):
     """Intervalos [inicio, fin) de code spans: cada racha de N comillas se empareja con la siguiente de N exactas."""
     runs = [(m.start(), m.end()) for m in TICKS.finditer(line)]
+    by_size = {}
+    for idx, (a, b) in enumerate(runs):
+        by_size.setdefault(b - a, []).append(idx)
+    pointer = {size: 0 for size in by_size}
     spans, i = [], 0
     while i < len(runs):
         size = runs[i][1] - runs[i][0]
-        j = next((k for k in range(i + 1, len(runs)) if runs[k][1] - runs[k][0] == size), None)
-        if j is None:
+        positions = by_size[size]
+        p = pointer[size]
+        while p < len(positions) and positions[p] <= i:
+            p += 1
+        pointer[size] = p
+        if p >= len(positions):
             i += 1
             continue
+        j = positions[p]
         spans.append((runs[i][0], runs[j][1]))
         i = j + 1
     return spans
@@ -93,8 +103,10 @@ def scan():
                 fence, fence_line = fm.group(1), n
                 continue
             spans = code_spans(line)
+            starts = [a for a, _ in spans]
             for m in LINK.finditer(line):
-                if any(a <= m.start() < b for a, b in spans):
+                k = bisect.bisect_right(starts, m.start()) - 1
+                if k >= 0 and m.start() < spans[k][1]:
                     continue
                 raw_target = m.group(2)
                 if EXTERNAL_SCHEME.match(raw_target):

@@ -2,6 +2,8 @@
 // Genera los iconos de la PWA (192, 512 y maskable 512) desde public/logo-mark.png.
 // Uso: node tools/iconos-pwa.mjs [dirSalida]   (por defecto public/)
 // sharp ya está en node_modules por Astro; no se declara en package.json. Los PNG resultantes se versionan.
+// Nunca amplía el origen: el lado del logo se limita al de logo-mark.png (256 px). Para el 70 % en el icono de 512 hace falta
+// un origen de al menos 358 px; mientras tanto el logo de icono-512.png se queda en 256 px y se avisa por consola.
 // Fondo opaco = --bg del tema oscuro; el logo es una máscara alfa pintada con --brand-grad (como .brand-mark).
 import sharp from "sharp";
 import { mkdirSync } from "node:fs";
@@ -30,10 +32,17 @@ async function logoConDegradado(l) {
   return sharp(svg).composite([{ input: mascara, blend: "dest-in" }]).png().toBuffer();
 }
 
+const origen = (await sharp(LOGO).metadata()).width ?? 0;
 const salida = resolve(process.argv[2] ?? join(RAIZ, "public"));
 mkdirSync(salida, { recursive: true });
 for (const { archivo, lado, proporcion } of ICONOS) {
-  const l = Math.round(lado * proporcion);
+  const deseado = Math.round(lado * proporcion);
+  const l = Math.min(deseado, origen);
+  if (l < deseado) {
+    console.warn(
+      `${archivo}: el logo se queda en ${l} px para no ampliar public/logo-mark.png (${origen} px); para el ${Math.round(proporcion * 100)} % hace falta un origen de al menos ${deseado} px.`,
+    );
+  }
   const logo = await logoConDegradado(l);
   await sharp({ create: { width: lado, height: lado, channels: 4, background: FONDO } })
     .composite([{ input: logo, gravity: "centre" }])
