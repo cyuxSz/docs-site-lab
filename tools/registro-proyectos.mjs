@@ -117,7 +117,8 @@ export function parsearRegistroD1(texto) {
 
 /**
  * ¿`texto` tiene la forma de una salida de `wrangler d1 execute --json`? Un objeto con `results` (array) o un array no
- * vacío de esos objetos o de filas. Vacío, no JSON, `[]` o un objeto sin `results` (un error de wrangler) no lo son.
+ * vacío donde cada elemento es un objeto con `results` (array); en ambos casos `success`, si viene, no puede ser `false`.
+ * Vacío, no JSON, `[]`, `[{}]`, `[{ error }]`, un objeto sin `results` (un error de wrangler) o `success: false` no lo son.
  */
 export function esExportacionD1(texto) {
   if (typeof texto !== "string" || !texto.trim()) return false;
@@ -127,9 +128,10 @@ export function esExportacionD1(texto) {
   } catch {
     return false;
   }
-  const esObjeto = (x) => Boolean(x) && typeof x === "object" && !Array.isArray(x);
-  if (Array.isArray(parsed)) return parsed.length > 0 && parsed.every(esObjeto);
-  return esObjeto(parsed) && Array.isArray(parsed.results);
+  const esResultado = (x) =>
+    Boolean(x) && typeof x === "object" && !Array.isArray(x) && Array.isArray(x.results) && x.success !== false;
+  if (Array.isArray(parsed)) return parsed.length > 0 && parsed.every(esResultado);
+  return esResultado(parsed);
 }
 
 /**

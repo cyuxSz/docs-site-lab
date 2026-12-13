@@ -517,7 +517,20 @@ const REGISTROS_MALOS = [
   ["JSON sin results", JSON.stringify({ error: "Authentication error" })],
   ["array vacío", "[]"],
   ["array con algo que no es un objeto", JSON.stringify([{ results: [] }, 3])],
+  ["array con un error de wrangler", JSON.stringify([{ error: "x" }])],
+  ["array con un objeto vacío", JSON.stringify([{}])],
+  ["array con success:false", JSON.stringify([{ results: [], success: false }])],
+  ["objeto con success:false", JSON.stringify({ success: false, results: [] })],
 ];
+
+test("D2 · esExportacionD1: solo acepta resultados con results (array) y sin success:false", async () => {
+  const { esExportacionD1 } = await import("../tools/registro-proyectos.mjs");
+  for (const [caso, texto] of REGISTROS_MALOS) assert.equal(esExportacionD1(texto), false, caso);
+  assert.equal(esExportacionD1(JSON.stringify([{ results: [], success: true }])), true, "array sin filas, success:true");
+  assert.equal(esExportacionD1(JSON.stringify([{ results: [{ id: "b" }], success: true, meta: {} }])), true, "salida normal de wrangler");
+  assert.equal(esExportacionD1(JSON.stringify([{ results: [] }])), true, "sin success");
+  assert.equal(esExportacionD1(JSON.stringify({ results: [], success: true })), true, "objeto con results");
+});
 
 for (const [caso, texto] of REGISTROS_MALOS) {
   test(`D2 · DOCS_STRICT=1 con .registro-d1.json ${caso}: fetch termina con error claro y no poda lo que venía de D1`, () => {
@@ -567,4 +580,12 @@ test("D2 · no regresión: DOCS_STRICT=1 con una exportación válida de wrangle
   const r = fetch({ solo: "a", locales: { a, b }, strict: true });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(entrada("b")?.name, "B estricto");
+});
+
+test("D2 · no regresión: DOCS_STRICT=1 con una exportación válida sin filas ([{results:[],success:true}]) no falla", () => {
+  const { a, b } = inicialConRegistro();
+  writeFileSync(REGISTRO(), JSON.stringify([{ results: [], success: true }]));
+  const r = fetch({ solo: "a", locales: { a, b }, strict: true });
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stderr, /\.registro-d1\.json/);
 });
