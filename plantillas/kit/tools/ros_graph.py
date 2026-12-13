@@ -332,7 +332,10 @@ def build():
 def main():
     text = json.dumps(build(), ensure_ascii=False, indent=1) + "\n"
     if "--check" in sys.argv:
-        current = OUT.read_text(encoding="utf-8") if OUT.exists() else ""
+        if not OUT.exists():
+            print("openwiki/.graph/ros.json todavía no existe. Cuando tengas el grafo listo, genéralo con: python3 tools/ros_graph.py")
+            return
+        current = OUT.read_text(encoding="utf-8")
         if current != text:
             print("openwiki/.graph/ros.json no coincide con el código. Corre: python3 tools/ros_graph.py")
             sys.exit(1)

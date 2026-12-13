@@ -20,7 +20,7 @@ interface Props {
   title: string;
   description?: string;
   // Con proyecto: pestañas Resumen / Wiki / Grafo / Diagramas y sus colores (projectNav en lib/data.ts).
-  project?: { id: string; name: string; theme?: ProjectTheme; wiki?: string; diagrams?: boolean; repoUrl?: string; sugerencias?: Sugerencia[]; disciplinas?: { id: string; etiqueta: string; href: string }[] };
+  project?: { id: string; name: string; theme?: ProjectTheme; wiki?: string; diagrams?: boolean; software?: boolean; repoUrl?: string; sugerencias?: Sugerencia[]; disciplinas?: { id: string; etiqueta: string; href: string }[] };
   current?: "resumen" | "wiki" | "grafo" | "electronica" | "mecanica" | "caratula";
 }
 const { title, description = "Documentación de los proyectos de software de VantTec.", project, current } = Astro.props;
@@ -28,7 +28,7 @@ const sugerencias = project?.sugerencias ?? [];
 // Electrónica y Mecánica se editan en la propia web (no viven en openwiki/ del repo).
 const esDisciplina = current === "electronica" || current === "mecanica";
 // Las pestañas son de Software: ni la carátula (su navegación son las tarjetas) ni las disciplinas las muestran.
-const pestanasSoftware = !esDisciplina && current !== "caratula";
+const pestanasSoftware = !esDisciplina && current !== "caratula" && project?.software !== false;
 ---
 <!doctype html>
 <html lang="es">

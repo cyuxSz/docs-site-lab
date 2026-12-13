@@ -1,5 +1,6 @@
 # Revisa que openwiki/.graph/ros.json (grafo ROS del portal) coincida con el código actual.
 # Si falla, ejecuta en local: python3 tools/ros_graph.py
+# Sin openwiki/.graph/ros.json el check pasa y avisa; con el archivo presente sigue siendo estricto.
 name: ros-graph
 
 on:

@@ -160,11 +160,15 @@ test("o4a c3 · Android con Chrome e iOS con Safari, botón Compartir y opción 
 
 // ---------- 3. Sin conexión y desinstalar ----------
 
-test("o4a c4 · sección «sin conexión»: hoy funciona lo que ya visitaste y la descarga completa llega en otra versión, sin fechas", () => {
+// g2-kit-guia (hallazgo 11): la descarga completa ya existe en /leer-sin-conexion/; la guía la enlaza y no promete versiones.
+test("o4a c4 · sección «sin conexión»: funciona lo que ya visitaste y la descarga completa se enlaza en /leer-sin-conexion/, sin fechas", () => {
   const s = seccion(/sin conexi[oó]n/i);
   assert.match(s, /visitaste|abriste|ya viste/i, "lo que ya abriste con red");
-  assert.match(s, /descarga/i, "nombra la descarga completa");
-  assert.match(s, /otra versión|una versión (posterior|futura|nueva)|más adelante/i, "llega con otra versión");
+  assert.match(s, /descarg/i, "nombra la descarga completa");
+  // `seccion` ya devuelve texto sin etiquetas: el href se busca en el HTML de la sección.
+  const html = cuerpo().split(/(?=<h2\b)/).find((p) => p.startsWith("<h2") && /sin conexi[oó]n/i.test(sinEtiquetas(p.match(/<h2\b[^>]*>([\s\S]*?)<\/h2>/)?.[1] ?? ""))) ?? "";
+  assert.match(html, /href="\/leer-sin-conexion\/"/, "enlaza la página de la descarga");
+  assert.doesNotMatch(s, /otra versión|una versión (posterior|futura|nueva)|más adelante/i, "ya no la promete para otra versión");
   assert.doesNotMatch(texto(), FECHAS, "sin fechas ni plazos prometidos");
   // Ninguna cifra de tamaño en la página: la única permitida vive en el README.
   assert.doesNotMatch(texto().replace(CIFRA, ""), /\d[\d.,]*\s*(KB|MB|GB|KiB|MiB|GiB)\b/i);
@@ -195,7 +199,7 @@ test("o4a c6 · español llano: sin frases de venta, sin rayas largas, sin emoji
 
 test("o4a c6 · los enlaces internos apuntan a páginas que existen; los externos llevan rel=noopener", () => {
   const hrefs = [...cuerpo().matchAll(/<a\b[^>]*\bhref="([^"]*)"/g)].map((m) => m[1]);
-  const internas = new Map([["/", "src/pages/index.astro"], ["/acerca/", ACERCA], ["/guia/agregar-proyecto/", "src/pages/guia/agregar-proyecto.astro"]]);
+  const internas = new Map([["/", "src/pages/index.astro"], ["/acerca/", ACERCA], ["/guia/agregar-proyecto/", "src/pages/guia/agregar-proyecto.astro"], ["/leer-sin-conexion/", "src/pages/leer-sin-conexion.astro"]]);
   for (const h of hrefs) {
     if (h.startsWith("#")) continue;
     if (h.startsWith("https://")) continue;

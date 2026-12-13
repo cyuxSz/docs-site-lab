@@ -491,10 +491,11 @@ async function prepararRamaKit(ejecutar, repoDir, ramaBase) {
     } else {
       const baseLocal = (await intentarEjecutar(ejecutar, "git", ["-C", repoDir, "show-ref", "--verify", "--quiet", `refs/heads/${ramaBase}`])).ok;
       const baseRemota = (await intentarEjecutar(ejecutar, "git", ["-C", repoDir, "show-ref", "--verify", "--quiet", `refs/remotes/origin/${ramaBase}`])).ok;
-      const argsCheckout = baseLocal
-        ? ["-C", repoDir, "checkout", "-b", RAMA_KIT, ramaBase]
-        : baseRemota
-          ? ["-C", repoDir, "checkout", "-b", RAMA_KIT, `origin/${ramaBase}`]
+      // La base es siempre la rama publicada: un commit local sin subir no entra en la rama del kit.
+      const argsCheckout = baseRemota
+        ? ["-C", repoDir, "checkout", "-b", RAMA_KIT, `origin/${ramaBase}`]
+        : baseLocal
+          ? ["-C", repoDir, "checkout", "-b", RAMA_KIT, ramaBase]
           : ["-C", repoDir, "checkout", "-b", RAMA_KIT];
       await ejecutar("git", argsCheckout);
     }
@@ -516,8 +517,8 @@ async function existeRef(ejecutar, repoDir, ref) {
 }
 
 async function refBaseDe(ejecutar, workDir, rama) {
-  if (await existeRef(ejecutar, workDir, `refs/heads/${rama}`)) return `refs/heads/${rama}`;
   if (await existeRef(ejecutar, workDir, `refs/remotes/origin/${rama}`)) return `refs/remotes/origin/${rama}`;
+  if (await existeRef(ejecutar, workDir, `refs/heads/${rama}`)) return `refs/heads/${rama}`;
   return null;
 }
 
@@ -608,6 +609,11 @@ function construirCuerpoPr({ id, nombre, repo, rama, ros, resultadoKit }) {
     `1. **Configurar el secret \`DOCS_SITE_DISPATCH_TOKEN\`**: crea un fine-grained personal access token con acceso únicamente al repositorio del portal (\`cyuxSz/docs-site-lab\` por defecto) y permiso **Actions: Read and write**, y guárdalo en \`${repo}\` en **Settings > Secrets and variables > Actions** con el nombre \`DOCS_SITE_DISPATCH_TOKEN\` (el propietario del token debe ser editor autorizado del proyecto en el portal).`,
     "2. **Generar la wiki inicial en local**: tras revisar o hacer merge de este PR, abre el clon local y ejecuta `/generar-wiki` en Claude Code (o copia el contenido de `PROMPT-WIKI.md` en tu agente local) para poblar `openwiki/` con citas verificables por `python3 tools/wiki_claims.py check`.",
     `3. **Revisar y auditar páginas**: todas las páginas generadas inician con \`estado: sin-auditar\` y pueden revisarse en \`/${id}/auditoria/\` dentro del portal.`,
+    ...(ros
+      ? [
+          "4. **Generar el grafo ROS**: ajusta `tools/ros_graph.config.json`, ejecuta `python3 tools/ros_graph.py` y sube `openwiki/.graph/ros.json`. Hasta entonces `ros_graph.py --check` pasa y avisa de que el archivo todavía no existe.",
+        ]
+      : []),
   ]
     .filter((linea, idx, arr) => !(linea === "" && arr[idx - 1] === ""))
     .join("\n");
@@ -749,6 +755,21 @@ export async function instalarKitProyecto(opcionesCrudas, deps = {}) {
     }
 
     const rama = ramaSolicitada ?? (await detectarRamaPrincipal(ejecutar, workDir));
+    if (dir && !necesitaClone) {
+      const traida = await intentarEjecutar(ejecutar, "git", ["-C", workDir, "fetch", "origin", "--", `+refs/heads/${rama}:refs/remotes/origin/${rama}`]);
+      if (!traida.ok) {
+        throw new Error(
+          redactarSecretos(
+            `No se pudo traer origin/${rama} en el clon de --dir. Comprueba la conexión y que la rama exista en GitHub, o quita --dir para clonar de nuevo.`
+          )
+        );
+      }
+    }
+    if (dir && !necesitaClone && !(await existeRef(ejecutar, workDir, `refs/remotes/origin/${rama}`))) {
+      throw new Error(
+        `Tras traerla, el clon de --dir no tiene origin/${rama} (refs/remotes/origin/${rama}). Sin ella el kit saldría de una rama local con commits sin subir. Revisa el remoto origin y la rama en --dir, o quita --dir para clonar de nuevo.`
+      );
+    }
     await prepararRamaKit(ejecutar, workDir, rama);
     await verificarRamaSoloKit(ejecutar, workDir, rama, dirPlantillas);
 

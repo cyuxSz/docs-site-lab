@@ -191,7 +191,7 @@ export function projectNav(p: ProjectData) {
   const pageList = p.pageList ?? [];
   const diagramList = p.diagramList ?? [];
   const first = pageList.find((x) => x.path === "quickstart.md") ?? pageList.find((x) => x.type !== "index" && x.type !== "meta");
-  return { id: p.id, name: p.name, theme: p.theme, wiki: first?.route, diagrams: diagramList.length > 0, repoUrl: p.repoUrl, sugerencias: sugerenciasBusqueda(p.pageList), disciplinas: disciplinasNav(p) };
+  return { id: p.id, name: p.name, theme: p.theme, wiki: first?.route, diagrams: diagramList.length > 0, software: Boolean(p.repo), repoUrl: p.repoUrl, sugerencias: sugerenciasBusqueda(p.pageList), disciplinas: disciplinasNav(p) };
 }
 
 // Descripción corta de cada tarjeta de la carátula.

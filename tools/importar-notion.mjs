@@ -1132,21 +1132,23 @@ function crearClienteNotion({ token, fetchFn, esperarFn, apiBase }) {
   };
 }
 
-function escribirArchivosEnDirectorio(salidaDir, archivos) {
+const AVISO_TOPE_ZIP = "Se alcanzó el límite de 100 MB del archivo .zip; algunas imágenes quedaron con enlace externo.";
+
+function escribirArchivoEnDirectorio(salidaDir, archivo) {
   const raizAbs = resolve(salidaDir);
   const prefijo = raizAbs.endsWith(sep) ? raizAbs : raizAbs + sep;
-  mkdirSync(raizAbs, { recursive: true });
-  const escritos = [];
-  for (const archivo of archivos) {
-    const destino = resolve(raizAbs, archivo.ruta);
-    if (!destino.startsWith(prefijo)) {
-      throw new Error(`Se bloqueó una escritura fuera del directorio de salida: ${archivo.ruta}`);
-    }
-    mkdirSync(dirname(destino), { recursive: true });
-    writeFileSync(destino, archivo.bytes);
-    escritos.push(destino);
+  const destino = resolve(raizAbs, archivo.ruta);
+  if (!destino.startsWith(prefijo)) {
+    throw new Error(`Se bloqueó una escritura fuera del directorio de salida: ${archivo.ruta}`);
   }
-  return escritos;
+  mkdirSync(dirname(destino), { recursive: true });
+  writeFileSync(destino, archivo.bytes);
+  return destino;
+}
+
+function escribirArchivosEnDirectorio(salidaDir, archivos) {
+  mkdirSync(resolve(salidaDir), { recursive: true });
+  return archivos.map((archivo) => escribirArchivoEnDirectorio(salidaDir, archivo));
 }
 
 /**
@@ -1249,9 +1251,24 @@ export async function exportarNotion(opciones = {}) {
   const rutasPorId = new Map(registros.map((r) => [r.id, r.ruta]));
   const imagenesPorUrl = new Map();
   const imagenes = [];
+  const escritos = [];
+  // Sin .zip, con --salida y fuera de modo seco, cada imagen va a disco al descargarla y no se queda en memoria.
+  const escribirImagenAlDescargar = Boolean(opciones.salidaDir) && !opciones.rutaZip && !seco;
+  // Con .zip, el tope total cuenta imágenes y páginas: se reserva lo que ocuparán las páginas (con margen).
+  let bytesImagenes = 0;
+  let reservaPaginas = 0;
+  if (opciones.rutaZip) {
+    for (const r of registros) {
+      const base = bloquesAMarkdown(r.bloques, { rutaActual: r.ruta, rutasPorId, imagenesPorUrl: new Map() });
+      reservaPaginas += textoABytes(base).length + 2048;
+    }
+  }
+  const cabeImagen = (n) => !opciones.rutaZip || bytesImagenes + n + reservaPaginas <= LIMITES.totalZip;
+  let topeAlcanzado = false;
 
   if (descargarImagenes) {
     for (const r of registros) {
+      if (topeAlcanzado) break;
       const urls = recolectarUrlsImagenes(r.bloques);
       for (const rawUrl of urls) {
         if (imagenesPorUrl.has(rawUrl)) continue;
@@ -1277,6 +1294,11 @@ export async function exportarNotion(opciones = {}) {
             avisos.push(`Se omitió una imagen mayor a 10 MB en «${r.titulo}».`);
             continue;
           }
+          if (Number.isFinite(contentLength) && contentLength > 0 && !cabeImagen(contentLength)) {
+            avisos.push(AVISO_TOPE_ZIP);
+            topeAlcanzado = true;
+            break;
+          }
           const ext = extensionImagenDe(resp.headers?.get?.("content-type"), segura);
           if (!ext) {
             avisos.push(`Se omitió una imagen con formato no admitido en «${r.titulo}».`);
@@ -1287,15 +1309,27 @@ export async function exportarNotion(opciones = {}) {
             avisos.push(`Se omitió una imagen vacía o mayor a 10 MB en «${r.titulo}».`);
             continue;
           }
+          if (!cabeImagen(bytes.length)) {
+            avisos.push(AVISO_TOPE_ZIP);
+            topeAlcanzado = true;
+            break;
+          }
           const nombrePath = new URL(segura).pathname.split("/").pop() || `${r.ruta.replace(/\.md$/, "")}-img`;
           const rutaImg = asignarNombreImagenUnico("imagenes", nombrePath, ext, rutasUsadas);
           imagenesPorUrl.set(rawUrl, rutaImg);
-          imagenes.push({
+          bytesImagenes += bytes.length;
+          const imagen = {
             ruta: rutaImg,
             nombre: posix.basename(rutaImg),
             bytes,
             origenUrl: segura,
-          });
+          };
+          if (escribirImagenAlDescargar) {
+            escritos.push(escribirArchivoEnDirectorio(opciones.salidaDir, { ruta: rutaImg, bytes }));
+            imagen.bytes = new Uint8Array(0);
+            imagen.escrita = true;
+          }
+          imagenes.push(imagen);
         } catch (err) {
           if (err?.code === "IMAGEN_GRANDE") {
             avisos.push(`Se omitió una imagen mayor a 10 MB en «${r.titulo}».`);
@@ -1345,6 +1379,7 @@ export async function exportarNotion(opciones = {}) {
   }
 
   for (const img of imagenes) {
+    if (img.escrita) continue;
     archivos.push({ ruta: img.ruta, tipo: "imagen", bytes: img.bytes });
   }
 
@@ -1359,7 +1394,6 @@ export async function exportarNotion(opciones = {}) {
     zipBytes = construirZip(archivos);
   }
 
-  const escritos = [];
   if (!seco) {
     if (opciones.salidaDir) {
       escritos.push(...escribirArchivosEnDirectorio(opciones.salidaDir, archivos));
