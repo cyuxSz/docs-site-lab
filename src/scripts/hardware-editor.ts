@@ -49,6 +49,7 @@ import { archivosKicad, bloqueKicad, bloquePdf, bomDeArchivo, bloqueBom, inserta
 import { conectarImportar } from "./hardware-importar";
 import { abrirAlmacen, borradoresDe, crearAutoguardado, descartarBorrador, MENSAJE_EN_COLA, MENSAJE_SESION, pintarTexto, type Almacen, type Borrador } from "../lib/borradores";
 import { esperarUsuarioComprobado } from "../lib/pwa";
+import { abrirTrasComprobar, type ResultadoApertura } from "../lib/abrir-borradores";
 import { conectarCola, conReintento, crearCola, esperarSesion, resolverConflicto, type ResultadoConflicto } from "../lib/borradores-cola";
 import {
   accionRecuperar,
@@ -728,6 +729,8 @@ async function iniciar(root: HTMLElement) {
   // editor funciona como siempre.
   let usuarioSesion = "";
   let borradoresPreparados = false;
+  // Mientras se decide si abrir la base (puede quedar esperando el aviso de la comprobación de usuario).
+  let preparandoBorradores = false;
   let auto: ReturnType<typeof crearAutoguardado> | null = null;
   let almacenBorradores: Almacen | null = null;
   let colaViva: ReturnType<typeof conReintento> | null = null;
@@ -791,8 +794,8 @@ async function iniciar(root: HTMLElement) {
     }
   }
   async function prepararBorradores() {
-    if (borradoresPreparados || !usuarioSesion || senal.aborted) return;
-    borradoresPreparados = true;
+    if (borradoresPreparados || preparandoBorradores || !usuarioSesion || senal.aborted) return;
+    preparandoBorradores = true;
     let idb: IDBFactory | undefined;
     try {
       idb = globalThis.indexedDB;
@@ -800,10 +803,22 @@ async function iniciar(root: HTMLElement) {
       idb = undefined;
     }
     // En un login nuevo, comprobarUsuario (Base) borra la base del usuario anterior: se espera a que termine para no abrir
-    // un almacén que ese borrado cerraría. Con false (tope, almacenamiento bloqueado o comprobación fallida) se abre igual.
-    await esperarUsuarioComprobado(usuarioSesion, { almacen: () => localStorage, doc: document });
-    if (senal.aborted) return;
-    const almacen = await abrirAlmacen(idb, { alCerrar: alCerrarAlmacen });
+    // un almacén que ese borrado cerraría. Solo se abre con el marcador del usuario de la sesión o sin localStorage; con
+    // «no-comprobado» se reintenta una vez al acabar la comprobación y, si tampoco, la base queda sin abrir.
+    let resultado: ResultadoApertura<Almacen>;
+    try {
+      resultado = await abrirTrasComprobar({
+        esperar: (maxMs) => esperarUsuarioComprobado(usuarioSesion, { almacen: () => localStorage, doc: document, maxMs }),
+        abrir: () => abrirAlmacen(idb, { alCerrar: alCerrarAlmacen }),
+        senal,
+        doc: document,
+      });
+    } finally {
+      preparandoBorradores = false;
+    }
+    if (!resultado.intentado) return;
+    borradoresPreparados = true;
+    const almacen = resultado.almacen;
     if (!almacen || senal.aborted) return;
     almacenBorradores = almacen;
     // Si la página se reemplaza (señal abortada), el siguiente tick guarda lo último y cierra la sesión sin borrarla.

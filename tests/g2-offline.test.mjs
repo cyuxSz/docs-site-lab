@@ -545,14 +545,14 @@ async function esperador() {
   return esperarUsuarioComprobado;
 }
 
-test("g2-offline · 4 · esperarUsuarioComprobado: con el marcador ya en el usuario de la sesión responde true sin esperar (sin distinguir mayúsculas)", async () => {
+test("g2-offline · 4 · esperarUsuarioComprobado: con el marcador ya en el usuario de la sesión responde «comprobado» sin esperar (sin distinguir mayúsculas)", async () => {
   const esperar = await esperador();
   const almacen = almacenFalso({ [CLAVE_USUARIO]: "Edi" });
-  assert.equal(await antesDe(esperar("edi", { almacen, doc: new EventTarget(), maxMs: 2000 }), 200), true);
-  assert.equal(await antesDe(esperar("edi", { almacen: () => almacen, doc: new EventTarget(), maxMs: 2000 }), 200), true, "el almacén también puede ser una función");
+  assert.equal(await antesDe(esperar("edi", { almacen, doc: new EventTarget(), maxMs: 2000 }), 200), "comprobado");
+  assert.equal(await antesDe(esperar("edi", { almacen: () => almacen, doc: new EventTarget(), maxMs: 2000 }), 200), "comprobado", "el almacén también puede ser una función");
 });
 
-test("g2-offline · 4 · esperarUsuarioComprobado: sin marcador espera a que alCargarUsuario termine la comprobación y entonces responde true", async () => {
+test("g2-offline · 4 · esperarUsuarioComprobado: sin marcador espera a que alCargarUsuario termine la comprobación y entonces responde «comprobado»", async () => {
   const esperar = await esperador();
   const { alCargarUsuario } = await pwa();
   const almacen = almacenFalso();
@@ -562,19 +562,19 @@ test("g2-offline · 4 · esperarUsuarioComprobado: sin marcador espera a que alC
   await pausa(20);
   assert.equal(listo, "pendiente", "mientras no acabe la comprobación, sigue esperando");
   await alCargarUsuario({ login: "Edi" }, { doc, caches: cachesSoloNombres([]), almacen, idb: idbFalsa() });
-  assert.equal(await antesDe(espera, 200), true, "al acabar la comprobación responde sin llegar al tope");
+  assert.equal(await antesDe(espera, 200), "comprobado", "al acabar la comprobación responde sin llegar al tope");
   assert.equal(almacen.getItem(CLAVE_USUARIO), "Edi");
 });
 
-test("g2-offline · 4 · esperarUsuarioComprobado: con tope; si la comprobación no llega responde false al cumplirse", async () => {
+test("g2-offline · 4 · esperarUsuarioComprobado: con tope; si la comprobación no llega responde «no-comprobado» al cumplirse", async () => {
   const esperar = await esperador();
   const t0 = Date.now();
-  assert.equal(await esperar("edi", { almacen: almacenFalso(), doc: new EventTarget(), maxMs: 40 }), false);
+  assert.equal(await esperar("edi", { almacen: almacenFalso(), doc: new EventTarget(), maxMs: 40 }), "no-comprobado");
   const pasado = Date.now() - t0;
   assert.ok(pasado >= 30 && pasado < 1000, `espera el tope y no más (${pasado} ms)`);
 });
 
-test("g2-offline · 4 · esperarUsuarioComprobado: si la comprobación acaba sin dejar el marcador del usuario (falló el borrado) responde false sin agotar el tope", async () => {
+test("g2-offline · 4 · esperarUsuarioComprobado: si la comprobación acaba sin dejar el marcador del usuario (falló el borrado) responde «no-comprobado» sin agotar el tope", async () => {
   const esperar = await esperador();
   const { alCargarUsuario } = await pwa();
   const almacen = almacenFalso({ [CLAVE_USUARIO]: "ana" });
@@ -584,19 +584,34 @@ test("g2-offline · 4 · esperarUsuarioComprobado: si la comprobación acaba sin
   const espera = esperar("edi", { almacen, doc, maxMs: 3000 });
   await alCargarUsuario({ login: "edi" }, { doc, caches: cachesSoloNombres([]), almacen, idb });
   assert.equal(almacen.getItem(CLAVE_USUARIO), "ana", "premisa: sin borrar la base no se guarda el usuario nuevo");
-  assert.equal(await antesDe(espera, 500), false);
+  assert.equal(await antesDe(espera, 500), "no-comprobado");
 });
 
-test("g2-offline · 4 · esperarUsuarioComprobado nunca lanza: sin login, sin documento o con el almacenamiento bloqueado responde false", async () => {
+test("g2-offline · 4 · esperarUsuarioComprobado nunca lanza: sin login o sin documento responde «no-comprobado»; con el almacenamiento bloqueado o inexistente, «sin-almacen»", async () => {
   const esperar = await esperador();
   const bloqueado = () => {
     throw new DOMException("no", "SecurityError");
   };
-  assert.equal(await esperar("", { almacen: almacenFalso({ [CLAVE_USUARIO]: "edi" }), doc: new EventTarget(), maxMs: 20 }), false);
-  assert.equal(await esperar(null, { almacen: almacenFalso(), doc: new EventTarget(), maxMs: 20 }), false);
-  assert.equal(await esperar("edi", { almacen: bloqueado, doc: new EventTarget(), maxMs: 20 }), false);
-  assert.equal(await esperar("edi", { almacen: almacenFalso(), doc: undefined, maxMs: 20 }), false);
-  assert.equal(await esperar("edi"), false);
+  assert.equal(await esperar("", { almacen: almacenFalso({ [CLAVE_USUARIO]: "edi" }), doc: new EventTarget(), maxMs: 20 }), "no-comprobado");
+  assert.equal(await esperar(null, { almacen: almacenFalso(), doc: new EventTarget(), maxMs: 20 }), "no-comprobado");
+  assert.equal(await esperar("edi", { almacen: almacenFalso(), doc: undefined, maxMs: 20 }), "no-comprobado", "legible pero sin documento donde esperar");
+  assert.equal(await esperar("edi", { almacen: almacenFalso({ [CLAVE_USUARIO]: "ana" }), doc: undefined, maxMs: 20 }), "no-comprobado", "marcador de otro usuario");
+  assert.equal(await esperar("edi", { almacen: bloqueado, doc: new EventTarget(), maxMs: 20 }), "sin-almacen");
+  assert.equal(await esperar("edi", { almacen: undefined, doc: new EventTarget(), maxMs: 20 }), "sin-almacen");
+  assert.equal(await esperar("edi"), "sin-almacen");
+});
+
+test("g2-offline · 4 · esperarUsuarioComprobado: si el almacenamiento deja de leerse durante la espera, al cumplirse el tope responde «sin-almacen»", async () => {
+  const esperar = await esperador();
+  let roto = false;
+  const datos = almacenFalso();
+  const almacen = () => {
+    if (roto) throw new DOMException("no", "SecurityError");
+    return datos;
+  };
+  const espera = esperar("edi", { almacen, doc: new EventTarget(), maxMs: 30 });
+  roto = true;
+  assert.equal(await espera, "sin-almacen");
 });
 
 test("g2-offline · 4 · login nuevo que entra directo al editor: abriendo tras esperarUsuarioComprobado, el borrado por usuario nuevo no cierra el almacén", async () => {
@@ -619,7 +634,7 @@ test("g2-offline · 4 · login nuevo que entra directo al editor: abriendo tras 
   await alCargarUsuario({ login: "edi" }, { doc, caches: cachesSoloNombres([]), almacen, idb });
   const { comprobado, abierto } = await editor;
   await pausa(20);
-  assert.equal(comprobado, true);
+  assert.equal(comprobado, "comprobado");
   assert.deepEqual(idb.borradas, [BD], "premisa: la comprobación borró la base del usuario anterior");
   assert.deepEqual(cierres, [], "nadie le cierra el almacén al editor: no hay aviso de «almacén borrado»");
   assert.ok(abierto, "el almacén queda abierto");
@@ -627,18 +642,165 @@ test("g2-offline · 4 · login nuevo que entra directo al editor: abriendo tras 
   assert.equal((await abierto.leer("b1"))?.md, "texto b1", "y el autoguardado puede escribir");
 });
 
-test("g2-offline · 4 · hardware-editor.ts: prepararBorradores espera a esperarUsuarioComprobado antes de abrir el almacén", () => {
+// ---------- revisión 1: la decisión de abrir el almacén (src/lib/abrir-borradores.ts) ----------
+
+const abrirBorr = () => import("../src/lib/abrir-borradores.ts");
+
+async function decisor() {
+  const { abrirTrasComprobar } = await abrirBorr();
+  assert.equal(typeof abrirTrasComprobar, "function", "falta exportar abrirTrasComprobar en src/lib/abrir-borradores.ts");
+  return abrirTrasComprobar;
+}
+
+// Dobles: `esperar` devuelve los estados de `estados` en orden (o espera a que se le dé uno con `soltar`) y `abrir`
+// apunta cada llamada en `pasos`.
+function dobles(estados = []) {
+  const pasos = [];
+  const pendientes = [];
+  const llamadasEsperar = [];
+  const esperar = (maxMs) => {
+    llamadasEsperar.push(maxMs);
+    pasos.push("esperar");
+    if (estados.length) return Promise.resolve(estados.shift());
+    return new Promise((r) => pendientes.push(r));
+  };
+  const soltar = (estado) => pendientes.shift()?.(estado);
+  let n = 0;
+  const abrir = async () => {
+    pasos.push("abrir");
+    return { almacen: ++n };
+  };
+  return { pasos, esperar, soltar, abrir, llamadasEsperar };
+}
+
+test("g2-offline · 4 · abrirTrasComprobar: espera la comprobación antes de abrir y abre con «comprobado»", async () => {
+  const abrirTrasComprobar = await decisor();
+  const d = dobles();
+  const ctl = new AbortController();
+  const p = abrirTrasComprobar({ esperar: d.esperar, abrir: d.abrir, senal: ctl.signal, doc: new EventTarget() });
+  await pausa(10);
+  assert.deepEqual(d.pasos, ["esperar"], "mientras la comprobación no acaba, no abre");
+  d.soltar("comprobado");
+  const r = await antesDe(p, 200);
+  assert.deepEqual(d.pasos, ["esperar", "abrir"]);
+  assert.deepEqual(r, { intentado: true, almacen: { almacen: 1 } });
+});
+
+test("g2-offline · 4 · abrirTrasComprobar: con «sin-almacen» (localStorage inaccesible) abre igual", async () => {
+  const abrirTrasComprobar = await decisor();
+  const d = dobles(["sin-almacen"]);
+  const r = await antesDe(abrirTrasComprobar({ esperar: d.esperar, abrir: d.abrir, senal: new AbortController().signal, doc: new EventTarget() }), 200);
+  assert.deepEqual(d.pasos, ["esperar", "abrir"]);
+  assert.deepEqual(r, { intentado: true, almacen: { almacen: 1 } });
+});
+
+test("g2-offline · 4 · abrirTrasComprobar: con «no-comprobado» no abre (sin documento responde al momento; con documento sigue esperando el aviso hasta que la página se reemplaza)", async () => {
+  const abrirTrasComprobar = await decisor();
+  const sinDoc = dobles(["no-comprobado"]);
+  const r1 = await antesDe(abrirTrasComprobar({ esperar: sinDoc.esperar, abrir: sinDoc.abrir, senal: new AbortController().signal }), 200);
+  assert.deepEqual(r1, { intentado: false, almacen: null });
+  assert.deepEqual(sinDoc.pasos, ["esperar"]);
+
+  const conDoc = dobles(["no-comprobado"]);
+  const ctl = new AbortController();
+  const p = abrirTrasComprobar({ esperar: conDoc.esperar, abrir: conDoc.abrir, senal: ctl.signal, doc: new EventTarget() });
+  assert.equal(await antesDe(p, 40), "pendiente", "espera el aviso de la comprobación para reintentar");
+  ctl.abort();
+  assert.deepEqual(await antesDe(p, 200), { intentado: false, almacen: null }, "al reemplazarse la página deja de esperar");
+  assert.deepEqual(conDoc.pasos, ["esperar"], "nunca abre");
+});
+
+test("g2-offline · 4 · abrirTrasComprobar: si la página se reemplaza durante la espera, no abre", async () => {
+  const abrirTrasComprobar = await decisor();
+  const d = dobles();
+  const ctl = new AbortController();
+  const p = abrirTrasComprobar({ esperar: d.esperar, abrir: d.abrir, senal: ctl.signal, doc: new EventTarget() });
+  await pausa(5);
+  ctl.abort();
+  d.soltar("comprobado");
+  assert.deepEqual(await antesDe(p, 200), { intentado: false, almacen: null });
+  assert.deepEqual(d.pasos, ["esperar"]);
+  const ya = dobles(["comprobado"]);
+  const abortada = new AbortController();
+  abortada.abort();
+  assert.deepEqual(await antesDe(abrirTrasComprobar({ esperar: ya.esperar, abrir: ya.abrir, senal: abortada.signal }), 200), { intentado: false, almacen: null });
+  assert.ok(!ya.pasos.includes("abrir"), "con la señal ya abortada tampoco abre");
+});
+
+test("g2-offline · 4 · abrirTrasComprobar: tras «no-comprobado» reintenta una sola vez al llegar el aviso de la comprobación", async () => {
+  const abrirTrasComprobar = await decisor();
+  const { EVENTO_USUARIO_COMPROBADO } = await pwa();
+  // El reintento comprueba y abre.
+  const bien = dobles(["no-comprobado", "comprobado"]);
+  const doc = new EventTarget();
+  const p = abrirTrasComprobar({ esperar: bien.esperar, abrir: bien.abrir, senal: new AbortController().signal, doc });
+  await pausa(5);
+  assert.deepEqual(bien.pasos, ["esperar"]);
+  doc.dispatchEvent(new Event(EVENTO_USUARIO_COMPROBADO));
+  assert.deepEqual(await antesDe(p, 200), { intentado: true, almacen: { almacen: 1 } });
+  assert.deepEqual(bien.pasos, ["esperar", "esperar", "abrir"]);
+  assert.equal(bien.llamadasEsperar[1], 0, "el reintento solo mira el marcador, sin volver a esperar el tope");
+  doc.dispatchEvent(new Event(EVENTO_USUARIO_COMPROBADO));
+  await pausa(10);
+  assert.deepEqual(bien.pasos, ["esperar", "esperar", "abrir"], "un aviso posterior no vuelve a abrir");
+
+  // El reintento tampoco coincide: no abre y no hay un tercer intento.
+  const mal = dobles(["no-comprobado", "no-comprobado", "comprobado"]);
+  const doc2 = new EventTarget();
+  const q = abrirTrasComprobar({ esperar: mal.esperar, abrir: mal.abrir, senal: new AbortController().signal, doc: doc2 });
+  await pausa(5);
+  doc2.dispatchEvent(new Event(EVENTO_USUARIO_COMPROBADO));
+  assert.deepEqual(await antesDe(q, 200), { intentado: false, almacen: null });
+  doc2.dispatchEvent(new Event(EVENTO_USUARIO_COMPROBADO));
+  await pausa(10);
+  assert.deepEqual(mal.pasos, ["esperar", "esperar"], "una sola vez");
+});
+
+test("g2-offline · 4 · abrirTrasComprobar con esperarUsuarioComprobado: comprobación más lenta que el tope; al terminar la comprobación abre la base ya purgada", async () => {
+  const abrirTrasComprobar = await decisor();
+  const esperar = await esperador();
+  const { alCargarUsuario } = await pwa();
+  const { abrirAlmacen } = await borr();
+  const almacen = almacenFalso({ [CLAVE_USUARIO]: "ana" });
+  const doc = new EventTarget();
+  const idb = idbFalsa();
+  idb.sembrar(BD, [borradorIdb("p1", "pendiente", "ana")]);
+  const cierres = [];
+  let aperturas = 0;
+  const p = abrirTrasComprobar({
+    esperar: (maxMs) => esperar("edi", { almacen, doc, maxMs: maxMs ?? 30 }),
+    abrir: () => {
+      aperturas++;
+      return abrirAlmacen(idb, { alCerrar: (info) => cierres.push(info) });
+    },
+    senal: new AbortController().signal,
+    doc,
+  });
+  await pausa(80);
+  assert.equal(aperturas, 0, "cumplido el tope con el marcador de otro usuario, no abre la base sin purgar");
+  await alCargarUsuario({ login: "edi" }, { doc, caches: cachesSoloNombres([]), almacen, idb });
+  const r = await antesDe(p, 500);
+  assert.equal(r.intentado, true);
+  assert.ok(r.almacen, "abre al terminar la comprobación");
+  assert.deepEqual(idb.borradas, [BD], "premisa: la base del usuario anterior se borró antes de abrir");
+  assert.deepEqual(cierres, []);
+  assert.equal((await r.almacen.leer("p1")) ?? null, null, "no quedan borradores del usuario anterior");
+});
+
+test("g2-offline · 4 · hardware-editor.ts: prepararBorradores decide con abrirTrasComprobar y esperarUsuarioComprobado", () => {
   const src = sinComentarios(readFileSync(new URL("../src/scripts/hardware-editor.ts", import.meta.url), "utf8"));
   assert.ok(/import\s*\{[^}]*\besperarUsuarioComprobado\b[^}]*\}\s*from\s*"\.\.\/lib\/pwa(?:\.ts)?"/.test(src), "esperarUsuarioComprobado se importa de src/lib/pwa.ts");
+  assert.ok(/import\s*\{[^}]*\babrirTrasComprobar\b[^}]*\}\s*from\s*"\.\.\/lib\/abrir-borradores(?:\.ts)?"/.test(src), "abrirTrasComprobar se importa de src/lib/abrir-borradores.ts");
   const ini = src.indexOf("async function prepararBorradores(");
   const fin = src.indexOf("function iniciarBorrador(", ini);
   assert.ok(ini !== -1 && fin > ini, "prepararBorradores sigue donde estaba");
   const cuerpo = src.slice(ini, fin);
-  const espera = cuerpo.search(/await\s+esperarUsuarioComprobado\(\s*usuarioSesion\b/);
+  const decide = cuerpo.indexOf("abrirTrasComprobar(");
+  assert.ok(decide !== -1, "la decisión pasa por abrirTrasComprobar");
+  assert.ok(/esperarUsuarioComprobado\(\s*usuarioSesion\b/.test(cuerpo.slice(decide)), "con la comprobación del usuario de la sesión");
   const abre = cuerpo.indexOf("abrirAlmacen(");
-  assert.ok(espera !== -1, "espera a la comprobación del usuario de la sesión");
-  assert.ok(abre !== -1 && espera < abre, "y solo después abre el almacén");
-  assert.match(cuerpo.slice(espera, abre), /senal\.aborted/, "tras la espera vuelve a mirar si la página se reemplazó");
+  assert.ok(abre > decide, "abrirAlmacen solo se llama desde dentro de la decisión");
+  assert.ok(!/borradoresPreparados\s*=\s*true/.test(cuerpo.slice(0, decide)), "no se da por preparado antes de decidir");
 });
 
 // =====================================================================================================================
