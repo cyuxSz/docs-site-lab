@@ -162,7 +162,7 @@ export function ponerChispas(svg: SVGSVGElement): void {
   });
 }
 
-async function dibuja(mermaid: Mermaid, nodes: HTMLElement[], doc: Document, hardware = false) {
+async function dibuja(mermaid: Mermaid, nodes: HTMLElement[], doc: Document, hardware = false, zoom = true) {
   // Colores del portal (tokens de global.css) en lugar del gris del tema por defecto.
   const css = doc.defaultView!.getComputedStyle(doc.documentElement);
   const token = (name: string) => css.getPropertyValue(name).trim();
@@ -197,7 +197,24 @@ async function dibuja(mermaid: Mermaid, nodes: HTMLElement[], doc: Document, har
   nodes.forEach((n) => {
     const svg = n.querySelector("svg");
     if (svg) ponerChispas(svg);
-  });  nodes.forEach(addZoom);
+  });
+  if (zoom) nodes.forEach(addZoom);
+}
+
+// Dibuja un texto suelto (el diseñador de Mermaid) dentro de `destino`, que queda con un solo dibujo y sin botón «Ampliar».
+// Con texto inválido, sin librería o si `run` falla devuelve false y deja `destino` vacío; nunca lanza.
+export async function dibujarMermaidTexto(destino: HTMLElement, texto: string, opciones: Opciones = {}): Promise<boolean> {
+  try {
+    const mermaid = await (opciones.cargar ?? cargarPorDefecto)();
+    destino.replaceChildren();
+    fuentes.set(destino, texto);
+    await dibuja(mermaid, [destino], destino.ownerDocument, true, false);
+    if (destino.querySelector("svg")) return true;
+  } catch {
+    /* sin dibujo */
+  }
+  destino.replaceChildren();
+  return false;
 }
 
 let dialog: HTMLDialogElement | null = null;
