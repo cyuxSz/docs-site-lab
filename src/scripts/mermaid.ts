@@ -1,6 +1,16 @@
 // Mermaid pesa ~950 KB: solo se descarga en páginas con diagramas y cuando el diagrama entra en pantalla.
 // Cada diagrama lleva un botón "Ampliar" que lo abre a pantalla completa con zoom (en teléfono se ven diminutos).
-export function renderMermaid() {
+
+// Lo mínimo de la API de Mermaid que se usa (permite inyectar un doble en los tests).
+type Mermaid = {
+  initialize(conf: any): void;
+  run(o: { nodes: HTMLElement[]; suppressErrors?: boolean }): Promise<void>;
+};
+type Opciones = { cargar?: () => Promise<Mermaid> };
+const cargarPorDefecto = (): Promise<Mermaid> => import("mermaid").then((m) => m.default as unknown as Mermaid);
+
+export function renderMermaid(opciones: Opciones = {}) {
+  const cargar = opciones.cargar ?? cargarPorDefecto;
   // Con excludeLangs, Astro deja estos bloques como <pre><code class="language-mermaid">.
   const blocks = [...document.querySelectorAll<HTMLElement>("pre:has(> code.language-mermaid)")];
   if (!blocks.length) return;
@@ -8,7 +18,12 @@ export function renderMermaid() {
     async (entries) => {
       if (!entries.some((e) => e.isIntersecting)) return;
       observer.disconnect();
-      const { default: mermaid } = await import("mermaid");
+      let mermaid: Mermaid;
+      try {
+        mermaid = await cargar();
+      } catch {
+        return;
+      }
       const nodes = blocks.map((pre) => {
         const div = document.createElement("div");
         div.className = "mermaid";
@@ -17,25 +32,121 @@ export function renderMermaid() {
         pre.replaceWith(div);
         return div;
       });
-      await dibuja(mermaid, nodes);
+      await dibuja(mermaid, nodes, document).catch(() => {});
       // Con el botón de tema (data-theme en <html>) los diagramas se vuelven a dibujar con los colores nuevos.
-      new MutationObserver(() => void dibuja(mermaid, nodes)).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+      new MutationObserver(() => void dibuja(mermaid, nodes, document).catch(() => {})).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     },
     { rootMargin: "200px" },
   );
   blocks.forEach((b) => observer.observe(b));
 }
 
+// Diagramas ```mermaid de una página de hardware (lectura y vista previa): actúa solo dentro de `raiz`, es idempotente
+// y tolera repintados. Un diagrama que Mermaid no puede dibujar vuelve a ser <pre><code> (sin recuadro ni botón).
+type EstadoDoc = { nodos: Set<HTMLElement>; mermaid: Mermaid | null; observador: MutationObserver | null };
+const estados = new WeakMap<Document, EstadoDoc>();
+const enCurso = new WeakSet<HTMLElement>();
+
+export function dibujarMermaidEn(raiz: HTMLElement, opciones: Opciones = {}): void {
+  try {
+    const doc = raiz.ownerDocument;
+    const win = doc.defaultView;
+    if (!win) return;
+    const cargar = opciones.cargar ?? cargarPorDefecto;
+    const bloques = [...raiz.querySelectorAll<HTMLElement>("pre:has(> code.language-mermaid)")].filter((p) => !enCurso.has(p));
+    if (!bloques.length) return;
+    bloques.forEach((p) => enCurso.add(p));
+    const procesar = () => void procesarBloques(raiz, bloques, cargar).catch(() => {});
+    const IO = (win as unknown as { IntersectionObserver?: typeof IntersectionObserver }).IntersectionObserver;
+    if (!IO) return procesar();
+    const observer = new IO(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        observer.disconnect();
+        procesar();
+      },
+      { rootMargin: "200px" },
+    );
+    bloques.forEach((b) => observer.observe(b));
+  } catch {
+    /* sin diagramas: quedan los bloques de código */
+  }
+}
+
+async function procesarBloques(raiz: HTMLElement, bloques: HTMLElement[], cargar: () => Promise<Mermaid>) {
+  const doc = raiz.ownerDocument;
+  let mermaid: Mermaid;
+  try {
+    mermaid = await cargar();
+  } catch {
+    bloques.forEach((p) => enCurso.delete(p));
+    return;
+  }
+  // Si la raíz se repintó mientras se descargaba Mermaid, esos bloques ya no están: no se tocan.
+  const vigentes = bloques.filter((p) => p.isConnected && raiz.contains(p));
+  bloques.forEach((p) => enCurso.delete(p));
+  if (!vigentes.length) return;
+  const estado = estados.get(doc) ?? { nodos: new Set<HTMLElement>(), mermaid: null, observador: null };
+  estados.set(doc, estado);
+  estado.mermaid = mermaid;
+  const nodes = vigentes.map((pre) => {
+    const div = doc.createElement("div");
+    div.className = "mermaid";
+    const fuente = pre.textContent ?? "";
+    div.textContent = fuente;
+    fuentes.set(div, fuente);
+    pre.replaceWith(div);
+    estado.nodos.add(div);
+    return div;
+  });
+  await dibujaHardware(mermaid, nodes, doc, estado);
+  const win = doc.defaultView;
+  if (!estado.observador && win && estado.nodos.size) {
+    estado.observador = new win.MutationObserver(() => {
+      for (const n of [...estado.nodos]) if (!n.isConnected) estado.nodos.delete(n);
+      if (estado.mermaid && estado.nodos.size) void dibujaHardware(estado.mermaid, [...estado.nodos], doc, estado);
+    });
+    estado.observador.observe(doc.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  }
+}
+
+async function dibujaHardware(mermaid: Mermaid, todos: HTMLElement[], doc: Document, estado: EstadoDoc) {
+  const nodes = todos.filter((n) => n.isConnected);
+  if (!nodes.length) return;
+  try {
+    await dibuja(mermaid, nodes, doc, true);
+  } catch {
+    /* run lanzó: todos vuelven a ser código */
+  }
+  // Un render viejo no se publica sobre el DOM nuevo: los nodos desconectados se olvidan.
+  for (const n of nodes) {
+    if (!n.isConnected) {
+      estado.nodos.delete(n);
+      continue;
+    }
+    if (n.querySelector("svg")) continue;
+    const pre = doc.createElement("pre");
+    const code = doc.createElement("code");
+    code.className = "language-mermaid";
+    code.textContent = fuentes.get(n) ?? "";
+    pre.append(code);
+    n.replaceWith(pre);
+    estado.nodos.delete(n);
+  }
+}
+
 // Código fuente de cada diagrama, para poder dibujarlo otra vez al cambiar de tema.
 const fuentes = new WeakMap<HTMLElement, string>();
 
-async function dibuja(mermaid: (typeof import("mermaid"))["default"], nodes: HTMLElement[]) {
+async function dibuja(mermaid: Mermaid, nodes: HTMLElement[], doc: Document, hardware = false) {
   // Colores del portal (tokens de global.css) en lugar del gris del tema por defecto.
-  const css = getComputedStyle(document.documentElement);
+  const css = doc.defaultView!.getComputedStyle(doc.documentElement);
   const token = (name: string) => css.getPropertyValue(name).trim();
-  const dark = document.documentElement.dataset.theme !== "light";
+  const dark = doc.documentElement.dataset.theme !== "light";
   mermaid.initialize({
     startOnLoad: false,
+    // En hardware un diagrama inválido no deja el gráfico "Syntax error" suelto en <body>.
+    ...(hardware ? { suppressErrorRendering: true } : {}),
     theme: "base",
     securityLevel: "strict",
     fontFamily: "inherit",
@@ -63,6 +174,7 @@ async function dibuja(mermaid: (typeof import("mermaid"))["default"], nodes: HTM
 }
 
 let dialog: HTMLDialogElement | null = null;
+const dialogos = new WeakMap<Document, HTMLDialogElement>();
 let scale = 1;
 // Un diagrama ancho en un teléfono vertical se gira 90°: así usa el alto de la pantalla en lugar de verse diminuto.
 let rotated = false;
@@ -71,7 +183,7 @@ function addZoom(box: HTMLElement) {
   const svg = box.querySelector("svg");
   if (!svg) return;
   if (!box.querySelector(".zoom-open")) {
-    const button = document.createElement("button");
+    const button = box.ownerDocument.createElement("button");
     button.type = "button";
     button.className = "zoom-open";
     button.textContent = "⤢ Ampliar";
@@ -89,7 +201,8 @@ function addZoom(box: HTMLElement) {
 }
 
 function openZoom(svg: SVGSVGElement) {
-  dialog ??= createDialog();
+  const doc = svg.ownerDocument;
+  dialog = dialogos.get(doc) ?? createDialog(doc);
   const body = dialog.querySelector<HTMLElement>(".zoom-body")!;
   const copy = svg.cloneNode(true) as SVGSVGElement;
   // Tamaño natural del diagrama (Mermaid lo encoge con max-width).
@@ -97,7 +210,7 @@ function openZoom(svg: SVGSVGElement) {
   copy.removeAttribute("style");
   copy.setAttribute("width", String(width));
   copy.setAttribute("height", String(height));
-  const stage = document.createElement("div");
+  const stage = doc.createElement("div");
   stage.className = "zoom-stage";
   stage.append(copy);
   body.replaceChildren(stage);
@@ -134,8 +247,8 @@ function fit() {
   apply();
 }
 
-function createDialog() {
-  const d = document.createElement("dialog");
+function createDialog(doc: Document) {
+  const d = doc.createElement("dialog");
   d.className = "zoom-dialog";
   d.setAttribute("aria-label", "Diagrama a pantalla completa");
   d.innerHTML = `<div class="zoom-bar"><strong>Diagrama</strong>
@@ -145,6 +258,7 @@ function createDialog() {
     <button type="button" data-z="fit" aria-label="Encajar en la pantalla">⤢</button>
     <button type="button" data-z="close" aria-label="Cerrar">×</button></div><div class="zoom-body"></div>`;
   d.addEventListener("click", (e) => {
+    dialog = d;
     const action = (e.target as HTMLElement).closest<HTMLElement>("[data-z]")?.dataset.z;
     if (action === "in") scale = Math.min(6, scale * 1.4);
     if (action === "out") scale = Math.max(0.2, scale / 1.4);
@@ -153,6 +267,7 @@ function createDialog() {
     if (action === "fit" || action === "rotate") fit();
     if (action === "close") d.close();
   });
-  document.body.append(d);
+  doc.body.append(d);
+  dialogos.set(doc, d);
   return d;
 }
