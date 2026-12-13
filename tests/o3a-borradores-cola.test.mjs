@@ -260,7 +260,8 @@ test("o3a · transitorio (503, sin red, candado): intentos + 1 y próximo intent
 
 test("o3a · reintentos con tope: al llegar a MAX_INTENTOS queda no enviable (motivo reintentos), sin bucle infinito", async () => {
   const { MAX_INTENTOS } = await cola();
-  const a = almacenMemoria([borrador({ intentos: MAX_INTENTOS - 1 })]);
+  // Lote g2-offline: el tope se compara con intentosServidor (solo sube con respuesta), no con intentos.
+  const a = almacenMemoria([borrador({ intentos: MAX_INTENTOS - 1, intentosServidor: MAX_INTENTOS - 1 })]);
   const f = fetchFalso(resp(503, { error: "x" }));
   await procesar(a, f);
   const b = a.m.get("b1");
