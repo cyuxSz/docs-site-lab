@@ -1,19 +1,25 @@
 #!/usr/bin/env node
 // CLI vanttec-dibujo: entrar, salir, estado y subir un adjunto (.drawio, .svg, .kicad_sch, .kicad_pcb).
-import { homedir } from "node:os";
-import { basename, dirname, join } from "node:path";
-import { statSync, readFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import { statSync, readFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { PORTAL_POR_DEFECTO, rutaToken, tokenValido, validarPortal } from "./dibujo/config.mjs";
 import { leerToken, guardarToken, borrarToken, existeArchivo } from "./dibujo/almacen.mjs";
-import { ErrorCli, pedir, mensajeHttp } from "./dibujo/api.mjs";
+import { ErrorCli, pedir, descargar, mensajeHttp } from "./dibujo/api.mjs";
 import { sanearNombre, extension, TIPOS } from "../lib/archivos-nombre.mjs";
 import { tipoPorContenido, TIPOS_SUBIDA } from "../lib/contenido-subida.mjs";
-import { limpiarTexto } from "./dibujo/texto.mjs";
+import { limpiarTexto, ocultarTokens } from "./dibujo/texto.mjs";
 import { cargarReglas, SLUG, UUID_MIN } from "./dibujo/diagrama.mjs";
+import { comandoAbrir, entornoHijo, lanzarSeparado } from "./dibujo/lanzar.mjs";
+import { detectarDrawio, exportarSvg } from "./dibujo/drawio.mjs";
+import { resolverCarpeta, comprobarDestino, nombreDescarga } from "./dibujo/rutas.mjs";
+import { baseDe, rutaManifiesto, leerManifiesto, escribirManifiesto, serializar, estadoDestino, guardarFuente } from "./dibujo/manifiesto.mjs";
 
 const VAR_TOKEN = "VANTTEC_DIBUJO_TOKEN";
-const USO_SUBIR = "subir <archivo> --proyecto <proyecto> --disciplina <disciplina> [--pagina <slug> [--svg <archivo.svg>] [--reemplazar <uuid>]] [--portal <url>]";
+const USO_SUBIR = "subir <archivo> [--proyecto <proyecto> --disciplina <disciplina>] [--pagina <slug> [--svg <archivo.svg>] [--reemplazar <uuid>]] [--portal <url>]";
+const USO_LISTA = "lista --proyecto <proyecto> --disciplina <disciplina> [--pagina <slug>] [--portal <url>]";
+const USO_ABRIR = "abrir <página> --proyecto <proyecto> --disciplina <disciplina> [--fuente <uuid>] [--carpeta <dir>] [--forzar] [--portal <url>]";
 
 const AYUDA = `vanttec-dibujo: sube diagramas y esquemas al portal de documentación.
 
@@ -21,6 +27,10 @@ Uso:
   node tools/vanttec-dibujo.mjs entrar [--portal <url>]   Guarda el token de subida (vts_) leído de stdin o de un prompt sin eco
   node tools/vanttec-dibujo.mjs salir [--portal <url>]    Revoca el token y borra el archivo local
   node tools/vanttec-dibujo.mjs estado [--portal <url>]   Muestra la sesión actual
+  node tools/vanttec-dibujo.mjs ${USO_LISTA}
+                                                          Sin --pagina: una línea «slug<TAB>título» por página. Con --pagina: «fuente<TAB>editor<TAB>título» por diagrama
+  node tools/vanttec-dibujo.mjs ${USO_ABRIR}
+                                                          Baja la fuente .drawio de la página a <carpeta>/<página>/ (con su manifiesto) y la abre con la app del sistema
   node tools/vanttec-dibujo.mjs ${USO_SUBIR}
                                                           Tipos admitidos: ${TIPOS_SUBIDA.join(", ")}
   node tools/vanttec-dibujo.mjs ayuda | --help | -h
@@ -32,6 +42,20 @@ Opciones:
   --pagina <slug>   Sube un .drawio con su .svg y lo pone en esa página (acción diagrama); sin esta opción es un adjunto suelto
   --svg <archivo>   SVG del diagrama (con --pagina). Sin --svg se busca <base>.svg junto al .drawio
   --reemplazar <uuid>  UUID (minúsculas) de la fuente del bloque que se cambia (con --pagina); sin él se añade al final
+  --fuente <uuid>   Fuente (.drawio) que se baja con abrir, si la página tiene varios diagramas de draw.io
+  --carpeta <dir>   Carpeta de destino de abrir (por defecto el directorio actual; siempre dentro de él)
+  --forzar          Con abrir, reemplaza el .drawio y su manifiesto si ya existen
+
+Manifiesto:
+  abrir deja junto al .drawio un <base>.vanttec.json (portal, proyecto, disciplina, pagina, fuente, version; nunca el token).
+  subir <archivo.drawio> lo lee y completa --proyecto, --disciplina, --pagina y --reemplazar; tras aplicar lo actualiza.
+  Con manifiesto, subir sube el diagrama a esa página aunque no se escriba --pagina. Los argumentos explícitos ganan.
+
+draw.io Desktop:
+  Con --pagina y sin --svg, subir exporta el SVG con draw.io Desktop (-x -f svg) si lo encuentra (PATH o su carpeta de instalación);
+  si no, usa <base>.svg junto al .drawio, y si tampoco existe hay que dar --svg.
+  VANTTEC_DIBUJO_DRAWIO=<ruta absoluta> usa ese draw.io; VANTTEC_DIBUJO_DRAWIO=ninguno no lo busca.
+  VANTTEC_DIBUJO_ABRIR=<ruta absoluta> abre los archivos de abrir con ese programa; VANTTEC_DIBUJO_ABRIR=ninguno no abre nada.
 
 Token:
   Emite un token de subida (vts_) en <portal>/auth/dispositivos. Nunca se pasa como argumento:
@@ -59,13 +83,18 @@ function revisarArgv(args) {
   }
 }
 
-function parsear(args, conocidas, uso) {
+function parsear(args, conocidas, uso, sinValor = []) {
   const opciones = {};
   const posicionales = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a.startsWith("--")) {
-      if (!conocidas.includes(a)) throw new ErrorCli(`Opción desconocida: ${a.slice(0, 30)}.`, { uso });
+      if (!conocidas.includes(a) && !sinValor.includes(a)) throw new ErrorCli(`Opción desconocida: ${a.slice(0, 30)}.`, { uso });
+      if (sinValor.includes(a)) {
+        if (a in opciones) throw new ErrorCli(`La opción ${a} está repetida.`, { uso });
+        opciones[a] = true;
+        continue;
+      }
       const v = args[i + 1];
       if (v === undefined || v.startsWith("--")) throw new ErrorCli(`La opción ${a} necesita un valor.`, { uso });
       if (a in opciones) throw new ErrorCli(`La opción ${a} está repetida.`, { uso });
@@ -307,10 +336,13 @@ function subirAdjunto(s, opciones, id, { nombre, datos }) {
 async function subirSuelto(opciones, ruta) {
   const f = cargarArchivo(ruta, { permitidas: TIPOS_SUBIDA, errorTipo: `Tipo de archivo no permitido. Tipos admitidos: ${TIPOS_SUBIDA.join(", ")}.` });
   const s = exigirSesion(opciones);
-  const r = await subirAdjunto(s, opciones, randomUUID(), f);
+  const id = randomUUID();
+  const r = await subirAdjunto(s, opciones, id, f);
   if (r.status !== 201) throw new ErrorCli(mensajeHttp(r));
-  out(`Subido: ${typeof r.json?.nombre === "string" ? limpiarTexto(r.json.nombre) : f.nombre}`);
-  out(`id: ${typeof r.json?.id === "string" ? limpiarTexto(r.json.id) : ""}`);
+  // Lo que coincide con lo que envió la CLI se imprime tal cual; cualquier otro valor es texto del servidor.
+  const delServidor = (v, local) => (v === local ? local : ocultarTokens(limpiarTexto(v)));
+  out(`Subido: ${typeof r.json?.nombre === "string" ? delServidor(r.json.nombre, f.nombre) : f.nombre}`);
+  out(`id: ${typeof r.json?.id === "string" ? delServidor(r.json.id, id) : ""}`);
 }
 
 async function leerPagina(s, opciones, slug) {
@@ -320,6 +352,7 @@ async function leerPagina(s, opciones, slug) {
   });
   if (r.status === 404) throw new ErrorCli(`La página ${slug} no existe (o el proyecto o la disciplina).`);
   if (r.status !== 200) throw new ErrorCli(mensajeHttp(r, "hardware"));
+  if (r.grande) throw new ErrorCli("La respuesta del portal es demasiado grande.");
   const p = r.json?.pagina;
   if (typeof p?.md !== "string" || !Number.isInteger(p?.version) || p.version < 1) throw new ErrorCli("Respuesta inesperada del portal al leer la página.");
   return { md: p.md, version: p.version };
@@ -327,25 +360,59 @@ async function leerPagina(s, opciones, slug) {
 
 const MAX_REINTENTOS = 2;
 
-async function subirDiagrama(opciones, ruta) {
+// Exporta el .drawio a SVG con draw.io Desktop en un directorio temporal propio y lo valida como cualquier SVG.
+async function exportarConDrawio(dr, ruta) {
+  const entrada = resolve(ruta);
+  const tmp = mkdtempSync(join(tmpdir(), "vanttec-dibujo-"));
+  try {
+    const salida = join(tmp, "salida.svg");
+    await exportarSvg(dr, entrada, salida, { env: entornoHijo(process.env, [...secretos]) });
+    try {
+      if (!statSync(salida).isFile()) throw new Error("no es un archivo");
+    } catch {
+      throw new ErrorCli("draw.io Desktop terminó sin dejar ningún SVG.");
+    }
+    let svg;
+    try {
+      svg = cargarArchivo(salida, { permitidas: ["svg"], errorTipo: "draw.io Desktop no dejó un .svg." });
+    } catch (e) {
+      throw e instanceof ErrorCli ? new ErrorCli(`El SVG que dejó draw.io Desktop no sirve: ${e.message}`) : e;
+    }
+    return { ...svg, nombre: sanearNombre(`${baseDe(ruta)}.svg`) };
+  } finally {
+    try { rmSync(tmp, { recursive: true, force: true }); } catch { /* nada */ }
+  }
+}
+
+async function subirDiagrama(opciones, ruta, { sesion = null, manifiesto = null } = {}) {
   const slug = opciones["--pagina"];
   if (!SLUG.test(slug)) throw new ErrorCli("--pagina no es válido: la página usa minúsculas, números y guiones (máximo 60 caracteres).");
   const reemplazar = opciones["--reemplazar"] ?? null;
   if (reemplazar !== null && !UUID_MIN.test(reemplazar)) throw new ErrorCli("--reemplazar tiene que ser un UUID en minúsculas (el de la fuente del bloque).");
   const drawio = cargarArchivo(ruta, { permitidas: ["drawio"], errorTipo: "Con --pagina el archivo principal tiene que ser un .drawio." });
-  let rutaSvg = opciones["--svg"];
-  if (rutaSvg === undefined) {
-    rutaSvg = join(dirname(ruta), basename(ruta).replace(/\.[^.]*$/, "") + ".svg");
-    let existe = false;
-    try {
-      existe = statSync(rutaSvg).isFile();
-    } catch { /* no existe */ }
-    if (!existe) {
-      throw new ErrorCli(`No hay SVG junto al .drawio (se buscó ${basename(rutaSvg)}). Indica uno con --svg <archivo.svg>; exportarlo con draw.io Desktop llegará más adelante.`);
+  let s = sesion;
+  let svg;
+  if (opciones["--svg"] !== undefined) {
+    svg = cargarArchivo(opciones["--svg"], { permitidas: ["svg"], errorTipo: "--svg tiene que ser un archivo .svg." });
+  } else {
+    // Con draw.io Desktop se exporta siempre (el <base>.svg de al lado puede estar viejo respecto al .drawio).
+    const dr = detectarDrawio({ plataforma: process.platform, env: process.env });
+    if (dr) {
+      s ??= exigirSesion(opciones);
+      svg = await exportarConDrawio(dr, ruta);
+    } else {
+      const rutaSvg = join(dirname(ruta), `${baseDe(ruta)}.svg`);
+      let existe = false;
+      try {
+        existe = statSync(rutaSvg).isFile();
+      } catch { /* no existe */ }
+      if (!existe) {
+        throw new ErrorCli(`No hay SVG junto al .drawio (se buscó ${basename(rutaSvg)}) y no se encontró draw.io Desktop para exportarlo. Indica uno con --svg <archivo.svg>.`);
+      }
+      svg = cargarArchivo(rutaSvg, { permitidas: ["svg"], errorTipo: "--svg tiene que ser un archivo .svg." });
     }
   }
-  const svg = cargarArchivo(rutaSvg, { permitidas: ["svg"], errorTipo: "--svg tiene que ser un archivo .svg." });
-  const s = exigirSesion(opciones);
+  s ??= exigirSesion(opciones);
   const reglas = await cargarReglas();
 
   let pagina;
@@ -387,6 +454,14 @@ async function subirDiagrama(opciones, ruta) {
       out(`Diagrama aplicado en la página ${slug}, versión ${v}.`);
       out(`fuente: ${idFuente}`);
       out(`svg: ${idSvg}`);
+      if (manifiesto) {
+        try {
+          if (!Number.isSafeInteger(v) || v < 1) throw new Error("versión desconocida");
+          escribirManifiesto(manifiesto.ruta, { ...manifiesto.datos, portal: s.portal, fuente: idFuente, version: v });
+        } catch {
+          err(`Aviso: el diagrama se aplicó, pero no se pudo actualizar ${basename(manifiesto.ruta)}. La fuente nueva es ${idFuente}.`);
+        }
+      }
       return;
     }
     if (!(r.status === 409 && r.json?.codigo === "version")) throw fallo(mensajeHttp(r, "hardware"));
@@ -404,17 +479,141 @@ async function subirDiagrama(opciones, ruta) {
 
 async function subir(args) {
   const { opciones, posicionales } = parsear(args, ["--portal", "--proyecto", "--disciplina", "--pagina", "--svg", "--reemplazar"], USO_SUBIR);
-  if (posicionales.length !== 1 || !opciones["--proyecto"] || !opciones["--disciplina"]) {
-    throw new ErrorCli("Faltan argumentos.", { uso: USO_SUBIR });
+  if (posicionales.length !== 1) throw new ErrorCli("Faltan argumentos.", { uso: USO_SUBIR });
+  const ruta = posicionales[0];
+  // Manifiesto de al lado (solo para .drawio): entrada no confiable, se valida antes de cualquier petición.
+  let datos = null;
+  let rutaMan = null;
+  let sesion = null;
+  if (/\.drawio$/i.test(basename(ruta))) {
+    rutaMan = rutaManifiesto(ruta);
+    datos = leerManifiesto(rutaMan);
   }
+  let manifiesto = null;
+  if (datos) {
+    sesion = exigirSesion(opciones);
+    if (datos.portal !== sesion.portal) {
+      throw new ErrorCli(`El portal del manifiesto (${datos.portal}) no es el de la sesión (${sesion.portal}); el token no se envía a ninguno. Corrige o borra el manifiesto.`);
+    }
+    const efectivo = {
+      proyecto: opciones["--proyecto"] ?? datos.proyecto,
+      disciplina: opciones["--disciplina"] ?? datos.disciplina,
+      pagina: opciones["--pagina"] ?? datos.pagina,
+    };
+    opciones["--proyecto"] = efectivo.proyecto;
+    opciones["--disciplina"] = efectivo.disciplina;
+    opciones["--pagina"] = efectivo.pagina;
+    // La fuente del manifiesto solo vale como --reemplazar si el destino es el del manifiesto.
+    if (efectivo.proyecto === datos.proyecto && efectivo.disciplina === datos.disciplina && efectivo.pagina === datos.pagina) {
+      if (!("--reemplazar" in opciones)) opciones["--reemplazar"] = datos.fuente;
+      manifiesto = { ruta: rutaMan, datos };
+    }
+  }
+  if (!opciones["--proyecto"] || !opciones["--disciplina"]) throw new ErrorCli("Faltan argumentos.", { uso: USO_SUBIR });
   if (!("--pagina" in opciones)) {
     for (const o of ["--svg", "--reemplazar"]) if (o in opciones) throw new ErrorCli(`${o} solo se usa junto con --pagina.`, { uso: USO_SUBIR });
-    return subirSuelto(opciones, posicionales[0]);
+    return subirSuelto(opciones, ruta);
   }
-  return subirDiagrama(opciones, posicionales[0]);
+  return subirDiagrama(opciones, ruta, { sesion, manifiesto });
 }
 
-const COMANDOS = { entrar, salir, estado, subir };
+// ---------- lista ----------
+const seguro = (x) => ocultarTokens(limpiarTexto(x));
+// Un slug que cumple SLUG se imprime tal cual (ocultarTokens taparía uno de 32+ caracteres).
+const slugSeguro = (x) => (SLUG.test(x) ? x : seguro(x));
+
+async function lista(args) {
+  const { opciones, posicionales } = parsear(args, ["--portal", "--proyecto", "--disciplina", "--pagina"], USO_LISTA);
+  if (posicionales.length || !opciones["--proyecto"] || !opciones["--disciplina"]) throw new ErrorCli("Faltan argumentos.", { uso: USO_LISTA });
+  const slug = opciones["--pagina"];
+  if (slug !== undefined && !SLUG.test(slug)) throw new ErrorCli("--pagina no es válido: la página usa minúsculas, números y guiones (máximo 60 caracteres).");
+  const s = exigirSesion(opciones);
+  if (slug !== undefined) {
+    const reglas = await cargarReglas();
+    const pagina = await leerPagina(s, opciones, slug);
+    const d = reglas.listarDiagramas(pagina.md);
+    if (!d.length) return out("La página no tiene diagramas.");
+    for (const b of d) out(`${b.fuente}\t${seguro(b.editor)}\t${seguro(b.titulo)}`);
+    return;
+  }
+  const r = await pedir(s.portal, "/api/hardware", { token: s.token, query: { proyecto: opciones["--proyecto"], disciplina: opciones["--disciplina"] } });
+  if (r.status !== 200) throw new ErrorCli(mensajeHttp(r, "hardware"));
+  if (r.grande) throw new ErrorCli("La respuesta del portal es demasiado grande.");
+  const ps = r.json?.paginas;
+  if (!Array.isArray(ps) || !ps.every((p) => p && typeof p === "object" && typeof p.slug === "string" && typeof p.titulo === "string")) {
+    throw new ErrorCli("Respuesta inesperada del portal al listar las páginas.");
+  }
+  if (!ps.length) return out("No hay páginas en esa disciplina.");
+  for (const p of ps) out(`${slugSeguro(p.slug)}\t${seguro(p.titulo)}`);
+}
+
+// ---------- abrir ----------
+async function abrir(args) {
+  const { opciones, posicionales } = parsear(args, ["--portal", "--proyecto", "--disciplina", "--fuente", "--carpeta"], USO_ABRIR, ["--forzar"]);
+  if (posicionales.length !== 1 || !opciones["--proyecto"] || !opciones["--disciplina"]) throw new ErrorCli("Faltan argumentos.", { uso: USO_ABRIR });
+  const slug = posicionales[0];
+  if (!SLUG.test(slug)) throw new ErrorCli("La página no es válida: usa minúsculas, números y guiones (máximo 60 caracteres).", { uso: USO_ABRIR });
+  const fuente = opciones["--fuente"];
+  if (fuente !== undefined && !UUID_MIN.test(fuente)) throw new ErrorCli("--fuente tiene que ser un UUID en minúsculas (el de la fuente del bloque).", { uso: USO_ABRIR });
+  const cwd = process.cwd();
+  const carpeta = resolverCarpeta(opciones["--carpeta"], cwd);
+  const dir = join(carpeta, slug);
+  comprobarDestino(dir, cwd);
+  comandoAbrir({ plataforma: process.platform, env: process.env, ruta: join(cwd, "archivo.drawio") }); // valida VANTTEC_DIBUJO_ABRIR
+  const s = exigirSesion(opciones);
+  const reglas = await cargarReglas();
+
+  const pagina = await leerPagina(s, opciones, slug);
+  const candidatos = [...new Set(reglas.listarDiagramas(pagina.md).filter((b) => b.editor === "drawio").map((b) => b.fuente))];
+  let elegida;
+  if (fuente !== undefined) {
+    if (!candidatos.includes(fuente)) throw new ErrorCli("--fuente no es la fuente de un diagrama de draw.io de esa página.");
+    elegida = fuente;
+  } else if (!candidatos.length) {
+    throw new ErrorCli("La página no tiene ningún diagrama de draw.io que abrir.");
+  } else if (candidatos.length > 1) {
+    throw new ErrorCli(`La página tiene varios diagramas de draw.io: elige uno con --fuente <uuid>. Fuentes: ${candidatos.join(", ")}.`);
+  } else elegida = candidatos[0];
+
+  const r = await descargar(s.portal, "/api/archivos", { token: s.token, query: { proyecto: opciones["--proyecto"], id: elegida }, max: TIPOS.drawio.max });
+  if (r.status === 404) throw new ErrorCli(`No se encontró en el portal el archivo de la fuente ${elegida}.`);
+  if (r.status !== 200) throw new ErrorCli(mensajeHttp(r));
+  if (r.datos.length < 1) throw new ErrorCli("El archivo bajado está vacío (sin contenido).");
+  if (tipoPorContenido(r.datos) !== "drawio") throw new ErrorCli("El contenido bajado no corresponde a un .drawio; no se guardó.");
+
+  const nombre = nombreDescarga(r.disposicion, slug);
+  const rutaDrawio = join(dir, nombre);
+  const rutaMan = join(dir, `${nombre.replace(/\.drawio$/i, "")}.vanttec.json`);
+  try {
+    mkdirSync(dir, { recursive: true });
+  } catch {
+    throw new ErrorCli("No se pudo crear la carpeta de destino.");
+  }
+  comprobarDestino(dir, cwd);
+  const hay = (ruta) => {
+    try { return estadoDestino(ruta) === "regular"; } catch { return true; }
+  };
+  if ("--forzar" in opciones) {
+    estadoDestino(rutaDrawio);
+    estadoDestino(rutaMan);
+  } else if (hay(rutaDrawio) || hay(rutaMan)) {
+    throw new ErrorCli(`Ya existe ${nombre} o su manifiesto en ${dir}; no se pisa. Usa --forzar para reemplazarlos.`);
+  }
+  const manifiesto = { portal: s.portal, proyecto: opciones["--proyecto"], disciplina: opciones["--disciplina"], pagina: slug, fuente: elegida, version: pagina.version };
+  guardarFuente(rutaDrawio, r.datos, rutaMan, serializar(manifiesto));
+  out(`Guardado: ${rutaDrawio}`);
+  out(`Manifiesto: ${rutaMan}`);
+
+  const cmd = comandoAbrir({ plataforma: process.platform, env: process.env, ruta: rutaDrawio });
+  if (!cmd) return out("No se abrió ninguna aplicación (VANTTEC_DIBUJO_ABRIR=ninguno).");
+  try {
+    await lanzarSeparado({ ...cmd, env: entornoHijo(process.env, [...secretos]) });
+  } catch {
+    err(`Aviso: no se pudo abrir el archivo con la aplicación del sistema. Ábrelo a mano: ${rutaDrawio}`);
+  }
+}
+
+const COMANDOS = { entrar, salir, estado, subir, lista, abrir };
 
 async function main(args) {
   revisarArgv(args);
