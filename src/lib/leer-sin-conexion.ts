@@ -201,6 +201,9 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
     let borradoFallido = false;
     // Archivos fallidos de la última descarga «incompleta» (la anterior completa sigue y es la que se muestra).
     let fallidasIncompleta = 0;
+    // Estado con que terminó el último clic en Descargar (null si no hubo o se borró después): la respuesta tardía de
+    // la versión lo conserva en lugar de volver al estado base de lo guardado.
+    let ultimoEstado: string | null = null;
 
     const anunciar = (texto: string) => {
       if (el.estado) el.estado.textContent = texto;
@@ -353,6 +356,7 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
       } finally {
         enCurso = false;
       }
+      ultimoEstado = estado;
       const v = vistaActual(estado);
       pintar(v);
       anunciar(v.anuncio);
@@ -378,6 +382,8 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
         meta = null;
       }
       enCurso = false;
+      ultimoEstado = null;
+      fallidasIncompleta = 0;
       borradoFallido = !!meta;
       if (meta) {
         // El borrado no se completó: se sigue mostrando lo que queda, con el error a la vista y el foco en Borrar.
@@ -402,7 +408,7 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
       versionSitio = null;
     }
     if (!enCurso) {
-      const v = vistaActual(estadoBase());
+      const v = vistaActual(ultimoEstado ?? estadoBase());
       pintar(borradoFallido ? { ...v, mensaje: NO_SE_BORRO } : v);
     }
   } catch {}

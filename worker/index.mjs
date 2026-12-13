@@ -38,12 +38,15 @@ function esSandbox(pathname) {
   return CARPETAS_SANDBOX.has((segs[1] ?? "").toLowerCase());
 }
 
-// Copia la respuesta (las de ASSETS tienen cabeceras inmutables) y fija las cabeceras.
+// Copia la respuesta (las de ASSETS tienen cabeceras inmutables) y fija las cabeceras. Si falta Date, la pone: el edge
+// de Cloudflare ya la añade en producción, pero wrangler dev no, y el service worker (copiaVigente en public/sw.js)
+// elige por esa cabecera la copia más reciente para leer sin conexión.
 function conCabeceras(res, fijas, soloFaltantes = false) {
   const out = new Response(res.body, res);
   for (const [k, v] of Object.entries(fijas)) {
     if (!soloFaltantes || !out.headers.has(k)) out.headers.set(k, v);
   }
+  if (!out.headers.has("Date")) out.headers.set("Date", new Date().toUTCString());
   return out;
 }
 

@@ -282,6 +282,36 @@ test("g2-offline · 1 · la página: tras una descarga «parcial» o «incomplet
   assert.equal(incompleta.filas()["Páginas"], "37");
 });
 
+test("g2-offline · 1 · la página: la versión que llega después de una descarga fallida no la repinta como «Lista»", async () => {
+  const { conectarLeerSinConexion } = await pagina();
+  for (const [resultado, insignia] of [
+    [{ estado: "incompleta", fallidas: 3 }, "Incompleta"],
+    [{ estado: "red" }, "Sin conexión"],
+  ]) {
+    const doc = new JSDOM(`<!doctype html><html lang="es"><body>${FIXTURE}</body></html>`).window.document;
+    const $ = (s) => doc.querySelector(`[data-lsc-${s}]`);
+    let soltarVersion;
+    const version = new Promise((r) => (soltarVersion = r));
+    const acciones = {
+      leerDescarga: async () => META,
+      leerMarca: async () => AHORA,
+      consultarVersion: () => version,
+      borrarDescarga: async () => {},
+      descargar: async () => resultado,
+    };
+    const montada = conectarLeerSinConexion(doc, { caches: {}, fetch: async () => new Response(""), storage: null, origen: ORIGEN, ahora: () => AHORA, zona: "UTC", confirmar: () => true, acciones });
+    await pausa(5);
+    assert.equal($("insignia").textContent, "Lista", "antes de pulsar, la anterior completa está lista");
+    $("descargar").click();
+    await pausa(5);
+    assert.equal($("insignia").textContent, insignia);
+    soltarVersion("fedcba9876543210");
+    await montada;
+    assert.equal($("insignia").textContent, insignia, `la versión tardía no cambia «${insignia}» por «Lista»`);
+    assert.equal($("version").hidden, true);
+  }
+});
+
 // ---------- 2 · cierre con candado entre pestañas ----------
 
 // Doble de navigator.locks: un solo candado en serie. `antes` corre con el candado ya concedido, antes del callback.
