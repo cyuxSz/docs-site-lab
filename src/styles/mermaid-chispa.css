@@ -1,0 +1,38 @@
+/* Chispa que recorre, de una en una, las aristas de los flowcharts (la crea ponerChispas en src/scripts/mermaid.ts).
+   Las variables --chispa-* van en cada chispa: aristas (n), ciclo (s) y retardo (s, el turno de la arista).
+   El selector no depende de .prose ni de .mermaid: el clon del diálogo «Ampliar» vive en .zoom-stage.
+   :not(#_) sube la especificidad para que los estilos «#mermaid-N …» que inyecta Mermaid no la pisen. */
+svg path.chispa:not(#_) {
+  stroke: var(--accent);
+  fill: none;
+  stroke-width: 3px;
+  stroke-linecap: round;
+  pointer-events: none;
+  /* Guion de 6 sobre pathLength=100 y un hueco mayor que todo el recorrido (126 × 16 aristas): no se repite sobre el trazo. */
+  stroke-dasharray: 6 2400;
+  /* Reposo: el guion queda aparcado antes del origen, con margen para el extremo redondeado. */
+  stroke-dashoffset: 20px;
+  animation: chispa-viaje var(--chispa-ciclo) linear var(--chispa-retardo) infinite backwards;
+}
+
+/* El guion cruza la arista en ciclo / n y pasa el resto del ciclo fuera del trazo. */
+@keyframes chispa-viaje {
+  from {
+    stroke-dashoffset: 20px;
+  }
+  to {
+    stroke-dashoffset: calc(20px - 126px * var(--chispa-aristas));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  svg path.chispa:not(#_) {
+    display: none;
+  }
+}
+
+@media print {
+  svg path.chispa:not(#_) {
+    display: none;
+  }
+}
