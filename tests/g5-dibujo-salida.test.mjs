@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { usarPortal, responder } from "./fixtures/g4b-portal.mjs";
+import { PREFIJO_RETIRADO } from "./fixtures/retirado.mjs";
 
 const ctx = usarPortal("g5-salida-");
 
@@ -11,7 +12,7 @@ const DRAWIO = '<mxfile host="test"><diagram id="a" name="P">x</diagram></mxfile
 const OPC = ["--proyecto", "uuv", "--disciplina", "electronica"];
 // Ninguno es un token que la CLI conozca: solo los puede tapar ocultarTokens.
 const VTS = "vts_" + "Qz7".repeat(14) + "k";
-const VTD = "vtd_" + "m4X".repeat(14) + "p";
+const VTD = PREFIJO_RETIRADO + "m4X".repeat(14) + "p";
 const LARGO = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCd"; // 42 caracteres base64url
 
 const eco = (cuerpo) => (req, res) =>
@@ -22,7 +23,7 @@ test("subir suelto: un id o un nombre del portal con pinta de token salen como [
   const f = ctx.archivo("a.drawio", DRAWIO);
   for (const [caso, id, nombre] of [
     ["vts_ en el id", VTS, "a.drawio"],
-    ["vtd_ en el id", `id-${VTD}`, "a.drawio"],
+    ["prefijo retirado en el id", `id-${VTD}`, "a.drawio"],
     ["cadena larga en el id", LARGO, "a.drawio"],
     ["vts_ en el nombre", "x", `n-${VTS}.drawio`],
     ["cadena larga en el nombre", "x", `${LARGO}.drawio`],
