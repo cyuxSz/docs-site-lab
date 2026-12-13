@@ -522,3 +522,118 @@ export function conReintento(
   }
   return { ejecutar, cancelar };
 }
+
+export interface OpcionesEsperarSesion {
+  // Pide quién es el usuario (la misma petición que trae `yo`). Devuelve { status, json }; status 0 = sin respuesta.
+  pedir: () => Promise<{ status: number; json?: any } | null | undefined>;
+  // Se llama una sola vez, con el usuario, cuando la sesión es válida.
+  alSesion: (usuario: string) => void;
+  visible?: () => boolean;
+  senal?: AbortSignal | null;
+  win?: any;
+  doc?: any;
+}
+
+// Cuando la petición de sesión falla por red (sin respuesta, tiempo agotado o 5xx) se reintenta con la espera de la
+// cola (15 s a 5 min), y también al volver «online» o a la pestaña visible. Con sesión válida llama a alSesion; con
+// cualquier otra respuesta (401, redirección, sin usuario) para sin reintentar. Un solo temporizador, sin intentos con
+// la pestaña oculta y cancelable. Nunca lanza.
+export function esperarSesion(opciones: OpcionesEsperarSesion): { intentar(): Promise<void>; cancelar(): void } {
+  const { pedir, alSesion, visible, senal, win, doc } = opciones;
+  let temporizador: ReturnType<typeof setTimeout> | null = null;
+  let generacion = 0;
+  let fallos = 0;
+  let enCurso = false;
+  let terminado = false;
+  const quitar = () => {
+    if (temporizador !== null) {
+      try {
+        clearTimeout(temporizador);
+      } catch {
+        // nada
+      }
+      temporizador = null;
+    }
+  };
+  const abortada = () => {
+    try {
+      return senal?.aborted === true;
+    } catch {
+      return false;
+    }
+  };
+  const esVisible = () => {
+    if (!visible) return true;
+    try {
+      return visible() === true;
+    } catch {
+      return false;
+    }
+  };
+  const quitarOyentes: Array<() => void> = [];
+  const cancelar = () => {
+    terminado = true;
+    generacion++;
+    quitar();
+    for (const q of quitarOyentes.splice(0)) q();
+  };
+  async function intentar(): Promise<void> {
+    if (terminado || enCurso || abortada()) return;
+    enCurso = true;
+    quitar();
+    const mia = ++generacion;
+    let r: { status: number; json?: any } | null | undefined = null;
+    try {
+      r = await pedir();
+    } catch {
+      r = null;
+    }
+    enCurso = false;
+    if (mia !== generacion || terminado || abortada()) return;
+    const status = typeof r?.status === "number" ? r.status : 0;
+    const yo = r?.json && typeof r.json.yo === "string" ? r.json.yo : "";
+    if (status === 200 && yo) {
+      cancelar();
+      try {
+        alSesion(yo);
+      } catch {
+        // nada
+      }
+      return;
+    }
+    if (status !== 0 && status < 500) {
+      cancelar(); // 401, redirección o respuesta sin sesión: nada que reintentar
+      return;
+    }
+    fallos++;
+    temporizador = setTimeout(() => {
+      temporizador = null;
+      if (abortada() || !esVisible()) return;
+      void intentar();
+    }, esperaReintento(fallos));
+  }
+  const alEvento = () => {
+    void intentar();
+  };
+  const alVolver = () => {
+    if (esVisible() && doc?.visibilityState !== "hidden") void intentar();
+  };
+  try {
+    win?.addEventListener?.("online", alEvento);
+    quitarOyentes.push(() => win?.removeEventListener?.("online", alEvento));
+  } catch {
+    // nada
+  }
+  try {
+    doc?.addEventListener?.("visibilitychange", alVolver);
+    quitarOyentes.push(() => doc?.removeEventListener?.("visibilitychange", alVolver));
+  } catch {
+    // nada
+  }
+  try {
+    senal?.addEventListener?.("abort", cancelar, { once: true });
+  } catch {
+    // nada
+  }
+  return { intentar, cancelar };
+}

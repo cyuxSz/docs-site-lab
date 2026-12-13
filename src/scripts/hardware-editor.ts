@@ -47,7 +47,7 @@ import { altoAviso } from "../lib/cabecera";
 import { archivosKicad, bloqueKicad, bloquePdf, bomDeArchivo, bloqueBom, insertarBloqueTexto, tituloDeArchivo } from "../lib/visores";
 import { conectarImportar } from "./hardware-importar";
 import { abrirAlmacen, borradoresDe, crearAutoguardado, descartarBorrador, MENSAJE_EN_COLA, MENSAJE_SESION, pintarTexto, type Almacen, type Borrador } from "../lib/borradores";
-import { conectarCola, conReintento, crearCola, resolverConflicto, type ResultadoConflicto } from "../lib/borradores-cola";
+import { conectarCola, conReintento, crearCola, esperarSesion, resolverConflicto, type ResultadoConflicto } from "../lib/borradores-cola";
 import {
   accionRecuperar,
   avisoCola,
@@ -702,12 +702,15 @@ async function iniciar(root: HTMLElement) {
     if (r.status !== 200 || !Array.isArray(r.json?.paginas)) {
       mostrarEstado("");
       mostrarError(msg(r));
+      // Sin respuesta (página abierta desde la caché con el Worker caído): sin la sesión no hay cola; se reintenta sola.
+      if (r.status === 0 || r.status >= 500) esperarSesionBorradores();
       return false;
     }
     indice = r.json.paginas;
     editable = r.json.editable === true;
     if (typeof r.json.yo === "string") usuarioSesion = r.json.yo;
     for (const el of soloEditor) el.hidden = !editable;
+    sesionViva?.cancelar();
     void prepararBorradores();
     return true;
   }
@@ -720,9 +723,36 @@ async function iniciar(root: HTMLElement) {
   let auto: ReturnType<typeof crearAutoguardado> | null = null;
   let almacenBorradores: Almacen | null = null;
   let colaViva: ReturnType<typeof conReintento> | null = null;
+  let sesionViva: ReturnType<typeof esperarSesion> | null = null;
+  // Los oyentes pasan por escuchar(): se quitan solos con la señal de la página.
+  const conSenal = (el: EventTarget) => ({
+    addEventListener: (tipo: string, fn: () => void) => escuchar(el, tipo, fn),
+    removeEventListener: (tipo: string, fn: () => void) => el.removeEventListener(tipo, fn),
+    get visibilityState() {
+      return document.visibilityState;
+    },
+  });
+  // La petición que trae `yo` falló por red: se reintenta con la espera de la cola, al volver la red y al volver la
+  // pestaña; con sesión válida se arman la cola y su reintento como si hubiera cargado a la primera.
+  function esperarSesionBorradores() {
+    if (usuarioSesion || sesionViva || senal.aborted) return;
+    sesionViva = esperarSesion({
+      pedir: () => api("GET"),
+      alSesion: (yo) => {
+        usuarioSesion = yo;
+        sesionViva = null;
+        void prepararBorradores();
+      },
+      visible: () => document.visibilityState === "visible",
+      senal,
+      win: conSenal(window),
+      doc: conSenal(document),
+    });
+  }
   // Otra pestaña cerró la base (subió su versión o la borró): se deja de autoguardar y, si no fue un borrado, se pide
   // recargar. No se reabre sola.
   function alCerrarAlmacen({ borrada }: { borrada: boolean }) {
+    sesionViva?.cancelar();
     almacenBorradores = null;
     colaViva?.cancelar();
     void auto?.terminar({ borrar: false });
@@ -796,14 +826,6 @@ async function iniciar(root: HTMLElement) {
     colaViva = conReintento(colaConAviso, { visible: () => document.visibilityState === "visible", senal });
     void refrescarBorradores();
     void colaViva.ejecutar();
-    // Los oyentes de la cola pasan por escuchar(): se quitan solos con la señal de la página.
-    const conSenal = (el: EventTarget) => ({
-      addEventListener: (tipo: string, fn: () => void) => escuchar(el, tipo, fn),
-      removeEventListener: (tipo: string, fn: () => void) => el.removeEventListener(tipo, fn),
-      get visibilityState() {
-        return document.visibilityState;
-      },
-    });
     conectarCola(conSenal(window), conSenal(document), colaViva);
     if (editando) {
       iniciarBorrador();
