@@ -753,7 +753,7 @@ export async function instalarKitProyecto(opcionesCrudas, deps = {}) {
 
     const rama = ramaSolicitada ?? (await detectarRamaPrincipal(ejecutar, workDir));
     if (dir && !necesitaClone) {
-      const traida = await intentarEjecutar(ejecutar, "git", ["-C", workDir, "fetch", "origin", rama]);
+      const traida = await intentarEjecutar(ejecutar, "git", ["-C", workDir, "fetch", "origin", "--", `+refs/heads/${rama}:refs/remotes/origin/${rama}`]);
       if (!traida.ok) {
         throw new Error(
           redactarSecretos(
@@ -761,6 +761,11 @@ export async function instalarKitProyecto(opcionesCrudas, deps = {}) {
           )
         );
       }
+    }
+    if (dir && !necesitaClone && !(await existeRef(ejecutar, workDir, `refs/remotes/origin/${rama}`))) {
+      throw new Error(
+        `Tras traerla, el clon de --dir no tiene origin/${rama} (refs/remotes/origin/${rama}). Sin ella el kit saldría de una rama local con commits sin subir. Revisa el remoto origin y la rama en --dir, o quita --dir para clonar de nuevo.`
+      );
     }
     await prepararRamaKit(ejecutar, workDir, rama);
     await verificarRamaSoloKit(ejecutar, workDir, rama, dirPlantillas);

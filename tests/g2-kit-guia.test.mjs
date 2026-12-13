@@ -224,6 +224,43 @@ test("g2 6 · --dir: si no se puede traer origin/<rama> se aborta con un mensaje
   }
 });
 
+test("g2 6 · --dir con remote.origin.fetch restringido a otra rama y main local por delante: el commit sin subir no se publica", async () => {
+  const { instalarKitProyecto } = await moduloKit();
+  const repo = crearRepo();
+  try {
+    gitLocal(["-C", repo.semilla, "push", "origin", "main:otra"]);
+    gitLocal(["-C", repo.semilla, "config", "remote.origin.fetch", "+refs/heads/otra:refs/remotes/origin/otra"]);
+    gitLocal(["-C", repo.semilla, "update-ref", "-d", "refs/remotes/origin/main"]);
+    commitEn(repo.semilla, "notas/secreto.txt", "clave a medias, sin subir\n", "wip: trabajo local sin subir");
+
+    const { ejecutar, estado } = crearEjecutor();
+    let error = null;
+    let res = null;
+    try {
+      res = await instalarKitProyecto({ ...OPC, dir: repo.semilla, rama: "main" }, { ejecutar });
+    } catch (e) {
+      error = e;
+    }
+    if (error) {
+      assert.match(error.message, /origin\/main/);
+      assert.match(error.message, /--dir/);
+      assert.equal(estado.pushes, 0);
+    } else {
+      assert.equal(res.prUrl, URL_PR);
+    }
+    if (existeRef(repo.bare, `refs/heads/${RAMA_KIT}`)) {
+      assert.ok(!archivosEn(repo.bare, `refs/heads/${RAMA_KIT}`).includes("notas/secreto.txt"), "el commit local no se publica");
+    }
+    const fetches = estado.llamadas.filter(([cmd, ...args]) => esFetch(cmd, args));
+    assert.ok(
+      fetches.some((l) => l.includes("+refs/heads/main:refs/remotes/origin/main")),
+      "el fetch lleva refspec explícito hacia refs/remotes/origin/<rama>"
+    );
+  } finally {
+    rmSync(repo.base, { recursive: true, force: true });
+  }
+});
+
 test("g2 6 (no regresión) · --dir con el clon al día instala el kit y abre el PR como antes", async () => {
   const { instalarKitProyecto } = await moduloKit();
   const repo = crearRepo();
