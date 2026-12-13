@@ -1,6 +1,6 @@
 import { Marked } from "marked";
 import createDOMPurify from "dompurify";
-import { aplicarTemaVisorKicad, esperarVisorKicad, guardarFondoKicad, leerFondoKicad, temaKicad, visorInternoKicad, type FondoKicad } from "./kicad-fondo.ts";
+import { aplicarFondoPcbKicad, aplicarTemaVisorKicad, esperarVisorKicad, guardarFondoKicad, leerFondoKicad, temaKicad, visorInternoKicad, type FondoKicad } from "./kicad-fondo.ts";
 import { type Diagrama } from "./diagramas.ts";
 import { localizarBloques } from "./bloques-md.ts";
 export { reemplazarDiagrama, diagramaReemplazable } from "./bloques-md.ts";
@@ -171,13 +171,17 @@ function crearEmbed(doc: any, texto: string): any {
   embed.appendChild(fuente);
   return embed;
 }
+// Esquemático: tema del bundle tal cual. PCB: paleta clara propia en claro y «witchhazel» en oscuro; false si el visor no la admite.
+function aplicarFondoVisor(visor: any, esquema: boolean, fondo: FondoKicad): boolean {
+  return esquema ? aplicarTemaVisorKicad(visor, temaKicad(fondo)) : aplicarFondoPcbKicad(visor, fondo);
+}
 // Aplica el fondo en caliente a todos los visores montados (esquemáticos y PCB) y sincroniza los botones.
 function aplicarFondo(doc: any, fondo: FondoKicad): void {
   for (const fig of doc.querySelectorAll("figure.hw-kicad")) {
     const v = visoresKicad.get(fig);
     if (!v) continue;
     // Si el tema no se aplicó a este visor, su botón conserva el estado (no dice «pulsado» con el lienzo sin cambiar).
-    if (!aplicarTemaVisorKicad(visorInternoKicad(v.embed), temaKicad(fondo))) continue;
+    if (!aplicarFondoVisor(visorInternoKicad(v.embed), v.esquema, fondo)) continue;
     for (const b of fig.querySelectorAll(":scope > button.btn")) b.setAttribute("aria-pressed", String(fondo === "oscuro"));
   }
 }
@@ -229,13 +233,12 @@ async function montarKicad(doc: any, fig: any, d: DatosKicad, proyecto: string, 
     fig.removeAttribute("data-kicad-montando");
   }
   if (!embed) return;
-  // En segundo plano: espera acotada al visor interno, aplica el tema y solo entonces ofrece el botón (esquemático).
+  // En segundo plano: espera acotada al visor interno, aplica el fondo y solo entonces ofrece el botón (esquemático, y PCB si admite la paleta propia).
   const ms = kicad.esperaVisorMs ?? 20000;
   void esperarVisorKicad(embed, doc.defaultView, ms).then((visor) => {
     if (!visor || !embed.isConnected) return;
     const fondo = fondoActual(doc);
-    if (!aplicarTemaVisorKicad(visor, temaKicad(fondo))) return;
-    if (esquema) colocarBoton(doc, fig, fondo);
+    if (aplicarFondoVisor(visor, esquema, fondo)) colocarBoton(doc, fig, fondo);
   });
 }
 
