@@ -47,7 +47,7 @@ import { altoAviso } from "../lib/cabecera";
 import { archivosKicad, bloqueKicad, bloquePdf, bomDeArchivo, bloqueBom, insertarBloqueTexto, tituloDeArchivo } from "../lib/visores";
 import { conectarImportar } from "./hardware-importar";
 import { abrirAlmacen, borradoresDe, crearAutoguardado, descartarBorrador, MENSAJE_EN_COLA, MENSAJE_SESION, pintarTexto, type Almacen, type Borrador } from "../lib/borradores";
-import { conectarCola, crearCola, resolverConflicto, type ResultadoConflicto } from "../lib/borradores-cola";
+import { conectarCola, conReintento, crearCola, resolverConflicto, type ResultadoConflicto } from "../lib/borradores-cola";
 import {
   accionRecuperar,
   avisoCola,
@@ -719,10 +719,12 @@ async function iniciar(root: HTMLElement) {
   let borradoresPreparados = false;
   let auto: ReturnType<typeof crearAutoguardado> | null = null;
   let almacenBorradores: Almacen | null = null;
+  let colaViva: ReturnType<typeof conReintento> | null = null;
   // Otra pestaña cerró la base (subió su versión o la borró): se deja de autoguardar y, si no fue un borrado, se pide
   // recargar. No se reabre sola.
   function alCerrarAlmacen({ borrada }: { borrada: boolean }) {
     almacenBorradores = null;
+    colaViva?.cancelar();
     void auto?.terminar({ borrar: false });
     auto = null;
     avisar(avisoBorradores, mensajeCierreAlmacen({ borrada }));
@@ -742,6 +744,7 @@ async function iniciar(root: HTMLElement) {
   async function terminarSesion(borrar: boolean) {
     try {
       await auto?.terminar({ borrar });
+      void colaViva?.ejecutar();
     } finally {
       void refrescarBorradores();
     }
@@ -790,8 +793,9 @@ async function iniciar(root: HTMLElement) {
         return r;
       },
     };
+    colaViva = conReintento(colaConAviso, { visible: () => document.visibilityState === "visible", senal });
     void refrescarBorradores();
-    void colaConAviso.ejecutar();
+    void colaViva.ejecutar();
     // Los oyentes de la cola pasan por escuchar(): se quitan solos con la señal de la página.
     const conSenal = (el: EventTarget) => ({
       addEventListener: (tipo: string, fn: () => void) => escuchar(el, tipo, fn),
@@ -800,7 +804,7 @@ async function iniciar(root: HTMLElement) {
         return document.visibilityState;
       },
     });
-    conectarCola(conSenal(window), conSenal(document), colaConAviso);
+    conectarCola(conSenal(window), conSenal(document), colaViva);
     if (editando) {
       iniciarBorrador();
       void ofrecerBorrador();

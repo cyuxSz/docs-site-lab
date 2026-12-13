@@ -2,13 +2,15 @@
 // volver la red, al abrir la página o al volver a la pestaña. Siempre a la misma ruta relativa del propio origen, con
 // la cookie de la sesión que pone el navegador y application/json (el mismo mecanismo que el editor); nunca con
 // credenciales propias. Con 409 de versión el borrador queda como conflicto; con la sesión vencida espera sin tocar
-// nada; con 403, 404 o datos inválidos queda no enviable; lo transitorio se reintenta con espera creciente y tope.
+// nada; con 403, 404 o datos inválidos queda no enviable; lo transitorio se reintenta con espera creciente (15 s a 5 min).
+// Sin respuesta (sin red, tiempo agotado) nunca agota los intentos; con respuesta transitoria del servidor sí (MAX_INTENTOS).
+// conReintento programa un solo temporizador mientras queden pendientes que fallaron de forma transitoria.
 import { borradoresDe, camposValidos, CANDADO_COLA, normalizarUsuario, type Almacen, type Borrador } from "./borradores.ts";
 
 export { CANDADO_COLA };
 export const URL_ENVIO = "/api/hardware/";
-export const ESPERA_BASE_MS = 5000;
-export const ESPERA_TOPE_MS = 15 * 60 * 1000;
+export const ESPERA_BASE_MS = 15_000;
+export const ESPERA_TOPE_MS = 5 * 60 * 1000;
 export const MAX_INTENTOS = 8;
 export const PLAZO_ENVIO_MS = 20_000;
 
@@ -93,6 +95,8 @@ export interface ResultadoCola {
   bloqueados: number;
   sesion: boolean;
   pendientes: number;
+  // Ms hasta el siguiente intento automático, o null si no hay que reintentar.
+  reintentoMs: number | null;
 }
 
 export interface DepsCola {
@@ -105,7 +109,13 @@ export interface DepsCola {
   locks?: any;
 }
 
-const vacio = (): ResultadoCola => ({ enviados: 0, conflictos: 0, bloqueados: 0, sesion: false, pendientes: 0 });
+// Candado tomado por otra pestaña: no es cola vacía, hay que volver a mirar.
+const ocupado = (deps: DepsCola): ResultadoCola => ({
+  ...vacio(),
+  reintentoMs: llamar(deps.enLinea, true) !== false ? ESPERA_BASE_MS : null,
+});
+
+const vacio = (): ResultadoCola => ({ enviados: 0, conflictos: 0, bloqueados: 0, sesion: false, pendientes: 0, reintentoMs: null });
 
 function llamar<T>(fn: (() => T) | undefined, defecto: T): T {
   try {
@@ -133,17 +143,47 @@ async function actualizar(almacen: Almacen, id: string, cambios: Partial<Borrado
   }
 }
 
-async function enviar(fetchFn: DepsCola["fetch"], url: string, init: RequestInit): Promise<{ res: any; json: any }> {
+// Plazo de un envío: aborta la señal y resuelve «sin respuesta» a los PLAZO_ENVIO_MS aunque fetch o res.json() no la
+// atiendan. Se puede armar antes de usarlo (procesarCola arma el primero al empezar).
+interface Plazo {
+  ctl: AbortController | null;
+  promesa: Promise<{ res: any; json: any }>;
+  quitar(): void;
+}
+
+function armarPlazo(): Plazo {
   const ctl = typeof AbortController === "function" ? new AbortController() : null;
-  const reloj = ctl ? setTimeout(() => ctl.abort(), PLAZO_ENVIO_MS) : null;
-  try {
+  let reloj: ReturnType<typeof setTimeout> | null = null;
+  const plazo = { ctl } as Plazo;
+  plazo.promesa = new Promise((resolver) => {
+    reloj = setTimeout(() => {
+      try {
+        ctl?.abort();
+      } catch {
+        // nada
+      }
+      resolver({ res: null, json: null });
+    }, PLAZO_ENVIO_MS);
+  });
+  plazo.quitar = () => {
+    if (reloj !== null) clearTimeout(reloj);
+    reloj = null;
+  };
+  return plazo;
+}
+
+async function enviar(fetchFn: DepsCola["fetch"], url: string, init: RequestInit, previo?: Plazo | null): Promise<{ res: any; json: any }> {
+  const sinRespuesta = { res: null, json: null };
+  const plazo = previo ?? armarPlazo(); // el primero cuenta desde que empieza la ejecución
+  const { ctl } = plazo;
+  const trabajo = (async () => {
     let res: any = null;
     try {
       res = await fetchFn(url, ctl ? { ...init, signal: ctl.signal } : init);
     } catch {
-      return { res: null, json: null }; // sin red, tiempo agotado o cualquier fallo de fetch
+      return sinRespuesta; // sin red, tiempo agotado o cualquier fallo de fetch
     }
-    if (!res) return { res: null, json: null };
+    if (!res) return sinRespuesta;
     let json: any = null;
     try {
       json = await res.json();
@@ -151,13 +191,17 @@ async function enviar(fetchFn: DepsCola["fetch"], url: string, init: RequestInit
       json = null;
     }
     return { res, json };
+  })();
+  try {
+    return await Promise.race([trabajo, plazo.promesa]);
   } finally {
-    if (reloj !== null) clearTimeout(reloj);
+    plazo.quitar();
   }
 }
 
 export async function procesarCola(deps: DepsCola): Promise<ResultadoCola> {
   const r = vacio();
+  let primero: Plazo | null = null;
   try {
     const { almacen, fetch: fetchFn } = deps;
     const login = normalizarUsuario(deps.usuario);
@@ -176,6 +220,7 @@ export async function procesarCola(deps: DepsCola): Promise<ResultadoCola> {
       r.pendientes = await contarPendientes();
       return r;
     }
+    primero = armarPlazo();
     const t0 = ahora();
     const lista = (await borradoresDe(almacen, login))
       .filter((b) => b.estado === "pendiente" && (Number(b.proximoIntento) || 0) <= t0 && !excluido(b.id))
@@ -193,7 +238,9 @@ export async function procesarCola(deps: DepsCola): Promise<ResultadoCola> {
         r.bloqueados++;
         continue;
       }
-      const { res, json } = await enviar(fetchFn, p.url, p.init);
+      const usado = primero;
+      primero = null;
+      const { res, json } = await enviar(fetchFn, p.url, p.init, usado);
       const c = clasificarRespuesta(res, json);
       if (c.tipo === "enviado") {
         r.enviados++;
@@ -216,7 +263,8 @@ export async function procesarCola(deps: DepsCola): Promise<ResultadoCola> {
         await actualizar(almacen, b.id, { estado: "no-enviable", motivo: c.motivo });
       } else {
         const intentos = (Number.isInteger(b.intentos) && b.intentos > 0 ? b.intentos : 0) + 1;
-        if (intentos >= MAX_INTENTOS) {
+        // Sin respuesta no agota el tope: solo cuenta lo que contesta el servidor.
+        if (res !== null && res !== undefined && intentos >= MAX_INTENTOS) {
           r.bloqueados++;
           await actualizar(almacen, b.id, { estado: "no-enviable", motivo: "reintentos", intentos });
         } else {
@@ -224,9 +272,19 @@ export async function procesarCola(deps: DepsCola): Promise<ResultadoCola> {
         }
       }
     }
-    r.pendientes = await contarPendientes();
+    const restantes = (await borradoresDe(almacen, login)).filter((b) => b.estado === "pendiente");
+    r.pendientes = restantes.length;
+    const abiertos = restantes.filter((b) => !excluido(b.id));
+    if (!r.sesion && enLinea() && abiertos.length > 0) {
+      const t1 = ahora();
+      const proximo = Math.min(...abiertos.map((b) => Number(b.proximoIntento) || 0));
+      r.reintentoMs = Math.max(0, proximo - t1);
+    }
   } catch {
+    r.reintentoMs = null;
     // nunca lanza: lo que no se pudo hacer se intenta en la próxima ejecución
+  } finally {
+    primero?.quitar();
   }
   return r;
 }
@@ -337,7 +395,7 @@ export function crearCola(deps: DepsCola) {
     try {
       const locks = deps.locks;
       if (locks && typeof locks.request === "function") {
-        const r = await locks.request(CANDADO_COLA, { ifAvailable: true }, async (lock: unknown) => (lock ? procesarCola(deps) : vacio()));
+        const r = await locks.request(CANDADO_COLA, { ifAvailable: true }, async (lock: unknown) => (lock ? procesarCola(deps) : ocupado(deps)));
         return r ?? vacio();
       }
       return await procesarCola(deps);
@@ -390,4 +448,77 @@ export function conectarCola(win: any, doc: any, cola: { ejecutar(): Promise<unk
       // nada
     }
   };
+}
+
+export interface OpcionesReintento {
+  visible?: () => boolean;
+  senal?: AbortSignal | null;
+}
+
+// Envuelve la cola con un único temporizador de reintento. Nunca lanza.
+export function conReintento(
+  cola: { ejecutar(): Promise<unknown> } | null | undefined,
+  opciones: OpcionesReintento = {},
+): { ejecutar(): Promise<ResultadoCola>; cancelar(): void } {
+  const { visible, senal } = opciones ?? {};
+  let temporizador: ReturnType<typeof setTimeout> | null = null;
+  let generacion = 0;
+  const quitar = () => {
+    if (temporizador !== null) {
+      try {
+        clearTimeout(temporizador);
+      } catch {
+        // nada
+      }
+      temporizador = null;
+    }
+  };
+  const abortada = () => {
+    try {
+      return senal?.aborted === true;
+    } catch {
+      return false;
+    }
+  };
+  const esVisible = () => {
+    if (!visible) return true;
+    try {
+      return visible() === true;
+    } catch {
+      return false;
+    }
+  };
+  async function ejecutar(): Promise<ResultadoCola> {
+    const mia = ++generacion;
+    let r: ResultadoCola = vacio();
+    try {
+      const x: any = await cola?.ejecutar?.();
+      if (x && typeof x === "object") r = x as ResultadoCola;
+    } catch {
+      r = vacio();
+    }
+    if (mia !== generacion) return r; // cancelar() o una ejecución posterior descartan este resultado
+    quitar();
+    if (abortada()) return r;
+    const ms = r.reintentoMs;
+    if (typeof ms === "number" && Number.isFinite(ms) && ms >= 0 && r.sesion !== true) {
+      const espera = Math.min(ESPERA_TOPE_MS, Math.max(ESPERA_BASE_MS, ms));
+      temporizador = setTimeout(() => {
+        temporizador = null;
+        if (abortada() || !esVisible()) return;
+        void ejecutar();
+      }, espera);
+    }
+    return r;
+  }
+  const cancelar = () => {
+    generacion++;
+    quitar();
+  };
+  try {
+    senal?.addEventListener?.("abort", cancelar, { once: true });
+  } catch {
+    // nada
+  }
+  return { ejecutar, cancelar };
 }
