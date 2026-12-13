@@ -47,7 +47,16 @@ export type Vista = {
   anuncio: string;
 };
 
-type Entrada = { estado?: string; meta?: any; marca?: unknown; versionSitio?: unknown; avance?: { hechas?: unknown; total?: unknown } | null; zona?: string };
+// `fallidas`: archivos que fallaron en una descarga «incompleta» (la de «parcial» va en su meta).
+type Entrada = {
+  estado?: string;
+  meta?: any;
+  marca?: unknown;
+  versionSitio?: unknown;
+  avance?: { hechas?: unknown; total?: unknown } | null;
+  zona?: string;
+  fallidas?: unknown;
+};
 
 const ANTERIOR = "Tu descarga anterior sigue en este dispositivo.";
 
@@ -69,6 +78,9 @@ const ESTADOS: Record<string, { texto: string; tono: Tono; mensaje: string; desc
   },
   "sin-descargar": { texto: "Sin descargar", tono: "neutro", mensaje: "Descarga la documentación para leerla en este dispositivo sin conexión.", descargar: "Descargar", conAnterior: false },
   descargando: { texto: "Descargando", tono: "neutro", mensaje: "Descargando. No cierres esta pestaña.", descargar: null, conAnterior: false },
+  // El mensaje de «parcial» e «incompleta» lleva el número de archivos que fallaron (ver mensajeFallidas).
+  parcial: { texto: "Incompleta", tono: "warn", mensaje: "Puedes leer el resto sin conexión. Vuelve a intentarlo para completarla.", descargar: "Reintentar", conAnterior: false },
+  incompleta: { texto: "Incompleta", tono: "warn", mensaje: "No se guardó la descarga nueva. Vuelve a intentarlo.", descargar: "Reintentar", conAnterior: true },
   lista: { texto: "Lista", tono: "ok", mensaje: "Puedes leer la documentación sin conexión en este dispositivo.", descargar: "Actualizar", conAnterior: false },
   fallo: { texto: "Falló", tono: "danger", mensaje: "No se pudo completar la descarga. Vuelve a intentarlo.", descargar: "Reintentar", conAnterior: true },
   red: { texto: "Sin conexión", tono: "warn", mensaje: "Necesitas conexión para descargar. Vuelve a intentarlo cuando tengas red.", descargar: "Reintentar", conAnterior: true },
@@ -85,12 +97,16 @@ const ESTADOS: Record<string, { texto: string; tono: Tono; mensaje: string; desc
 
 const numero = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
 
+// «No se pudieron descargar N archivos.» (en singular con 1). Pura.
+const mensajeFallidas = (n: number) => (n === 1 ? "No se pudo descargar 1 archivo." : `No se pudieron descargar ${n} archivos.`);
+
 function detallesDe(meta: any, marca: unknown, zona?: string): Array<[string, string]> {
   const d: Array<[string, string]> = [];
   d.push(["Ocupa", formatearBytes(meta.bytes)]);
   d.push(["Última descarga", formatearFecha(meta.fecha, zona)]);
   if (meta.paginas !== undefined && meta.paginas !== null) d.push(["Páginas", String(meta.paginas)]);
   else d.push(["Archivos", String(meta.guardadas ?? 0)]);
+  if (numero(meta.fallidas) > 0) d.push(["Fallaron", String(numero(meta.fallidas))]);
   d.push(["Almacenamiento", meta.persistente === true ? "Persistente" : "Puede borrarse si el dispositivo necesita espacio"]);
   const vence = venceDescarga(marca);
   if (vence !== null) d.push(["Vence", formatearFecha(vence, zona)]);
@@ -98,14 +114,16 @@ function detallesDe(meta: any, marca: unknown, zona?: string): Array<[string, st
 }
 
 // Qué se muestra en cada estado. Pura.
-export function vistaPara({ estado, meta, marca, versionSitio, avance, zona }: Entrada = {}): Vista {
+export function vistaPara({ estado, meta, marca, versionSitio, avance, zona, fallidas }: Entrada = {}): Vista {
   const clave = typeof estado === "string" && Object.hasOwn(ESTADOS, estado) ? estado : "fallo";
   const e = ESTADOS[clave];
   const hayMeta = !!meta && typeof meta === "object";
   let mensaje = e.mensaje;
+  if (clave === "parcial") mensaje = `${mensajeFallidas(hayMeta ? numero(meta.fallidas) : 0)} ${mensaje}`;
+  if (clave === "incompleta") mensaje = `${mensajeFallidas(numero(fallidas))} ${mensaje}`;
   let detalles: Array<[string, string]> = [];
   let borrar = false;
-  if ((clave === "lista" || clave === "sin-marca") && hayMeta) {
+  if ((clave === "lista" || clave === "sin-marca" || clave === "parcial") && hayMeta) {
     detalles = detallesDe(meta, marca, zona);
     borrar = true;
   } else if (e.conAnterior && hayMeta) {
@@ -181,6 +199,8 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
     let versionSitio: string | null = null;
     let enCurso = false;
     let borradoFallido = false;
+    // Archivos fallidos de la última descarga «incompleta» (la anterior completa sigue y es la que se muestra).
+    let fallidasIncompleta = 0;
 
     const anunciar = (texto: string) => {
       if (el.estado) el.estado.textContent = texto;
@@ -258,9 +278,10 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
       } catch {}
     };
 
-    const vistaActual = (estado: string) => vistaPara({ estado, meta, marca, versionSitio, zona });
+    const vistaActual = (estado: string) => vistaPara({ estado, meta, marca, versionSitio, zona, fallidas: fallidasIncompleta });
     let sinMarca = false;
-    const estadoBase = () => (sinMarca ? "sin-marca" : meta ? "lista" : "sin-descargar");
+    // Una descarga guardada con archivos fallidos nunca se muestra como «Lista».
+    const estadoBase = () => (sinMarca ? "sin-marca" : !meta ? "sin-descargar" : numero(meta.fallidas) > 0 ? "parcial" : "lista");
 
     // Al abrir: neutro hasta saber qué hay (síncrono, antes del primer await).
     pintar(vistaPara({ estado: "comprobando" }));
@@ -310,7 +331,8 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
           r = { estado: "fallo" };
         }
         estado = typeof r?.estado === "string" ? r.estado : "fallo";
-        if (estado === "lista") {
+        fallidasIncompleta = estado === "incompleta" ? numero(r.fallidas) : 0;
+        if (estado === "lista" || estado === "parcial") {
           const { estado: _e, ...nueva } = r;
           meta = nueva;
           versionSitio = typeof r.version === "string" ? r.version : null;

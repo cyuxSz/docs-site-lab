@@ -48,6 +48,7 @@ import { altoAviso } from "../lib/cabecera";
 import { archivosKicad, bloqueKicad, bloquePdf, bomDeArchivo, bloqueBom, insertarBloqueTexto, tituloDeArchivo } from "../lib/visores";
 import { conectarImportar } from "./hardware-importar";
 import { abrirAlmacen, borradoresDe, crearAutoguardado, descartarBorrador, MENSAJE_EN_COLA, MENSAJE_SESION, pintarTexto, type Almacen, type Borrador } from "../lib/borradores";
+import { esperarUsuarioComprobado } from "../lib/pwa";
 import { conectarCola, conReintento, crearCola, esperarSesion, resolverConflicto, type ResultadoConflicto } from "../lib/borradores-cola";
 import {
   accionRecuperar,
@@ -798,6 +799,10 @@ async function iniciar(root: HTMLElement) {
     } catch {
       idb = undefined;
     }
+    // En un login nuevo, comprobarUsuario (Base) borra la base del usuario anterior: se espera a que termine para no abrir
+    // un almacén que ese borrado cerraría. Con false (tope, almacenamiento bloqueado o comprobación fallida) se abre igual.
+    await esperarUsuarioComprobado(usuarioSesion, { almacen: () => localStorage, doc: document });
+    if (senal.aborted) return;
     const almacen = await abrirAlmacen(idb, { alCerrar: alCerrarAlmacen });
     if (!almacen || senal.aborted) return;
     almacenBorradores = almacen;

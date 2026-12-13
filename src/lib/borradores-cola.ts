@@ -262,13 +262,16 @@ export async function procesarCola(deps: DepsCola): Promise<ResultadoCola> {
         r.bloqueados++;
         await actualizar(almacen, b.id, { estado: "no-enviable", motivo: c.motivo });
       } else {
+        // `intentos` cuenta todo y marca la espera; el tope solo cuenta lo que contesta el servidor (`intentosServidor`).
         const intentos = (Number.isInteger(b.intentos) && b.intentos > 0 ? b.intentos : 0) + 1;
-        // Sin respuesta no agota el tope: solo cuenta lo que contesta el servidor.
-        if (res !== null && res !== undefined && intentos >= MAX_INTENTOS) {
+        const huboRespuesta = res !== null && res !== undefined;
+        const previos = typeof b.intentosServidor === "number" && Number.isInteger(b.intentosServidor) && b.intentosServidor > 0 ? b.intentosServidor : 0;
+        const intentosServidor = previos + (huboRespuesta ? 1 : 0);
+        if (huboRespuesta && intentosServidor >= MAX_INTENTOS) {
           r.bloqueados++;
-          await actualizar(almacen, b.id, { estado: "no-enviable", motivo: "reintentos", intentos });
+          await actualizar(almacen, b.id, { estado: "no-enviable", motivo: "reintentos", intentos, intentosServidor });
         } else {
-          await actualizar(almacen, b.id, { intentos, proximoIntento: ahora() + esperaReintento(intentos, c.retryAfterS) });
+          await actualizar(almacen, b.id, { intentos, intentosServidor, proximoIntento: ahora() + esperaReintento(intentos, c.retryAfterS) });
         }
       }
     }
@@ -337,7 +340,7 @@ export async function resolverConflicto(deps: {
       try {
         const actual = await almacen.leer(id);
         if (!actual) return nada;
-        const nuevo: Borrador = { ...actual, estado: "pendiente", versionOrigen: version, intentos: 0, proximoIntento: 0 };
+        const nuevo: Borrador = { ...actual, estado: "pendiente", versionOrigen: version, intentos: 0, intentosServidor: 0, proximoIntento: 0 };
         delete nuevo.versionServidor;
         delete nuevo.motivo;
         await almacen.guardar(nuevo);

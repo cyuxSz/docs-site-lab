@@ -33,6 +33,9 @@ export interface Borrador {
   actualizado: number;
   estado: EstadoBorrador;
   intentos: number;
+  // Solo las respuestas transitorias del servidor (503/5xx, 429, 409 de candado): es el que se compara con el tope de la
+  // cola. Un borrador guardado antes de existir este campo no lo trae y cuenta como 0.
+  intentosServidor?: number;
   proximoIntento: number;
   versionServidor?: number;
   motivo?: string;
@@ -321,7 +324,7 @@ export function crearAutoguardado({
         b = nuevoBorrador({ id: s.id, usuario: login, proyecto, disciplina, pagina: s.pagina, md, versionOrigen: s.version }, t);
       }
       if (!b) return false;
-      const base: Borrador = s.retomado ? { ...b, estado: "local", intentos: 0, proximoIntento: 0 } : b;
+      const base: Borrador = s.retomado ? { ...b, estado: "local", intentos: 0, intentosServidor: 0, proximoIntento: 0 } : b;
       if (s.retomado) {
         delete base.motivo;
         delete base.versionServidor;
@@ -513,7 +516,7 @@ export function crearAutoguardado({
     },
     guardarYa,
     // Guardar sin red: queda en cola para la subida automática.
-    marcarPendiente: () => marcar({ estado: "pendiente", intentos: 0, proximoIntento: 0 }),
+    marcarPendiente: () => marcar({ estado: "pendiente", intentos: 0, intentosServidor: 0, proximoIntento: 0 }),
     // 409 al guardar desde el editor: se conserva lo escrito como conflicto.
     marcarConflicto: (versionServidor: unknown) =>
       marcar(esEntero(versionServidor, 1) ? { estado: "conflicto", versionServidor: versionServidor as number } : { estado: "conflicto" }),

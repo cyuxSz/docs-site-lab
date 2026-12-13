@@ -391,8 +391,68 @@ export function conectarSalir(doc: any, { caches, almacen, nav, idb, navegar, ma
   } catch {}
 }
 
+// Evento que alCargarUsuario despacha en `doc` al terminar comprobarUsuario, sea cual sea el resultado.
+export const EVENTO_USUARIO_COMPROBADO = "vtdocs-usuario-comprobado";
+
+function avisarComprobado(doc: any): void {
+  try {
+    if (!doc || typeof doc.dispatchEvent !== "function") return;
+    const Ev = doc.defaultView?.Event ?? (globalThis as any).Event;
+    if (typeof Ev !== "function") return;
+    doc.dispatchEvent(new Ev(EVENTO_USUARIO_COMPROBADO));
+  } catch {}
+}
+
+// ¿El marcador de usuario es `login` (sin distinguir mayúsculas)? undefined si no se puede leer. Nunca lanza.
+function marcadorEs(almacen: AlmacenOFn | undefined | null, login: string): boolean | undefined {
+  try {
+    const v = resolverAlmacen(almacen).getItem(CLAVE_USUARIO);
+    return typeof v === "string" && v.toLowerCase() === login.toLowerCase();
+  } catch {
+    return undefined;
+  }
+}
+
+// Para el editor: espera a que comprobarUsuario termine antes de abrir la base de borradores, para que el borrado por
+// usuario nuevo no le cierre el almacén recién abierto. true si el marcador ya es `login` o lo es al acabar la
+// comprobación; false sin login, sin documento, con el almacenamiento bloqueado, si la comprobación no deja el marcador o
+// al cumplirse `maxMs`. Nunca lanza.
+export async function esperarUsuarioComprobado(
+  login: unknown,
+  { almacen, doc, maxMs = 5000 }: { almacen?: AlmacenOFn | null; doc?: any; maxMs?: number } = {},
+): Promise<boolean> {
+  try {
+    if (typeof login !== "string" || !login) return false;
+    const ya = marcadorEs(almacen, login);
+    if (ya === undefined) return false;
+    if (ya) return true;
+    if (!doc || typeof doc.addEventListener !== "function" || typeof doc.removeEventListener !== "function") return false;
+    const tope = typeof maxMs === "number" && Number.isFinite(maxMs) && maxMs >= 0 ? maxMs : 5000;
+    return await new Promise<boolean>((resolver) => {
+      let temporizador: ReturnType<typeof setTimeout> | undefined;
+      const terminar = (valor: boolean) => {
+        try {
+          clearTimeout(temporizador);
+          doc.removeEventListener(EVENTO_USUARIO_COMPROBADO, alComprobar);
+        } catch {}
+        resolver(valor);
+      };
+      const alComprobar = () => terminar(marcadorEs(almacen, login) === true);
+      try {
+        doc.addEventListener(EVENTO_USUARIO_COMPROBADO, alComprobar);
+        temporizador = setTimeout(() => terminar(false), tope);
+      } catch {
+        terminar(false);
+      }
+    });
+  } catch {
+    return false;
+  }
+}
+
 // Muestra @login en la cabecera, comprueba si cambió el usuario y, si el login guardado es el de la sesión, renueva la
-// marca de caducidad de las copias (src/lib/caducidad.ts). Nunca lanza.
+// marca de caducidad de las copias (src/lib/caducidad.ts). Al terminar la comprobación avisa en `doc`
+// (EVENTO_USUARIO_COMPROBADO) para esperarUsuarioComprobado. Nunca lanza.
 export async function alCargarUsuario(
   me: any,
   { doc, caches, almacen, idb, ahora = Date.now }: { doc: any; caches: CachesLike; almacen: AlmacenOFn; idb?: IdbOFn; ahora?: () => number },
@@ -404,6 +464,7 @@ export async function alCargarUsuario(
       if (el) el.textContent = `@${login}`;
     }
     const resultado = await comprobarUsuario(login, { caches, almacen, idb });
+    avisarComprobado(doc);
     if (login) {
       let guardado: string | null = null;
       try {
