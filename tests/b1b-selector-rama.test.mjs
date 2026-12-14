@@ -228,7 +228,7 @@ test("5 · scripts/rama.ts: localStorage seguro por proyecto, URL con replaceSta
   assert.match(src, /"rama-codigo"/, "evento que avisa al grafo y a las tablas");
   assert.match(src, /export function elegirRama\(/);
   assert.doesNotMatch(src, /innerHTML/, "el aviso se escribe con textContent");
-  assert.match(src, /typeof document/, "RoboticsGraph lo importa y Astro lo renderiza en el servidor: nada de DOM al importar");
+  assert.match(src, /typeof document\b/, "RoboticsGraph lo importa y Astro lo renderiza en el servidor: nada de DOM al importar");
 });
 
 // ---------- 6. Compatibilidad y sin conexión ----------
