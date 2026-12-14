@@ -264,6 +264,20 @@ test("f1a · A9 · el editor aplica trasUsarMia: al «rebasar» repinta la pági
   assert.match(h, /\brebasarEditor\(/, "la rama «rebasar» la usa");
 });
 
+test("f1a · A9 · trasUsarMia en «repintar» con el editor cerrado usa MENSAJE_BORRADOR_PUBLICADO_LECTURA", async () => {
+  const { MENSAJE_BORRADOR_PUBLICADO_LECTURA } = await ui();
+  assert.equal(MENSAJE_BORRADOR_PUBLICADO_LECTURA, "Se publicó tu versión.");
+  const src = sinComentarios(leer("../src/scripts/hardware-editor.ts"));
+  const i = src.indexOf("escuchar(btnUsarMia");
+  const j = src.indexOf("escuchar(btnUsarServidor", i);
+  assert.ok(i >= 0 && j > i);
+  const h = src.slice(i, j);
+  const repintar = /accion === "repintar"[\s\S]{0,300}?\n      \} else \{/.exec(h);
+  assert.ok(repintar, "tiene la rama «repintar»");
+  assert.match(repintar[0], /\bMENSAJE_BORRADOR_PUBLICADO_LECTURA\b/);
+  assert.doesNotMatch(repintar[0], /\bMENSAJE_BORRADOR_PUBLICADO\b/);
+});
+
 // ---------------------------------------------------------------------------------------------------------------------
 // F6 · aviso al reconectar
 // ---------------------------------------------------------------------------------------------------------------------
@@ -285,9 +299,20 @@ test("f1a · F6 · avisoAlReconectar: sin editor, sin cambios ni pendientes, o s
 
 test("f1a · F6 · el editor escucha «online» y pinta el aviso con avisoAlReconectar (solo texto)", () => {
   const src = sinComentarios(leer("../src/scripts/hardware-editor.ts"));
-  const m = /escuchar\(window,\s*"online",[\s\S]{0,400}?\bavisoAlReconectar\(/.exec(src);
-  assert.ok(m, "escuchar(window, \"online\", …) llama a avisoAlReconectar");
+  const m = /escuchar\(window,\s*"online",[\s\S]{0,400}?\bavisoAlReconectar\([\s\S]{0,200}?\bavisar\(/.exec(src);
+  assert.ok(m, "escuchar(window, \"online\", …) llama a avisoAlReconectar y pinta con avisar(");
   assert.doesNotMatch(m[0], /innerHTML/);
+});
+
+test("f1a · F6 · al perder la red («offline»), si el aviso es MENSAJE_RECONECTADO se borra", () => {
+  const src = sinComentarios(leer("../src/scripts/hardware-editor.ts"));
+  const offline = /escuchar\(globalThis,\s*"offline",[\s\S]{0,300}?\n  \}\);/.exec(src);
+  assert.ok(offline, "hay oyente globalThis «offline»");
+  const helper = /const limpiarAvisoReconexion\s*=\s*\(\)\s*=>\s*\{[\s\S]{0,200}?\n  \};/.exec(src);
+  assert.ok(helper, "hay limpiarAvisoReconexion");
+  assert.match(helper[0], /avisoBorradores\.textContent\s*===\s*MENSAJE_RECONECTADO/);
+  assert.match(helper[0], /avisar\(avisoBorradores,\s*""\)/);
+  assert.match(offline[0], /\blimpiarAvisoReconexion\(\)/);
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -330,5 +355,7 @@ test("f1a · A11 · D4: la limpieza de /auth/signed-out deja personal:* y vt:kic
   assert.equal(almacen.getItem("vtdocs-usuario"), null);
   for (const [k, v] of Object.entries(PREFERENCIAS)) assert.equal(almacen.getItem(k), v, k);
   const login = leer("../lib/login-core.mjs");
-  for (const m of login.matchAll(/"Clear-Site-Data":\s*'([^']*)'/g)) assert.doesNotMatch(m[1], /storage|\*/, "Clear-Site-Data no incluye storage ni *");
+  const matches = [...login.matchAll(/"Clear-Site-Data":\s*'([^']*)'/g)];
+  assert.ok(matches.length > 0, "hay al menos una cabecera Clear-Site-Data");
+  for (const m of matches) assert.doesNotMatch(m[1], /storage|\*/, "Clear-Site-Data no incluye storage ni *");
 });

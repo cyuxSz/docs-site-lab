@@ -211,6 +211,7 @@ export function pintarComparacion(els: { mia?: unknown; servidor?: unknown } | n
 export const MENSAJE_CARGANDO_SERVIDOR = "Cargando la versión del servidor…";
 export const MENSAJE_BORRADOR_PUBLICADO = "Se publicó tu borrador. Lo que tienes en el editor no cambió; si guardas, se comparará con la versión nueva.";
 export const MENSAJE_BORRADOR_PUBLICADO_EDITOR = "Se publicó tu borrador y el editor ya tiene esa versión.";
+export const MENSAJE_BORRADOR_PUBLICADO_LECTURA = "Se publicó tu versión.";
 export const MENSAJE_SERVIDOR_NO_CARGO = "No se pudo cargar la versión del servidor. Cierra con «Decidir después» y vuelve a abrir la comparación.";
 export const MENSAJE_RECONECTADO = "Ya hay conexión: guarda para subir tus cambios.";
 

@@ -63,6 +63,7 @@ import {
   mensajeCierreAlmacen,
   MENSAJE_BORRADOR_PUBLICADO,
   MENSAJE_BORRADOR_PUBLICADO_EDITOR,
+  MENSAJE_BORRADOR_PUBLICADO_LECTURA,
   MENSAJE_CARGANDO_SERVIDOR,
   MENSAJE_CONFLICTO,
   MENSAJE_RECONECTADO,
@@ -199,6 +200,9 @@ async function iniciar(root: HTMLElement) {
   const avisar = (el: HTMLElement, texto: string) => {
     if ((el.textContent ?? "") === texto && el.hidden === !texto) return;
     pintarTexto(el, texto);
+  };
+  const limpiarAvisoReconexion = () => {
+    if (avisoBorradores.textContent === MENSAJE_RECONECTADO) avisar(avisoBorradores, "");
   };
 
   // Alto del aviso de la vista de lector: el comentario enlazado deja ese espacio libre bajo la cabecera.
@@ -871,7 +875,10 @@ async function iniciar(root: HTMLElement) {
     auto.iniciar({ pagina: p.slug, version: p.version, base: p.md, leer: contenidoActivo });
   }
   // Al perder la red o al salir de la página, lo escrito se guarda al momento sin esperar al intervalo.
-  escuchar(globalThis, "offline", () => void auto?.guardarYa());
+  escuchar(globalThis, "offline", () => {
+    void auto?.guardarYa();
+    limpiarAvisoReconexion();
+  });
   escuchar(globalThis, "pagehide", () => void auto?.guardarYa());
 
   // ---------- borradores: oferta al reabrir ----------
@@ -1020,12 +1027,12 @@ async function iniciar(root: HTMLElement) {
       visual.reemplazarTodo(nueva.md);
       tomarReferenciaVisual(visual, nueva.md, fijarReferencia, actualizarSinGuardar);
     } else if (!modoMarkdown) {
-      void montarVisual(nueva.md, ++generacionEditor);
+      await montarVisual(nueva.md, ++generacionEditor);
     } else {
       previaViva();
       actualizarSinGuardar();
     }
-    auto?.iniciar({ pagina: nueva.slug, version: nueva.version, base: nueva.md, leer: contenidoActivo });
+    if (editando) auto?.iniciar({ pagina: nueva.slug, version: nueva.version, base: nueva.md, leer: contenidoActivo });
     await pintarPagina(nueva);
     if (editando) enfocarActivo();
   }
@@ -1055,7 +1062,7 @@ async function iniciar(root: HTMLElement) {
       } else if (accion === "repintar") {
         await aplicarPaginaServidor(r.pagina);
         if (ef.cerrarEditor) mostrarEstado("Guardado");
-        else avisar(avisoBorradores, MENSAJE_BORRADOR_PUBLICADO);
+        else avisar(avisoBorradores, MENSAJE_BORRADOR_PUBLICADO_LECTURA);
       } else {
         if (ef.cerrarEditor) {
           await aplicarPaginaServidor(r.pagina);
@@ -1438,7 +1445,7 @@ async function iniciar(root: HTMLElement) {
     if (pagina) pintarUsadoPor(pagina.slug);
     previa.textContent = "";
     errorEditor("");
-    if (avisoBorradores.textContent === MENSAJE_RECONECTADO) avisar(avisoBorradores, "");
+    limpiarAvisoReconexion();
     for (const el of soloEditor) el.hidden = !editable;
     btnEditar.focus();
   }
@@ -1562,7 +1569,7 @@ async function iniciar(root: HTMLElement) {
       }
     }
     mostrarEstado("Guardado");
-    if (avisoBorradores.textContent === MENSAJE_RECONECTADO) avisar(avisoBorradores, "");
+    limpiarAvisoReconexion();
     if (historial.open) void cargarHistorial();
   }
   escuchar(form, "submit", (e) => {
