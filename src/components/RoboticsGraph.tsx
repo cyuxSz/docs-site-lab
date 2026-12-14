@@ -1221,7 +1221,11 @@ export default function RoboticsGraph({ projectId, views, ramas }: Props) {
                   checked={rama === r.id}
                   onChange={() => cambiarRama(r.id)}
                 />
-                <span>{r.etiqueta}</span>
+                <span className="rama-marca" aria-hidden="true">✓</span>
+                <span className="rama-etiqueta">
+                  <span>{r.etiqueta}</span>
+                  <span className="rama-fantasma" aria-hidden="true">{r.etiqueta}</span>
+                </span>
               </label>
             ))}
           </fieldset>
@@ -1411,19 +1415,24 @@ export default function RoboticsGraph({ projectId, views, ramas }: Props) {
         )}
       </div>
 
-      {avisoDeRama && (
+      {view === "ros" && ramas && ramas.length > 0 && (
         <p className="rama-aviso" role="status">
-          {avisoDeRama.texto}{" "}
-          <a
-            href={`${location.pathname}${buscarConRama(location.search, ramas!, avisoDeRama.principal)}`}
-            onClick={(e) => {
-              e.preventDefault();
-              cambiarRama(avisoDeRama.principal);
-              root.current?.querySelector<HTMLInputElement>(`.rama-selector input[value="${avisoDeRama.principal}"]`)?.focus();
-            }}
-          >
-            {avisoDeRama.enlace}
-          </a>
+          {avisoDeRama && (
+            <>
+              {avisoDeRama.texto}{" "}
+              <a
+                href={`${location.pathname}${buscarConRama(location.search, ramas, avisoDeRama.principal)}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  cambiarRama(avisoDeRama.principal);
+                  const esc = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(avisoDeRama.principal) : avisoDeRama.principal;
+                  root.current?.querySelector<HTMLInputElement>(`.rama-selector input[value="${esc}"]`)?.focus();
+                }}
+              >
+                {avisoDeRama.enlace}
+              </a>
+            </>
+          )}
         </p>
       )}
 

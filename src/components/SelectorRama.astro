@@ -28,7 +28,11 @@ const { proyecto, opciones } = Astro.props;
             data-etiqueta={o.etiqueta}
             data-principal={o.principal ? "true" : undefined}
           />
-          <span>{o.etiqueta}</span>
+          <span class="rama-marca" aria-hidden="true">✓</span>
+          <span class="rama-etiqueta">
+            <span>{o.etiqueta}</span>
+            <span class="rama-fantasma" aria-hidden="true">{o.etiqueta}</span>
+          </span>
         </label>
       ))}
     </fieldset>

@@ -258,9 +258,11 @@ html.rg-no-scroll, html.rg-no-scroll body { overflow: hidden; }
   .rg-toolbar { column-gap: 4px; }
   .rg-toolbar .rg-tool { padding-left: 10px; padding-right: 10px; }
   .rg-search input { width: 8rem; }
-  .rg-toolbar .rama-selector { flex: 0 1 auto; margin: 0; padding: 2px 4px 4px; }
-  .rg-toolbar .rama-selector label { padding: 4px 10px; }
+  .rg-toolbar .rama-selector { position: relative; flex: 0 0 auto; margin: 0; padding: 2px; border-radius: 999px; }
+  .rg-toolbar .rama-selector legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .rg-toolbar .rama-selector label { padding: 4px 10px; border-radius: 999px; }
 }
 @media (max-width: 760px) {
   .rg-toolbar .rama-selector { flex: 1 1 100%; width: 100%; }
 }
+.rg > .rama-aviso:empty { margin-top: -10px; }

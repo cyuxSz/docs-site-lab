@@ -92,6 +92,9 @@ const estado = etiquetaEstado(entry.data.estado) ? entry.data.estado : null;
             ))}
           </ol>
         </nav>
+        {ramas.length > 0 && (
+          <p class="rama-aviso rama-aviso-movil" data-rama-aviso data-proyecto={p.id} role="status" data-pagefind-ignore="all" hidden></p>
+        )}
         {!esRutas && toc.length > 1 && (
           <nav class="toc-movil" data-toc-movil aria-label="En esta página" data-pagefind-ignore="all">
             <details>
@@ -212,7 +215,7 @@ const estado = etiquetaEstado(entry.data.estado) ? entry.data.estado : null;
                   return (
                     <div data-rama-bloque={r.id} hidden={!r.principal}>
                       {chips.length > 0 && (
-                        <div class="rama-chips" aria-label="Resumen de estados">
+                        <div class="rama-chips" role="group" aria-label="Resumen de estados">
                           {chips.map((c) => <span class={`badge ${c.clase}`}>{c.texto} · {c.n}</span>)}
                         </div>
                       )}
