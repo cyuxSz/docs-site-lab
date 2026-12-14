@@ -98,12 +98,11 @@ export function vistasGrafo(p: ProyectoConRamas | null | undefined): VistaGrafo[
     : [{ view: "paginas", rama: null }];
 }
 
-/** Conteo de nodos por rama (principal primero), o `[]` si el proyecto no tiene ramas con grafo. */
+/** Conteo de nodos por rama (en el orden declarado), o `[]` si el proyecto no tiene ramas con grafo. */
 export function estadosPorRama(p: ProyectoConRamas | null | undefined): EstadoRama[] {
   const ramas = ramasDe(p);
   if (!ramas.length) return [];
-  const ordenadas = [...ramas].sort((a, b) => Number(Boolean(b.principal)) - Number(Boolean(a.principal)));
-  return ordenadas.map((r) => {
+  return ramas.map((r) => {
     const g = rosDeRama(p, r.id);
     return {
       id: r.id,

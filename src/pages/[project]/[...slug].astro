@@ -7,7 +7,10 @@ import RutasRol from "../../components/RutasRol.astro";
 import TutorialesLista from "../../components/TutorialesLista.astro";
 import TutorialPasos from "../../components/TutorialPasos.astro";
 import Comentarios from "../../components/Comentarios.astro";
+import SelectorRama from "../../components/SelectorRama.astro";
 import { builtProjects, project as load, fmtDate, projectNav, sections, slugReservado, STATUS_LABEL } from "../../lib/data";
+import { conteoNodos } from "../../lib/conteos";
+import { chipsEstado, nodosPaqueteRamas, opcionesRama } from "../../lib/rama-elegida";
 import { isRestricted } from "../../../access.config.js";
 import { TYPE_LABEL } from "../../lib/labels";
 import { anteriorSiguiente, migas } from "../../lib/navegacion.ts";
@@ -41,7 +44,9 @@ const restricted = isRestricted(p.id);
 // Índice "En esta página": h2 y, sangrados, h3.
 const pkg = entry.data.path.startsWith("packages/") ? entry.data.path.replace(/^packages\/|\.md$/g, "") : null;
 const historial = p.pageList.find((x) => x.path === entry.data.path)?.historial ?? [];
-const rosNodes = pkg && p.ros ? p.ros.nodes.filter((n) => n.category === "ros2_node" && n.package === pkg) : [];
+const paqueteRamas = pkg ? nodosPaqueteRamas(p, pkg) : [];
+const ramas = paqueteRamas.length > 0 ? opcionesRama(p) : [];
+const rosNodes = !paqueteRamas.length && pkg && p.ros ? p.ros.nodes.filter((n) => n.category === "ros2_node" && n.package === pkg) : [];
 // Encabezado al estilo de vanttec.com: sección en mayúsculas espaciadas sobre el título de la página.
 const section = sections(p.pageList).find((s) => s.pages.some((x) => x.route === route))?.label;
 const hasMermaid = entry.body?.includes("```mermaid") ?? false;
@@ -197,7 +202,35 @@ const estado = etiquetaEstado(entry.data.estado) ? entry.data.estado : null;
       <button type="button" class="barra-btn" data-barra="der" aria-controls="barra-der" aria-expanded="true" aria-label="Ocultar índice" title="Ocultar índice"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M15 4v16"></path></svg></button>
       <aside class="meta" id="barra-der" aria-label="Datos de la página" data-pagefind-ignore="all">
         <dl>
-          {rosNodes.length > 0 && (
+          {paqueteRamas.length > 0 ? (
+            <div>
+              <dt>Nodos en el grafo</dt>
+              <dd>
+                <SelectorRama proyecto={p.id} opciones={ramas} />
+                {paqueteRamas.map((r) => {
+                  const chips = chipsEstado(conteoNodos(r.nodos.map((n) => ({ category: "ros2_node", status: n.status }))));
+                  return (
+                    <div data-rama-bloque={r.id} hidden={!r.principal}>
+                      {chips.length > 0 && (
+                        <div class="rama-chips" aria-label="Resumen de estados">
+                          {chips.map((c) => <span class={`badge ${c.clase}`}>{c.texto} · {c.n}</span>)}
+                        </div>
+                      )}
+                      {r.nodos.length > 0 ? (
+                        <ul style="list-style:none;margin:4px 0 0;padding:0;display:grid;gap:4px">
+                          {r.nodos.map((n) => (
+                            <li><a href={`/${p.id}/grafo/?node=${encodeURIComponent(n.id)}`}><code>{n.label}</code></a> <span class={`badge badge-${n.status}`}>{STATUS_LABEL[n.status ?? ""]}</span></li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p class="rama-vacia">Sin nodos de este paquete en esta rama.</p>
+                      )}
+                    </div>
+                  );
+                })}
+              </dd>
+            </div>
+          ) : rosNodes.length > 0 && (
             <div>
               <dt>Nodos en el grafo</dt>
               <dd>
@@ -238,5 +271,6 @@ const estado = etiquetaEstado(entry.data.estado) ? entry.data.estado : null;
     import "../../scripts/comentarios";
     import "../../scripts/barras";
     import "../../scripts/menu-pagina";
+    import "../../scripts/rama";
   </script>
 </Base>

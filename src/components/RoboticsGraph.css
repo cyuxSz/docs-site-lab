@@ -126,7 +126,8 @@
 .rg-presenting .rg-legado,
 .rg-presenting .rg-comparar,
 .rg-presenting .rg-camino,
-.rg-presenting .rg-minimap { display: none; }
+.rg-presenting .rg-minimap,
+.rg-presenting .rama-aviso { display: none; }
 .rg-presenting .rg-exit { display: block; }
 .rg-presenting .rg-stage { flex: 1 1 auto; min-height: 0; height: auto !important; }
 .rg-presenting .rg-tour { position: static; max-width: 900px; font-size: clamp(18px, 2.4vw, 28px); }
@@ -257,4 +258,9 @@ html.rg-no-scroll, html.rg-no-scroll body { overflow: hidden; }
   .rg-toolbar { column-gap: 4px; }
   .rg-toolbar .rg-tool { padding-left: 10px; padding-right: 10px; }
   .rg-search input { width: 8rem; }
+  .rg-toolbar .rama-selector { flex: 0 1 auto; margin: 0; padding: 2px 4px 4px; }
+  .rg-toolbar .rama-selector label { padding: 4px 10px; }
+}
+@media (max-width: 760px) {
+  .rg-toolbar .rama-selector { flex: 1 1 100%; width: 100%; }
 }
