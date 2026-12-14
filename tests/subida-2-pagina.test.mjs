@@ -169,7 +169,7 @@ test("formulario: un campo «Nombre» con etiqueta, un botón, y los ocultos id 
   assert.equal(nombre.value, "");
   assert.ok(nombre.id, "el campo lleva id");
   const etiqueta = crear.querySelector(`label[for="${nombre.id}"]`);
-  assert.equal(texto(etiqueta), "Nombre", "etiqueta visible asociada al campo");
+  assert.equal(texto(etiqueta), "Nombre del token", "etiqueta visible asociada al campo");
   assert.ok(!nombre.hasAttribute("placeholder"), "la etiqueta basta: sin placeholder");
   assert.equal(doc.querySelectorAll("[autofocus]").length, 0, "abrir la página no mueve el foco al formulario");
 

@@ -279,7 +279,7 @@ a.badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sidenav a[aria-current="page"] { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
 .sidenav ul:not(.extra) a { padding-inline-end: 3.6em; }
 .nav-contador { position: absolute; inset-inline-end: 6px; top: 50%; transform: translateY(-50%); padding: 0 6px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); font-size: 12px; font-weight: 600; line-height: 18px; white-space: nowrap; pointer-events: none; }
-.sidenav .extra { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
+.sidenav :not([hidden]) ~ .extra { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
 
 .meta { position: sticky; top: calc(var(--cabecera-fondo) + 25px); font-size: 13px; color: var(--muted); }
 .meta dl { margin: 0; display: grid; gap: 10px; }
