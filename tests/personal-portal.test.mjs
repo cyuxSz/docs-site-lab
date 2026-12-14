@@ -72,8 +72,9 @@ test("Base: diálogo de atajos accesible con la lista de ATAJOS y rutas del proy
   assert.match(d, /data-pagefind-ignore="all"/);
   for (const a of ["data-wiki=", "data-grafo=", "data-novedades="]) assert.ok(d.includes(a), `diálogo sin ${a}`);
   assert.match(src, /id="atajos-titulo"[^>]*>Atajos de teclado</);
-  assert.match(src, /import \{[^}]*ATAJOS[^}]*\} from "\.\.\/lib\/atajos(\.ts)?"/);
-  assert.match(src, /ATAJOS\.map\(/);
+  assert.match(src, /import \{[^}]*\brutasAtajos\b[^}]*\} from "\.\.\/lib\/atajos(\.ts)?"/);
+  assert.match(src, /import \{[^}]*\batajosVisibles\b[^}]*\} from "\.\.\/lib\/atajos(\.ts)?"/);
+  assert.match(src, /atajosVisibles\([^)]*\)\.map\(/);
   assert.match(src, /<kbd/);
   assert.match(src, /import\s+["']\.\.\/scripts\/atajos(\.ts)?["']/);
 });

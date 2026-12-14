@@ -12,7 +12,8 @@ import "../styles/mermaid-disenador.css";
 import "../styles/kicad-lienzo.css";
 import temaScript from "../scripts/tema-inline.js?raw";
 import { isRestricted } from "../../access.config.js";
-import { ATAJOS } from "../lib/atajos.ts";
+import { rutasAtajos, atajosVisibles } from "../lib/atajos.ts";
+import { ariaPestana } from "../lib/pestanas.ts";
 import { themeStyle, nombreCorto, type ProjectTheme } from "../lib/data";
 import type { Sugerencia } from "../lib/lectura.ts";
 
@@ -29,6 +30,7 @@ const sugerencias = project?.sugerencias ?? [];
 const esDisciplina = current === "electronica" || current === "mecanica";
 // Las pestañas son de Software: ni la carátula (su navegación son las tarjetas) ni las disciplinas las muestran.
 const pestanasSoftware = !esDisciplina && current !== "caratula" && project?.software !== false;
+const rutasAtajo = rutasAtajos(project);
 ---
 <!doctype html>
 <html lang="es">
@@ -72,9 +74,9 @@ const pestanasSoftware = !esDisciplina && current !== "caratula" && project?.sof
 
     {project && pestanasSoftware && (
       <nav class="ptabs" aria-label={`Secciones de ${nombreCorto(project.name)}`}>
-        <a href={`/${project.id}/software/`} data-astro-prefetch aria-current={current === "resumen" ? "page" : undefined}>Resumen</a>
-        {project.wiki && <a href={project.wiki} data-astro-prefetch aria-current={current === "wiki" ? "page" : undefined}>Wiki</a>}
-        <a href={`/${project.id}/grafo/`} data-astro-prefetch aria-current={current === "grafo" ? "page" : undefined}>Grafo</a>
+        <a href={`/${project.id}/software/`} data-astro-prefetch aria-current={ariaPestana("resumen", current, Astro.url.pathname, `/${project.id}/software/`)}>Resumen</a>
+        {project.wiki && <a href={project.wiki} data-astro-prefetch aria-current={ariaPestana("wiki", current, Astro.url.pathname, project.wiki)}>Wiki</a>}
+        <a href={`/${project.id}/grafo/`} data-astro-prefetch aria-current={ariaPestana("grafo", current, Astro.url.pathname, `/${project.id}/grafo/`)}>Grafo</a>
         {project.diagrams && <a href={`/${project.id}/software/#diagramas`} data-astro-prefetch data-ptab-ancla="diagramas">Diagramas</a>}
         {project.repoUrl && <a href={project.repoUrl} class="ptab-ext">Código</a>}
       </nav>
@@ -118,10 +120,10 @@ const pestanasSoftware = !esDisciplina && current !== "caratula" && project?.sof
       </div>
     </dialog>
 
-    <dialog class="atajos-dialog" id="atajos" aria-labelledby="atajos-titulo" data-pagefind-ignore="all" data-wiki={project?.wiki ?? ""} data-grafo={project ? `/${project.id}/grafo/` : ""} data-novedades={project ? `/${project.id}/novedades/` : ""}>
+    <dialog class="atajos-dialog" id="atajos" aria-labelledby="atajos-titulo" data-pagefind-ignore="all" data-wiki={rutasAtajo.wiki} data-grafo={rutasAtajo.grafo} data-novedades={rutasAtajo.novedades}>
       <div class="atajos-bar"><h2 id="atajos-titulo">Atajos de teclado</h2><button type="button" data-atajos-cerrar>Cerrar</button></div>
       <ul class="atajos-lista">
-        {ATAJOS.map((a) => (
+        {atajosVisibles(rutasAtajo).map((a) => (
           <li><span class="atajos-teclas">{a.teclas.map((t) => <kbd>{t}</kbd>)}</span><span>{a.descripcion}</span></li>
         ))}
       </ul>
