@@ -173,6 +173,25 @@ async function deLaBase(url) {
   return (await caches.open(CACHE_BASE)).match(url);
 }
 
+// URL sin consulta si la consulta es exactamente ?p=<SLUG> (sin codificaciones ni fragmento), o null. Pura.
+function urlSinPaginaHardware(entrada) {
+  const texto = String(entrada);
+  if (texto.indexOf("#") !== -1) return null;
+  let url;
+  try {
+    url = new URL(texto);
+  } catch (e) {
+    return null;
+  }
+  if (url.hash !== "" || esRutaPrivada(url.pathname)) return null;
+  const claves = [];
+  url.searchParams.forEach((_, k) => claves.push(k));
+  if (claves.length !== 1 || claves[0] !== "p") return null;
+  const slug = url.searchParams.get("p");
+  if (!SLUG.test(slug) || url.search !== "?p=" + slug) return null;
+  return url.origin + url.pathname;
+}
+
 // Copia vigente de la URL: entre lo visitado (si vigente) y las descargas (si vigentes, la más reciente primero), la
 // más reciente; si no hay ninguna, la base. La fecha de cada copia es su cabecera Date; la descargada sin Date válida usa
 // el <ms> del nombre de su caché. Gana la descargada solo si es estrictamente más reciente: con empate o sin Date válida
@@ -351,6 +370,10 @@ async function navegar(event) {
   if (!red) {
     vig = await vigenciaActual();
     copia = (await copiaVigente(peticion.url, vig)) || null;
+    if (!copia) {
+      const sinConsulta = urlSinPaginaHardware(peticion.url);
+      if (sinConsulta) copia = (await copiaVigente(sinConsulta, vig)) || null;
+    }
   }
   const decision = decidirNavegacion(red, copia);
   if (decision === "red") {
