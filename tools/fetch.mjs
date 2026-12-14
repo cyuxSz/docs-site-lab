@@ -23,6 +23,7 @@ import { historial } from "./historial.mjs";
 import { NOMBRE_PUBLICO, TOPE_IMAGEN, contenidoValido, nombrePublico, resolverImagen } from "./imagenes-sitio.mjs";
 import { neutralizeHtml, statusBadges } from "./neutralizar.mjs";
 import { esProyectoValido } from "./proyecto-valido.mjs";
+import { normalizarRamasCodigo } from "./ramas-codigo.mjs";
 import { cargarProyectos } from "./registro-proyectos.mjs";
 import { pageRoute, parseRutas, parseTutorial } from "./rutas.mjs";
 import { corregirH1, tituloPagina } from "./titulos.mjs";
@@ -166,9 +167,53 @@ function rewriteLinks(body, id, rel, repoUrl, sha, links, imagen) {
 }
 
 // editoresDocs es solo para CI (quién puede disparar): no llega a .content ni al sitio.
-const publico = ({ editoresDocs, ...resto }) => resto;
+// ramasCodigo inválido se descarta para que no llegue a .content ni rompa la comparación de caché.
+const publico = ({ editoresDocs, ...resto }) => {
+  if (resto.ramasCodigo === undefined) return resto;
+  const { ramas } = normalizarRamasCodigo(resto.ramasCodigo);
+  if (ramas) return { ...resto, ramasCodigo: ramas };
+  const { ramasCodigo: _ign, ...sinRamas } = resto;
+  return sinRamas;
+};
+
+function leerGrafosPorRama(dir, wikiRoot, project) {
+  const rosPorRama = {};
+  if (!project.ramasCodigo) return rosPorRama;
+  for (const rama of project.ramasCodigo) {
+    if (rama.principal) continue;
+    const txt = leerDentro(dir, join(wikiRoot, ".graph", rama.archivo));
+    if (txt === null) {
+      console.warn(`⚠ ${project.id}: falta openwiki/.graph/${rama.archivo} para la rama ${rama.id}`);
+      continue;
+    }
+    let g = null;
+    try {
+      g = JSON.parse(txt);
+    } catch {
+      g = null;
+    }
+    const valido =
+      g &&
+      typeof g === "object" &&
+      !Array.isArray(g) &&
+      Array.isArray(g.nodes) &&
+      Array.isArray(g.edges) &&
+      Array.isArray(g.configs) &&
+      Array.isArray(g.launches);
+    if (!valido) {
+      console.warn(`⚠ ${project.id}: openwiki/.graph/${rama.archivo} inválido (no es un grafo ROS válido)`);
+      continue;
+    }
+    rosPorRama[rama.id] = g;
+  }
+  return rosPorRama;
+}
 
 function buildProject(project) {
+  if (project.ramasCodigo !== undefined) {
+    const { avisos } = normalizarRamasCodigo(project.ramasCodigo);
+    for (const a of avisos) console.warn(`⚠ ${project.id}: ${limpiarControl(a)}`);
+  }
   project = publico(project);
   if (!project.repo) {
     const summary = {
@@ -294,6 +339,7 @@ function buildProject(project) {
 
   const rosTxt = leerDentro(dir, join(wikiRoot, ".graph", "ros.json"));
   const ros = rosTxt !== null ? JSON.parse(rosTxt) : null;
+  const rosPorRama = leerGrafosPorRama(dir, wikiRoot, project);
   const lastTxt = leerDentro(dir, join(wikiRoot, ".last-update.json"));
   const lastUpdate = lastTxt !== null ? JSON.parse(lastTxt) : null;
   const known = new Set(pages.map((p) => p.path));
@@ -331,7 +377,7 @@ function buildProject(project) {
   mkdirSync(join(OUT, "data"), { recursive: true });
   writeFileSync(
     join(OUT, "data", `${project.id}.json`),
-    JSON.stringify({ ...summary, lastUpdate, pageList: pages, diagramList: diagrams, imagenes: [...imagenes.values()].map((i) => ({ file: `/${project.id}/img/${i.nombre}`, kb: i.kb })), links: edges.filter((e) => known.has(e.target)), ros, citas: leerCitas(dir, sha, citas), ...(rutas.length ? { rutas } : {}), ...(tutoriales.length ? { tutoriales } : {}) }, null, 1),
+    JSON.stringify({ ...summary, lastUpdate, pageList: pages, diagramList: diagrams, imagenes: [...imagenes.values()].map((i) => ({ file: `/${project.id}/img/${i.nombre}`, kb: i.kb })), links: edges.filter((e) => known.has(e.target)), ros, ...(Object.keys(rosPorRama).length ? { rosPorRama } : {}), citas: leerCitas(dir, sha, citas), ...(rutas.length ? { rutas } : {}), ...(tutoriales.length ? { tutoriales } : {}) }, null, 1),
   );
   return summary;
 }

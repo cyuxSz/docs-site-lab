@@ -5,6 +5,10 @@
     "summary": "Vehículo submarino autónomo: control, navegación, visión, misiones y simulación en ROS 2.",
     "repo": "cyuxSz/uuv-docs-lab",
     "branch": "main",
+    "ramasCodigo": [
+      { "id": "jetsonRobosub", "etiqueta": "Vehículo: jetsonRobosub", "archivo": "ros.json", "principal": true },
+      { "id": "main", "etiqueta": "Desarrollo: main", "archivo": "ros-main.json" }
+    ],
     "editoresDocs": ["cyuxSz"],
     "note": "Copia de prueba de vanttec/uuv_software",
     "resumenInicio": "Vehículo submarino autónomo de VantTEC para RoboSub: ROS 2, visión con YOLO, pose de la ZED (EKF con IMU planeado) y control ASMC.",
