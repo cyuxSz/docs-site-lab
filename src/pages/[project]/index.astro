@@ -22,7 +22,7 @@ const corto = nombreCorto(p.name);
 const repoNombre = nombreRepo(p.name);
 ---
 {sinConstruir ? (
-  <Base title={`${p.name} · VantTec Docs`} description={p.summary}>
+  <Base title={`${p.name} · VantTEC Docs`} description={p.summary}>
     <div class="container">
       <main id="contenido" tabindex="-1" class="estado-pagina" data-pagefind-ignore="all">
         <h1>{p.name}</h1>
@@ -32,7 +32,7 @@ const repoNombre = nombreRepo(p.name);
     </div>
   </Base>
 ) : conSoloSoftware ? (
-  <Base title={`${p.name} · VantTec Docs`} description={p.summary} project={projectNav(p)} current="caratula">
+  <Base title={`${p.name} · VantTEC Docs`} description={p.summary} project={projectNav(p)} current="caratula">
     <meta http-equiv="refresh" content={`0; url=/${p.id}/software/`} slot="head" />
     <div class="container">
       <main id="contenido" tabindex="-1" data-caratula-redirige data-pagefind-ignore="all">
@@ -45,7 +45,7 @@ const repoNombre = nombreRepo(p.name);
     </script>
   </Base>
 ) : (
-  <Base title={`${p.name} · VantTec Docs`} description={p.summary} project={projectNav(p)} current="caratula">
+  <Base title={`${p.name} · VantTEC Docs`} description={p.summary} project={projectNav(p)} current="caratula">
     <div class="container">
       <main id="contenido" tabindex="-1" class="caratula" data-pagefind-ignore="all">
         <section class="hero phero">

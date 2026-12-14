@@ -3,7 +3,7 @@
 import Base from "../../layouts/Base.astro";
 import SideNav from "../../components/SideNav.astro";
 import { builtProjects, project as load, fmtDate, projectNav } from "../../lib/data";
-import { novedades } from "../../lib/novedades.ts";
+import { novedades, textoNovedades } from "../../lib/novedades.ts";
 
 export function getStaticPaths() {
   return builtProjects().filter((p) => Boolean(p.repo)).map((p) => ({ params: { project: p.id } }));
@@ -11,6 +11,7 @@ export function getStaticPaths() {
 
 const p = load(Astro.params.project!);
 const items = novedades(p.pageList, p.repoUrl ?? "", 20);
+const hint = textoNovedades(items.length);
 const route = `/${p.id}/novedades/`;
 ---
 <Base title={`Novedades · ${p.name}`} description={`Páginas de la wiki de ${p.name} actualizadas más recientemente.`} project={projectNav(p)} current="wiki">
@@ -27,7 +28,7 @@ const route = `/${p.id}/novedades/`;
         <section class="prose">
           <p class="eyebrow page-eyebrow">{p.tagline ?? p.name}</p>
           <h1>Novedades</h1>
-          <p class="hint">Las {items.length} páginas de la wiki con cambios más recientes, según el historial de git del repo.</p>
+          {hint && <p class="hint">{hint}</p>}
           {p.novedadesNota && <p class="notice" role="note"><span class="notice-ico" aria-hidden="true">ⓘ</span><span>{p.novedadesNota}</span></p>}
           {items.length === 0 ? (
             <p>Todavía no hay fechas de cambio para esta wiki.</p>

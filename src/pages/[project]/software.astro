@@ -29,7 +29,7 @@ const statusOf = (pkg: string) => {
     .filter(([, c]) => c);
 };
 ---
-<Base title={`${p.name} · VantTec Docs`} description={p.summary} project={projectNav(p)} current="resumen">
+<Base title={`${p.name} · VantTEC Docs`} description={p.summary} project={projectNav(p)} current="resumen">
   <div class="container">
     <div class="doc doc-2">
       <SideNav projectId={p.id} projectName={p.name} pages={p.pageList} rutas={p.rutas?.length ? `/${p.id}/rutas/` : undefined} hasDiagrams={p.diagramList.length > 0} />

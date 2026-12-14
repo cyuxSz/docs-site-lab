@@ -2,6 +2,7 @@
 // conflicto, avisos en texto llano, qué borrador se ofrece al reabrir el editor, el aviso antes de «Descartar» y el
 // pintado de las dos versiones de un conflicto. Todo se pinta con textContent (pintarTexto); nada de aquí lanza.
 import { MENSAJE_EN_COLA, MENSAJE_SESION, normalizarUsuario, pintarTexto, type Borrador } from "./borradores.ts";
+import { cerrarFrase } from "./frases.ts";
 
 export const MENSAJE_OTRA_CUENTA = "Hay otra cuenta abierta en este navegador. No se guardó; tu texto sigue en este dispositivo.";
 export const MENSAJE_CONFLICTO = "La página cambió en el servidor. Compara las dos versiones y elige cuál se queda.";
@@ -166,7 +167,7 @@ export function textoOferta(b: unknown, formato: (ms: number) => string = format
   const de = f ? ` de ${f}` : "";
   if (b.estado === "conflicto") return `Tienes un borrador${de} en conflicto: la página cambió en el servidor. Compara las dos versiones.`;
   if (b.estado === "no-enviable") return `Tienes un borrador${de} que no se pudo enviar. ${textoMotivo(b.motivo)}`;
-  return `Tienes un borrador sin guardar${de}.`;
+  return cerrarFrase(`Tienes un borrador sin guardar${de}`);
 }
 
 export function textoBotonOferta(b: unknown): string {
