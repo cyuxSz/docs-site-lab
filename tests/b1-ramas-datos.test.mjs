@@ -161,7 +161,7 @@ test("7 · vistasGrafo: con ramas añade ros-main; sin ramas, lo de hoy (ros si 
   );
 });
 
-test("8 · estadosPorRama: conteo de nodos (en uso / legado / sin uso / roto) de cada rama, principal primero", async () => {
+test("8 · estadosPorRama: conteo de nodos (en uso / legado / sin uso / roto) de cada rama, en el orden declarado", async () => {
   const { estadosPorRama } = await ramasMod();
   const e = estadosPorRama(conRamas());
   assert.deepEqual(e.map((x) => [x.id, x.etiqueta, x.principal]), [["jetsonRobosub", "Vehículo: jetsonRobosub", true], ["main", "Desarrollo: main", false]]);
@@ -172,6 +172,10 @@ test("8 · estadosPorRama: conteo de nodos (en uso / legado / sin uso / roto) de
   assert.equal(e[1].conteo.sinUso, 2);
   assert.equal(e[1].conteo.rotos, 1);
   assert.deepEqual(estadosPorRama(sinRamas()), [], "sin ramas: nada (la UI sigue con conteoNodos(p.ros))");
+  // B1b (hallazgo del approver de B1a): el orden es el de projects.json, como rosGraph().ramas; la principal no se adelanta.
+  const invertido = estadosPorRama(conRamas({ ramasCodigo: [RAMAS_UUV[1], RAMAS_UUV[0]] }));
+  assert.deepEqual(invertido.map((x) => [x.id, x.principal]), [["main", false], ["jetsonRobosub", true]], "respeta el orden declarado");
+  assert.deepEqual(invertido[1].conteo, conteoNodos(rosNodes), "cada conteo sigue siendo el de su rama");
 });
 
 // ---------- 7. graph.ts ----------
