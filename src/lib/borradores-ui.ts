@@ -211,7 +211,10 @@ export function pintarComparacion(els: { mia?: unknown; servidor?: unknown } | n
 
 export const MENSAJE_CARGANDO_SERVIDOR = "Cargando la versión del servidor…";
 export const MENSAJE_BORRADOR_PUBLICADO = "Se publicó tu borrador. Lo que tienes en el editor no cambió; si guardas, se comparará con la versión nueva.";
+export const MENSAJE_BORRADOR_PUBLICADO_EDITOR = "Se publicó tu borrador y el editor ya tiene esa versión.";
+export const MENSAJE_BORRADOR_PUBLICADO_LECTURA = "Se publicó tu versión.";
 export const MENSAJE_SERVIDOR_NO_CARGO = "No se pudo cargar la versión del servidor. Cierra con «Decidir después» y vuelve a abrir la comparación.";
+export const MENSAJE_RECONECTADO = "Ya hay conexión: guarda para subir tus cambios.";
 
 // ---------- qué hace el editor tras resolver un conflicto ----------
 
@@ -242,6 +245,40 @@ export function puedeOfrecer(args: unknown): boolean {
     return args.hayCambios === false && Array.isArray(args.congelados) && args.congelados.length === 0;
   } catch {
     return false;
+  }
+}
+
+export type AccionTrasUsarMia = "rebasar" | "repintar" | "nada";
+
+// Qué hace el editor tras publicar con «Usar la mía»: si viene de la oferta sobre la página abierta y sin cambios,
+// pasa el editor a la versión recién publicada; si no está abierto o cierra el editor, repinta; en otro caso, nada.
+export function trasUsarMia(args: unknown): AccionTrasUsarMia {
+  try {
+    if (!esObjeto(args)) return "nada";
+    const { efecto, resultado, slugActual, editando, hayCambios } = args;
+    if (!esObjeto(efecto) || !esObjeto(resultado) || resultado.tipo !== "enviado") return "nada";
+    const pag = resultado.pagina;
+    if (!esObjeto(pag) || typeof pag.slug !== "string" || !pag.slug || typeof pag.md !== "string") return "nada";
+    if (typeof pag.version !== "number" || !Number.isInteger(pag.version) || pag.version < 1) return "nada";
+    if (typeof slugActual !== "string" || !slugActual || pag.slug !== slugActual) return "nada";
+    if (typeof editando !== "boolean") return "nada";
+    if (efecto.cerrarEditor === true || !editando) return "repintar";
+    if (hayCambios === false) return "rebasar";
+    return "nada";
+  } catch {
+    return "nada";
+  }
+}
+
+// Avisa al volver la red si el editor sigue abierto con cambios sin guardar o pendientes de esta sesión. Nunca lanza.
+export function avisoAlReconectar(args: unknown): string {
+  try {
+    if (!esObjeto(args) || args.editando !== true) return "";
+    if (args.hayCambios === true) return MENSAJE_RECONECTADO;
+    if (Array.isArray(args.congelados) && args.congelados.some((c) => esObjeto(c) && c.estado === "pendiente")) return MENSAJE_RECONECTADO;
+    return "";
+  } catch {
+    return "";
   }
 }
 

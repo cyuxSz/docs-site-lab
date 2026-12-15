@@ -53,6 +53,7 @@ import { abrirTrasComprobar, type ResultadoApertura } from "../lib/abrir-borrado
 import { conectarCola, conReintento, crearCola, esperarSesion, resolverConflicto, type ResultadoConflicto } from "../lib/borradores-cola";
 import {
   accionRecuperar,
+  avisoAlReconectar,
   avisoCola,
   avisoDescartar,
   avisoTrasGuardar,
@@ -61,8 +62,11 @@ import {
   efectoConflicto,
   mensajeCierreAlmacen,
   MENSAJE_BORRADOR_PUBLICADO,
+  MENSAJE_BORRADOR_PUBLICADO_EDITOR,
+  MENSAJE_BORRADOR_PUBLICADO_LECTURA,
   MENSAJE_CARGANDO_SERVIDOR,
   MENSAJE_CONFLICTO,
+  MENSAJE_RECONECTADO,
   MENSAJE_SERVIDOR_NO_CARGO,
   pintarComparacion,
   pintarContador,
@@ -71,6 +75,7 @@ import {
   textoBotonOferta,
   textoMotivo,
   textoOferta,
+  trasUsarMia,
 } from "../lib/borradores-ui";
 
 interface PaginaHw {
@@ -195,6 +200,9 @@ async function iniciar(root: HTMLElement) {
   const avisar = (el: HTMLElement, texto: string) => {
     if ((el.textContent ?? "") === texto && el.hidden === !texto) return;
     pintarTexto(el, texto);
+  };
+  const limpiarAvisoReconexion = () => {
+    if (avisoBorradores.textContent === MENSAJE_RECONECTADO) avisar(avisoBorradores, "");
   };
 
   // Alto del aviso de la vista de lector: el comentario enlazado deja ese espacio libre bajo la cabecera.
@@ -867,7 +875,10 @@ async function iniciar(root: HTMLElement) {
     auto.iniciar({ pagina: p.slug, version: p.version, base: p.md, leer: contenidoActivo });
   }
   // Al perder la red o al salir de la página, lo escrito se guarda al momento sin esperar al intervalo.
-  escuchar(globalThis, "offline", () => void auto?.guardarYa());
+  escuchar(globalThis, "offline", () => {
+    void auto?.guardarYa();
+    limpiarAvisoReconexion();
+  });
   escuchar(globalThis, "pagehide", () => void auto?.guardarYa());
 
   // ---------- borradores: oferta al reabrir ----------
@@ -1005,6 +1016,26 @@ async function iniciar(root: HTMLElement) {
       await pintarPagina(nueva);
     } else await mostrar();
   }
+  // Tras «Usar la mía» desde la oferta sobre la página abierta y sin cambios, lleva el editor a la versión publicada.
+  async function rebasarEditor(nueva: PaginaHw) {
+    indice = actualizarTituloIndice(indice, nueva);
+    baseMd = nueva.md;
+    origen = nueva.md;
+    inicialEditor = nueva.md;
+    textarea.value = nueva.md;
+    if (!modoMarkdown && visual) {
+      visual.reemplazarTodo(nueva.md);
+      tomarReferenciaVisual(visual, nueva.md, fijarReferencia, actualizarSinGuardar);
+    } else if (!modoMarkdown) {
+      await montarVisual(nueva.md, ++generacionEditor);
+    } else {
+      previaViva();
+      actualizarSinGuardar();
+    }
+    if (editando) auto?.iniciar({ pagina: nueva.slug, version: nueva.version, base: nueva.md, leer: contenidoActivo });
+    await pintarPagina(nueva);
+    if (editando) enfocarActivo();
+  }
   escuchar(btnUsarMia, "click", async () => {
     const c = conflicto;
     if (!c || conflictoOcupado || !c.version) return;
@@ -1024,10 +1055,20 @@ async function iniciar(root: HTMLElement) {
     void refrescarBorradores();
     if (r.tipo === "enviado") {
       await aplicarEfectoConflicto(ef);
-      if (ef.cerrarEditor) {
+      const accion = trasUsarMia({ efecto: ef, resultado: r, slugActual: pagina?.slug, editando, hayCambios: hayCambios() });
+      if (accion === "rebasar") {
+        await rebasarEditor(r.pagina as PaginaHw);
+        avisar(avisoBorradores, MENSAJE_BORRADOR_PUBLICADO_EDITOR);
+      } else if (accion === "repintar") {
         await aplicarPaginaServidor(r.pagina);
-        mostrarEstado("Guardado");
-      } else avisar(avisoBorradores, MENSAJE_BORRADOR_PUBLICADO);
+        if (ef.cerrarEditor) mostrarEstado("Guardado");
+        else avisar(avisoBorradores, MENSAJE_BORRADOR_PUBLICADO_LECTURA);
+      } else {
+        if (ef.cerrarEditor) {
+          await aplicarPaginaServidor(r.pagina);
+          mostrarEstado("Guardado");
+        } else avisar(avisoBorradores, MENSAJE_BORRADOR_PUBLICADO);
+      }
       if (historial.open) void cargarHistorial();
     } else if (r.tipo === "en-cola") {
       await aplicarEfectoConflicto(ef);
@@ -1194,6 +1235,10 @@ async function iniciar(root: HTMLElement) {
 
   // ---------- editor ----------
   const hayCambios = () => debeAvisarSalida({ editando, actual: contenidoActivo(), base: baseMd });
+  escuchar(window, "online", () => {
+    const mensaje = avisoAlReconectar({ editando, hayCambios: hayCambios(), congelados: auto ? auto.congelados() : [] });
+    if (mensaje) avisar(avisoBorradores, mensaje);
+  });
 
   // Escritorio: los dos paneles lado a lado (las pestañas se ocultan por CSS y nada lleva hidden). Móvil: pestañas.
   const mqLado = window.matchMedia(MEDIA_LADO_A_LADO);
@@ -1400,6 +1445,7 @@ async function iniciar(root: HTMLElement) {
     if (pagina) pintarUsadoPor(pagina.slug);
     previa.textContent = "";
     errorEditor("");
+    limpiarAvisoReconexion();
     for (const el of soloEditor) el.hidden = !editable;
     btnEditar.focus();
   }
@@ -1523,6 +1569,7 @@ async function iniciar(root: HTMLElement) {
       }
     }
     mostrarEstado("Guardado");
+    limpiarAvisoReconexion();
     if (historial.open) void cargarHistorial();
   }
   escuchar(form, "submit", (e) => {
