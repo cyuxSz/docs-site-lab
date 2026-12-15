@@ -12,6 +12,7 @@ import Base from "../../layouts/Base.astro";
       <p>El id usa minúsculas, números y guiones, y empieza por una letra o un número. Algunos ids están reservados porque el portal ya los usa como ruta: <code>admin</code>, <code>api</code>, <code>auth</code>, <code>acerca</code> y <code>guia</code>, entre otros.</p>
       <p>Un proyecto nuevo nace en estado «Borrador» y no se publica. Cuando esté listo, pásalo a «Activo» y pulsa «Publicar». Si el panel no puede lanzar el despliegue, la publicación espera al próximo despliegue.</p>
       <p>Si el proyecto es solo de hardware y no tiene repositorio en GitHub, marca la casilla del formulario y salta los pasos 2 y 3.</p>
+      <p>El token <code>DOCS_GITHUB_TOKEN</code> (fine-grained, Contents: Read) necesita acceso de lectura al repo nuevo. Sin eso, el build no lo puede leer.</p>
 
       <h2 id="kit">2. Instalar el kit en el repositorio</h2>
       <p>El kit copia al repositorio del proyecto el prompt y las skills que generan y validan la wiki. Corre este comando desde la raíz del portal:</p>
@@ -24,6 +25,7 @@ import Base from "../../layouts/Base.astro";
         <li><code>--nombre</code> fija el nombre legible, <code>--rama</code> la rama base del PR, <code>--forzar</code> sobrescribe los archivos del kit que ya existan y <code>--dir</code> usa un clon local en vez de uno temporal.</li>
       </ul>
       <p>Revisa y mergea el PR en el repositorio del proyecto.</p>
+      <p>El kit incluye el workflow <code>notify-docs-site</code>, que avisa al portal en cada cambio. Para que funcione, crea en el repo del proyecto el secret <code>DOCS_SITE_DISPATCH_TOKEN</code>: un token fine-grained solo sobre <code>docs-site-lab</code> con permiso <code>Actions: Read and write</code> (ver <code>docs/notify-docs-site.cloudflare.yml.example</code>).</p>
 
       <h2 id="wiki">3. Generar la wiki en local</h2>
       <p>La wiki se genera en tu equipo, dentro de un clon del repositorio del proyecto. No se genera desde la web.</p>
@@ -46,6 +48,7 @@ import Base from "../../layouts/Base.astro";
 
       <h2 id="editores">6. Dar acceso a los editores</h2>
       <p>Los administradores dan permisos en <a href="/admin/">/admin/</a>. Se busca a la persona por su usuario de GitHub y se le asigna el rol «Editor de proyecto». El permiso puede ser para todo el proyecto o solo para una disciplina.</p>
+      <p>El rol «Editor global (todo el portal)» vale como editor en cualquier proyecto y disciplina, y no es admin.</p>
       <p>Los administradores generales salen del secret <code>ADMIN_USERS</code>, con logins separados por coma, o del rol «Administrador general» en esa misma página.</p>
 
       <h2 id="auditar">7. Auditar</h2>

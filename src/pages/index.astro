@@ -4,6 +4,7 @@ import VehicleArt from "../components/VehicleArt.astro";
 import EstadoProyecto from "../components/EstadoProyecto.astro";
 import { isRestricted } from "../../access.config.js";
 import { portal, fmtDate, themeStyle, entradaProyecto, nombreCorto } from "../lib/data";
+import { cerrarFrase } from "../lib/frases";
 
 const { builtAt, alerts, projects } = portal();
 const built = new Date(builtAt).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Monterrey" });
@@ -18,7 +19,7 @@ const counters = [
 ];
 const first = open[0];
 ---
-<Base title="VantTec · Documentación">
+<Base title="VantTEC · Documentación">
   <main class="container narrow" id="contenido" tabindex="-1">
     <section class="hero hero-home">
       <p class="eyebrow">VantTEC · Documentación técnica</p>
@@ -83,7 +84,7 @@ const first = open[0];
       </div>
     </section>
   </main>
-  <p slot="footer">Portal construido el {built}.</p>
+  <p slot="footer">{cerrarFrase(`Portal construido el ${built}`)}</p>
   <script>
     // Contadores que suben al entrar en pantalla, como los de vanttec.com. El número final ya está en el HTML.
     const els = [...document.querySelectorAll<HTMLElement>("[data-count]")];

@@ -2,7 +2,7 @@
 // - src/pages/guia/instalar-app.astro: prosa fija con la estructura y las clases de /guia/agregar-proyecto/; una
 //   sección <h2> por sistema (Windows, macOS, Linux, Android, iOS), qué funciona sin conexión hoy y cómo desinstalar.
 // - /acerca/ la enlaza con un enlace de texto; Base.astro no se toca.
-// - README: sección de 10 a 15 líneas con una sola cifra («unos 30 a 80 MB, según la página») y la fila en «Rutas».
+// - README: sección de 10 a 15 líneas con una sola cifra («unos 17 MB») y la fila en «Rutas».
 // - Ningún texto nuevo nombra la app anterior ni su tecnología (mismo contrato que tests/quitar-app-rust.test.mjs).
 // Comprobaciones estáticas sobre las fuentes: Astro genera /guia/instalar-app/ a partir del archivo de src/pages/.
 import { test } from "node:test";
@@ -16,7 +16,7 @@ const leer = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), "utf8"
 const GUIA = "src/pages/guia/instalar-app.astro";
 const HREF = "/guia/instalar-app/";
 const ACERCA = "src/pages/acerca.astro";
-const CIFRA = "unos 30 a 80 MB, según la página";
+const CIFRA = "unos 17 MB";
 
 const decodificar = (s) =>
   s
@@ -250,7 +250,7 @@ test("o4a c8 · README: sección «## App (PWA offline)» de 10 a 15 líneas que
   assert.doesNotMatch(s, FECHAS, "sin fechas ni plazos");
 });
 
-test("o4a c8 · README: la única cifra de la sección es «unos 30 a 80 MB, según la página»", () => {
+test("o4a c8 · README: la única cifra de la sección es «unos 17 MB»", () => {
   const s = seccionReadme("App (PWA offline)");
   assert.equal(s.split(CIFRA).length - 1, 1, `la sección dice «${CIFRA}» una vez`);
   const resto = s.replace(CIFRA, "");
