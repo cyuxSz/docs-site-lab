@@ -26,6 +26,8 @@ import { compararConfigs, miembrosConfig, textoResumen, estiloComparar, leerComp
 import { caminoMasCorto, aristasCamino, textoCamino, leerCaminoUrl, escribirCaminoUrl, modoInicialUrl } from "../lib/camino";
 import { candidatosBusqueda, filtrarBusqueda, destinoBusqueda, type ItemBusqueda } from "../lib/busqueda";
 import { MAX_VISTAS, claveVistas, leerVistas, serializarVistas, agregarVista, renombrarVista, borrarVista, vistaAplicable, type EstadoVista, type VistaGuardada } from "../lib/vistas";
+import { avisoRama, buscarConRama, claveRama, conteoDeGrafo, ramaElegida } from "../lib/rama-elegida";
+import { elegirRama } from "../scripts/rama";
 import "./RoboticsGraph.css";
 
 interface View {
@@ -37,6 +39,7 @@ interface View {
 interface Props {
   projectId: string;
   views: View[];
+  ramas?: { id: string; etiqueta: string; principal: boolean; url: string }[];
 }
 
 const BROKEN = "#EF4444";
@@ -168,9 +171,15 @@ function ComboNodo({ id, etiqueta, items, etiquetaValor, onElegir }: { id: strin
   );
 }
 
-export default function RoboticsGraph({ projectId, views }: Props) {
+export default function RoboticsGraph({ projectId, views, ramas }: Props) {
   const initial = useMemo(() => (typeof window === "undefined" ? { view: null, config: null, node: null, seccion: null, filtros: FILTROS_INICIALES, search: "" } : readParams()), []);
   const [view, setView] = useState(views.find((v) => v.id === initial.view)?.id ?? views[0].id);
+  const [hidratado, setHidratado] = useState(false);
+  const [rama, setRama] = useState<string | null>(() =>
+    typeof window === "undefined" || !ramas?.length
+      ? null
+      : ramaElegida(ramas, location.search, storage.get(claveRama(projectId))),
+  );
   const [data, setData] = useState<GraphData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [config, setConfig] = useState(initial.config ?? "all");
@@ -209,6 +218,7 @@ export default function RoboticsGraph({ projectId, views }: Props) {
   const [comparar, setComparar] = useState<ParConfigs | null>(null);
   const [camino, setCamino] = useState<CaminoSel | null>(null);
   const modoAplicado = useRef(false);
+  const inicioAplicado = useRef(false);
   const enfocarModo = useRef(false);
   const resalteRef = useRef<{ nodos: Set<string>; aristas: Set<string> } | null>(null);
   const ladosRef = useRef<Map<string, "a" | "b" | "ambas"> | null>(null);
@@ -259,6 +269,7 @@ export default function RoboticsGraph({ projectId, views }: Props) {
   nav.current = { present, stepIdx, total: steps.length, setStepIdx };
 
   useEffect(() => {
+    setHidratado(true);
     const coarse = matchMedia("(pointer: coarse)").matches;
     setTouch(coarse);
     setActive(!coarse);
@@ -303,15 +314,49 @@ export default function RoboticsGraph({ projectId, views }: Props) {
     };
   }, []);
 
-  // Datos de la vista elegida (JSON estático generado en el build).
+  // Sincronización con el evento global de rama (wiki ↔ grafo y botón de volver a la principal).
   useEffect(() => {
+    if (!ramas?.length) return;
+    const onRama = (e: Event) => {
+      const detail = (e as CustomEvent<{ proyecto?: string; id?: string }>).detail;
+      if (!detail || detail.proyecto !== projectId || !detail.id) return;
+      if (ramas.some((r) => r.id === detail.id)) {
+        setRama((prev) => (prev === detail.id ? prev : detail.id!));
+      }
+    };
+    document.addEventListener("rama-codigo", onRama);
+    return () => document.removeEventListener("rama-codigo", onRama);
+  }, [projectId, ramas]);
+
+  const cambiarRama = (nuevaId: string) => {
+    if (!ramas?.length || nuevaId === rama) return;
+    setTourStep(null);
+    setSecStep(null);
+    elegirRama(projectId, nuevaId, ramas);
+  };
+
+  // Datos de la vista elegida (JSON estático generado en el build).
+  const urlVista =
+    view === "ros" && ramas?.length && rama
+      ? (ramas.find((r) => r.id === rama)?.url ?? views.find((v) => v.id === view)!.url)
+      : views.find((v) => v.id === view)!.url;
+
+  useEffect(() => {
+    let cancelled = false;
     setData(null);
     setError(null);
-    fetch(views.find((v) => v.id === view)!.url)
+    fetch(urlVista)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then(setData)
-      .catch((e) => setError(String(e.message || e)));
-  }, [view]);
+      .then((d) => {
+        if (!cancelled) setData(d);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(String(e.message || e));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [urlVista]);
 
   // Vista ROS: flechas nodo → nodo y columnas.
   const capas = data?.view === "ros" && Boolean(data.flowEdges);
@@ -326,11 +371,22 @@ export default function RoboticsGraph({ projectId, views }: Props) {
 
   // Abre en la configuración del recorrido y lo muestra la primera vez.
   useEffect(() => {
-    if (!capas || !data || initial.seccion) return;
+    if (!capas || !data || initial.seccion || inicioAplicado.current) return;
+    inicioAplicado.current = true;
     if (!initial.config && config === "all") setConfig(configInicial(data.configs, tour, data.nodes));
     const propio = data.configs.find((c) => c.id === initial.config)?.tour?.length;
     if (tour.length && tourConfig && !propio && !initial.node && !storage.get(TOUR_SEEN)) setTourStep(0);
   }, [capas, data]);
+
+  // Al cambiar de rama, conserva ?node=/?config= si existen en la nueva rama; si no, los limpia.
+  useEffect(() => {
+    if (!data || data.view !== "ros") return;
+    if (selected && !data.nodes.some((n) => n.id === selected)) setSelected(null);
+    if (config !== "all" && !data.configs.some((c) => c.id === config)) setConfig("all");
+    if (seccionId && !(data.sections ?? []).some((s) => s.id === seccionId)) setSeccionId(null);
+    if (comparar && (!data.configs.some((c) => c.id === comparar[0]) || !data.configs.some((c) => c.id === comparar[1]))) setComparar(null);
+    if (camino && ((camino.desde && !data.nodes.some((n) => n.id === camino.desde)) || (camino.hasta && !data.nodes.some((n) => n.id === camino.hasta)))) setCamino(null);
+  }, [data]);
 
   // ?node= hacia un nodo solo-plan: sin el plan activo el grafo no lo mostraría.
   useEffect(() => {
@@ -1138,6 +1194,9 @@ export default function RoboticsGraph({ projectId, views }: Props) {
   const step = stepIdx !== null ? steps[stepIdx] : null;
   const sinNucleo = Boolean(sec && !showOld && sec.core.length === 0);
 
+  const conteoRama = useMemo(() => (ramas?.length && data?.view === "ros" ? conteoDeGrafo(data) : null), [ramas, data]);
+  const avisoDeRama = hidratado && view === "ros" && ramas?.length && rama ? avisoRama(ramas, rama) : null;
+
   return (
     <div className={present ? "rg rg-presenting" : "rg"} ref={root} data-pagefind-ignore="all">
       <div className="rg-toolbar">
@@ -1149,6 +1208,27 @@ export default function RoboticsGraph({ projectId, views }: Props) {
               </button>
             ))}
           </div>
+        )}
+        {hidratado && view === "ros" && ramas && ramas.length > 0 && (
+          <fieldset className="rama-selector" style={{ "--rama-n": ramas.length } as React.CSSProperties}>
+            <legend>Rama del código</legend>
+            {ramas.map((r) => (
+              <label key={r.id}>
+                <input
+                  type="radio"
+                  name={`rg-rama-${projectId}`}
+                  value={r.id}
+                  checked={rama === r.id}
+                  onChange={() => cambiarRama(r.id)}
+                />
+                <span className="rama-marca" aria-hidden="true">✓</span>
+                <span className="rama-etiqueta">
+                  <span>{r.etiqueta}</span>
+                  <span className="rama-fantasma" aria-hidden="true">{r.etiqueta}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
         )}
         {data && data.configs.length > 0 && (
           <label className="rg-field">
@@ -1335,6 +1415,27 @@ export default function RoboticsGraph({ projectId, views }: Props) {
         )}
       </div>
 
+      {view === "ros" && ramas && ramas.length > 0 && (
+        <p className="rama-aviso" role="status">
+          {avisoDeRama && (
+            <>
+              {avisoDeRama.texto}{" "}
+              <a
+                href={`${location.pathname}${buscarConRama(location.search, ramas, avisoDeRama.principal)}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  cambiarRama(avisoDeRama.principal);
+                  const esc = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(avisoDeRama.principal) : avisoDeRama.principal;
+                  root.current?.querySelector<HTMLInputElement>(`.rama-selector input[value="${esc}"]`)?.focus();
+                }}
+              >
+                {avisoDeRama.enlace}
+              </a>
+            </>
+          )}
+        </p>
+      )}
+
       <p className="rg-copied rg-aviso" role="status" aria-live="polite">{aviso}</p>
 
       {data && (
@@ -1345,9 +1446,9 @@ export default function RoboticsGraph({ projectId, views }: Props) {
               {gr.label}
             </button>
           ))}
-          {data.view === "ros" && <span className="rg-chip rg-static"><span className="rg-dot" style={{ background: BROKEN }} aria-hidden="true" />Roto</span>}
-          {data.view === "ros" && <span className="rg-chip rg-chip-legado rg-static" title="Solo lo lanza el sistema anterior"><span className="rg-reloj" aria-hidden="true">◷</span>Legado</span>}
-          {data.view === "ros" && <span className="rg-chip rg-chip-sin_uso rg-static" title="Ningún launch file lo lanza"><span className="rg-dot" style={{ background: GRIS_SIN_USO }} aria-hidden="true" />Sin uso</span>}
+          {data.view === "ros" && <span className="rg-chip rg-static"><span className="rg-dot" style={{ background: BROKEN }} aria-hidden="true" />Roto{conteoRama ? ` · ${conteoRama.rotos}` : ""}</span>}
+          {data.view === "ros" && <span className="rg-chip rg-chip-legado rg-static" title="Solo lo lanza el sistema anterior"><span className="rg-reloj" aria-hidden="true">◷</span>Legado{conteoRama ? ` · ${conteoRama.legado}` : ""}</span>}
+          {data.view === "ros" && <span className="rg-chip rg-chip-sin_uso rg-static" title="Ningún launch file lo lanza"><span className="rg-dot" style={{ background: GRIS_SIN_USO }} aria-hidden="true" />Sin uso{conteoRama ? ` · ${conteoRama.sinUso}` : ""}</span>}
           {planOn && <span className="rg-chip rg-static"><span className="rg-dot rg-dot-plan" />{LEYENDA_PLAN}</span>}
           {sec && contextRef.current.size > 0 && <span className="rg-chip rg-static"><span className="rg-dot" style={{ background: isDark() ? CONTEXT.dark : CONTEXT.light }} />En gris: lo que conecta con la sección</span>}
         </div>

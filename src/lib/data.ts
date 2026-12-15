@@ -1,6 +1,7 @@
 // Datos que deja tools/fetch.mjs en .content/ (solo en build).
 import { readFileSync } from "node:fs";
 import type { PanoramaCaja } from "./panorama";
+import type { RamaCodigo } from "./ramas.ts";
 import type { Ruta } from "./rutas";
 import type { Tutorial } from "./tutoriales.ts";
 import { sugerenciasBusqueda } from "./lectura.ts";
@@ -107,6 +108,7 @@ export interface ProjectSummary {
   empty?: boolean;
   causa?: string;
   ramas?: string[];
+  ramasCodigo?: RamaCodigo[];
 }
 
 export interface ProjectData extends ProjectSummary {
@@ -117,6 +119,7 @@ export interface ProjectData extends ProjectSummary {
   diagramList: { file: string; title: string; kb: number }[];
   links: { source: string; target: string }[];
   ros: RosGraph | null;
+  rosPorRama?: Record<string, RosGraph>;
   // Rutas de lectura por rol (tools/rutas.mjs); solo está si openwiki/rutas.md trae pasos válidos.
   rutas?: Ruta[];
   tutoriales?: Tutorial[];
