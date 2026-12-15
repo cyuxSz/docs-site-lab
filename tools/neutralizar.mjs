@@ -1,7 +1,7 @@
 import { markdownToMdast } from "satteri";
 
-// Neutraliza el HTML de las wikis y convierte los emojis de estado en íconos, solo fuera de código. Sin efectos al
-// importarse (lo usa tools/fetch.mjs y lo prueban los tests).
+// Neutraliza el HTML de las wikis y convierte los estados de la wiki (palabras en negrita o emojis) en íconos, solo
+// fuera de código. Sin efectos al importarse (lo usa tools/fetch.mjs y lo prueban los tests).
 
 // Aplica fn al texto de un bloque (líneas unidas con \n) que no está en `código en línea`, al estilo CommonMark:
 // un span solo se cierra con una racha de backticks de la misma longitud que la de apertura; sin cierre, la racha es
@@ -9,6 +9,7 @@ import { markdownToMdast } from "satteri";
 function conSpans(texto, fn) {
   let out = "";
   let buf = "";
+  let bufIni = 0;
   let i = 0;
   while (i < texto.length) {
     const c = texto[i];
@@ -38,8 +39,9 @@ function conSpans(texto, fn) {
         buf += texto.slice(i, j);
         i = j;
       } else {
-        out += fn(buf) + texto.slice(i, fin);
+        out += fn(buf, bufIni) + texto.slice(i, fin);
         buf = "";
+        bufIni = fin;
         i = fin;
       }
     } else {
@@ -47,7 +49,7 @@ function conSpans(texto, fn) {
       i++;
     }
   }
-  return out + fn(buf);
+  return out + fn(buf, bufIni);
 }
 
 const ATX = /^\s{0,3}#{1,6}(\s|$)/;
@@ -56,44 +58,66 @@ const CORTE = /^\s{0,3}(?:(?:-[ \t]*)+|(?:\*[ \t]*)+|(?:_[ \t]*)+|=+)\s*$/;
 const HTML_INI = /^\s{0,3}<[A-Za-z\/!?]/;
 const CELDA = /(?<!\\)\|/;
 
-// Aplica fn solo al texto que no está en bloques ``` / ~~~ ni en `código en línea`. Los spans no cruzan bloques: cortan
-// una línea vacía, un encabezado ATX, un marcador de lista o cita y una línea con "|" sin escapar (tabla, por celdas).
-export function outsideCode(body, fn) {
+function abrirValla(line) {
+  const m = line.match(/^\s{0,3}(`{3,}|~{3,})(.*)$/);
+  if (!m || (m[1][0] === "`" && m[2].includes("`"))) return null;
+  return { ch: m[1][0], len: m[1].length };
+}
+
+function cierraValla(line, valla) {
+  const m = line.match(/^\s{0,3}(`{3,}|~{3,})[ \t\r]*$/);
+  return Boolean(m && m[1][0] === valla.ch && m[1].length >= valla.len);
+}
+
+// Recorre body fuera de bloques ``` / ~~~ y separa bloques de párrafo, líneas ATX/corte y celdas de tabla ("|").
+function recorrerFueraDeCodigo(body, alBloque, alCelda) {
   const out = [];
   let bloque = [];
   const cerrar = () => {
-    if (bloque.length) out.push(conSpans(bloque.join("\n"), fn));
+    if (bloque.length) out.push(alBloque(bloque.join("\n")));
     bloque = [];
   };
-  let fence = null;
+  let valla = null;
   for (const line of body.split("\n")) {
-    const f = line.match(/^\s*(`{3,}|~{3,})/);
-    if (f) {
-      cerrar();
-      if (!fence) fence = f[1][0];
-      else if (f[1][0] === fence) fence = null;
+    if (valla) {
+      if (cierraValla(line, valla)) valla = null;
       out.push(line);
-    } else if (fence) {
-      out.push(line);
-    } else if (line.trim() === "") {
-      cerrar();
-      out.push(line);
-    } else if (CORTE.test(line)) {
-      cerrar();
-      out.push(conSpans(line, fn));
-    } else if (HTML_INI.test(line)) {
-      cerrar();
-      bloque.push(line);
-    } else if (ATX.test(line) || CELDA.test(line)) {
-      cerrar();
-      out.push(CELDA.test(line) ? line.split(CELDA).map((c) => conSpans(c, fn)).join("|") : conSpans(line, fn));
     } else {
-      if (ITEM.test(line)) cerrar();
-      bloque.push(line);
+      const abre = abrirValla(line);
+      if (abre) {
+        cerrar();
+        valla = abre;
+        out.push(line);
+      } else if (line.trim() === "") {
+        cerrar();
+        out.push(line);
+      } else if (CORTE.test(line)) {
+        cerrar();
+        out.push(alBloque(line));
+      } else if (CELDA.test(line)) {
+        cerrar();
+        out.push(line.split(CELDA).map(alCelda).join("|"));
+      } else if (ATX.test(line)) {
+        cerrar();
+        out.push(alBloque(line));
+      } else if (HTML_INI.test(line)) {
+        cerrar();
+        bloque.push(line);
+      } else {
+        if (ITEM.test(line)) cerrar();
+        bloque.push(line);
+      }
     }
   }
   cerrar();
   return out.join("\n");
+}
+
+// Aplica fn solo al texto que no está en bloques ``` / ~~~ ni en `código en línea`. Los spans no cruzan bloques: cortan
+// una línea vacía, un encabezado ATX, un marcador de lista o cita y una línea con "|" sin escapar (tabla, por celdas).
+export function outsideCode(body, fn) {
+  const aplicar = (texto) => conSpans(texto, (trozo) => fn(trozo));
+  return recorrerFueraDeCodigo(body, aplicar, aplicar);
 }
 
 // Las wikis son Markdown puro (la auditoría no encontró HTML incrustado). Todo nodo HTML (bloque o en línea) que ve el
@@ -132,12 +156,47 @@ export function neutralizeHtml(body) {
   return md.replace(/</g, "&lt;");
 }
 
-// Los emojis de estado de las tablas de la wiki se vuelven íconos del portal (mismos colores que el grafo); el texto
-// que sigue al emoji ya explica el estado, así que el ícono solo lleva el nombre para lectores de pantalla.
-// Va después de neutralizeHtml: este HTML lo genera el portal, no el repo.
+// Los estados de la wiki —palabras en negrita al inicio de celda o leyenda (**En uso**, **Legado**, **Sin uso**,
+// **Falta**) y los emojis viejos— se vuelven íconos del portal (mismos colores que el grafo); el texto que sigue ya
+// explica el estado, así que el ícono solo lleva el nombre como aria-label/title. Va después de neutralizeHtml: este
+// HTML lo genera el portal, no el repo.
 const STATUS_EMOJI = { "✅": ["en_uso", "En uso"], "🟡": ["legado", "Legado"], "⚪": ["sin_uso", "Sin uso"], "❌": ["roto", "Roto"] };
+const STATUS_TEXTO = { "En uso": "en_uso", Legado: "legado", "Sin uso": "sin_uso", Falta: "roto" };
+const RE_EMOJI = /(✅|🟡|⚪|❌)️?/gu;
+const RE_CELDA_ESTADO = /^([ \t]*)\*\*(En uso|Legado|Sin uso|Falta)\*\*(?!\*)/;
+const RE_LEYENDA_INI = /^([ \t]{0,3}(?:[-*+][ \t]+)?)\*\*(En uso|Legado|Sin uso|Falta)\*\*:/;
+const RE_LEYENDA_SIG = / · \*\*(En uso|Legado|Sin uso|Falta)\*\*:/g;
+const iconoEstado = (clase, etiqueta) =>
+  `<span class="st st-${clase}" role="img" aria-label="${etiqueta}" title="${etiqueta}"></span>`;
+const reemplazarEmojis = (texto) => texto.replace(RE_EMOJI, (_, e) => iconoEstado(STATUS_EMOJI[e][0], STATUS_EMOJI[e][1]));
+
+function badgesEnCelda(celda) {
+  return conSpans(celda, (trozo, ini) => {
+    const s = ini === 0 ? trozo.replace(RE_CELDA_ESTADO, (_, pre, w) => `${pre}${iconoEstado(STATUS_TEXTO[w], w)}`) : trozo;
+    return reemplazarEmojis(s);
+  });
+}
+
+function badgesEnBloque(texto) {
+  let enLeyenda = false;
+  let prevEnd = 0;
+  return conSpans(texto, (trozo, ini) => {
+    if (ini > prevEnd && texto.slice(prevEnd, ini).includes("\n")) enLeyenda = false;
+    prevEnd = ini + trozo.length;
+    const partes = trozo.split("\n");
+    for (let p = 0; p < partes.length; p++) {
+      let s = partes[p];
+      if (p > 0 || ini === 0 || texto[ini - 1] === "\n") {
+        enLeyenda = RE_LEYENDA_INI.test(s);
+        if (enLeyenda) s = s.replace(RE_LEYENDA_INI, (_, pre, w) => `${pre}${iconoEstado(STATUS_TEXTO[w], w)}`);
+      }
+      if (enLeyenda) s = s.replace(RE_LEYENDA_SIG, (_, w) => ` · ${iconoEstado(STATUS_TEXTO[w], w)}`);
+      partes[p] = reemplazarEmojis(s);
+    }
+    return partes.join("\n");
+  });
+}
+
 export function statusBadges(body) {
-  return outsideCode(body, (text) =>
-    text.replace(/(✅|🟡|⚪|❌)️?/gu, (_, e) => `<span class="st st-${STATUS_EMOJI[e][0]}" role="img" aria-label="${STATUS_EMOJI[e][1]}" title="${STATUS_EMOJI[e][1]}"></span>`),
-  );
+  return recorrerFueraDeCodigo(String(body), badgesEnBloque, badgesEnCelda);
 }
