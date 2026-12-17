@@ -485,3 +485,77 @@ test("bs4 · no regresión: --dir con varias pushurl, todas del repo pedido (SSH
     rmSync(repo.base, { recursive: true, force: true });
   }
 });
+
+// Un merge real de la base no incorpora cambios ajenos del kit, pero un
+// cambio propio (aunque se revierta) nunca debe llegar a push ni a GH.
+for (const caso of ["heredado", "propio-revertido", "solo-merge-revertido", "neto", "merge-lateral-revertido"]) {
+  test(`alcance del kit en reintentos con Git local: ${caso}`, async () => {
+    const { instalarKitProyecto } = await modulo();
+    const repo = crearRepo();
+    try {
+      const git = (...args) => gitLocal(["-C", repo.semilla, ...args]);
+      const commit = (ruta, texto) => {
+        writeFileSync(join(repo.semilla, ruta), texto, "utf8");
+        git("add", "--", ruta);
+        git("commit", "-m", ruta);
+      };
+      git("checkout", "-b", RAMA_KIT);
+      commit("PROMPT-WIKI.md", "Documento ficticio del kit\n");
+      git("checkout", "main");
+      commit("README.md", "# Actualización de main\n");
+      git("push", "origin", "main");
+      git("checkout", RAMA_KIT);
+      if (caso === "propio-revertido") {
+        commit("README.md", "# Trabajo ajeno en la rama kit\n");
+        git("revert", "--no-edit", "HEAD");
+      }
+      if (caso === "merge-lateral-revertido") {
+        // El segundo padre no es alcanzable desde main. La ruta tampoco
+        // existe en ninguno de los padres.
+        git("checkout", "-b", "lateral", "main^");
+        commit("PENDIENTES-WIKI.md", "Contenido permitido\n");
+        git("checkout", RAMA_KIT);
+        git("merge", "--no-ff", "--no-commit", "lateral");
+        writeFileSync(join(repo.semilla, "solo-fusion.txt"), "Solo en la fusión lateral\n", "utf8");
+        git("add", "--", "solo-fusion.txt");
+        git("commit", "-m", "Fusión lateral");
+        git("rm", "--", "solo-fusion.txt");
+        git("commit", "-m", "Retira la ruta de la fusión lateral");
+      }
+      git("merge", "--no-ff", "--no-commit", "main");
+      if (caso === "solo-merge-revertido" || caso === "neto") {
+        // README existe en la base, pero aquí se modifica su contenido;
+        // coincidir solo en el nombre no debe eximir la modificación.
+        writeFileSync(join(repo.semilla, "README.md"), "# Texto ajeno puesto en el merge\n", "utf8");
+        git("add", "--", "README.md");
+      }
+      git("commit", "-m", "Fusiona main");
+      if (caso === "solo-merge-revertido") {
+        git("checkout", "main", "--", "README.md");
+        git("commit", "-m", "Restaura el README de main");
+      }
+      const diferencia = git("diff", "--name-only", `main...${RAMA_KIT}`).trim();
+      assert.equal(diferencia.includes("README.md"), caso === "neto");
+      assert.ok(!diferencia.includes("solo-fusion.txt"));
+      const { ejecutar, estado } = crearEjecutor();
+      const reanudar = () => instalarKitProyecto({ repo: REPO, id: "proyecto", dir: repo.semilla }, { ejecutar });
+      if (caso === "heredado") {
+        const resultado = await reanudar();
+        assert.equal(resultado.prUrl, URL_PR);
+        assert.equal(estado.pushes, 1);
+        assert.equal(estado.creates, 1);
+      } else {
+        await assert.rejects(reanudar, (err) => {
+          assert.match(err.message, /no son del kit/);
+          assert.match(err.message, caso === "merge-lateral-revertido" ? /solo-fusion\.txt/ : /README\.md/);
+          return true;
+        });
+        assert.equal(estado.pushes, 0);
+        assert.equal(estado.lists, 0);
+        assert.equal(estado.creates, 0);
+      }
+    } finally {
+      rmSync(repo.base, { recursive: true, force: true });
+    }
+  });
+}
