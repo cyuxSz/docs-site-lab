@@ -16,6 +16,12 @@ export interface ProyectoConRamas {
   rosPorRama?: Record<string, RosGraph> | null;
 }
 
+/** Enlaza al dato del grafo que lo produjo, sin depender de la rama guardada del lector. */
+export function hrefDatoGrafo(proyecto: string, tipo: "node" | "config", valor: string, rama?: string | null): string {
+  const sufijo = rama ? "&rama=" + encodeURIComponent(rama) : "";
+  return "/" + proyecto + "/grafo/?" + tipo + "=" + encodeURIComponent(valor) + sufijo;
+}
+
 export interface VistaGrafo {
   view: string;
   rama: string | null;

@@ -117,33 +117,62 @@ export const serializarRamasVistas = (lista: VistaGuardada[]): string => JSON.st
 const esVistaAlternativa = (v: VistaGuardada, principal: string | null) =>
   v.estado.vista === "ros" && v.estado.rama !== undefined && v.estado.rama !== principal;
 
+// Durante una promoción, el último elemento del canon puede respaldar los orígenes.
+// No es una vista válida: v1 nunca confunde una rama alternativa con la principal.
+// Si se corta antes del commit, v2 lee el respaldo. Una reescritura con v1 puede
+// descartarlo: v1 no participa en la transacción y nunca ve una promoción a medias.
+function leerPendientes(raw: string | null): VistaGuardada[] {
+  if (!raw?.includes('"alternativasPendientes"')) return [];
+  try {
+    const datos = JSON.parse(raw);
+    const pendientes = Array.isArray(datos) && datos.at(-1)?.alternativasPendientes;
+    return Array.isArray(pendientes) ? leerVistas(JSON.stringify(pendientes)) : [];
+  } catch { return []; }
+}
+
+function unirPorId(...listas: VistaGuardada[][]): VistaGuardada[] {
+  const vistas = new Map<string, VistaGuardada>();
+  for (const lista of listas) for (const v of lista) if (!vistas.has(v.id)) vistas.set(v.id, v);
+  return [...vistas.values()];
+}
+
 export function guardarVistasProyecto(alm: Almacen, proyecto: string, principal: string | null, lista: VistaGuardada[]): boolean {
   const alternativas = lista.filter((v) => esVistaAlternativa(v, principal));
   const compatibles = lista.filter((v) => !esVistaAlternativa(v, principal));
-  const claveCanon = claveVistas(proyecto);
-  const claveAlt = claveVistasAlternativas(proyecto);
+  // Tras un rollback puede haber más de 20 en total. Cada partición sí debe poder releerse entera.
+  if (compatibles.length > MAX_VISTAS || alternativas.length > MAX_VISTAS ||
+      new Set(lista.map((v) => v.id)).size !== lista.length) return false;
+  const claveCanon = claveVistas(proyecto), claveAlt = claveVistasAlternativas(proyecto);
+  const canonPrevio = alm.get(claveCanon), altPrevio = alm.get(claveAlt);
   const idsCanon = new Set(compatibles.map((v) => v.id));
-  // Conserva el origen de un traslado en ambos sentidos hasta confirmar su destino.
-  const anteriores = leerVistas(alm.get(claveAlt)).filter((v) => idsCanon.has(v.id));
-  const jsonPreparado = serializarVistas([...alternativas, ...anteriores]);
-  const jsonCanon = serializarVistas(compatibles);
-  if (alternativas.length) {
-    alm.set(claveAlt, jsonPreparado);
-    if (alm.get(claveAlt) !== jsonPreparado) return false;
-  }
-  alm.set(claveCanon, jsonCanon);
-  if (alm.get(claveCanon) !== jsonCanon) return false;
-  alm.set(claveRamasVistas(proyecto), serializarRamasVistas(compatibles));
+  const promovidas = unirPorId(leerVistas(altPrevio), leerPendientes(canonPrevio)).filter((v) => idsCanon.has(v.id));
+  const escribir = (k: string, raw: string) => {
+    if (alm.get(k) !== raw) alm.set(k, raw);
+    return alm.get(k) === raw;
+  };
   const jsonAlt = serializarVistas(alternativas);
-  if (!alternativas.length || anteriores.length) alm.set(claveAlt, jsonAlt);
-  return alm.get(claveAlt) === jsonAlt;
+  if (promovidas.length) {
+    const canonOriginal = leerVistas(canonPrevio, alm.get(claveRamasVistas(proyecto)));
+    const preparacion = JSON.stringify([...canonOriginal, { alternativasPendientes: promovidas }]);
+    if (!escribir(claveCanon, preparacion)) return false;
+  }
+  // Retirar la fuente alternativa ANTES de exponer el destino a v1. El respaldo
+  // desaparece en la misma escritura atómica que hace visible la vista promovida.
+  if ((alternativas.length || promovidas.length) && !escribir(claveAlt, jsonAlt)) return false;
+  if (!escribir(claveCanon, serializarVistas(compatibles))) {
+    // Si queda cuota, volver a dejar los orígenes en su clave privada (también para v1).
+    // Si no, la preparación sigue siendo legible por la versión actual.
+    if (promovidas.length && altPrevio !== null) escribir(claveAlt, altPrevio);
+    return false;
+  }
+  alm.set(claveRamasVistas(proyecto), serializarRamasVistas(compatibles));
+  return escribir(claveAlt, jsonAlt);
 }
 
 export function leerVistasProyecto(alm: Almacen, proyecto: string, principal: string | null): VistaGuardada[] {
-  const canon = leerVistas(alm.get(claveVistas(proyecto)), alm.get(claveRamasVistas(proyecto)));
-  const alternativas = leerVistas(alm.get(claveVistasAlternativas(proyecto)));
-  const ids = new Set(canon.map((v) => v.id));
-  const lista = canon.concat(alternativas.filter((v) => !ids.has(v.id)));
+  const raw = alm.get(claveVistas(proyecto));
+  const canon = leerVistas(raw, alm.get(claveRamasVistas(proyecto)));
+  const lista = unirPorId(canon, leerVistas(alm.get(claveVistasAlternativas(proyecto))), leerPendientes(raw));
   if (canon.some((v) => esVistaAlternativa(v, principal))) guardarVistasProyecto(alm, proyecto, principal, lista);
   return lista;
 }

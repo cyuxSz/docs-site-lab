@@ -10,7 +10,7 @@ import GrafoInventario from "../../components/GrafoInventario.astro";
 import { filasInventario, hrefNodoInventario } from "../../lib/grafo-inventario";
 import { enlacesHardware } from "../../lib/hw-enlaces";
 import { opcionesRama } from "../../lib/rama-elegida";
-import { principalPublicada, rosDeRama } from "../../lib/ramas";
+import { hrefDatoGrafo, principalPublicada, rosDeRama } from "../../lib/ramas";
 
 export function getStaticPaths() {
   return builtProjects().filter((p) => Boolean(p.repo)).map((p) => ({ params: { project: p.id } }));
@@ -25,6 +25,7 @@ const views = [
 ];
 
 const ramas = opcionesRama(p);
+const principalId = principalPublicada(p);
 
 // Inventario textual: solo lo que existe en el código, sin aristas plan ni nodos solo-plan.
 function tablasDe(rosRaw: RosGraph | null) {
@@ -49,7 +50,7 @@ function tablasDe(rosRaw: RosGraph | null) {
 
 const bloques = ramas.length > 0
   ? ramas.map((r) => ({ ...r, ...tablasDe(rosDeRama(p, r.id)) }))
-  : [{ id: undefined, principal: true, ...tablasDe(p.ros) }];
+  : [{ id: principalId ?? undefined, principal: true, ...tablasDe(p.ros) }];
 const hayInventario = bloques.some((b) => b.rows.length > 0);
 // v0.1 solo muestra el grafo; el build de desarrollo puede previsualizar las variantes de v0.2.
 const mapasV02 = process.env.DOCS_MAPAS_V02 === "1";
@@ -66,7 +67,7 @@ const mapasV02 = process.env.DOCS_MAPAS_V02 === "1";
       </p>
     </section>
 
-    <RoboticsGraph client:visible projectId={p.id} views={views} ramas={ramas.length ? ramas : undefined} principalId={principalPublicada(p)} mapasV02={mapasV02} />
+    <RoboticsGraph client:visible projectId={p.id} views={views} ramas={ramas.length ? ramas : undefined} principalId={principalId} mapasV02={mapasV02} />
 
     {hayInventario && (
       <div class="block" id="inventario">
@@ -75,9 +76,9 @@ const mapasV02 = process.env.DOCS_MAPAS_V02 === "1";
     )}
     {bloques.map((b) => (
       <div
-        data-rama-bloque={b.id}
-        data-rama-proyecto={b.id ? p.id : undefined}
-        data-rama-principal={b.id && b.principal ? "true" : undefined}
+        data-rama-bloque={ramas.length ? b.id : undefined}
+        data-rama-proyecto={ramas.length ? p.id : undefined}
+        data-rama-principal={ramas.length && b.principal ? "true" : undefined}
         hidden={!b.principal}
         data-pagefind-ignore={b.principal ? undefined : "all"}
       >
@@ -92,7 +93,7 @@ const mapasV02 = process.env.DOCS_MAPAS_V02 === "1";
               {b.ros.configs.map((c) => {
                 const launch = b.ros?.launches.find((l) => l.path === c.launch);
                 return <li>
-                  <a href={"/" + p.id + "/grafo/?" + new URLSearchParams(b.id ? { config: c.id, rama: b.id } : { config: c.id })}>{c.label}</a>
+                  <a href={hrefDatoGrafo(p.id, "config", c.id, b.id)}>{c.label}</a>
                   <code>{c.launch.split("/").slice(-2).join("/")}</code>
                   <span class="muted">{launch?.nodes.length ?? 0} nodos{launch?.broken.length ? " · " + launch.broken.length + " roto(s)" : ""}</span>
                 </li>;

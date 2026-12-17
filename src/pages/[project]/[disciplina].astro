@@ -5,6 +5,7 @@ import type { ComponentProps } from "astro/types";
 import Base from "../../layouts/Base.astro";
 import Comentarios from "../../components/Comentarios.astro";
 import HwImportar from "../../components/HwImportar.astro";
+import { principalPublicada } from "../../lib/ramas";
 import { usadoPor, enlacesHardware } from "../../lib/hw-enlaces";
 import { builtProjects, project as load, projectNav } from "../../lib/data";
 
@@ -17,7 +18,7 @@ const disciplina = Astro.params.disciplina as NonNullable<ComponentProps<typeof 
 const p = load(Astro.params.project!);
 const etiqueta = projectNav(p).disciplinas.find((d) => d.id === disciplina)?.etiqueta ?? disciplina;
 const enlacesHw = enlacesHardware(p, p.ros?.nodes ?? []).enlaces;
-const usado = usadoPor(p.id, p.ros ?? null, enlacesHw, disciplina);
+const usado = usadoPor(p.id, p.ros ?? null, enlacesHw, disciplina, principalPublicada(p));
 ---
 <Base title={`${etiqueta} · ${p.name}`} description={`Documentación de ${etiqueta.toLowerCase()} de ${p.name}.`} project={projectNav(p)} current={disciplina}>
   <div class="container">

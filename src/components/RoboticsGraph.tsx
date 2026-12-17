@@ -238,6 +238,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   const [camino, setCamino] = useState<CaminoSel | null>(null);
   const modoAplicado = useRef(false);
   const inicioAplicado = useRef(false);
+  const planInicialAplicado = useRef(false);
   const enfocarModo = useRef(false);
   const resalteRef = useRef<{ nodos: Set<string>; aristas: Set<string> } | null>(null);
   const ladosRef = useRef<Map<string, "a" | "b" | "ambas"> | null>(null);
@@ -342,6 +343,8 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
       const detail = (e as CustomEvent<{ proyecto?: string; id?: string }>).detail;
       if (!detail || detail.proyecto !== projectId || !detail.id) return;
       if (ramas.some((r) => r.id === detail.id)) {
+        // Elegir una rama descarta la inicialización del plan del enlace anterior, aun si sigue cargando.
+        planInicialAplicado.current = true;
         setEnlaceRamaRetirada(false);
         setRama((prev) => (prev === detail.id ? prev : detail.id!));
       }
@@ -406,9 +409,10 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     if (camino && ((camino.desde && !data.nodes.some((n) => n.id === camino.desde)) || (camino.hasta && !data.nodes.some((n) => n.id === camino.hasta)))) setCamino(null);
   }, [data]);
 
-  // ?node= hacia un nodo solo-plan: sin el plan activo el grafo no lo mostraría.
+  // ?node= hacia un nodo solo-plan: inicializa en la primera carga ROS, no en cambios posteriores.
   useEffect(() => {
-    if (!capas || !data || !initial.node) return;
+    if (!capas || !data || !initial.node || planInicialAplicado.current) return;
+    planInicialAplicado.current = true;
     const cfg = initial.config ?? configInicial(data.configs, tour, data.nodes);
     const r = planInicialParaNodo({ nodo: nodeById.get(initial.node), planFlow: planFlow.length, seccion: initial.seccion, config: data.configs.find((c) => c.id === cfg) });
     if (r.showPlan) setShowPlan(true);
@@ -1040,7 +1044,10 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     }
     try {
       const url = new URL(location.href);
-      if (view === "ros" && rama && ramas?.length) url.search = buscarConRamaExplicita(url.search, ramas, rama);
+      if (view === "ros") {
+        const id = rama ?? principalId;
+        if (id) url.searchParams.set("rama", id);
+      }
       await navigator.clipboard.writeText(url.href);
       setAviso("Enlace copiado");
     } catch {
@@ -1271,11 +1278,15 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     setSelected(id);
     requestAnimationFrame(() => root.current?.querySelector<HTMLButtonElement>(".rg-drawer header button")?.focus());
   };
-  const cerrarDetalleU5 = () => {
+  const cerrarDetalleU5 = (devolverAlGrafo: boolean) => {
     setSelected(null);
     const origen = volverDeDetalleU5.current;
     volverDeDetalleU5.current = null;
     if (origen?.isConnected) origen.focus();
+    else if (devolverAlGrafo) {
+      const destino = root.current?.querySelector<HTMLElement>("#grafo-interactivo") ?? container.current;
+      destino?.focus({ preventScroll: true });
+    }
   };
   const conteoRama = useMemo(() => (ramas?.length && data?.view === "ros" ? conteoDeGrafo(data) : null), [ramas, data]);
   const avisoDeRama = hidratado && view === "ros" && ramas?.length && rama ? avisoRama(ramas, rama) : null;
@@ -1289,10 +1300,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     })) return;
     e.preventDefault();
     e.stopPropagation();
-    if (!volverDeDetalleU5.current?.isConnected && target?.closest(".rg-drawer")) {
-      root.current?.querySelector<HTMLElement>("#grafo-interactivo")?.focus();
-    }
-    cerrarDetalleU5();
+    cerrarDetalleU5(Boolean(target?.closest(".rg-drawer")));
   };
   const tarjetaRecorrido = step && stepIdx !== null ? (
     <div className="rg-tour" role="dialog" aria-label={secStep !== null ? "Recorrido de la sección" : activo.tipo === "config" ? (configObj?.legado ? "Recorrido del sistema anterior" : "Recorrido de la configuración") : "Recorrido guiado"} aria-live="polite">
@@ -1768,7 +1776,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
                   <span className="insignias">{insignias({ status: node.status, plan: node.plan, soloPlan: node.soloPlan }).map((b) => <span key={b.clase} className={`badge ${b.clase}`} title={b.titulo}>{b.texto}</span>)}</span>
                 </span>
               </div>
-              <button onClick={cerrarDetalleU5} aria-label="Cerrar">×</button>
+              <button onClick={() => cerrarDetalleU5(true)} aria-label="Cerrar">×</button>
             </header>
             {notaPlan(node) && <p className="rg-row rg-plan-nota">{notaPlan(node)}</p>}
             {node.rosName && <p className="rg-row">Nombre en ROS: <code>{node.rosName}</code></p>}
