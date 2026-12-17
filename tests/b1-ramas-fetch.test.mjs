@@ -1,0 +1,160 @@
+// Lote B1a · tools/fetch.mjs con dos ramas del código: lee openwiki/.graph/<archivo> de cada rama declarada en
+// ramasCodigo y lo deja en data/<id>.json como rosPorRama; sin ramasCodigo todo sale igual que hoy; las citas a
+// src-main/ se resuelven igual que las de src/ (enlace al repo en el commit y vista previa de líneas).
+// Sin red: copia tools/ a un directorio temporal y usa DOCS_LOCAL_REPOS con repos git creados aquí (como g2-servidor).
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const RAIZ = fileURLToPath(new URL("..", import.meta.url));
+let T;
+const SITIO = () => join(T, "sitio");
+const OUT = () => join(SITIO(), ".content");
+
+const RAMAS = [
+  { id: "equipo-demo", etiqueta: "Vehículo: equipo-demo", archivo: "ros.json", principal: true },
+  { id: "main", etiqueta: "Desarrollo: main", archivo: "ros-main.json" },
+];
+const nodo = (id, status) => ({ id, label: id.split("/").pop(), category: "ros2_node", package: id.split("/")[0], layer: "control", status, configs: [] });
+const ROS = { version: 1, configs: [], launches: [], nodes: [nodo("ctl/control_demo", "en_uso"), nodo("ctl/viejo", "legado")], edges: [] };
+const ROS_MAIN = { version: 1, configs: [], launches: [], nodes: [nodo("ctl/control_demo", "en_uso"), nodo("ctl/ajuste_demo", "sin_uso"), nodo("ctl/fantasma", "roto")], edges: [] };
+const PAGINA = [
+  "# U",
+  "",
+  "Vehículo: [control_demo](../src/ctl/control_demo.py#L1-L2).",
+  "",
+  "Desarrollo: [control_demo](../src-main/ctl/control_demo.py#L2-L3) y [carpeta](../src-main/ctl/).",
+  "",
+].join("\n");
+
+const git = (dir, ...args) =>
+  execFileSync("git", ["-C", dir, "-c", "user.name=Prueba", "-c", "user.email=prueba@example.com", "-c", "commit.gpgsign=false", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+
+function repo(nombre, archivos) {
+  const dir = join(T, "repos", nombre);
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  execFileSync("git", ["init", "--quiet", "-b", "main", dir]);
+  for (const [rel, contenido] of Object.entries(archivos)) {
+    mkdirSync(join(dir, rel, ".."), { recursive: true });
+    writeFileSync(join(dir, rel), typeof contenido === "string" ? contenido : JSON.stringify(contenido));
+  }
+  git(dir, "add", "-A");
+  git(dir, "commit", "--quiet", "-m", "inicio");
+  return dir;
+}
+
+// Repo con las dos raíces y los dos grafos; `sin` quita archivos (p. ej. el grafo de main).
+const repoDosRamas = (nombre, sin = []) => {
+  const archivos = {
+    "openwiki/index.md": PAGINA,
+    "openwiki/.graph/ros.json": ROS,
+    "openwiki/.graph/ros-main.json": ROS_MAIN,
+    "src/ctl/control_demo.py": "a = 1\nb = 2\nc = 3\n",
+    "src-main/ctl/control_demo.py": "x = 1\ny = 2\nz = 3\n",
+  };
+  for (const s of sin) delete archivos[s];
+  return repo(nombre, archivos);
+};
+
+function construir(proyectos, locales, { strict = false } = {}) {
+  rmSync(OUT(), { recursive: true, force: true });
+  writeFileSync(join(SITIO(), "projects.json"), JSON.stringify(proyectos));
+  const env = { ...process.env, DOCS_LOCAL_REPOS: Object.entries(locales).map(([id, d]) => `${id}=${d}`).join(",") };
+  delete env.DOCS_GITHUB_TOKEN;
+  delete env.DOCS_SOLO_PROYECTO;
+  delete env.DOCS_STRICT;
+  if (strict) env.DOCS_STRICT = "1";
+  return spawnSync(process.execPath, [join(SITIO(), "tools", "fetch.mjs")], { cwd: SITIO(), env, encoding: "utf8" });
+}
+const datos = (id) => JSON.parse(readFileSync(join(OUT(), "data", `${id}.json`), "utf8"));
+const entrada = (id) => JSON.parse(readFileSync(join(OUT(), "projects.json"), "utf8")).projects.find((p) => p.id === id);
+const base = (id, extra = {}) => ({ id, name: id.toUpperCase(), summary: `Proyecto ${id}`, repo: `local/${id}`, branch: "main", ...extra });
+
+before(() => {
+  T = mkdtempSync(join(tmpdir(), "b1-ramas-fetch-"));
+  mkdirSync(SITIO(), { recursive: true });
+  cpSync(join(RAIZ, "tools"), join(SITIO(), "tools"), { recursive: true });
+  symlinkSync(join(RAIZ, "node_modules"), join(SITIO(), "node_modules"), process.platform === "win32" ? "junction" : "dir");
+  writeFileSync(join(SITIO(), "package.json"), JSON.stringify({ type: "module", private: true }));
+});
+
+after(() => {
+  try { unlinkSync(join(SITIO(), "node_modules")); } catch {}
+  rmSync(T, { recursive: true, force: true });
+});
+
+test("3 · con ramasCodigo: data/<id>.json trae ros (principal) y rosPorRama.main (ros-main.json), en modo estricto", () => {
+  const u = repoDosRamas("u");
+  const r = construir([base("u", { ramasCodigo: RAMAS })], { u }, { strict: true });
+  assert.equal(r.status, 0, r.stderr);
+  const d = datos("u");
+  assert.deepEqual(d.ramasCodigo, RAMAS);
+  assert.deepEqual(d.ros.nodes.map((n) => n.id), ROS.nodes.map((n) => n.id), "ros sigue siendo la principal (ros.json)");
+  assert.ok(d.rosPorRama && typeof d.rosPorRama === "object", "hay rosPorRama");
+  assert.deepEqual(Object.keys(d.rosPorRama), ["main"], "solo las ramas no principales");
+  assert.deepEqual(d.rosPorRama.main.nodes.map((n) => n.id), ROS_MAIN.nodes.map((n) => n.id));
+  assert.equal(d.rosNodes, ROS.nodes.length, "rosNodes cuenta la principal");
+  assert.deepEqual(entrada("u").ramasCodigo, RAMAS, ".content/projects.json lleva ramasCodigo tal cual");
+});
+
+test("5 · sin ramasCodigo: ni rosPorRama ni ramasCodigo, aunque el repo traiga ros-main.json", () => {
+  const v = repoDosRamas("v");
+  const r = construir([base("v")], { v }, { strict: true });
+  assert.equal(r.status, 0, r.stderr);
+  const d = datos("v");
+  assert.equal(Object.hasOwn(d, "rosPorRama"), false);
+  assert.equal(Object.hasOwn(d, "ramasCodigo"), false);
+  assert.deepEqual(d.ros.nodes.map((n) => n.id), ROS.nodes.map((n) => n.id));
+});
+
+test("3 · ramasCodigo declarado pero falta ros-main.json en el repo: aviso, build sigue (también estricto) y sin rosPorRama.main", () => {
+  const u = repoDosRamas("u2", ["openwiki/.graph/ros-main.json"]);
+  const r = construir([base("u2", { ramasCodigo: RAMAS })], { u2: u }, { strict: true });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr + r.stdout, /ros-main\.json/, "avisa qué archivo falta");
+  const d = datos("u2");
+  assert.equal(d.rosPorRama?.main, undefined);
+  assert.deepEqual(d.ramasCodigo, RAMAS, "lo declarado se conserva (la caché lo compara con projects.json)");
+});
+
+test("3 · ros-main.json que no es JSON o no tiene nodes/edges: aviso y se ignora, sin tumbar el proyecto", () => {
+  for (const [nombre, contenido] of [["u3", "{ no es json"], ["u4", { version: 1, nodes: "x" }]]) {
+    const u = repo(nombre, { "openwiki/index.md": "# U\n", "openwiki/.graph/ros.json": ROS, "openwiki/.graph/ros-main.json": contenido });
+    const r = construir([base(nombre, { ramasCodigo: RAMAS })], { [nombre]: u });
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(!entrada(nombre).error, `${nombre}: el proyecto no queda con error`);
+    assert.equal(datos(nombre).rosPorRama?.main, undefined, nombre);
+    assert.match(r.stderr + r.stdout, /ros-main\.json/, `${nombre}: avisa`);
+  }
+});
+
+test("2 · ramasCodigo inválido: aviso que nombra ramasCodigo, el proyecto se publica como si no tuviera ramas", () => {
+  const u = repoDosRamas("u5");
+  const r = construir([base("u5", { ramasCodigo: [{ ...RAMAS[0], archivo: "../ros.json" }, RAMAS[1]] })], { u5: u });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr + r.stdout, /u5.*ramasCodigo/);
+  const d = datos("u5");
+  assert.ok(!entrada("u5").error);
+  assert.equal(Object.hasOwn(d, "rosPorRama"), false);
+  assert.equal(Object.hasOwn(d, "ramasCodigo"), false);
+  assert.equal(Object.hasOwn(entrada("u5"), "ramasCodigo"), false);
+});
+
+test("4 · guarda: las citas a src-main/ se reescriben al repo en el commit y tienen vista previa, igual que src/", () => {
+  const u = repoDosRamas("u6");
+  const r = construir([base("u6", { ramasCodigo: RAMAS })], { u6: u });
+  assert.equal(r.status, 0, r.stderr);
+  const sha = git(u, "rev-parse", "HEAD");
+  const md = readFileSync(join(OUT(), "docs", "u6", "index.md"), "utf8");
+  assert.ok(md.includes(`](https://github.com/local/u6/blob/${sha}/src/ctl/control_demo.py#L1-L2)`));
+  assert.ok(md.includes(`](https://github.com/local/u6/blob/${sha}/src-main/ctl/control_demo.py#L2-L3)`));
+  assert.ok(md.includes(`](https://github.com/local/u6/blob/${sha}/src-main/ctl/)`));
+  const citas = datos("u6").citas;
+  assert.deepEqual(citas["src/ctl/control_demo.py#L1-L2"].lines, ["a = 1", "b = 2"]);
+  assert.deepEqual(citas["src-main/ctl/control_demo.py#L2-L3"].lines, ["y = 2", "z = 3"]);
+});

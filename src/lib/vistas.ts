@@ -11,6 +11,7 @@ export interface CamaraVista {
 
 export interface EstadoVista {
   vista: string;
+  rama?: string;
   config: string;
   seccion: string | null;
   legado: boolean;
@@ -57,6 +58,7 @@ function estadoValido(raw: unknown): EstadoVista | null {
     ocultos: [...(e.ocultos as string[])],
     nodo: e.nodo as string | null,
   };
+  if (e.vista === "ros" && texto(e.rama) && /^[a-z][a-z0-9_-]{0,39}$/i.test(e.rama) && !/\s/.test(e.rama)) out.rama = e.rama;
   if (e.camara !== undefined && e.camara !== null) {
     const c = e.camara as Record<string, unknown>;
     if (typeof c !== "object" || !num(c.x) || !num(c.y) || !num(c.ratio) || c.ratio <= 0) return null;
@@ -112,6 +114,19 @@ export function renombrarVista(lista: VistaGuardada[], id: string, nombre: strin
 }
 
 export const borrarVista = (lista: VistaGuardada[], id: string): VistaGuardada[] => lista.filter((v) => v.id !== id);
+
+type FuenteVista = { id: string; url: string };
+
+export function urlVistaGrafo(vistas: readonly FuenteVista[], ramas: readonly FuenteVista[], vista: string, rama: string | null): string {
+  return (vista === "ros" ? ramas.find((r) => r.id === rama)?.url : undefined)
+    ?? (vistas.find((v) => v.id === vista) ?? vistas[0]).url;
+}
+
+export function destinoVistaGuardada(estado: EstadoVista, actual: { vista: string; rama: string | null }, vistas: readonly FuenteVista[], ramas: readonly FuenteVista[]) {
+  const vista = vistas.some((v) => v.id === estado.vista) ? estado.vista : actual.vista;
+  const rama = vista === "ros" && ramas.some((r) => r.id === estado.rama) ? estado.rama! : actual.rama;
+  return { vista, rama, url: urlVistaGrafo(vistas, ramas, vista, rama) };
+}
 
 export function vistaAplicable(estado: EstadoVista, ctx: { configs: string[]; secciones: string[]; nodos: Set<string>; grupos: string[] }): EstadoVista {
   return {
