@@ -170,6 +170,7 @@ test("grafo alternativo mal formado por dentro: se avisa y se conserva la princi
   const casos = [
     ["compatible", validos],
     ["nodo-nulo", { ...validos, nodes: [null] }],
+    ["nodo-id-duplicado", { ...validos, nodes: [...validos.nodes, { ...validos.nodes[0], label: "Otro nombre" }] }],
     ["nodo-etiqueta", { ...validos, nodes: [{ ...validos.nodes[0], label: {} }] }],
     ["nodo-configs", { ...validos, nodes: [{ ...validos.nodes[0], configs: "demo" }] }],
     ["arista", { ...validos, edges: [{ ...validos.edges[0], target: 0 }] }],

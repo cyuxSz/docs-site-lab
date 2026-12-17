@@ -196,7 +196,9 @@ function grafoRosValido(g) {
   const config = (c) => objeto(c) && clave(c.id) && texto(c.label) && clave(c.launch);
   const launch = (l) => objeto(l) && clave(l.path) && nullable(l.config, clave) && textos(l.nodes) &&
     lista(l.broken, (b) => objeto(b) && clave(b.node) && Number.isFinite(b.line));
-  return objeto(g) && lista(g.nodes, nodo) && lista(g.edges, arista) &&
+  // Graphology exige claves de nodo únicas incluso en un multigrafo.
+  return objeto(g) && lista(g.nodes, nodo) && new Set(g.nodes.map((n) => n.id)).size === g.nodes.length &&
+    lista(g.edges, arista) &&
     lista(g.configs, config) && lista(g.launches, launch);
 }
 
