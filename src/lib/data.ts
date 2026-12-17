@@ -236,7 +236,7 @@ export function recursosSoftware(p: Pick<ProjectData, "id" | "repo" | "pageList"
 }
 
 // Una ruta de la wiki solo cede a una página fija, un recurso que se genera o una disciplina.
-const SLUGS_FIJOS = ["software", "editor-bloques", "grafo", "limpieza", "novedades", "comentarios", "auditoria", "img"];
+const SLUGS_FIJOS = ["software", "grafo", "limpieza", "novedades", "comentarios", "auditoria", "img"];
 // img/ entero: /<id>/img/... es la carpeta de imágenes y el Worker le aplica la CSP sandbox sin distinguir mayúsculas.
 export const slugReservado = (slug: string, disciplinas: string[] = [], recursos: RecursoSoftware[] = []) =>
   SLUGS_FIJOS.includes(slug) || disciplinas.includes(slug) || /^img(\/|$)/i.test(slug) ||
