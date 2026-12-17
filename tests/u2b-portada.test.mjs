@@ -83,7 +83,7 @@ test("1 · index.astro: sin hero, sin contadores y sin su script", () => {
 
 test("2 · index.astro: h1 «VantTEC Docs» (marca VantTEC), «Vehículos y proyectos» como h2 accesible oculto; avisos y pie se quedan", () => {
   const s = INDEX();
-  const h1s = [...s.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/g)].map((m) => m[1].replace(/<[^>]+>/g, "").trim());
+  const h1s = [...s.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/g)].map((m) => m[1].trim());
   assert.deepEqual(h1s, ["VantTEC Docs"], "un único h1 con el texto exacto «VantTEC Docs»");
   assert.doesNotMatch(s, /VantTec/, "la marca se escribe «VantTEC»");
   assert.match(s, /<h2 class="sr-only"[^>]*>Vehículos y proyectos<\/h2>/);

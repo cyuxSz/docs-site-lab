@@ -71,7 +71,7 @@ test("A1d textoOferta: conflicto y no-enviable no cambian (la fecha no va al fin
     `Tienes un borrador de ${PM} en conflicto: la página cambió en el servidor. Compara las dos versiones.`,
   );
   const ne = textoOferta(borrador({ estado: "no-enviable", motivo: "red" }), () => PM);
-  assert.match(ne, new RegExp(`^Tienes un borrador de ${PM.replace(/\./g, "\\.")} que no se pudo enviar\\.`));
+  assert.ok(ne.startsWith(`Tienes un borrador de ${PM} que no se pudo enviar.`));
   assert.doesNotMatch(ne, /\.\./);
 });
 
