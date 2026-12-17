@@ -176,6 +176,30 @@ const publico = ({ editoresDocs, ...resto }) => {
   return sinRamas;
 };
 
+// Contrato estructural de las tablas y del grafo interactivo; no impone referencias entre artefactos.
+function grafoRosValido(g) {
+  const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+  const texto = (v) => typeof v === "string";
+  const clave = (v) => texto(v) && v.trim() !== "";
+  const lista = (v, valida) => Array.isArray(v) && v.every(valida);
+  const textos = (v) => lista(v, texto);
+  const opcional = (v, valida) => v === undefined || valida(v);
+  const nullable = (v, valida) => v === null || valida(v);
+  const categorias = new Set(["ros2_node", "ros2_topic", "ros2_service", "ros2_action", "hardware"]);
+  const nodo = (n) => objeto(n) && clave(n.id) && texto(n.label) && categorias.has(n.category) &&
+    textos(n.configs) && opcional(n.launches, textos) && opcional(n.types, textos) &&
+    [n.package, n.layer, n.status, n.file, n.ros_name].every((v) => opcional(v, texto)) &&
+    opcional(n.line, (v) => nullable(v, Number.isFinite));
+  const arista = (e) => objeto(e) && clave(e.source) && clave(e.target) && clave(e.kind) &&
+    opcional(e.label, (v) => nullable(v, texto)) && opcional(e.file, texto) &&
+    opcional(e.line, (v) => nullable(v, Number.isFinite));
+  const config = (c) => objeto(c) && clave(c.id) && texto(c.label) && clave(c.launch);
+  const launch = (l) => objeto(l) && clave(l.path) && nullable(l.config, clave) && textos(l.nodes) &&
+    lista(l.broken, (b) => objeto(b) && clave(b.node) && Number.isFinite(b.line));
+  return objeto(g) && lista(g.nodes, nodo) && lista(g.edges, arista) &&
+    lista(g.configs, config) && lista(g.launches, launch);
+}
+
 function leerGrafosPorRama(dir, wikiRoot, project) {
   const rosPorRama = {};
   if (!project.ramasCodigo) return rosPorRama;
@@ -192,15 +216,7 @@ function leerGrafosPorRama(dir, wikiRoot, project) {
     } catch {
       g = null;
     }
-    const valido =
-      g &&
-      typeof g === "object" &&
-      !Array.isArray(g) &&
-      Array.isArray(g.nodes) &&
-      Array.isArray(g.edges) &&
-      Array.isArray(g.configs) &&
-      Array.isArray(g.launches);
-    if (!valido) {
+    if (!grafoRosValido(g)) {
       console.warn(`⚠ ${project.id}: openwiki/.graph/${rama.archivo} inválido (no es un grafo ROS válido)`);
       continue;
     }

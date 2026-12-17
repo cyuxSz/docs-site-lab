@@ -158,3 +158,34 @@ test("4 · guarda: las citas a src-main/ se reescriben al repo en el commit y ti
   assert.deepEqual(citas["src/ctl/control_demo.py#L1-L2"].lines, ["a = 1", "b = 2"]);
   assert.deepEqual(citas["src-main/ctl/control_demo.py#L2-L3"].lines, ["y = 2", "z = 3"]);
 });
+
+test("grafo alternativo mal formado por dentro: se avisa y se conserva la principal aun en modo estricto", () => {
+  const validos = {
+    ...ROS_MAIN,
+    nodes: [...ROS_MAIN.nodes, { id: "topic:/demo", label: "/demo", category: "ros2_topic", configs: ["demo"], types: ["std_msgs/msg/String"] }],
+    edges: [{ source: "ctl/control_demo", target: "topic:/demo", label: null, kind: "pub", file: "src/control.py", line: null }],
+    configs: [{ id: "demo", label: "Demo", launch: "src/demo.launch.py", legado: true }],
+    launches: [{ path: "src/demo.launch.py", config: "demo", nodes: ["ctl/control_demo"], broken: [{ node: "ctl/fantasma", line: 12 }] }],
+  };
+  const casos = [
+    ["compatible", validos],
+    ["nodo-nulo", { ...validos, nodes: [null] }],
+    ["nodo-etiqueta", { ...validos, nodes: [{ ...validos.nodes[0], label: {} }] }],
+    ["nodo-configs", { ...validos, nodes: [{ ...validos.nodes[0], configs: "demo" }] }],
+    ["arista", { ...validos, edges: [{ ...validos.edges[0], target: 0 }] }],
+    ["config", { ...validos, configs: [{ ...validos.configs[0], launch: [] }] }],
+    ["launch-nodos", { ...validos, launches: [{ ...validos.launches[0], nodes: null }] }],
+    ["launch-roto", { ...validos, launches: [{ ...validos.launches[0], broken: [null] }] }],
+  ];
+  const locales = Object.fromEntries(casos.map(([id, alt]) => [id, repo(id, {
+    "openwiki/index.md": "# U\n", "openwiki/.graph/ros.json": ROS, "openwiki/.graph/ros-main.json": alt,
+  })]));
+  const r = construir(casos.map(([id]) => base(id, { ramasCodigo: RAMAS })), locales, { strict: true });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(datos("compatible").rosPorRama?.main, validos);
+  for (const [id] of casos.slice(1)) {
+    assert.deepEqual(datos(id).ros, ROS, id);
+    assert.equal(datos(id).rosPorRama?.main, undefined, id);
+    assert.match(r.stderr, new RegExp(`${id}: .*ros-main\\.json`));
+  }
+});
