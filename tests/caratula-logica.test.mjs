@@ -51,11 +51,11 @@ test("tarjetasCaratula: nunca expone editores ni plantillas (van al HTML)", asyn
   assert.doesNotMatch(JSON.stringify(tarjetasCaratula(base({ disciplinas: DISC }))), /editores|cyuxSz|otra-persona|plantilla/);
 });
 
-test("entradaProyecto: con disciplinas la carátula; sin ellas directo a Software", async () => {
+test("entradaProyecto: todos los proyectos llevan a su carátula común", async () => {
   const { entradaProyecto } = await data();
   assert.equal(entradaProyecto(base({ disciplinas: DISC })), "/uuv/");
-  assert.equal(entradaProyecto(base({ id: "otro-proyecto" })), "/otro-proyecto/software/");
-  assert.equal(entradaProyecto(base({ id: "otro-proyecto", disciplinas: {} })), "/otro-proyecto/software/");
+  assert.equal(entradaProyecto(base({ id: "otro-proyecto" })), "/otro-proyecto/");
+  assert.equal(entradaProyecto(base({ id: "otro-proyecto", disciplinas: {} })), "/otro-proyecto/");
 });
 
 // ---------- precedencia de rutas ----------

@@ -2,6 +2,8 @@
 // El texto de la wiki llega por atributos de datos y se pinta con textContent; nunca con HTML.
 import { activarRuta, almacenSeguro, claveRol, desactivarRuta, leidos, marcar, pasoActivo, progreso, reiniciar, rolGuardado, textoContinuar, type Ruta } from "../lib/rutas.ts";
 
+import { claveRolOmitidoSoftware } from "../lib/progreso-lectura.ts";
+
 const alm = almacenSeguro(() => localStorage);
 const parse = (s: string | undefined): Ruta[] => {
   try {
@@ -49,13 +51,21 @@ if (root) {
   const inicial = rolGuardado(alm, proyecto, rutas) ?? rutas[0]?.id;
   if (inicial) mostrar(inicial);
 
-  radios.forEach((r) =>
+  const elegirRol = (rol: string) => {
+    alm.remove(claveRolOmitidoSoftware(proyecto));
+    if (alm.get(claveRol(proyecto)) !== rol) alm.set(claveRol(proyecto), rol);
+  };
+  for (const r of radios) {
+    // Un clic sobre el radio ya marcado es una elección explícita, sin evento change.
+    r.addEventListener("click", () => {
+      if (r.checked) elegirRol(r.value);
+    });
     r.addEventListener("change", () => {
       if (!r.checked) return;
-      alm.set(claveRol(proyecto), r.value);
+      elegirRol(r.value);
       mostrar(r.value);
-    }),
-  );
+    });
+  }
 
   const dlg = root.querySelector<HTMLDialogElement>("dialog#rutas-reiniciar");
   const txt = dlg?.querySelector<HTMLElement>("#rutas-reiniciar-texto");
@@ -86,6 +96,7 @@ if (root) {
     panel.querySelector("[data-continuar]")?.addEventListener("click", () => {
       const { siguiente } = progreso(leidos(alm, proyecto, ruta));
       if (siguiente === null) return;
+      alm.remove(claveRolOmitidoSoftware(proyecto));
       activarRuta(alm, proyecto, ruta.id);
       location.href = ruta.pasos[siguiente].route;
     });
@@ -147,6 +158,8 @@ if (pie) {
       salir.setAttribute("aria-label", `Salir de la ruta ${ruta.nombre}`);
       salir.title = `Salir de la ruta ${ruta.nombre}`;
       salir.addEventListener("click", () => {
+        // Terminar la ruta deja Software sin filtro, pero conserva el rol de rutas y tutoriales.
+        if (rolGuardado(alm, proyecto, rutas) === ruta.id) alm.set(claveRolOmitidoSoftware(proyecto), ruta.id);
         desactivarRuta(alm, proyecto);
         pie.hidden = true;
         const h1 = document.querySelector<HTMLElement>("h1");

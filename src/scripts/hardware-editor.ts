@@ -47,12 +47,14 @@ import { conectarInsertarModelo } from "./hardware-insertar-modelo";
 import { altoAviso } from "../lib/cabecera";
 import { archivosKicad, bloqueKicad, bloquePdf, bomDeArchivo, bloqueBom, insertarBloqueTexto, tituloDeArchivo } from "../lib/visores";
 import { conectarImportar } from "./hardware-importar";
+import { pintarPanelHardware } from "./hardware-panel";
 import { abrirAlmacen, borradoresDe, crearAutoguardado, descartarBorrador, MENSAJE_EN_COLA, MENSAJE_SESION, pintarTexto, type Almacen, type Borrador } from "../lib/borradores";
 import { esperarUsuarioComprobado } from "../lib/pwa";
 import { abrirTrasComprobar, type ResultadoApertura } from "../lib/abrir-borradores";
 import { conectarCola, conReintento, crearCola, esperarSesion, resolverConflicto, type ResultadoConflicto } from "../lib/borradores-cola";
 import {
   accionRecuperar,
+  avisoAlReconectar,
   avisoCola,
   avisoDescartar,
   avisoTrasGuardar,
@@ -61,8 +63,11 @@ import {
   efectoConflicto,
   mensajeCierreAlmacen,
   MENSAJE_BORRADOR_PUBLICADO,
+  MENSAJE_BORRADOR_PUBLICADO_EDITOR,
+  MENSAJE_BORRADOR_PUBLICADO_LECTURA,
   MENSAJE_CARGANDO_SERVIDOR,
   MENSAJE_CONFLICTO,
+  MENSAJE_RECONECTADO,
   MENSAJE_SERVIDOR_NO_CARGO,
   pintarComparacion,
   pintarContador,
@@ -71,6 +76,7 @@ import {
   textoBotonOferta,
   textoMotivo,
   textoOferta,
+  trasUsarMia,
 } from "../lib/borradores-ui";
 
 interface PaginaHw {
@@ -110,6 +116,13 @@ async function iniciar(root: HTMLElement) {
   const lblError = $("[data-hw-error]");
   const secVacio = $("[data-hw-vacio]");
   const btnInicializar = $<HTMLButtonElement>("[data-hw-inicializar]");
+  const panel = $("[data-hw-panel]");
+  const volverPanel = $("[data-hw-volver-panel]");
+  const btnPanelNueva = $<HTMLButtonElement>("[data-hw-panel-nueva]");
+  const btnPanelOrganizar = $<HTMLButtonElement>("[data-hw-panel-organizar]");
+  const btnPanelInicializar = $<HTMLButtonElement>("[data-hw-panel-inicializar]");
+  const tienePanel = proyecto === "uuv" && (disciplina === "electronica" || disciplina === "mecanica");
+  const esTablero = () => tienePanel && !new URLSearchParams(location.search).has("p");
   const secNoEncontrada = $("[data-hw-no-encontrada]");
   const enlacePrimera = $<HTMLAnchorElement>("[data-hw-primera]");
   const secPagina = $("[data-hw-pagina]");
@@ -117,6 +130,10 @@ async function iniciar(root: HTMLElement) {
   const listaUsado = $("[data-hw-usado-por-lista]");
   const lectura = $("[data-hw-lectura]");
   const listaIndice = $("[data-hw-indice]");
+  const btnOrganizar = $<HTMLButtonElement>("[data-hw-organizar]");
+  const ayudaOrganizar = $("[data-hw-organizar-ayuda]");
+  const estadoOrganizar = $("[data-hw-organizar-estado]");
+  const errorOrganizar = $("[data-hw-organizar-error]");
   const soloEditor = [...document.querySelectorAll<HTMLElement>("[data-hw-solo-editor]")];
   const btnEditar = $<HTMLButtonElement>("[data-hw-editar]");
   const btnBorrar = $<HTMLButtonElement>("[data-hw-borrar]");
@@ -195,6 +212,9 @@ async function iniciar(root: HTMLElement) {
   const avisar = (el: HTMLElement, texto: string) => {
     if ((el.textContent ?? "") === texto && el.hidden === !texto) return;
     pintarTexto(el, texto);
+  };
+  const limpiarAvisoReconexion = () => {
+    if (avisoBorradores.textContent === MENSAJE_RECONECTADO) avisar(avisoBorradores, "");
   };
 
   // Alto del aviso de la vista de lector: el comentario enlazado deja ese espacio libre bajo la cabecera.
@@ -343,7 +363,11 @@ async function iniciar(root: HTMLElement) {
   function errorEditor(texto: string) {
     pintarTexto(errEditor, texto);
   }
-  function vista(cual: "ninguna" | "vacio" | "no-encontrada" | "pagina") {
+  function vista(cual: "ninguna" | "panel" | "vacio" | "no-encontrada" | "pagina") {
+    const tablero = cual === "panel";
+    if (panel) panel.hidden = !tablero;
+    if (volverPanel) volverPanel.hidden = !tienePanel || esTablero();
+    root.toggleAttribute("data-hw-panel-vista", tablero);
     secVacio.hidden = cual !== "vacio";
     secNoEncontrada.hidden = cual !== "no-encontrada";
     secPagina.hidden = cual !== "pagina";
@@ -384,17 +408,65 @@ async function iniciar(root: HTMLElement) {
   const primera = () => (indice[0] ? urlPagina(proyecto, disciplina, indice[0].slug) : `/${proyecto}/${disciplina}/`);
 
   // ---------- barra lateral ----------
+  let organizando = false;
+  let guardandoOrden = false;
+  let origenArrastre: HTMLLIElement | null = null;
+  let destinoArrastre: HTMLLIElement | null = null;
+  const puedeEscribir = () => editable && !document.documentElement.hasAttribute("data-vista-lector");
+  const puedeOrganizar = () => puedeEscribir() && indice.length > 1;
+  const puedeMover = () => organizando && puedeOrganizar() && !guardandoOrden;
+
+  function limpiarDestino() {
+    destinoArrastre?.removeAttribute("data-hw-soltar");
+    destinoArrastre = null;
+  }
+  function limpiarArrastre() {
+    limpiarDestino();
+    origenArrastre?.removeAttribute("data-hw-arrastrando");
+    origenArrastre = null;
+  }
+  function cerrarOrganizar() {
+    organizando = false;
+    estadoOrganizar.textContent = "";
+    errorOrganizar.textContent = "";
+  }
+
   function pintarIndice(foco?: { slug: string; dir: -1 | 1 }) {
-    const actual = pagina?.slug ?? paginaActual(location.search, indice);
+    const activo = document.activeElement;
+    const filaActiva = activo?.closest<HTMLLIElement>("[data-hw-indice-slug]");
+    // Si se tabuló sin salir de la lista durante la petición, restaura el control actual, no el anterior.
+    const focoConservado = filaActiva?.parentElement === listaIndice ? {
+      slug: filaActiva.dataset.hwIndiceSlug,
+      dir: activo?.classList.contains("hw-mover-btn") ? (activo.getAttribute("data-dir") === "-1" ? -1 as const : 1 as const) : null,
+    } : null;
+    limpiarArrastre();
+    if (!puedeOrganizar()) cerrarOrganizar();
+    btnOrganizar.hidden = !editable || indice.length < 2;
+    listaIndice.toggleAttribute("data-hw-organizando", organizando);
+    btnOrganizar.setAttribute("aria-pressed", String(organizando));
+    if (btnPanelOrganizar) {
+      btnPanelOrganizar.hidden = btnOrganizar.hidden;
+      btnPanelOrganizar.setAttribute("aria-pressed", String(organizando));
+    }
+    ayudaOrganizar.hidden = !organizando;
+    const actual = esTablero() ? null : pagina?.slug ?? paginaActual(location.search, indice);
     const items = indice.map((p, i) => {
       const li = document.createElement("li");
       li.className = "hw-item";
+      li.dataset.hwIndiceSlug = p.slug;
       const a = document.createElement("a");
       a.href = urlPagina(proyecto, disciplina, p.slug);
       a.textContent = p.titulo;
       if (p.slug === actual) a.setAttribute("aria-current", "page");
       li.append(a);
-      if (editable) {
+      if (organizando) {
+        a.draggable = false;
+        const asa = document.createElement("span");
+        asa.className = "hw-arrastrar";
+        asa.draggable = !guardandoOrden;
+        asa.setAttribute("aria-hidden", "true");
+        asa.title = "Arrastra para mover esta página";
+        asa.textContent = "⠿";
         const grupo = document.createElement("span");
         grupo.className = "hw-mover";
         for (const dir of [-1, 1] as const) {
@@ -406,36 +478,132 @@ async function iniciar(root: HTMLElement) {
           b.textContent = dir < 0 ? "↑" : "↓";
           b.setAttribute("aria-label", `${dir < 0 ? "Subir" : "Bajar"} ${p.titulo}`);
           b.title = dir < 0 ? "Subir" : "Bajar";
-          if ((dir < 0 && i === 0) || (dir > 0 && i === indice.length - 1)) b.setAttribute("aria-disabled", "true");
+          if (guardandoOrden || i + dir < 0 || i + dir >= indice.length) b.setAttribute("aria-disabled", "true");
           grupo.append(b);
         }
+        li.prepend(asa);
         li.append(grupo);
       }
       return li;
     });
     listaIndice.replaceChildren(...items);
-    if (foco) listaIndice.querySelector<HTMLElement>(`button[data-slug="${foco.slug}"][data-dir="${foco.dir}"]`)?.focus();
+    if (foco && organizando) {
+      enfocarMovimiento(items[indice.findIndex((p) => p.slug === foco.slug)], foco.dir);
+    } else if (focoConservado) {
+      const fila = items[indice.findIndex((p) => p.slug === focoConservado.slug)];
+      if (organizando && focoConservado.dir !== null) enfocarMovimiento(fila, focoConservado.dir);
+      else fila?.querySelector<HTMLAnchorElement>("a")?.focus();
+    }
   }
 
-  escuchar(listaIndice, "click", async (e) => {
-    const b = (e.target as Element).closest<HTMLButtonElement>("button.hw-mover-btn");
-    if (!b || b.getAttribute("aria-disabled") === "true") return;
-    const slug = b.dataset.slug!;
-    const dir = Number(b.dataset.dir) as -1 | 1;
-    const orden = moverEnOrden(
-      indice.map((p) => p.slug),
-      slug,
-      dir,
-    );
-    mostrarError("");
+  function enfocarMovimiento(fila: HTMLLIElement | undefined, dir: -1 | 1) {
+    const flechas = [...(fila?.querySelectorAll<HTMLButtonElement>(".hw-mover-btn:not([aria-disabled])") ?? [])];
+    (flechas.find((b) => b.dataset.dir === String(dir)) ?? flechas[0] ?? btnOrganizar).focus();
+  }
+
+  escuchar(btnOrganizar, "click", () => {
+    if (!puedeOrganizar() || guardandoOrden) return;
+    if (organizando) cerrarOrganizar();
+    else organizando = true;
+    pintarIndice();
+  });
+
+  async function guardarOrden(orden: string[], slug: string, dir: -1 | 1) {
+    if (!puedeMover() || orden.every((s, i) => s === indice[i]?.slug)) return;
+    const focoInicial = document.activeElement;
+    guardandoOrden = true;
+    listaIndice.setAttribute("aria-busy", "true");
+    btnOrganizar.setAttribute("aria-disabled", "true");
+    listaIndice.querySelectorAll(".hw-mover-btn").forEach((b) => b.setAttribute("aria-disabled", "true"));
+    estadoOrganizar.textContent = "Guardando el orden…";
+    errorOrganizar.textContent = "";
     mostrarEstado("");
     const r = await api("POST", { cuerpo: { accion: "reordenar", orden } });
-    if (r.status !== 200 || !Array.isArray(r.json?.paginas)) {
-      mostrarError(msg(r));
+    if (senal.aborted) return;
+    guardandoOrden = false;
+    listaIndice.removeAttribute("aria-busy");
+    btnOrganizar.removeAttribute("aria-disabled");
+    const confirmadas: PaginaIndice[] | undefined = r.json?.paginas;
+    const mismoIndice = indice.length === orden.length && indice.every(({ slug }) => orden.includes(slug));
+    const confirmacionValida = mismoIndice && Array.isArray(confirmadas) && confirmadas.length === orden.length
+      && confirmadas.every((p, i) => p?.slug === orden[i] && typeof p?.titulo === "string");
+    if (r.status === 200 && confirmacionValida) {
+      indice = confirmadas;
+      if (esTablero()) mostrarPanel(indice);
+      const posicion = orden.indexOf(slug);
+      if (organizando) estadoOrganizar.textContent = `${indice[posicion].titulo}: posición ${posicion + 1} de ${indice.length}. Orden guardado.`;
+    } else if (organizando) {
+      estadoOrganizar.textContent = "";
+      errorOrganizar.textContent = `No se pudo guardar el orden. ${r.status === 200 ? "Recarga para comprobar el orden de las páginas." : msg(r)}`;
+    }
+    pintarIndice(document.activeElement === focoInicial && listaIndice.contains(focoInicial) ? { slug, dir } : undefined);
+  }
+
+  escuchar(listaIndice, "click", (e: MouseEvent) => {
+    const b = (e.target as Element).closest<HTMLButtonElement>("button.hw-mover-btn");
+    if (!b || !puedeMover() || b.getAttribute("aria-disabled") === "true") return;
+    const slug = b.dataset.slug!;
+    const dir = b.dataset.dir === "-1" ? -1 : 1;
+    b.focus();
+    void guardarOrden(moverEnOrden(indice.map((p) => p.slug), slug, dir), slug, dir);
+  });
+
+  escuchar(listaIndice, "dragstart", (e: DragEvent) => {
+    const asa = (e.target as Element).closest(".hw-arrastrar");
+    const fila = asa?.closest<HTMLLIElement>("[data-hw-indice-slug]");
+    if (!fila || !e.dataTransfer || !puedeMover()) {
+      if (asa) e.preventDefault();
       return;
     }
-    indice = r.json.paginas;
-    pintarIndice({ slug, dir });
+    origenArrastre = fila;
+    fila.setAttribute("data-hw-arrastrando", "");
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("application/x-vanttec-pagina", fila.dataset.hwIndiceSlug!);
+  });
+
+  function lugarDeArrastre(e: DragEvent) {
+    const fila = (e.target as Element).closest<HTMLLIElement>("[data-hw-indice-slug]");
+    if (!fila || !listaIndice.contains(fila)) return null;
+    const caja = fila.getBoundingClientRect();
+    return { fila, despues: e.clientY >= caja.top + caja.height / 2 };
+  }
+
+  escuchar(listaIndice, "dragover", (e: DragEvent) => {
+    if (!origenArrastre || !puedeMover()) return;
+    const destino = lugarDeArrastre(e);
+    limpiarDestino();
+    if (!destino) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+    if (destino.fila === origenArrastre) return;
+    destinoArrastre = destino.fila;
+    destinoArrastre.setAttribute("data-hw-soltar", destino.despues ? "despues" : "antes");
+  });
+  escuchar(listaIndice, "dragleave", (e: DragEvent) => {
+    if (!(e.relatedTarget instanceof Node) || !listaIndice.contains(e.relatedTarget)) limpiarDestino();
+  });
+  escuchar(listaIndice, "dragend", limpiarArrastre);
+  escuchar(listaIndice, "drop", (e: DragEvent) => {
+    if (!origenArrastre || !puedeMover()) return;
+    const origen = origenArrastre;
+    const destino = lugarDeArrastre(e);
+    limpiarArrastre();
+    if (!destino) return;
+    e.preventDefault();
+    if (destino.fila === origen) return;
+    const slug = origen.dataset.hwIndiceSlug!;
+    const orden = indice.map((p) => p.slug);
+    const anterior = orden.indexOf(slug);
+    if (anterior < 0) return;
+    orden.splice(anterior, 1);
+    const relativo = orden.indexOf(destino.fila.dataset.hwIndiceSlug!);
+    if (relativo < 0) return;
+    const nuevo = relativo + Number(destino.despues);
+    if (anterior === nuevo) return;
+    orden.splice(nuevo, 0, slug);
+    const dir = nuevo > anterior ? 1 : -1;
+    enfocarMovimiento(origen, dir);
+    void guardarOrden(orden, slug, dir);
   });
 
   // ---------- metadatos ----------
@@ -703,11 +871,25 @@ async function iniciar(root: HTMLElement) {
   });
 
   // ---------- carga ----------
+  function mostrarPanel(datos: PaginaIndice[] | null) {
+    vista("panel");
+    if (!panel) return;
+    pintarPanelHardware(panel, proyecto, disciplina, datos);
+    btnPanelInicializar.hidden = !editable || datos?.length !== 0;
+  }
+
   async function cargarIndice(): Promise<boolean> {
     const r = await api("GET");
     if (r.status !== 200 || !Array.isArray(r.json?.paginas)) {
       mostrarEstado("");
-      mostrarError(msg(r));
+      if (esTablero()) {
+        editable = false;
+        indice = [];
+        for (const el of soloEditor) el.hidden = true;
+        pintarIndice();
+        mostrarError("");
+        mostrarPanel(null);
+      } else mostrarError(msg(r));
       // Sin respuesta (página abierta desde la caché con el Worker caído): sin la sesión no hay cola; se reintenta sola.
       if (r.status === 0 || r.status >= 500) esperarSesionBorradores();
       return false;
@@ -867,7 +1049,10 @@ async function iniciar(root: HTMLElement) {
     auto.iniciar({ pagina: p.slug, version: p.version, base: p.md, leer: contenidoActivo });
   }
   // Al perder la red o al salir de la página, lo escrito se guarda al momento sin esperar al intervalo.
-  escuchar(globalThis, "offline", () => void auto?.guardarYa());
+  escuchar(globalThis, "offline", () => {
+    void auto?.guardarYa();
+    limpiarAvisoReconexion();
+  });
   escuchar(globalThis, "pagehide", () => void auto?.guardarYa());
 
   // ---------- borradores: oferta al reabrir ----------
@@ -1005,6 +1190,26 @@ async function iniciar(root: HTMLElement) {
       await pintarPagina(nueva);
     } else await mostrar();
   }
+  // Tras «Usar la mía» desde la oferta sobre la página abierta y sin cambios, lleva el editor a la versión publicada.
+  async function rebasarEditor(nueva: PaginaHw) {
+    indice = actualizarTituloIndice(indice, nueva);
+    baseMd = nueva.md;
+    origen = nueva.md;
+    inicialEditor = nueva.md;
+    textarea.value = nueva.md;
+    if (!modoMarkdown && visual) {
+      visual.reemplazarTodo(nueva.md);
+      tomarReferenciaVisual(visual, nueva.md, fijarReferencia, actualizarSinGuardar);
+    } else if (!modoMarkdown) {
+      await montarVisual(nueva.md, ++generacionEditor);
+    } else {
+      previaViva();
+      actualizarSinGuardar();
+    }
+    if (editando) auto?.iniciar({ pagina: nueva.slug, version: nueva.version, base: nueva.md, leer: contenidoActivo });
+    await pintarPagina(nueva);
+    if (editando) enfocarActivo();
+  }
   escuchar(btnUsarMia, "click", async () => {
     const c = conflicto;
     if (!c || conflictoOcupado || !c.version) return;
@@ -1024,10 +1229,20 @@ async function iniciar(root: HTMLElement) {
     void refrescarBorradores();
     if (r.tipo === "enviado") {
       await aplicarEfectoConflicto(ef);
-      if (ef.cerrarEditor) {
+      const accion = trasUsarMia({ efecto: ef, resultado: r, slugActual: pagina?.slug, editando, hayCambios: hayCambios() });
+      if (accion === "rebasar") {
+        await rebasarEditor(r.pagina as PaginaHw);
+        avisar(avisoBorradores, MENSAJE_BORRADOR_PUBLICADO_EDITOR);
+      } else if (accion === "repintar") {
         await aplicarPaginaServidor(r.pagina);
-        mostrarEstado("Guardado");
-      } else avisar(avisoBorradores, MENSAJE_BORRADOR_PUBLICADO);
+        if (ef.cerrarEditor) mostrarEstado("Guardado");
+        else avisar(avisoBorradores, MENSAJE_BORRADOR_PUBLICADO_LECTURA);
+      } else {
+        if (ef.cerrarEditor) {
+          await aplicarPaginaServidor(r.pagina);
+          mostrarEstado("Guardado");
+        } else avisar(avisoBorradores, MENSAJE_BORRADOR_PUBLICADO);
+      }
       if (historial.open) void cargarHistorial();
     } else if (r.tipo === "en-cola") {
       await aplicarEfectoConflicto(ef);
@@ -1084,7 +1299,13 @@ async function iniciar(root: HTMLElement) {
     historial.open = false;
     historial.hidden = true;
     pintarMetadatos(null);
-    if (!indice.length) {
+    if (esTablero()) {
+      pintarIndice();
+      mostrarEstado("");
+      mostrarPanel(indice);
+      return;
+    }
+    if (!indice.length && !tienePanel) {
       pintarIndice();
       mostrarEstado("");
       vista("vacio");
@@ -1097,6 +1318,7 @@ async function iniciar(root: HTMLElement) {
     if (!slug) {
       mostrarEstado("");
       enlacePrimera.href = primera();
+      enlacePrimera.hidden = !indice.length;
       vista("no-encontrada");
       return;
     }
@@ -1106,6 +1328,7 @@ async function iniciar(root: HTMLElement) {
       mostrarEstado("");
       if (r.status === 404) {
         enlacePrimera.href = primera();
+        enlacePrimera.hidden = !indice.length;
         vista("no-encontrada");
       } else {
         vista("ninguna");
@@ -1115,12 +1338,20 @@ async function iniciar(root: HTMLElement) {
     }
     editable = r.json.editable === true;
     for (const el of soloEditor) el.hidden = !editable;
+    pintarIndice();
     vista("pagina");
     mostrarEstado("");
     pintarAuditoria(r.json.auditoria?.estado);
     await pintarPagina(r.json.pagina);
     pintarUsadoPor(r.json.pagina.slug);
     historial.hidden = false;
+    const url = new URL(location.href);
+    if (tienePanel && url.searchParams.get("editar") === "1") {
+      // La URL expresa una preferencia de vista, nunca un permiso de edición.
+      url.searchParams.delete("editar");
+      history.replaceState(history.state, "", url);
+      abrirEditor();
+    }
     await activarComentarios(r.json.pagina.slug);
   }
 
@@ -1141,12 +1372,15 @@ async function iniciar(root: HTMLElement) {
   }
 
   // ---------- vacío: inicializar ----------
-  escuchar(btnInicializar, "click", async () => {
+  async function inicializar() {
+    if (!puedeEscribir() || btnInicializar.disabled) return;
     btnInicializar.disabled = true;
+    if (btnPanelInicializar) btnPanelInicializar.disabled = true;
     mostrarError("");
     mostrarEstado("Creando páginas desde la plantilla…");
     const r = await api("POST", { cuerpo: { accion: "inicializar" } });
     btnInicializar.disabled = false;
+    if (btnPanelInicializar) btnPanelInicializar.disabled = false;
     if (r.status !== 200 && r.status !== 201) {
       mostrarEstado("");
       mostrarError(msg(r));
@@ -1156,7 +1390,9 @@ async function iniciar(root: HTMLElement) {
       history.replaceState(null, "", `/${proyecto}/${disciplina}/`);
       await mostrar();
     }
-  });
+  }
+  escuchar(btnInicializar, "click", inicializar);
+  if (btnPanelInicializar) escuchar(btnPanelInicializar, "click", inicializar);
 
   // ---------- diálogos ----------
   // Siempre se resuelve: con clic, con Escape/cierre, si el diálogo no puede abrirse o si la página se limpia.
@@ -1194,6 +1430,10 @@ async function iniciar(root: HTMLElement) {
 
   // ---------- editor ----------
   const hayCambios = () => debeAvisarSalida({ editando, actual: contenidoActivo(), base: baseMd });
+  escuchar(window, "online", () => {
+    const mensaje = avisoAlReconectar({ editando, hayCambios: hayCambios(), congelados: auto ? auto.congelados() : [] });
+    if (mensaje) avisar(avisoBorradores, mensaje);
+  });
 
   // Escritorio: los dos paneles lado a lado (las pestañas se ocultan por CSS y nada lleva hidden). Móvil: pestañas.
   const mqLado = window.matchMedia(MEDIA_LADO_A_LADO);
@@ -1232,6 +1472,24 @@ async function iniciar(root: HTMLElement) {
     if (previaVisible()) void pintarMd(previa, textarea.value, pagina?.titulo);
     if (foco === textarea || foco === previa) (previa.hidden && foco === previa ? textarea : (foco as HTMLElement)).focus();
   });
+
+  // La hoja usa el borrador activo y el mismo renderizador sanitizado de la lectura.
+  // No cambia el texto, marca una página como leída ni llama a guardar.
+  const comprobarHoja = form.querySelector<HTMLButtonElement>("[data-hw-vista-hoja]");
+  const hoja = form.querySelector<HTMLDialogElement>("[data-hw-dialogo-hoja]");
+  const cerrarHoja = hoja?.querySelector<HTMLButtonElement>("[data-hw-cerrar-hoja]");
+  const hojaContenido = hoja?.querySelector<HTMLElement>("[data-hw-hoja-contenido]");
+  if (comprobarHoja && hoja && cerrarHoja && hojaContenido) {
+    escuchar(comprobarHoja, "click", () => {
+      if (!editando || hoja.open) return;
+      hojaContenido.textContent = "Cargando vista de lectura…";
+      hoja.showModal();
+      cerrarHoja.focus();
+      void pintarMd(hojaContenido, contenidoActivo(), pagina?.titulo);
+    });
+    escuchar(cerrarHoja, "click", () => hoja.close());
+    escuchar(hoja, "close", () => { if (editando) comprobarHoja.focus(); });
+  }
 
   async function mostrarPrevia() {
     modoEditor("previa");
@@ -1329,6 +1587,9 @@ async function iniciar(root: HTMLElement) {
     btnVerLector.focus();
   }
   escuchar(btnVerLector, "click", entrarVistaLector);
+  escuchar(btnVerLector, "click", () => {
+    if (organizando && document.documentElement.hasAttribute("data-vista-lector")) pintarIndice();
+  });
   escuchar(btnSalirLector, "click", salirVistaLector);
   escuchar(document, "keydown", (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.ctrlKey || e.altKey || e.shiftKey || e.metaKey || e.defaultPrevented) return;
@@ -1389,6 +1650,7 @@ async function iniciar(root: HTMLElement) {
   escuchar(btnModoMarkdown, "click", () => void cambiarModo());
 
   function cerrarEditor() {
+    if (hoja?.open) hoja.close();
     sesionEdicion++;
     previaViva.cancelar();
     destruirVisual();
@@ -1400,6 +1662,7 @@ async function iniciar(root: HTMLElement) {
     if (pagina) pintarUsadoPor(pagina.slug);
     previa.textContent = "";
     errorEditor("");
+    limpiarAvisoReconexion();
     for (const el of soloEditor) el.hidden = !editable;
     btnEditar.focus();
   }
@@ -1523,6 +1786,7 @@ async function iniciar(root: HTMLElement) {
       }
     }
     mostrarEstado("Guardado");
+    limpiarAvisoReconexion();
     if (historial.open) void cargarHistorial();
   }
   escuchar(form, "submit", (e) => {
@@ -1560,16 +1824,33 @@ async function iniciar(root: HTMLElement) {
   const formNueva = dlgNueva.querySelector<HTMLFormElement>("[data-hw-nueva-form]")!;
   const inputNueva = $<HTMLInputElement>("#hw-nueva-nombre");
   const errNueva = $("[data-hw-nueva-error]");
-  escuchar(btnNueva, "click", () => {
+  let origenNueva: HTMLButtonElement | null = null;
+  function abrirNueva(e: Event) {
+    if (!puedeEscribir() || dlgNueva.open) return;
+    origenNueva = e.currentTarget as HTMLButtonElement;
     mostrarEstado("");
     inputNueva.value = "";
     errNueva.hidden = true;
     dlgNueva.showModal();
     inputNueva.focus();
+  }
+  escuchar(btnNueva, "click", abrirNueva);
+  if (btnPanelNueva) escuchar(btnPanelNueva, "click", abrirNueva);
+  escuchar(dlgNueva, "close", () => origenNueva?.focus());
+  if (btnPanelOrganizar) escuchar(btnPanelOrganizar, "click", () => {
+    if (!puedeOrganizar() || guardandoOrden) return;
+    btnOrganizar.click();
+    if (!organizando) return;
+    // Abre el índice con el mismo mecanismo de cajón/plegado y lleva el foco al control de orden.
+    if (!btnOrganizar.getClientRects().length || getComputedStyle(btnOrganizar).visibility === "hidden") {
+      document.dispatchEvent(new CustomEvent("wiki:barras", { detail: "izquierda" }));
+    }
+    btnOrganizar.focus();
   });
   escuchar(dlgNueva.querySelector("[data-hw-no]")!, "click", () => dlgNueva.close());
   escuchar(formNueva, "submit", async (e) => {
     e.preventDefault();
+    if (!puedeEscribir() || !dlgNueva.open) return;
     const titulo = inputNueva.value.trim();
     const base = slugDeTitulo(titulo);
     if (!base) {
@@ -1589,7 +1870,8 @@ async function iniciar(root: HTMLElement) {
       return;
     }
     dlgNueva.close();
-    location.assign(urlPagina(proyecto, disciplina, slug));
+    const destino = urlPagina(proyecto, disciplina, slug);
+    location.assign(tienePanel ? destino + "&editar=1" : destino);
   });
 
   // ---------- borrar ----------
@@ -2027,6 +2309,10 @@ async function iniciar(root: HTMLElement) {
   conectarImportar({ proyecto, disciplina, senal, slugs: () => indice.map((p) => p.slug), hayCambios, mostrarEstado, mostrarError, recargar: async () => (await cargarIndice()) && mostrar() });
 
   // ---------- arranque ----------
-  void cargarRender().catch(() => {});
+  if (esTablero()) vista("panel");
+  else {
+    vista("ninguna");
+    void cargarRender().catch(() => {});
+  }
   if (await cargarIndice()) await mostrar();
 }

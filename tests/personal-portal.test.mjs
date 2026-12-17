@@ -14,7 +14,7 @@ const tag = (src, marca) => src.match(new RegExp(`<[a-z]+[^>]*${marca}[^>]*>`))?
 
 test("página de la wiki: contenedor data-pagina con proyecto, ruta, título y firma; fuera de Pagefind", () => {
   const src = read(SLUG);
-  const t = tag(src, "data-pagina\\b");
+  const t = tag(src, "data-pagina\\s");
   assert.ok(t, "falta el contenedor con data-pagina");
   for (const a of ["data-proyecto=", "data-route=", "data-title=", "data-firma=", 'data-pagefind-ignore="all"']) assert.ok(t.includes(a), `data-pagina sin ${a}`);
   assert.match(src, /firmaPagina\(/, "la firma se calcula con firmaPagina (commit o fecha)");
@@ -72,8 +72,9 @@ test("Base: diálogo de atajos accesible con la lista de ATAJOS y rutas del proy
   assert.match(d, /data-pagefind-ignore="all"/);
   for (const a of ["data-wiki=", "data-grafo=", "data-novedades="]) assert.ok(d.includes(a), `diálogo sin ${a}`);
   assert.match(src, /id="atajos-titulo"[^>]*>Atajos de teclado</);
-  assert.match(src, /import \{[^}]*ATAJOS[^}]*\} from "\.\.\/lib\/atajos(\.ts)?"/);
-  assert.match(src, /ATAJOS\.map\(/);
+  assert.match(src, /import \{[^}]*\brutasAtajos\b[^}]*\} from "\.\.\/lib\/atajos(\.ts)?"/);
+  assert.match(src, /import \{[^}]*\batajosVisibles\b[^}]*\} from "\.\.\/lib\/atajos(\.ts)?"/);
+  assert.match(src, /atajosVisibles\([^)]*\)\.map\(/);
   assert.match(src, /<kbd/);
   assert.match(src, /import\s+["']\.\.\/scripts\/atajos(\.ts)?["']/);
 });
@@ -99,7 +100,7 @@ test("scripts: usan la lógica pura y el almacén seguro, pintan con textContent
 test("CSP: sin is:inline nuevos y la CSP sigue con solo el hash del tema", () => {
   for (const f of [SLUG, PORTADA, "src/components/SideNav.astro"]) assert.doesNotMatch(read(f), /is:inline/, f);
   assert.equal((read("src/layouts/Base.astro").match(/is:inline/g) ?? []).length, 1, "Base solo conserva el script del tema");
-  assert.match(read("astro.config.mjs"), /hashes:\s*\[\s*temaHash\s*\]/);
+  assert.match(read("astro.config.mjs"), /hashes:\s*\[\s*temaHash,\s*tableroHash\s*\]/);
 });
 
 test("estilos: estrella, aviso, continuar, favoritos y diálogo de atajos con tokens del tema, sin colores fijos", () => {

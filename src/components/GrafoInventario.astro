@@ -1,0 +1,114 @@
+---
+import { agruparInventario, hrefNodoInventario, type FilaInventario } from "../lib/grafo-inventario";
+import { insignias } from "../lib/estados";
+import "./GrafoInventario.css";
+
+interface Props {
+  rows: FilaInventario[];
+  configLabel: (id: string) => string;
+  rama?: string;
+  indexar: boolean;
+  proyecto: string;
+}
+const { rows, configLabel, rama, indexar, proyecto } = Astro.props;
+const grupos = agruparInventario(rows);
+const conectados = rows.filter((n) => n.pubs.length || n.subs.length);
+const vistaPrevia = 3;
+---
+{rows.length > 0 ? (
+  <div class="gi" data-pagefind-body={indexar ? "" : undefined}>
+    {indexar && <meta data-pagefind-filter="proyecto[content]" content={proyecto} />}
+    {indexar && <meta data-pagefind-filter="tipo[content]" content="Grafo ROS" />}
+    <p class="hint">Cada nodo de ROS del repo con lo que publica o sirve y lo que recibe. Para verlo en el grafo, usa el enlace del nombre.</p>
+    <div class="gi-tablero" data-pagefind-ignore="all">
+      {grupos.map(({ estado, etiqueta, filas }) => (
+        <section class="gi-tarjeta" data-estado={estado}>
+          <div class="gi-tarjeta-cab">
+            <h3>{etiqueta}</h3>
+            <span class="gi-conteo">{filas.length} {filas.length === 1 ? "nodo" : "nodos"}</span>
+          </div>
+          <ul class="gi-nodos" role="list">
+            {filas.slice(0, vistaPrevia).map((n) => (
+              <li>
+                <a href={hrefNodoInventario(n, rama)}>
+                  <code>{n.label.split(/(?<=[/_])(?=.)/).map((parte, i) => <>{i > 0 && <wbr />}{parte}</>)}</code>
+                  {n.package && <code class="gi-paquete">{n.package}</code>}
+                </a>
+              </li>
+            ))}
+          </ul>
+          {filas.length > vistaPrevia && (
+            <details class="gi-mas">
+              <summary>Ver {filas.length - vistaPrevia} más <span class="sr-only">en {etiqueta}</span></summary>
+              <ul class="gi-nodos" role="list">
+                {filas.slice(vistaPrevia).map((n) => (
+                  <li>
+                    <a href={hrefNodoInventario(n, rama)}>
+                      <code>{n.label.split(/(?<=[/_])(?=.)/).map((parte, i) => <>{i > 0 && <wbr />}{parte}</>)}</code>
+                      {n.package && <code class="gi-paquete">{n.package}</code>}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </section>
+      ))}
+    </div>
+
+    <div class="gi-vistas">
+      <details class="gi-vista">
+        <summary>Ver todos <span class="gi-conteo">{rows.length} nodos</span></summary>
+        <div class="table-wrap gi-tabla" tabindex="0" role="region" aria-label="Tabla de nodos ROS">
+          <table class="data-table">
+            <caption>Los mismos datos en tabla</caption>
+            <thead>
+              <tr><th scope="col">Nodo</th><th scope="col">Paquete</th><th scope="col">Estado</th><th scope="col">Publica / sirve</th><th scope="col">Recibe</th><th scope="col">Configuraciones</th></tr>
+            </thead>
+            <tbody>
+              {rows.map((n) => (
+                <tr>
+                  <td><a href={hrefNodoInventario(n, rama)}><code>{n.label.split(/(?<=[/_])(?=.)/).map((parte, i) => <>{i > 0 && <wbr />}{parte}</>)}</code></a></td>
+                  <td><code>{n.package}</code></td>
+                  <td><span class="insignias">{n.status === "comentado" && <span class="badge gi-badge-comentado">Comentado</span>}{insignias({ status: n.status, plan: n.plan }).map((bg) => <span class:list={["badge", bg.clase]} title={bg.titulo}>{bg.texto}</span>)}</span></td>
+                  <td>{n.pubs.map((t) => <code class="gi-topic">{t}</code>)}</td>
+                  <td>{n.subs.map((t) => <code class="gi-topic">{t}</code>)}</td>
+                  <td>{n.configs.map(configLabel).join(", ")}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
+
+      <details class="gi-vista" data-pagefind-ignore="all">
+        <summary>Conexiones <span class="gi-conteo">{conectados.length} {conectados.length === 1 ? "nodo conectado" : "nodos conectados"}</span></summary>
+        {conectados.length === 0 ? <p class="hint">No hay conexiones registradas entre los nodos y sus topics, servicios o acciones.</p> : (
+          <ul class="gi-conexiones" role="list">
+            {conectados.map((n) => (
+              <li>
+                <details class="gi-conexion">
+                  <summary>
+                    <code>{n.label.split(/(?<=[/_])(?=.)/).map((parte, i) => <>{i > 0 && <wbr />}{parte}</>)}</code>
+                    {n.package && <code class="gi-paquete">{n.package}</code>}
+                  </summary>
+                  <dl class="gi-direcciones">
+                    <div>
+                      <dt>Publica / sirve</dt>
+                      <dd>{n.pubs.length ? <ul>{n.pubs.map((t) => <li><code>{t}</code></li>)}</ul> : "Sin salidas registradas"}</dd>
+                    </div>
+                    <div>
+                      <dt>Recibe</dt>
+                      <dd>{n.subs.length ? <ul>{n.subs.map((t) => <li><code>{t}</code></li>)}</ul> : "Sin entradas registradas"}</dd>
+                    </div>
+                  </dl>
+                  <a class="gi-ir" href={hrefNodoInventario(n, rama)}>Ver <code>{n.label.split(/(?<=[/_])(?=.)/).map((parte, i) => <>{i > 0 && <wbr />}{parte}</>)}</code> en el grafo</a>
+                </details>
+              </li>
+            ))}
+          </ul>
+        )}
+      </details>
+    </div>
+  </div>
+) : <p class="hint">No hay nodos de ROS del repositorio en esta rama.</p>}

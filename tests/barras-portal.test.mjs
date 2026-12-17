@@ -69,14 +69,15 @@ test("barras.ts: escucha los atajos (wiki:barras), Esc, clic en el velo y el cam
   assert.match(s, /matchMedia\(/);
 });
 
-test("barras.ts: sincroniza aria-expanded y aria-label, gestiona el foco y no persiste el enfoque", () => {
+test("barras.ts: sincroniza aria-expanded y aria-label, gestiona el foco y el enfoque se guarda solo por la lógica pura", () => {
   const s = leer(SCRIPT);
   assert.match(s, /setAttribute\(\s*["']aria-expanded["']/);
   assert.match(s, /setAttribute\(\s*["']aria-label["']/);
   assert.ok((s.match(/\.focus\(/g) ?? []).length >= 2, "foco al abrir el cajón y de vuelta al botón al cerrar");
   assert.match(s, /dataset\.enfoque|data-enfoque/);
   assert.match(s, /dataset\.barraIzq|data-barra-izq/);
-  assert.doesNotMatch(s, /wiki:enfoque/, "el enfoque no se guarda entre páginas");
+  // U4b: el enfoque sí persiste, pero la clave vive en src/lib/barras.ts (CLAVE_ENFOQUE), no en el script.
+  assert.doesNotMatch(s, /wiki:enfoque/, "la clave del enfoque sale de la lógica pura");
 });
 
 test("atajos.ts (script): manda [ ] f a las barras con un CustomEvent, pasa AltGr y no dispara en select", () => {
@@ -90,17 +91,19 @@ test("atajos.ts (script): manda [ ] f a las barras con un CustomEvent, pasa AltG
 
 // ---------- 3. Antes de pintar ----------
 function correTema(guardado) {
-  const dataset = {};
+  const dataset = { enfoqueWiki: "1" };
   const localStorage = { getItem: (k) => (Object.hasOwn(guardado, k) ? guardado[k] : null) };
   vm.runInNewContext(read("src/scripts/tema-inline.js"), { localStorage, document: { documentElement: { dataset } } });
+  delete dataset.enfoqueWiki;
   return dataset;
 }
 
-test("tema-inline.js: aplica las barras plegadas antes de pintar (lista blanca) y nunca el enfoque", () => {
+test("tema-inline.js: aplica las barras plegadas y el enfoque (U4b) antes de pintar, con lista blanca", () => {
   assert.deepEqual(correTema({ "wiki:barra-izq": "plegada" }), { barraIzq: "plegada" });
   assert.deepEqual(correTema({ "wiki:barra-izq": "plegada", "wiki:barra-der": "plegada" }), { barraIzq: "plegada", barraDer: "plegada" });
   assert.deepEqual(correTema({ "wiki:barra-izq": "1", "wiki:barra-der": '"><script>' }), {});
-  assert.deepEqual(correTema({ "wiki:enfoque": "1" }), {});
+  assert.deepEqual(correTema({ "wiki:enfoque": "1" }), { enfoque: "1" }, "U4b: el enfoque se recuerda");
+  assert.deepEqual(correTema({ "wiki:enfoque": "true" }), {});
 });
 
 // ---------- 4. Estilos ----------

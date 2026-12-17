@@ -7,7 +7,7 @@ estado: sin-auditar
 
 # Instrucciones de la wiki de {{PROYECTO_NOMBRE}}
 
-Esta wiki documenta el repositorio `{{REPO}}` (rama principal `{{RAMA}}`, proyecto `{{PROYECTO_ID}}` en el portal de documentación de VantTec) siguiendo el formato de OpenWiki.
+Esta wiki documenta el repositorio `{{REPO}}` (rama principal `{{RAMA}}`, proyecto `{{PROYECTO_ID}}` en el portal de documentación de VantTEC) siguiendo el formato de OpenWiki.
 
 ## Alcance y prioridades
 1. Qué componentes, paquetes o nodos existen, cómo se comunican entre sí y qué configuración se usa en operación real frente a simulación o pruebas.

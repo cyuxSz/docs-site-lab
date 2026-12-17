@@ -48,14 +48,16 @@ const NAV = () => {
   return b.slice(i, b.indexOf("</nav>", i) + "</nav>".length);
 };
 function montar(ruta = "/uuv/") {
-  const dom = new JSDOM(`<!doctype html><html><body><header class="topbar">${NAV()}</header></body></html>`, { url: `https://docs.ejemplo${ruta}` });
+  // En jsdom `[popover]` lleva `display: none` del navegador (y no existe showPopover); lo mostramos para simular el panel abierto al probar el foco.
+  const dom = new JSDOM(`<!doctype html><html><body><style>.topnav{display:flex}</style><header class="topbar">${NAV()}</header></body></html>`, { url: `https://docs.ejemplo${ruta}` });
   const doc = dom.window.document;
   return {
     win: dom.window,
     doc,
     enlace: () => doc.querySelector("[data-admin-enlace]"),
     tema: () => doc.querySelector(".topnav #tema"),
-    buscar: () => doc.querySelector(".topnav [data-search-open]"),
+    // U1a: «Buscar» pasó al riel; dentro de la .topnav (panel de Ajustes) el otro control enfocable es «Cerrar sesión».
+    buscar: () => doc.querySelector(".topnav a[data-salir]"),
   };
 }
 const resp = (status, cuerpo) => ({ ok: status >= 200 && status < 300, status, json: async () => cuerpo });

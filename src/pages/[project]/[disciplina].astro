@@ -5,8 +5,9 @@ import type { ComponentProps } from "astro/types";
 import Base from "../../layouts/Base.astro";
 import Comentarios from "../../components/Comentarios.astro";
 import HwImportar from "../../components/HwImportar.astro";
+import "../../styles/hardware-panel.css";
 import { usadoPor, enlacesHardware } from "../../lib/hw-enlaces";
-import { builtProjects, project as load, projectNav } from "../../lib/data";
+import { builtProjects, project as load, projectNav, tarjetasCaratula } from "../../lib/data";
 
 export function getStaticPaths() {
   return builtProjects().flatMap((p) => Object.keys(p.disciplinas ?? {}).map((d) => ({ params: { project: p.id, disciplina: d } })));
@@ -16,8 +17,10 @@ export function getStaticPaths() {
 const disciplina = Astro.params.disciplina as NonNullable<ComponentProps<typeof Base>["current"]>;
 const p = load(Astro.params.project!);
 const etiqueta = projectNav(p).disciplinas.find((d) => d.id === disciplina)?.etiqueta ?? disciplina;
+const descripcion = tarjetasCaratula(p).find((t) => t.id === disciplina)?.descripcion;
 const enlacesHw = enlacesHardware(p, p.ros?.nodes ?? []).enlaces;
 const usado = usadoPor(p.id, p.ros ?? null, enlacesHw, disciplina);
+const urlTablero = `/${p.id}/${disciplina}/`;
 ---
 <Base title={`${etiqueta} · ${p.name}`} description={`Documentación de ${etiqueta.toLowerCase()} de ${p.name}.`} project={projectNav(p)} current={disciplina}>
   <div class="container">
@@ -27,7 +30,14 @@ const usado = usadoPor(p.id, p.ros ?? null, enlacesHw, disciplina);
         <nav class="sidenav" id="barra-izq" aria-label={`Páginas de ${etiqueta}`} data-pagefind-ignore="all">
           <div class="sidenav-list">
             <h2>{etiqueta}</h2>
-            <ul class="hw-indice" data-hw-indice></ul>
+            {descripcion && <p class="hint">{descripcion}</p>}
+            <div class="hw-organizar" data-hw-solo-editor hidden>
+              <button type="button" class="btn" data-hw-organizar aria-pressed="false" aria-controls="hw-indice" hidden>Organizar páginas</button>
+              <p class="hw-ayuda" data-hw-organizar-ayuda hidden>Usa ↑ y ↓ para mover páginas.<span class="hw-organizar-arrastre"> También puedes arrastrarlas por el asa.</span> Los cambios se guardan al mover.</p>
+              <p class="hw-ayuda" data-hw-organizar-estado role="status"></p>
+              <p class="hw-error" data-hw-organizar-error role="alert"></p>
+            </div>
+            <ul class="hw-indice" id="hw-indice" data-hw-indice></ul>
             <p class="hw-nueva" data-hw-solo-editor hidden>
               <button type="button" class="btn" data-hw-nueva>Nueva página</button>
               <button type="button" class="btn" data-hw-importar aria-haspopup="dialog">Importar</button>
@@ -42,12 +52,26 @@ const usado = usadoPor(p.id, p.ros ?? null, enlacesHw, disciplina);
           <button type="button" data-barra="der" aria-controls="barra-der" aria-expanded="false" aria-label="Mostrar datos de la página" title="Mostrar datos de la página"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M15 4v16"></path></svg></button>
         </div>
         <p class="eyebrow page-eyebrow">{p.tagline ?? p.name} · {etiqueta}</p>
+        <a class="hw-volver-panel" data-hw-volver-panel href={urlTablero} hidden>Volver al tablero</a>
         <p class="hw-estado" data-hw-estado aria-live="polite">Cargando {etiqueta.toLowerCase()}…</p>
         <p class="hw-error" data-hw-error role="alert" hidden></p>
         <div class="hw-borradores">
           <span class="badge badge-borradores" data-hw-borradores-contador hidden></span>
           <p class="hw-aviso-borradores" data-hw-borradores-aviso role="status" hidden></p>
         </div>
+
+        <section class="hw-panel-area" aria-labelledby="hw-panel-titulo" data-hw-panel hidden>
+          <h1 id="hw-panel-titulo">{etiqueta}</h1>
+          {descripcion && <p class="hw-panel-intro">{descripcion}</p>}
+          <div class="hw-panel-acciones" data-hw-solo-editor hidden>
+            <button type="button" class="btn btn-primary" data-hw-panel-nueva aria-haspopup="dialog">Nueva página</button>
+            <button type="button" class="btn" data-hw-importar aria-haspopup="dialog">Importar</button>
+            <button type="button" class="btn" data-hw-panel-organizar aria-controls="hw-indice" aria-pressed="false" hidden>Organizar páginas</button>
+            <button type="button" class="btn" data-hw-panel-inicializar hidden>Inicializar desde plantilla</button>
+          </div>
+          <p class="hw-panel-aviso" data-hw-panel-aviso role="status" hidden></p>
+          <div class="hw-panel-grupos" data-hw-panel-grupos></div>
+        </section>
 
         <section class="hw-vacio" data-hw-vacio hidden>
           <p data-hw-vacio-texto>Todavía no hay páginas en {etiqueta}</p>
@@ -93,8 +117,16 @@ const usado = usadoPor(p.id, p.ros ?? null, enlacesHw, disciplina);
             </div>
             <div class="hw-modo">
               <button type="button" class="btn" data-hw-modo-markdown aria-pressed="false" aria-describedby="hw-ayuda-visual">Markdown</button>
+              <button type="button" class="btn" data-hw-vista-hoja aria-haspopup="dialog">Vista de lectura</button>
               <button type="button" class="btn" data-hw-atajos aria-expanded="false" aria-controls="hw-ayuda-visual">Atajos</button>
             </div>
+            <dialog class="hw-hoja" data-hw-dialogo-hoja aria-labelledby="hw-hoja-titulo">
+              <header class="hw-hoja-cab">
+                <h2 id="hw-hoja-titulo">Vista de lectura</h2>
+                <button class="btn" type="button" data-hw-cerrar-hoja>Volver a editar</button>
+              </header>
+              <article class="prose hw-lectura" data-hw-hoja-contenido></article>
+            </dialog>
             <div class="hw-visual" data-hw-visual></div>
             <p class="hw-ayuda" data-hw-cargando-visual aria-hidden="true" hidden>Cargando editor…</p>
             <ul class="hw-ayuda" id="hw-ayuda-visual" data-hw-ayuda-visual hidden>
@@ -260,6 +292,25 @@ const usado = usadoPor(p.id, p.ros ?? null, enlacesHw, disciplina);
   <HwImportar />
 
   <div class="sr-only" data-anuncio-lectura role="status" aria-live="polite" data-pagefind-ignore="all"></div>
+
+  <style>
+    .hw-organizar:has([data-hw-organizar]:not([hidden])) { margin-bottom: 8px; }
+    .hw-organizar p { margin: 0; }
+    .hw-organizar p:not(:empty) { margin-top: 6px; }
+    .hw-organizar [data-hw-organizar][aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); }
+    .hw-organizar [data-hw-organizar]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .hw-indice :global(.hw-arrastrar) { flex: none; padding-inline: 3px; color: var(--muted); font-size: 18px; line-height: 1; cursor: grab; user-select: none; }
+    .hw-indice :global(.hw-arrastrar:hover) { color: var(--accent-strong); }
+    .hw-indice[aria-busy="true"] :global(.hw-arrastrar) { opacity: .4; cursor: default; }
+    .sidenav ul.hw-indice[data-hw-organizando] :global(.hw-item > a) { padding-inline-end: 8px; }
+    .hw-indice :global([data-hw-arrastrando]) { opacity: .65; }
+    .hw-indice :global([data-hw-soltar="antes"]) { box-shadow: inset 0 2px var(--accent-strong); }
+    .hw-indice :global([data-hw-soltar="despues"]) { box-shadow: inset 0 -2px var(--accent-strong); }
+    @media (hover: none) and (pointer: coarse) {
+      .hw-indice :global(.hw-arrastrar), .hw-organizar-arrastre { display: none; }
+      .hw-indice :global(.hw-mover-btn) { width: 44px; height: 44px; }
+    }
+  </style>
 
   <script>
     import "../../scripts/hardware-editor";

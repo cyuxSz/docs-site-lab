@@ -1,0 +1,50 @@
+---
+import {
+  TEXTO_SIN_ENTRANTES,
+  encabezadoEnlaces,
+  enlacesDePagina,
+  type EnlacePagina,
+  type PaginaRef,
+  type SeccionPaginas,
+} from "../lib/enlaces-pagina";
+
+interface Props {
+  links?: EnlacePagina[];
+  pages: PaginaRef[];
+  path: string;
+  secciones?: SeccionPaginas[];
+}
+
+const { links, pages, path, secciones = [] } = Astro.props;
+const { entrantes, salientes } = enlacesDePagina(links, pages, path, secciones);
+---
+<aside class="enlaces-pagina" data-enlaces-pagina data-pagefind-ignore="all" aria-label="Enlaces de la página">
+  <section class="enlaces-pagina-bloque" aria-labelledby="enlaces-entrantes-titulo">
+    <h2 id="enlaces-entrantes-titulo">{encabezadoEnlaces("entrantes", entrantes.length)}</h2>
+    {entrantes.length > 0 ? (
+      <ul class="enlaces-pagina-lista" aria-labelledby="enlaces-entrantes-titulo">
+        {entrantes.map((e) => (
+          <li class="enlaces-pagina-item">
+            <a href={e.route} data-astro-prefetch>{e.title}</a>
+            {e.seccion && e.seccion !== e.title && <span class="enlaces-pagina-seccion">{e.seccion}</span>}
+          </li>
+        ))}
+      </ul>
+    ) : (
+      <p class="enlaces-pagina-vacio">{TEXTO_SIN_ENTRANTES}</p>
+    )}
+  </section>
+  {salientes.length > 0 && (
+    <section class="enlaces-pagina-bloque" aria-labelledby="enlaces-salientes-titulo">
+      <h2 id="enlaces-salientes-titulo">{encabezadoEnlaces("salientes", salientes.length)}</h2>
+      <ul class="enlaces-pagina-lista" aria-labelledby="enlaces-salientes-titulo">
+        {salientes.map((e) => (
+          <li class="enlaces-pagina-item">
+            <a href={e.route} data-astro-prefetch>{e.title}</a>
+            {e.seccion && e.seccion !== e.title && <span class="enlaces-pagina-seccion">{e.seccion}</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )}
+</aside>

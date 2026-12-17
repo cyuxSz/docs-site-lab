@@ -522,18 +522,30 @@ async function refBaseDe(ejecutar, workDir, rama) {
   return null;
 }
 
-// Aborta si docs/kit-portal lleva, sobre la base, cambios en rutas que no son del kit. Sin base no se comprueba.
+// Aborta si no se resuelve la rama base o si algún commit de docs/kit-portal sobre ella toca rutas que no son del kit.
 async function verificarRamaSoloKit(ejecutar, workDir, rama, dirPlantillas) {
   const refBase = await refBaseDe(ejecutar, workDir, rama);
-  if (!refBase) return;
+  if (!refBase) {
+    throw new Error(
+      `No se encontró la referencia de la rama base '${rama}' (ni origin/${rama} ni ${rama}). No se publica nada para no arriesgar cambios ajenos en ${RAMA_KIT}.`
+    );
+  }
   const cambiadas = String(
-    await ejecutar("git", ["-C", workDir, "diff", "--name-only", "--no-renames", `${refBase}...refs/heads/${RAMA_KIT}`])
+    await ejecutar("git", [
+      "-C",
+      workDir,
+      "log",
+      "--name-only",
+      "--format=",
+      "--no-renames",
+      "-z",
+      `${refBase}..refs/heads/${RAMA_KIT}`,
+    ])
   )
-    .split(/\r?\n/)
-    .map((l) => l.trim())
+    .split("\0")
     .filter(Boolean);
   const permitidas = new Set(archivosDelKit({ ros: true, dirPlantillas }));
-  const ajenas = cambiadas.filter((r) => !permitidas.has(r));
+  const ajenas = [...new Set(cambiadas.filter((r) => !permitidas.has(r)))];
   if (ajenas.length === 0) return;
   const lista = ajenas.slice(0, 5).join(", ");
   const resto = ajenas.length > 5 ? ` y ${ajenas.length - 5} más` : "";

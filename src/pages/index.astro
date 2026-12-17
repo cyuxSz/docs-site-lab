@@ -3,104 +3,153 @@ import Base from "../layouts/Base.astro";
 import VehicleArt from "../components/VehicleArt.astro";
 import EstadoProyecto from "../components/EstadoProyecto.astro";
 import { isRestricted } from "../../access.config.js";
-import { portal, fmtDate, themeStyle, entradaProyecto, nombreCorto } from "../lib/data";
+import { portal, project, themeStyle, entradaProyecto, nombreCorto } from "../lib/data";
+import { cerrarFrase } from "../lib/frases";
+import { avance, etiquetaAnillo, grandeDe, ordenPiezas, piezasTablero } from "../lib/tablero.ts";
+import tableroInline from "../scripts/tablero-inline.js?raw";
+import "../styles/tablero.css";
 
 const { builtAt, alerts, projects } = portal();
 const built = new Date(builtAt).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Monterrey" });
-const ok = projects.filter((p) => !p.error && !p.empty);
-// Los proyectos restringidos no suman a los contadores ni son el destino de "Explorar".
-const open = ok.filter((p) => !isRestricted(p.id));
-const sum = (k: "pages" | "claims") => open.reduce((n, p) => n + (p[k] ?? 0), 0);
-const counters = [
-  { label: "Proyectos", value: open.length },
-  { label: "Páginas de wiki", value: sum("pages") },
-  { label: "Afirmaciones verificadas", value: sum("claims") },
-];
-const first = open[0];
----
-<Base title="VantTec · Documentación">
-  <main class="container narrow" id="contenido" tabindex="-1">
-    <section class="hero hero-home">
-      <p class="eyebrow">VantTEC · Documentación técnica</p>
-      <h1>Software, electrónica y mecánica de <span class="grad">cada vehículo</span></h1>
-      <p class="lead">Documentación técnica de los vehículos de VantTEC. El software se genera desde su repositorio: wiki, grafo de nodos ROS y afirmaciones que enlazan a la línea de código que las respalda. La electrónica y la mecánica se documentan aquí mismo, con páginas, imágenes y archivos que el equipo edita.</p>
-      <div class="hero-cta">
-        {first && <a class="btn btn-primary btn-lg" href={entradaProyecto(first)}>Explorar {first.name.split(" · ")[0]}</a>}
-        <button class="btn btn-lg" type="button" data-search-open>Buscar en la documentación</button>
-      </div>
-    </section>
 
-    <dl class="stats counters">
-      {counters.map((c) => (
-        <div><dt>{c.label}</dt><dd data-count={c.value}>{c.value}</dd></div>
-      ))}
-    </dl>
+const piezas = piezasTablero(projects, { entrada: entradaProyecto, restringido: isRestricted });
+const ids = piezas.map((x) => x.id);
+const grandeInicial = grandeDe(null, ids);
+const ordenInicial = ordenPiezas(ids, grandeInicial);
+const indicePiezas = new Map(piezas.map((pieza, orden) => [pieza.id, { pieza, orden }]));
+const piezasOrdenadas = ordenInicial.map((id) => indicePiezas.get(id)!);
+const RADIO_ANILLO = 30;
+const CIRC_ANILLO = 2 * Math.PI * RADIO_ANILLO;
+
+function paginasProyecto(id: string) {
+  try {
+    return project(id).pageList ?? [];
+  } catch {
+    return [];
+  }
+}
+---
+<Base title="VantTEC · Documentación">
+  <main class="container narrow" id="contenido" tabindex="-1">
+    <h1 class="tb-titulo">VantTEC Docs</h1>
 
     {alerts.map((a) => <p class={`alert alert-${a.level}`} role="status">{a.text}</p>)}
 
-    <section class="block">
-      <div class="block-head"><h2>Vehículos y proyectos</h2></div>
-      <div class="vcards">
-        {projects.map((p) => {
-          const live = !p.error && !p.empty;
-          const Tag = live ? "a" : "div";
-          if (isRestricted(p.id)) {
-            return (
-              <Tag class:list={["vcard", { "is-off": !live }]} href={live ? entradaProyecto(p) : undefined} style={themeStyle(p.theme)}>
-                <VehicleArt kind={p.kind} image={p.image} alt={`Ilustración de ${p.name}`} />
-                <div class="vcard-body">
-                  <span class="card-title">{p.name}</span>
-                  <span class="badge-restricted">Acceso restringido</span>
+    <section class="tb-bloque" aria-labelledby="proyectos-titulo">
+      <h2 class="sr-only" id="proyectos-titulo">Vehículos y proyectos</h2>
+      <ul class="tb tb-proy" data-grande={grandeInicial}>
+        {piezasOrdenadas.map(({ pieza, orden }) => {
+          const p = pieza.proyecto;
+          let nombrePieza = pieza.nombre;
+          let piePieza = pieza.pie;
+          let notaPieza: string | null = null;
+          if (p) {
+            const live = !p.error && !p.empty;
+            const general = live && Object.keys(p.disciplinas ?? {}).length > 0;
+            nombrePieza = pieza.id === "uuv" || general ? (general ? nombreCorto(p.name) : p.name) : pieza.nombre;
+            if (pieza.conDocs) {
+              piePieza = p.tagline || pieza.pie;
+              if (!general && p.note) notaPieza = p.note;
+            }
+          }
+          const esGrande = pieza.id === grandeInicial;
+          const Tag = pieza.href ? "a" : "div";
+          const av = pieza.conDocs ? avance(paginasProyecto(pieza.id)) : null;
+          const offset = av && av.total > 0 ? CIRC_ANILLO * (1 - av.hechas / av.total) : CIRC_ANILLO;
+          return (
+            <li
+              class:list={[
+                "tb-p",
+                "tb-pr",
+                esGrande ? "tb-grande" : "tb-chica",
+                { "is-off": !pieza.conDocs && pieza.estado !== "restringido", "is-error": pieza.estado === "error" },
+              ]}
+              data-proy={pieza.id}
+              data-orden={orden}
+              style={themeStyle(p?.theme)}
+            >
+              <Tag class="tb-enlace" href={pieza.href ?? undefined}>
+                <div class="tb-media">
+                  {pieza.foto && !pieza.sinFoto ? (
+                    <img
+                      class="tb-foto"
+                      src={pieza.foto}
+                      width={pieza.ancho}
+                      height={pieza.alto}
+                      alt={pieza.alt}
+                      decoding="async"
+                      loading={esGrande ? undefined : "lazy"}
+                    />
+                  ) : (
+                    <>
+                      <VehicleArt kind={p?.kind} image={p?.image} alt={pieza.alt || `Ilustración de ${nombrePieza}`} />
+                      <span class="tb-sinfoto">Sin foto</span>
+                    </>
+                  )}
+                </div>
+                <div class="tb-base">
+                  <div class="tb-base-texto">
+                    <strong class="tb-nombre">{nombrePieza}</strong>
+                    <span class={pieza.conDocs ? "tb-lema" : "tb-por-documentar"}>{piePieza}</span>
+                    {notaPieza && <span class="card-note">{notaPieza}</span>}
+                    {pieza.estado === "restringido" && <span class="badge-restricted">Acceso restringido</span>}
+                    {p && (pieza.estado === "error" || pieza.estado === "vacio") && (
+                      <>
+                        <EstadoProyecto p={p} builtAt={builtAt} compacto />
+                        <a class="tb-ver" href={`/${pieza.id}/`}>Ver qué pasó →</a>
+                      </>
+                    )}
+                  </div>
+                  {av && (
+                    <div class="tb-anillo" title={etiquetaAnillo(av.hechas, av.total)}>
+                      <svg width="72" height="72" viewBox="0 0 72 72" role="img" aria-label={etiquetaAnillo(av.hechas, av.total)}>
+                        <circle class="tb-anillo-disco" cx="36" cy="36" r={RADIO_ANILLO} stroke="var(--line)" stroke-width="5" />
+                        <circle
+                          cx="36"
+                          cy="36"
+                          r={RADIO_ANILLO}
+                          fill="none"
+                          stroke="var(--accent)"
+                          stroke-width="5"
+                          stroke-linecap="round"
+                          stroke-dasharray={CIRC_ANILLO}
+                          stroke-dashoffset={offset}
+                          transform="rotate(-90 36 36)"
+                        />
+                        <text x="36" y="42" text-anchor="middle" fill="var(--text)" font-size="18" font-weight="700">
+                          {av.hechas}<tspan class="tb-anillo-total" fill="var(--muted)" font-size="12" font-weight="600">{`/${av.total}`}</tspan>
+                        </text>
+                      </svg>
+                    </div>
+                  )}
                 </div>
               </Tag>
-            );
-          }
-          const general = live && Object.keys(p.disciplinas ?? {}).length > 0;
-          return (
-            <Tag class:list={["vcard", { "is-off": !live, "is-error": p.error }]} href={live ? entradaProyecto(p) : undefined} style={themeStyle(p.theme)}>
-              <VehicleArt kind={p.kind} image={p.image} alt={`Ilustración de ${p.name}`} />
-              <div class="vcard-body">
-                <span class="eyebrow">{p.tagline ?? "Proyecto"}</span>
-                <span class="card-title">{general ? nombreCorto(p.name) : p.name}</span>
-                {!general && p.note && <span class="card-note">{p.note}</span>}
-                <span class="card-desc">{general ? (p.resumenInicio ?? p.summary) : p.summary}</span>
-                {live && general ? null : live ? (
-                  <span class="vcard-chips">
-                    <span>{p.pages} páginas</span>
-                    <span>{p.claims} afirmaciones</span>
-                    {p.rosNodes ? <span>{p.rosNodes} elementos ROS</span> : null}
-                    {p.diagrams ? <span>{p.diagrams} diagrama(s)</span> : null}
-                  </span>
-                ) : (
-                  <EstadoProyecto p={p} builtAt={builtAt} compacto />
-                )}
-                <span class="card-meta">{live && !general ? `Actualizado ${fmtDate(p.updated)}` : ""}</span>
-                {live ? <span class="card-link">Abrir →</span> : <a class="card-link" href={`/${p.id}/`}>Ver qué pasó →</a>}
-              </div>
-            </Tag>
+              <button
+                type="button"
+                class="tb-fijar"
+                data-fijar-proy={pieza.id}
+                aria-pressed="false"
+                aria-label={`Fijar ${nombrePieza} como grande`}
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 17v5"></path>
+                  <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"></path>
+                </svg>
+              </button>
+            </li>
           );
         })}
-      </div>
+        <li class="tb-p tb-busca">
+          <button type="button" data-search-open aria-label="Buscar en la documentación">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+            <span class="tb-busca-texto">Buscar</span>
+            <kbd>Ctrl K</kbd>
+          </button>
+        </li>
+      </ul>
+      <script is:inline set:html={tableroInline} />
     </section>
   </main>
-  <p slot="footer">Portal construido el {built}.</p>
-  <script>
-    // Contadores que suben al entrar en pantalla, como los de vanttec.com. El número final ya está en el HTML.
-    const els = [...document.querySelectorAll<HTMLElement>("[data-count]")];
-    if (!matchMedia("(prefers-reduced-motion: reduce)").matches && "IntersectionObserver" in window) {
-      const io = new IntersectionObserver((entries) => {
-        if (!entries.some((e) => e.isIntersecting)) return;
-        io.disconnect();
-        const t0 = performance.now();
-        const tick = (t: number) => {
-          const k = Math.min(1, (t - t0) / 1200);
-          const ease = 1 - (1 - k) ** 3;
-          els.forEach((el) => (el.textContent = String(Math.round(Number(el.dataset.count) * ease))));
-          if (k < 1) requestAnimationFrame(tick);
-        };
-        requestAnimationFrame(tick);
-      });
-      els.forEach((el) => io.observe(el));
-    }
-  </script>
+  <p slot="footer">{cerrarFrase(`Portal construido el ${built}`)}</p>
+  <script>import "../scripts/tablero.ts";</script>
 </Base>
