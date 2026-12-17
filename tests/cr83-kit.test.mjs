@@ -559,3 +559,67 @@ for (const caso of ["heredado", "propio-revertido", "solo-merge-revertido", "net
     }
   });
 }
+
+// Si se omite el examen de fusiones, ni el historial lineal ni el diff
+// final encontrarían esta ruta. La entrada y la salida son ambos merges.
+for (const origen of ["main", "lateral"]) {
+  test(`alcance del kit detecta una ruta introducida y retirada solo en fusiones de ${origen}`, async () => {
+    const { instalarKitProyecto } = await modulo();
+    const repo = crearRepo();
+    try {
+      const git = (...args) => gitLocal(["-C", repo.semilla, ...args]).trim();
+      const guardar = (ruta, contenido) => {
+        const destino = join(repo.semilla, ruta);
+        mkdirSync(dirname(destino), { recursive: true });
+        writeFileSync(destino, contenido, "utf8");
+        git("add", "--", ruta);
+      };
+      const rutaAjena = "fuera-del-kit.txt";
+      git("checkout", "-b", RAMA_KIT);
+      guardar("PROMPT-WIKI.md", "Instrucciones ficticias\n");
+      git("commit", "-m", "Añade el prompt del kit");
+      if (origen === "lateral") {
+        git("checkout", "-b", origen, "main");
+      } else {
+        git("checkout", origen);
+      }
+      guardar("openwiki/index.md", "# Primera revisión de Wiki\n");
+      git("commit", "-m", "Añade el índice");
+      git("checkout", RAMA_KIT);
+      git("merge", "--no-ff", "--no-commit", origen);
+      guardar(rutaAjena, "Dato sintético exclusivo de la fusión\n");
+      git("commit", "-m", "Primera fusión: introduce la ruta");
+      const primera = git("rev-parse", "HEAD");
+
+      git("checkout", origen);
+      guardar("openwiki/index.md", "# Segunda revisión de Wiki\n");
+      git("commit", "-m", "Actualiza el índice");
+      if (origen === "main") git("push", "origin", "main");
+      git("checkout", RAMA_KIT);
+      git("merge", "--no-ff", "--no-commit", origen);
+      git("rm", "--", rutaAjena);
+      git("commit", "-m", "Segunda fusión: retira la ruta");
+      const segunda = git("rev-parse", "HEAD");
+
+      const neto = git("diff", "--name-only", `main...${RAMA_KIT}`, "--").split(/\r?\n/);
+      assert.deepEqual(neto, origen === "main" ? ["PROMPT-WIKI.md"] : ["PROMPT-WIKI.md", "openwiki/index.md"]);
+      const rango = `main..${RAMA_KIT}`;
+      assert.equal(git("log", "--full-history", "--no-merges", "--format=%H", rango, "--", rutaAjena), "");
+      assert.deepEqual(
+        new Set(git("log", "--full-history", "--merges", "--diff-merges=separate", "--name-only", "--format=%H", rango, "--", rutaAjena).split(/\s+/).filter((parte) => parte !== rutaAjena)),
+        new Set([primera, segunda]),
+      );
+
+      const { ejecutar, estado } = crearEjecutor();
+      await assert.rejects(
+        () => instalarKitProyecto({ repo: REPO, id: "proyecto", dir: repo.semilla }, { ejecutar }),
+        /no son del kit: fuera-del-kit\.txt/,
+      );
+      assert.equal(estado.pushes, 0);
+      assert.equal(estado.lists, 0);
+      assert.equal(estado.creates, 0);
+    } finally {
+      rmSync(repo.base, { recursive: true, force: true });
+    }
+  });
+}
