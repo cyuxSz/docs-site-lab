@@ -18,14 +18,14 @@ import type { GraphData, GraphNode } from "../lib/graph";
 import { almacenSeguro } from "../lib/rutas";
 import { FILTROS_INICIALES, ocultoPorEstado, leerFiltrosUrl, escribirFiltrosUrl, estiloEstado, insignias, GRIS_SIN_USO, type FiltrosEstado } from "../lib/estados";
 import { encuadre, aMinimapa, aGrafo, rectVista, minimapaVisible, claveMinimapa, type Encuadre } from "../lib/minimapa";
-import { claveRecorrido, guardarPaso, pasoGuardado, borrarPaso, textoRetomar, accionTecla } from "../lib/recorrido";
+import { claveRecorrido, claveRecorridoVisto, guardarPaso, pasoGuardado, borrarPaso, textoRetomar, accionTecla } from "../lib/recorrido";
 import { idsConPlan, planDisponible, planInicialParaNodo, claveLayout, etiquetaPlan, notaPlan, LEYENDA_PLAN } from "../lib/plan";
 import { AVISO_LEGADO, configDelRecorrido, configInicial, recorridoActivo } from "../lib/legado";
 import { navegarLista, accionMenu } from "../lib/menu";
 import { compararConfigs, miembrosConfig, textoResumen, estiloComparar, leerCompararUrl, escribirCompararUrl } from "../lib/comparar";
 import { caminoMasCorto, aristasCamino, textoCamino, leerCaminoUrl, escribirCaminoUrl, modoInicialUrl } from "../lib/camino";
 import { candidatosBusqueda, filtrarBusqueda, destinoBusqueda, type ItemBusqueda } from "../lib/busqueda";
-import { MAX_VISTAS, claveVistas, leerVistas, serializarVistas, agregarVista, renombrarVista, borrarVista, destinoVistaGuardada, urlVistaGrafo, vistaAplicable, type EstadoVista, type VistaGuardada } from "../lib/vistas";
+import { MAX_VISTAS, claveVistas, claveRamasVistas, leerVistas, serializarVistas, serializarRamasVistas, agregarVista, renombrarVista, borrarVista, destinoVistaGuardada, urlVistaGrafo, vistaAplicable, type EstadoVista, type VistaGuardada } from "../lib/vistas";
 import { avisoRama, buscarConRamaExplicita, claveRama, conteoDeGrafo, ramaElegida } from "../lib/rama-elegida";
 import { elegirRama } from "../scripts/rama";
 import { compartenConfiguracion } from "../lib/u5-dot";
@@ -49,7 +49,6 @@ interface Props {
 
 const BROKEN = "#EF4444";
 const OWNERS = new Set(["node", "hardware", "page"]);
-const TOUR_SEEN = "recorrido-visto";
 const TIPO_PASO: Record<string, string> = { node: "nodo", topic: "topic", service: "servicio", action: "acción", hardware: "hardware", page: "página" };
 
 const FLOW = { light: "#16a34a", dark: "#4ade80" };
@@ -278,7 +277,9 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
   }, [rawIdx, steps.length]);
   const state = useRef({ selected, hovered, tourNode });
   state.current = { selected, hovered, tourNode };
-  const recKey = claveRecorrido(projectId, view, activo.claveSeccion);
+  const ramaRecorrido = view === "ros" ? ramas?.find((r) => r.id === rama && !r.principal)?.id : undefined;
+  const recKey = claveRecorrido(projectId, view, activo.claveSeccion, ramaRecorrido);
+  const tourSeen = claveRecorridoVisto(projectId, ramaRecorrido);
   const nav = useRef({ present, stepIdx, total: steps.length, setStepIdx });
   nav.current = { present, stepIdx, total: steps.length, setStepIdx };
 
@@ -303,7 +304,7 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
     document.addEventListener("fullscreenchange", onFs);
     setMiniOn(minimapaVisible(storage.get(claveMinimapa), innerWidth));
     // Leyenda plegada por defecto en todas las pantallas (sin persistir); las vistas guardadas se validan.
-    setVistas(leerVistas(storage.get(claveVistas(projectId))));
+    setVistas(leerVistas(storage.get(claveVistas(projectId)), storage.get(claveRamasVistas(projectId))));
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       const escribiendo = Boolean(t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)));
@@ -385,8 +386,8 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
     inicioAplicado.current = true;
     if (!initial.config && config === "all") setConfig(configInicial(data.configs, tour, data.nodes));
     const propio = data.configs.find((c) => c.id === initial.config)?.tour?.length;
-    if (tour.length && tourConfig && !propio && !initial.node && !storage.get(TOUR_SEEN)) setTourStep(0);
-  }, [capas, data]);
+    if (tour.length && tourConfig && !propio && !initial.node && !storage.get(tourSeen)) setTourStep(0);
+  }, [capas, data, tourSeen]);
 
   // Al cambiar de rama, conserva ?node=/?config= si existen en la nueva rama; si no, los limpia.
   useEffect(() => {
@@ -776,14 +777,14 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
 
   // Guarda el paso en cada cambio; así se puede retomar tras recargar.
   useEffect(() => {
-    if (stepIdx !== null && steps.length) guardarPaso(storage, recKey, stepIdx, steps.length);
-  }, [stepIdx, steps.length, recKey]);
+    if (data && stepIdx !== null && steps.length) guardarPaso(storage, recKey, stepIdx, steps.length);
+  }, [data, stepIdx, steps.length, recKey]);
 
   // Paso a retomar del recorrido que ofrece la barra (global o de la sección); se lee tras hidratar.
   useEffect(() => {
     const total = activo.pasos.length;
-    setSaved(total ? pasoGuardado(storage, claveRecorrido(projectId, view, activo.claveSeccion), total) : null);
-  }, [data, view, sec, config, tourStep, secStep]);
+    setSaved(total ? pasoGuardado(storage, recKey, total) : null);
+  }, [recKey, activo.pasos.length, tourStep, secStep]);
 
   // Minimapa: canvas propio con las posiciones ya calculadas; un solo rAF pendiente.
   useEffect(() => {
@@ -965,7 +966,7 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
   };
   const endTour = () => {
     // Solo el recorrido global se marca como visto; el de una sección se puede repetir sin efectos.
-    if (activo.tipo === "global") storage.set(TOUR_SEEN, "1");
+    if (activo.tipo === "global") storage.set(tourSeen, "1");
     borrarPaso(storage, recKey);
     setTourStep(null);
     setSecStep(null);
@@ -1149,6 +1150,7 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
   const persistirVistas = (lista: VistaGuardada[]) => {
     setVistas(lista);
     storage.set(claveVistas(projectId), serializarVistas(lista));
+    storage.set(claveRamasVistas(projectId), serializarRamasVistas(lista));
   };
   const guardarVista = () => {
     if (guardando === null) return;
@@ -1198,7 +1200,12 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
   };
   const aplicarVista = (v: VistaGuardada) => {
     const destino = destinoVistaGuardada(v.estado, { vista: view, rama }, views, ramas ?? []);
+    if (!destino) {
+      setAvisoVistas("La rama de esta vista guardada ya no está disponible.");
+      return;
+    }
     vistaPend.current = null;
+    cerrarMenu(true);
     if (destino.rama && destino.rama !== rama && ramas?.length) elegirRama(projectId, destino.rama, ramas);
     if (destino.vista !== view) setView(destino.vista);
     if (data && destino.url === urlVista) aplicarEstado(v.estado);
@@ -1491,7 +1498,7 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
                           />
                         ) : (
                           <>
-                            <button type="button" role="menuitem" className="rg-menu-item rg-vistas-nombre" {...rv(`aplicar-${v.id}`)} onClick={accion(() => aplicarVista(v))}>{v.nombre}</button>
+                            <button type="button" role="menuitem" className="rg-menu-item rg-vistas-nombre" {...rv(`aplicar-${v.id}`)} onClick={() => aplicarVista(v)}>{v.nombre}</button>
                             <button type="button" role="menuitem" className="rg-menu-item rg-vistas-op" aria-label={`Renombrar ${v.nombre}`} {...rv(`ren-${v.id}`)} onClick={() => setRenombrando({ id: v.id, texto: v.nombre })}>Renombrar</button>
                             <button type="button" role="menuitem" className="rg-menu-item rg-vistas-op" aria-label={`Borrar ${v.nombre}`} {...rv(`del-${v.id}`)} onClick={() => { persistirVistas(borrarVista(vistas, v.id)); setAvisoVistas("Vista borrada"); requestAnimationFrame(() => itemsMenu("vistas")[0]?.focus()); }}>Borrar</button>
                           </>

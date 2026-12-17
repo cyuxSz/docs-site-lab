@@ -32,11 +32,13 @@ export interface VistaGuardada {
 export type ResultadoAgregar = { ok: true; lista: VistaGuardada[] } | { ok: false; motivo: "nombre" | "lleno" };
 
 export const claveVistas = (projectId: string) => `grafo-vistas-${projectId}`;
+export const claveRamasVistas = (projectId: string) => `grafo-vistas-rama-${projectId}`;
 
 const nombreLimpio = (n: unknown) => (typeof n === "string" ? n.trim().slice(0, MAX_NOMBRE) : "");
 const clave = (n: string) => n.toLowerCase();
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const texto = (v: unknown): v is string => typeof v === "string";
+const ramaValida = (v: unknown): v is string => texto(v) && /^[a-z][a-z0-9_-]{0,39}$/i.test(v) && !/\s/.test(v);
 
 function estadoValido(raw: unknown): EstadoVista | null {
   if (!raw || typeof raw !== "object") return null;
@@ -58,7 +60,7 @@ function estadoValido(raw: unknown): EstadoVista | null {
     ocultos: [...(e.ocultos as string[])],
     nodo: e.nodo as string | null,
   };
-  if (e.vista === "ros" && texto(e.rama) && /^[a-z][a-z0-9_-]{0,39}$/i.test(e.rama) && !/\s/.test(e.rama)) out.rama = e.rama;
+  if (e.vista === "ros" && ramaValida(e.rama)) out.rama = e.rama;
   if (e.camara !== undefined && e.camara !== null) {
     const c = e.camara as Record<string, unknown>;
     if (typeof c !== "object" || !num(c.x) || !num(c.y) || !num(c.ratio) || c.ratio <= 0) return null;
@@ -67,7 +69,7 @@ function estadoValido(raw: unknown): EstadoVista | null {
   return out;
 }
 
-export function leerVistas(raw: string | null): VistaGuardada[] {
+export function leerVistas(raw: string | null, ramasRaw: string | null = null): VistaGuardada[] {
   if (!raw) return [];
   let datos: unknown;
   try {
@@ -88,10 +90,27 @@ export function leerVistas(raw: string | null): VistaGuardada[] {
     ids.add(v.id);
     out.push({ id: v.id, nombre, creada: v.creada, estado });
   }
+  // Una versión anterior puede reserializar la lista sin los campos que no conoce.
+  // La revisión (id + fecha) distingue un cambio de nombre de una vista reemplazada.
+  if (ramasRaw) {
+    try {
+      const ramas: unknown = JSON.parse(ramasRaw);
+      if (Array.isArray(ramas)) {
+        for (const meta of ramas.slice(0, MAX_VISTAS)) {
+          if (!Array.isArray(meta) || meta.length !== 3 || !ramaValida(meta[2])) continue;
+          const vista = out.find((v) => v.id === meta[0] && v.creada === meta[1]);
+          if (vista?.estado.vista === "ros" && !vista.estado.rama) vista.estado.rama = meta[2];
+        }
+      }
+    } catch { /* Una copia auxiliar ilegible no invalida las vistas. */ }
+  }
   return out;
 }
 
 export const serializarVistas = (lista: VistaGuardada[]): string => JSON.stringify(lista);
+export const serializarRamasVistas = (lista: VistaGuardada[]): string => JSON.stringify(lista.flatMap(({ id, creada, estado }) =>
+  estado.vista === "ros" && ramaValida(estado.rama) ? [[id, creada, estado.rama]] : [],
+));
 
 export function agregarVista(lista: VistaGuardada[], nombre: string, estado: EstadoVista, id: string, ahora: number): ResultadoAgregar {
   const n = nombreLimpio(nombre);
@@ -122,9 +141,12 @@ export function urlVistaGrafo(vistas: readonly FuenteVista[], ramas: readonly Fu
     ?? (vistas.find((v) => v.id === vista) ?? vistas[0]).url;
 }
 
-export function destinoVistaGuardada(estado: EstadoVista, actual: { vista: string; rama: string | null }, vistas: readonly FuenteVista[], ramas: readonly FuenteVista[]) {
+export function destinoVistaGuardada(estado: EstadoVista, actual: { vista: string; rama: string | null }, vistas: readonly FuenteVista[], ramas: readonly (FuenteVista & { principal?: boolean })[]) {
   const vista = vistas.some((v) => v.id === estado.vista) ? estado.vista : actual.vista;
-  const rama = vista === "ros" && ramas.some((r) => r.id === estado.rama) ? estado.rama! : actual.rama;
+  if (estado.vista === "ros" && estado.rama && !ramas.some((r) => r.id === estado.rama)) return null;
+  const rama = vista === "ros"
+    ? estado.rama ?? ramas.find((r) => r.principal)?.id ?? ramas[0]?.id ?? null
+    : actual.rama;
   return { vista, rama, url: urlVistaGrafo(vistas, ramas, vista, rama) };
 }
 
