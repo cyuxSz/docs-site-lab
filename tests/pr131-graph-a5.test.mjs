@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { JSDOM } from "jsdom";
 import { act, createElement } from "react";
+import { claveRamasVistas, claveVistas, leerVistas } from "../src/lib/vistas.ts";
 
 const bundle = build({
   entryPoints: [fileURLToPath(new URL("../src/components/RoboticsGraph.tsx", import.meta.url))],
@@ -17,7 +18,7 @@ const bundle = build({
       api.onLoad({ filter: /.*/, namespace: "stub" }, () => ({
         contents: `export default class {
           on() {} kill() {} resize() {} refresh() {} setSetting() {} setCustomBBox() {}
-          getCamera() { return { setState() {}, on() {}, off() {}, animate() {} }; }
+          getCamera() { return { setState() {}, getState() { return { x: 0.5, y: 0.5, ratio: 1 }; }, on() {}, off() {}, animate() {} }; }
           getNodeDisplayData() { return null; }
         }`,
       }));
@@ -80,11 +81,13 @@ async function conGrafo(search, props, ejecutar) {
     frames.clear();
     for (const callback of pendientes) callback(1000);
   });
+  let montaje = 0;
+  const montar = (cambios = {}) => act(async () => root.render(createElement(mod.exports.default, {
+    projectId: "uuv", views: vistas, ...props, ...cambios, key: ++montaje,
+  })));
   try {
-    await act(async () => root.render(createElement(mod.exports.default, {
-      projectId: "uuv", views: vistas, ...props,
-    })));
-    await ejecutar({ app, win, click, pintar, requests, copiados });
+    await montar();
+    await ejecutar({ app, win, click, pintar, requests, copiados, montar });
   } finally {
     try { await act(async () => root.unmount()); }
     finally {
@@ -172,4 +175,46 @@ test("copiar un enlace ROS explicita la rama principal aunque no haya selector",
       assert.equal(win.location.href, antes, "copiar no reescribe la URL actual");
       assert.equal(win.localStorage.getItem("rama-codigo:uuv"), null, "copiar no guarda una preferencia");
     });
+});
+
+test("una vista ROS nueva identifica la principal sin selector y una vista antigua sigue la principal publicada", async () => {
+  await conGrafo("?config=actual", { ramas: [], principalId: "a" }, async ({ app, win, click, requests, montar }) => {
+    const canon = claveVistas("uuv");
+    const lateral = claveRamasVistas("uuv");
+    const antigua = { id: "antigua", nombre: "Antigua", creada: 1, estado: {
+      vista: "ros", config: "all", seccion: null, legado: false, plan: false, ocultos: [], nodo: null,
+    } };
+    win.localStorage.setItem(canon, JSON.stringify([antigua]));
+    await montar();
+    assert.ok(!app.querySelector(".rama-selector"), "solo se publica la principal");
+    assert.equal(win.localStorage.getItem(lateral), null);
+    const menu = () => app.querySelector('button[aria-controls="rg-menu-vistas-uuv"]');
+    await click(menu());
+    await click(app.querySelector(".rg-vistas .rg-menu-panel > button"));
+    const nombre = app.querySelector(".rg-vistas-form input");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value").set.call(nombre, "Nueva");
+      nombre.dispatchEvent(new win.Event("input", { bubbles: true }));
+    });
+    await click(app.querySelector('.rg-vistas-form button[type="submit"]'));
+    assert.equal(app.querySelector(".rg-vistas-aviso").textContent, "Vista guardada");
+    const [previa, nueva] = leerVistas(win.localStorage.getItem(canon), win.localStorage.getItem(lateral));
+    assert.equal(nueva.estado.rama, "a");
+    assert.ok(!Object.hasOwn(previa.estado, "rama"), "no inventa metadatos para la vista anterior");
+    assert.deepEqual(JSON.parse(win.localStorage.getItem(lateral)), [[nueva.id, nueva.creada, "a"]]);
+
+    await montar({ principalId: "b", ramas: [
+      { ...ramas[1], principal: true, url: vistas[0].url },
+      { ...ramas[0], principal: false, url: "/uuv/ros-a.json" },
+    ] });
+    const aplicar = async (nombre) => {
+      await click(menu());
+      await click([...app.querySelectorAll(".rg-vistas-nombre")].find((b) => b.textContent === nombre));
+    };
+    assert.equal(requests.at(-1), "/uuv/ros.json", "B pasó a ser la principal");
+    await aplicar("Nueva");
+    assert.equal(requests.at(-1), "/uuv/ros-a.json", "la vista nueva conserva la rama A");
+    await aplicar("Antigua");
+    assert.equal(requests.at(-1), "/uuv/ros.json", "la vista sin rama conserva el comportamiento anterior");
+  });
 });

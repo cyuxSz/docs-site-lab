@@ -1178,9 +1178,10 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   const guardarVista = () => {
     if (guardando === null) return;
     const cam = sigma.current?.getCamera().getState();
+    const ramaVista = view === "ros" ? rama ?? principalId : null;
     const estado: EstadoVista = {
       vista: view,
-      ...(view === "ros" && rama ? { rama } : {}),
+      ...(ramaVista ? { rama: ramaVista } : {}),
       config,
       seccion: sec?.id ?? null,
       legado: filtros.legado,
