@@ -44,7 +44,7 @@ test("el sidecar restaura la rama solo para la revisión que sobrevive a la escr
   assert.equal(restaurada.nombre, "renombrada");
   assert.equal(restaurada.estado.rama, "desarrollo");
   assert.equal(destinoVistaGuardada(restaurada.estado, { vista: "ros", rama: "vehiculo" }, vistas, ramas).url, "/p/ros-main.json");
-  const sobreescrita = agregarVista(reescrita, "renombrada", campos, "otro-id", 2).lista;
+  const sobreescrita = agregarVista(reescrita, "renombrada", campos, "otro-id", 2, "vehiculo").lista;
   assert.equal(leerVistas(serializarVistas(sobreescrita), meta)[0].estado.rama, undefined);
   assert.deepEqual(leerVistas("[]", meta), []);
   assert.deepEqual(leerVistas(serializarVistas(legado), "no-json"), legado);
@@ -126,21 +126,12 @@ test("los enlaces de configuración del inventario conservan la rama del bloque,
   }
 });
 
-test("una vista no desaparece si falla la escritura al pasar de alternativa a principal", () => {
+test("un nombre de otra rama no cambia ni pierde la vista original", () => {
   const datos = new Map();
-  let bloqueada = null;
-  const alm = { get: (k) => datos.get(k) ?? null, set: (k, v) => { if (k !== bloqueada) datos.set(k, v); }, remove: (k) => datos.delete(k) };
+  const alm = { get: (k) => datos.get(k) ?? null, set: (k, v) => datos.set(k, v), remove: (k) => datos.delete(k) };
   const original = agregarVista([], "misma", { ...campos, rama: "desarrollo" }, "id", 1).lista;
-  guardarVistasProyecto(alm, "p", "vehiculo", original);
-  const nueva = agregarVista(original, "misma", { ...campos, rama: "vehiculo" }, "otro", 2).lista;
-  bloqueada = claveVistas("p");
-  guardarVistasProyecto(alm, "p", "vehiculo", nueva);
+  assert.equal(guardarVistasProyecto(alm, "p", "vehiculo", original), true);
+  assert.deepEqual(agregarVista(original, "misma", { ...campos, rama: "vehiculo" }, "otro", 2, "vehiculo"),
+    { ok: false, motivo: "otra-rama" });
   assert.deepEqual(leerVistasProyecto(alm, "p", "vehiculo"), original);
-  bloqueada = null;
-  guardarVistasProyecto(alm, "p", "vehiculo", nueva);
-  assert.deepEqual(leerVistasProyecto(alm, "p", "vehiculo"), nueva);
-  assert.deepEqual(leerVistas(alm.get(claveVistasAlternativas("p"))), []);
-  bloqueada = claveVistasAlternativas("p");
-  guardarVistasProyecto(alm, "p", "vehiculo", original);
-  assert.deepEqual(leerVistasProyecto(alm, "p", "vehiculo"), nueva);
 });

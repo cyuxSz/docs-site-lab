@@ -30,7 +30,7 @@ export interface VistaGuardada {
   estado: EstadoVista;
 }
 
-export type ResultadoAgregar = { ok: true; lista: VistaGuardada[] } | { ok: false; motivo: "nombre" | "lleno" };
+export type ResultadoAgregar = { ok: true; lista: VistaGuardada[] } | { ok: false; motivo: "nombre" | "lleno" | "otra-rama" };
 
 export const claveVistas = (projectId: string) => `grafo-vistas-${projectId}`;
 export const claveRamasVistas = (projectId: string) => `grafo-vistas-rama-${projectId}`;
@@ -114,74 +114,67 @@ export const serializarRamasVistas = (lista: VistaGuardada[]): string => JSON.st
   estado.vista === "ros" && ramaValida(estado.rama) ? [[id, creada, estado.rama]] : [],
 ));
 
-const esVistaAlternativa = (v: VistaGuardada, principal: string | null) =>
-  v.estado.vista === "ros" && v.estado.rama !== undefined && v.estado.rama !== principal;
+const ramaEfectiva = (estado: EstadoVista, principal: string | null) =>
+  estado.vista === "ros" ? estado.rama ?? principal : principal;
+const esVistaAlternativa = (v: VistaGuardada, principal: string | null) => ramaEfectiva(v.estado, principal) !== principal;
 
-// Durante una promoción, el último elemento del canon puede respaldar los orígenes.
-// No es una vista válida: v1 nunca confunde una rama alternativa con la principal.
-// Si se corta antes del commit, v2 lee el respaldo. Una reescritura con v1 puede
-// descartarlo: v1 no participa en la transacción y nunca ve una promoción a medias.
-function leerPendientes(raw: string | null): VistaGuardada[] {
-  if (!raw?.includes('"alternativasPendientes"')) return [];
-  try {
-    const datos = JSON.parse(raw);
-    const pendientes = Array.isArray(datos) && datos.at(-1)?.alternativasPendientes;
-    return Array.isArray(pendientes) ? leerVistas(JSON.stringify(pendientes)) : [];
-  } catch { return []; }
-}
-
-function unirPorId(...listas: VistaGuardada[][]): VistaGuardada[] {
-  const vistas = new Map<string, VistaGuardada>();
-  for (const lista of listas) for (const v of lista) if (!vistas.has(v.id)) vistas.set(v.id, v);
-  return [...vistas.values()];
+// A2 no creaba la clave lateral. Si se interrumpió tras copiar una vista, la
+// misma revisión en las dos claves identifica una migración ya iniciada.
+function migraCanonLegado(v: VistaGuardada, copia: VistaGuardada | undefined, lateralExiste: boolean, principal: string | null) {
+  return esVistaAlternativa(v, principal) && (!lateralExiste || (copia?.creada === v.creada && copia?.estado.rama === v.estado.rama));
 }
 
 export function guardarVistasProyecto(alm: Almacen, proyecto: string, principal: string | null, lista: VistaGuardada[]): boolean {
-  const alternativas = lista.filter((v) => esVistaAlternativa(v, principal));
-  const compatibles = lista.filter((v) => !esVistaAlternativa(v, principal));
-  // Tras un rollback puede haber más de 20 en total. Cada partición sí debe poder releerse entera.
-  if (compatibles.length > MAX_VISTAS || alternativas.length > MAX_VISTAS ||
-      new Set(lista.map((v) => v.id)).size !== lista.length) return false;
-  const claveCanon = claveVistas(proyecto), claveAlt = claveVistasAlternativas(proyecto);
-  const canonPrevio = alm.get(claveCanon), altPrevio = alm.get(claveAlt);
-  const idsCanon = new Set(compatibles.map((v) => v.id));
-  const promovidas = unirPorId(leerVistas(altPrevio), leerPendientes(canonPrevio)).filter((v) => idsCanon.has(v.id));
+  const claveCanon = claveVistas(proyecto), claveAlt = claveVistasAlternativas(proyecto), claveRamas = claveRamasVistas(proyecto);
+  const rawAlt = alm.get(claveAlt);
+  const canonAnterior = new Map(leerVistas(alm.get(claveCanon), alm.get(claveRamas)).map((v) => [v.id, v]));
+  const altAnterior = new Map(leerVistas(rawAlt).map((v) => [v.id, v]));
+  const alternativas: VistaGuardada[] = [], compatibles: VistaGuardada[] = [];
+  const ids = new Set<string>();
+  for (const v of lista) {
+    const enCanon = canonAnterior.get(v.id), enAlt = altAnterior.get(v.id);
+    const anterior = enCanon ?? enAlt;
+    if (ids.has(v.id) || (anterior && ramaEfectiva(anterior.estado, principal) !== ramaEfectiva(v.estado, principal))) return false;
+    ids.add(v.id);
+    // Cambiar la rama principal publicada no cambia la clave de un ID existente.
+    const lateral = enCanon
+      ? migraCanonLegado(enCanon, enAlt, rawAlt !== null, principal)
+      : enAlt !== undefined || esVistaAlternativa(v, principal);
+    (lateral ? alternativas : compatibles).push(v);
+  }
+  // v1 puede añadir vistas canónicas sin ver las alternativas. Ninguna partición debe truncarse.
+  if (compatibles.length > MAX_VISTAS || alternativas.length > MAX_VISTAS) return false;
   const escribir = (k: string, raw: string) => {
     if (alm.get(k) !== raw) alm.set(k, raw);
     return alm.get(k) === raw;
   };
+  // La migración del canon legado confirma el destino antes de retirar la fuente.
   const jsonAlt = serializarVistas(alternativas);
-  if (promovidas.length) {
-    const canonOriginal = leerVistas(canonPrevio, alm.get(claveRamasVistas(proyecto)));
-    const preparacion = JSON.stringify([...canonOriginal, { alternativasPendientes: promovidas }]);
-    if (!escribir(claveCanon, preparacion)) return false;
-  }
-  // Retirar la fuente alternativa ANTES de exponer el destino a v1. El respaldo
-  // desaparece en la misma escritura atómica que hace visible la vista promovida.
-  if ((alternativas.length || promovidas.length) && !escribir(claveAlt, jsonAlt)) return false;
-  if (!escribir(claveCanon, serializarVistas(compatibles))) {
-    // Si queda cuota, volver a dejar los orígenes en su clave privada (también para v1).
-    // Si no, la preparación sigue siendo legible por la versión actual.
-    if (promovidas.length && altPrevio !== null) escribir(claveAlt, altPrevio);
-    return false;
-  }
-  alm.set(claveRamasVistas(proyecto), serializarRamasVistas(compatibles));
-  return escribir(claveAlt, jsonAlt);
+  if ((rawAlt === null || alternativas.length) && !escribir(claveAlt, jsonAlt)) return false;
+  if (!escribir(claveCanon, serializarVistas(compatibles))) return false;
+  if (!alternativas.length && !escribir(claveAlt, jsonAlt)) return false;
+  const ramas = serializarRamasVistas(compatibles);
+  if (alm.get(claveRamas) !== ramas) alm.set(claveRamas, ramas);
+  return true;
 }
 
 export function leerVistasProyecto(alm: Almacen, proyecto: string, principal: string | null): VistaGuardada[] {
-  const raw = alm.get(claveVistas(proyecto));
-  const canon = leerVistas(raw, alm.get(claveRamasVistas(proyecto)));
-  const lista = unirPorId(canon, leerVistas(alm.get(claveVistasAlternativas(proyecto))), leerPendientes(raw));
-  if (canon.some((v) => esVistaAlternativa(v, principal))) guardarVistasProyecto(alm, proyecto, principal, lista);
+  const canon = leerVistas(alm.get(claveVistas(proyecto)), alm.get(claveRamasVistas(proyecto)));
+  const rawAlt = alm.get(claveVistasAlternativas(proyecto));
+  const alt = new Map(leerVistas(rawAlt).map((v) => [v.id, v]));
+  const idsCanon = new Set(canon.map((v) => v.id));
+  const lista = canon.concat([...alt.values()].filter((v) => !idsCanon.has(v.id)));
+  if (canon.some((v) => migraCanonLegado(v, alt.get(v.id), rawAlt !== null, principal))) guardarVistasProyecto(alm, proyecto, principal, lista);
   return lista;
 }
 
-export function agregarVista(lista: VistaGuardada[], nombre: string, estado: EstadoVista, id: string, ahora: number): ResultadoAgregar {
+export function agregarVista(lista: VistaGuardada[], nombre: string, estado: EstadoVista, id: string, ahora: number, principal: string | null = null): ResultadoAgregar {
   const n = nombreLimpio(nombre);
   const limpio = estadoValido(estado);
   if (!n || !limpio) return { ok: false, motivo: "nombre" };
-  const i = lista.findIndex((v) => clave(v.nombre) === clave(n));
+  const homonimas = lista.filter((v) => clave(v.nombre) === clave(n));
+  if (homonimas.some((v) => ramaEfectiva(v.estado, principal) !== ramaEfectiva(limpio, principal))) return { ok: false, motivo: "otra-rama" };
+  const i = homonimas.length ? lista.indexOf(homonimas[0]) : -1;
   if (i >= 0) {
     const copia = [...lista];
     copia[i] = { ...lista[i], nombre: n, creada: ahora, estado: limpio };
