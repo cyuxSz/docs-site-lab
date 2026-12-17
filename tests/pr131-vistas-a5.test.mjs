@@ -128,3 +128,19 @@ test("cambiar la principal publicada no mueve vistas antiguas en ninguno de los 
   assert.deepEqual(idsEn(alm, alt), ["a"]);
   assert.deepEqual(leer(alm, "otra"), actualizar.lista);
 });
+
+test("eliminar la última vista canónica libera espacio sin requerir una clave lateral nueva", () => {
+  const alm = memoria([[canon, JSON.stringify([vista("única", "principal")])]]);
+  alm.bloquear(alt);
+  assert.equal(guardar(alm, []), true);
+  assert.deepEqual(leer(alm), []);
+  assert.deepEqual(alm.escrituras.filter(k => k === canon || k === alt), [canon]);
+});
+
+test("borrar la última vista lateral no confirma éxito si su escritura falla", () => {
+  const original = vista("única", "otra");
+  const alm = memoria([[canon, "[]"], [alt, JSON.stringify([original])]]);
+  alm.bloquear(alt);
+  assert.equal(guardar(alm, []), false);
+  assert.deepEqual(leer(alm), [original]);
+});

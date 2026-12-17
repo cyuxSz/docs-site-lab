@@ -150,9 +150,13 @@ export function guardarVistasProyecto(alm: Almacen, proyecto: string, principal:
   };
   // La migración del canon legado confirma el destino antes de retirar la fuente.
   const jsonAlt = serializarVistas(alternativas);
-  if ((rawAlt === null || alternativas.length) && !escribir(claveAlt, jsonAlt)) return false;
+  if (alternativas.length && !escribir(claveAlt, jsonAlt)) return false;
   if (!escribir(claveCanon, serializarVistas(compatibles))) return false;
-  if (!alternativas.length && !escribir(claveAlt, jsonAlt)) return false;
+  if (!alternativas.length) {
+    // Un borrado canónico permite liberar cuota aun si v1 nunca creó una clave lateral.
+    if (rawAlt === null) escribir(claveAlt, jsonAlt);
+    else if (!escribir(claveAlt, jsonAlt)) return false;
+  }
   const ramas = serializarRamasVistas(compatibles);
   if (alm.get(claveRamas) !== ramas) alm.set(claveRamas, ramas);
   return true;
