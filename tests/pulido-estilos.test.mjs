@@ -42,8 +42,8 @@ test("índice del proyecto: estadísticas con clase propia separada del hero y s
 });
 
 // ---------- 2. Insignias de paquetes ----------
-test("tarjetas de paquetes: las insignias van en .card-badges (flex, wrap y gap)", () => {
-  assert.match(INDICE, /class="card-meta card-badges"/);
+test("detalle de paquetes: las insignias conservan .card-badges (flex, wrap y gap)", () => {
+  assert.match(INDICE, /<dd class="card-badges">/);
   const r = todas(".card-badges");
   assert.match(r, /display:\s*flex/);
   assert.match(r, /flex-wrap:\s*wrap/);

@@ -237,3 +237,12 @@ export function enlaceGlosario(raw: unknown): string | null {
     return null;
   }
 }
+
+
+// Revela una estación según su contenido o su encabezado; no altera otros desplegables del portal.
+export function revelarSeccion(destino: Element | null): boolean {
+  const estacion = destino?.closest<HTMLDetailsElement>(".wiki-estacion > details");
+  if (!estacion || estacion.open) return false;
+  estacion.open = true;
+  return true;
+}

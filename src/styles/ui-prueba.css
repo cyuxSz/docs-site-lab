@@ -1,0 +1,218 @@
+/* Variantes de prueba de barra (isla / avatar) y vista (tablero / lámina). Todo depende de [data-ui-*]. */
+
+/* ---------- Barra: Isla ---------- */
+html[data-ui-barra="isla"] {
+  --ancho-riel: 0px;
+}
+
+html[data-ui-barra="isla"] body {
+  padding-bottom: calc(88px + env(safe-area-inset-bottom));
+}
+
+html[data-ui-barra="isla"] .riel {
+  position: fixed;
+  top: auto;
+  left: 50%;
+  right: auto;
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  height: auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 6px;
+  gap: 4px;
+  border-right: 0;
+  border: 1px solid rgb(255 255 255 / .16);
+  border-radius: 22px;
+  box-shadow: 0 12px 32px rgb(2 8 48 / .36);
+}
+
+html[data-ui-barra="isla"] .riel-interior,
+html[data-ui-barra="isla"] .riel-arriba {
+  display: contents;
+}
+
+html[data-ui-barra="isla"] .riel-logo {
+  display: none;
+}
+
+html[data-ui-barra="isla"] .cabecera-btn[popovertarget="proy-menu"] {
+  display: inline-flex;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+html[data-ui-barra="isla"] .proy-menu:popover-open {
+  left: auto;
+  right: 12px;
+  top: calc(var(--cabecera-fondo, 67px) + 8px);
+}
+
+html[data-ui-barra="isla"] .topnav:popover-open {
+  left: 50%;
+  bottom: calc(82px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+}
+
+html[data-ui-barra="isla"] .riel-nav,
+html[data-ui-barra="isla"] .riel-pie {
+  flex-direction: row;
+  width: auto;
+  margin: 0;
+  gap: 4px;
+  overflow: visible;
+}
+
+html[data-ui-barra="isla"] .riel-pie {
+  margin-left: 4px;
+  padding-left: 6px;
+  border-left: 1px solid rgb(255 255 255 / .22);
+}
+
+html[data-ui-barra="isla"] .riel-nav a,
+html[data-ui-barra="isla"] .riel-nav button,
+html[data-ui-barra="isla"] .riel-pie button {
+  flex-direction: row;
+  width: 48px;
+  min-width: 48px;
+  min-height: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 16px;
+  gap: 8px;
+}
+
+html[data-ui-barra="isla"] .riel-nav a[aria-current="page"] {
+  width: auto;
+  padding: 0 14px;
+}
+
+html[data-ui-barra="isla"] .riel-nav a:not([aria-current="page"]) span,
+html[data-ui-barra="isla"] .riel-nav button span,
+html[data-ui-barra="isla"] .riel-pie button span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+html[data-ui-barra="isla"] .aviso-version-chip,
+html[data-ui-barra="isla"] .to-top {
+  bottom: calc(84px + env(safe-area-inset-bottom));
+}
+
+@media (max-width: 760px) {
+  html[data-ui-barra="isla"] .riel {
+    bottom: calc(14px + env(safe-area-inset-bottom));
+  }
+
+  html[data-ui-barra="isla"] .riel-nav {
+    display: flex;
+  }
+
+  html[data-ui-barra="isla"] .riel-nav a,
+  html[data-ui-barra="isla"] .riel-nav a[aria-current="page"],
+  html[data-ui-barra="isla"] .riel-nav button {
+    width: 42px;
+    min-width: 42px;
+    min-height: 42px;
+    height: 42px;
+    padding: 0;
+  }
+
+  html[data-ui-barra="isla"] .riel-nav a[aria-current="page"] span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  html[data-ui-barra="isla"] .topnav:popover-open {
+    left: auto;
+    right: 12px;
+    top: calc(var(--cabecera-fondo, 67px) + 8px);
+    bottom: auto;
+    transform: none;
+  }
+}
+
+/* ---------- Barra: Avatar ---------- */
+html[data-ui-barra="avatar"] .riel-logo {
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / .12);
+  border: 1px solid rgb(255 255 255 / .18);
+}
+
+@media (max-width: 760px) {
+  html[data-ui-barra="avatar"] .riel {
+    gap: 6px;
+  }
+
+  html[data-ui-barra="avatar"] .riel-logo {
+    display: grid;
+    width: 40px;
+    height: 40px;
+  }
+
+  html[data-ui-barra="avatar"] .riel-logo .brand-mark {
+    width: 22px;
+    height: 22px;
+  }
+
+  html[data-ui-barra="avatar"] .topbar .brand-mark {
+    display: none;
+  }
+}
+
+/* ---------- Vista: Tablero ---------- */
+html[data-ui-vista="tablero"] .vcards {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+html[data-ui-vista="tablero"] .vcards > .vcard:first-child:not(:only-child) {
+  grid-column: span 2;
+  grid-row: span 2;
+}
+
+html[data-ui-vista="tablero"] .vcard {
+  border-radius: 20px;
+  border-color: color-mix(in srgb, var(--line) 75%, transparent);
+}
+
+@media (max-width: 760px) {
+  html[data-ui-vista="tablero"] .vcards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  html[data-ui-vista="tablero"] .vcards > .vcard:first-child:not(:only-child) {
+    grid-column: auto;
+    grid-row: auto;
+  }
+}
+
+/* ---------- Vista: Lámina ---------- */
+html[data-ui-vista="lamina"] .vcard {
+  --cuadro: rgb(159 224 255 / .06);
+  border-radius: 18px;
+  background-color: var(--glass);
+  background-image:
+    linear-gradient(var(--cuadro) 1px, transparent 1px),
+    linear-gradient(90deg, var(--cuadro) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+html[data-theme="light"][data-ui-vista="lamina"] .vcard {
+  --cuadro: rgb(1 22 92 / .06);
+}

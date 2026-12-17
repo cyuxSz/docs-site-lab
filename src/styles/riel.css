@@ -1,0 +1,703 @@
+/* Riel lateral marino (escritorio >760 px), barra inferior (≤760 px), selector de proyecto y panel de Ajustes. */
+
+:root {
+  --ancho-riel: 88px;
+  --riel: #01165c;
+  --riel-texto: #cfe0f7;
+  --riel-foco: #9fe0ff;
+  --ease-riel: cubic-bezier(.23, 1, .32, 1);
+}
+
+:root[data-theme="light"] {
+  --riel-foco: #2563eb;
+}
+
+.riel {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: var(--ancho-riel);
+  height: 100dvh;
+  padding: 16px 8px;
+  gap: 14px;
+  background: var(--riel);
+  color: var(--riel-texto);
+  border-right: 1px solid rgb(255 255 255 / .12);
+}
+
+.riel-arriba {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+}
+
+.riel-logo {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--riel-texto);
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 180ms var(--ease-riel);
+}
+
+.riel-logo .brand-mark {
+  width: 30px;
+  height: 30px;
+}
+
+.cabecera-btn-nombre {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.riel-nav {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.riel-pie {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.riel-nav a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 72px;
+  min-height: 60px;
+  padding: 6px 4px;
+  border-radius: 12px;
+  color: var(--riel-texto);
+  text-decoration: none;
+  font-size: .75rem;
+  font-weight: 600;
+  line-height: 1.15;
+  text-align: center;
+  transition: background-color 180ms var(--ease-riel), color 180ms var(--ease-riel);
+}
+
+.riel-nav button,
+.riel-pie button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 72px;
+  min-height: 60px;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--riel-texto);
+  font: inherit;
+  font-size: .75rem;
+  font-weight: 600;
+  line-height: 1.15;
+  text-align: center;
+  cursor: pointer;
+  transition: background-color 180ms var(--ease-riel), color 180ms var(--ease-riel);
+}
+
+.riel-nav a span,
+.riel-nav button span,
+.riel-pie button span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.riel a[aria-current="page"] {
+  background: rgb(255 255 255 / .14);
+  color: #fff;
+  font-weight: 700;
+}
+
+.riel a:focus-visible,
+.riel button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+/* Botones de cabecera para móvil (ocultos a >760 px). */
+.cabecera-btn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  padding: 0;
+  border: 1px solid rgba(184, 205, 233, .18);
+  border-radius: 12px;
+  background: var(--glass);
+  color: var(--text);
+  cursor: pointer;
+  transition: background-color 180ms var(--ease-riel), border-color 180ms var(--ease-riel);
+}
+
+:root[data-theme="light"] .cabecera-btn {
+  border-color: var(--line);
+}
+
+.cabecera-btn-proy {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 1 auto;
+  min-width: 0;
+  width: auto;
+  max-width: 140px;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: .8125rem;
+  font-weight: 700;
+}
+
+.cabecera-btn-proy svg {
+  flex: none;
+}
+
+.topbar > .cabecera-btn:first-of-type {
+  margin-left: auto;
+}
+
+.cabecera-btn:focus-visible,
+.proy-menu a:focus-visible,
+.topnav:popover-open :focus-visible {
+  outline: 2px solid var(--riel-foco);
+  outline-offset: 2px;
+}
+
+/* Iconos de tema dentro de Ajustes (#tema). */
+#tema .ico-moon {
+  display: none;
+}
+
+:root[data-theme="light"] #tema .ico-sun {
+  display: none;
+}
+
+:root[data-theme="light"] #tema .ico-moon {
+  display: block;
+}
+
+/* Panel de Ajustes (.topnav como popover nativo). */
+.topnav:popover-open {
+  position: fixed;
+  inset: auto;
+  left: calc(var(--ancho-riel) + 8px);
+  bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  width: min(300px, calc(100vw - 24px));
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 12px 32px rgb(2 8 48 / .24);
+}
+
+:root[data-theme="light"] .topnav:popover-open {
+  box-shadow: 0 8px 28px rgb(15 27 42 / .14);
+}
+
+.aj-cuenta {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  column-gap: 10px;
+  align-items: center;
+  padding: 8px 10px 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+.aj-avatar {
+  grid-row: 1 / span 2;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.aj-cuenta .user {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aj-rol {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.aj-item,
+.aj-fila {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 180ms var(--ease-riel), color 180ms var(--ease-riel);
+}
+
+.aj-fila {
+  justify-content: space-between;
+  cursor: default;
+}
+
+.aj-fila select {
+  min-height: 36px;
+  max-width: 160px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.topnav .topnav-admin[hidden] {
+  display: none;
+}
+
+.topnav .topnav-admin .ico-admin {
+  display: block;
+  flex: none;
+}
+
+.topnav a[aria-current="page"] {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  text-decoration: none;
+  font-weight: 700;
+}
+
+.aj-prueba {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+
+.aj-prueba summary {
+  list-style: none;
+  justify-content: space-between;
+}
+
+.aj-prueba summary::-webkit-details-marker {
+  display: none;
+}
+
+.aj-prueba summary::after {
+  content: "▾";
+  font-size: 14px;
+  color: var(--text);
+}
+
+.aj-prueba:not([open]) summary::after {
+  content: "▸";
+}
+
+/* Aviso de versión nueva de la PWA (siempre en DOM; el chip interior empieza hidden). */
+.aviso-version {
+  pointer-events: none;
+}
+
+.aviso-version-chip {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 25;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 6px 6px 14px;
+  border-radius: 12px;
+  border: 1px solid rgb(255 255 255 / .16);
+  background: #0b1a4a;
+  color: var(--text);
+  font-size: .875rem;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgb(2 8 48 / .36);
+}
+
+:root[data-theme="light"] .aviso-version-chip {
+  background: #fff;
+  border: 1px solid var(--line);
+  box-shadow: 0 4px 16px rgb(15 27 42 / .12);
+}
+
+.aviso-version-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--riel-foco);
+  color: #01165c;
+  font: inherit;
+  font-size: .875rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+:root[data-theme="light"] .aviso-version-btn {
+  color: #fff;
+}
+
+.aviso-version-btn:focus-visible {
+  outline: 2px solid var(--riel-foco);
+  outline-offset: 2px;
+}
+
+.aviso-version-btn[aria-disabled="true"] {
+  opacity: .6;
+  cursor: default;
+}
+
+/* Selector de proyecto (#proy-menu como popover nativo). */
+.proy-menu:popover-open {
+  position: fixed;
+  inset: auto;
+  left: calc(var(--ancho-riel) + 8px);
+  top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: min(280px, calc(100vw - 24px));
+  max-height: min(70dvh, 420px);
+  overflow-y: auto;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 12px 32px rgb(2 8 48 / .24);
+}
+
+:root[data-theme="light"] .proy-menu:popover-open {
+  box-shadow: 0 8px 28px rgb(15 27 42 / .14);
+}
+
+.proy-menu a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  color: var(--text);
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 600;
+  transition: background-color 180ms var(--ease-riel), color 180ms var(--ease-riel);
+}
+
+.proy-menu a[aria-current="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-weight: 700;
+}
+
+@media (min-width: 761px) {
+  body {
+    position: relative;
+    display: flow-root;
+    min-height: 100dvh;
+    padding-left: var(--ancho-riel);
+  }
+
+  .riel {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    display: block;
+    height: auto;
+    min-height: 100%;
+    padding: 0;
+  }
+
+  .riel-interior {
+    position: sticky;
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    height: 100dvh;
+    padding: 16px 8px;
+    gap: 14px;
+  }
+
+  .cabecera-btn,
+  .solo-movil {
+    display: none;
+  }
+
+  html:not([data-ui-barra="isla"]) .topbar .brand-mark {
+    display: none;
+  }
+
+  body.es-portada .topbar {
+    position: static;
+    width: auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    gap: 0;
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  body.es-portada .topbar .brand,
+  body.es-portada .topbar .badge-sin-conexion:empty {
+    display: none;
+  }
+
+  body.es-portada .topbar .salir-aviso:empty {
+    height: 0;
+    overflow: hidden;
+  }
+
+  body.es-portada .topbar .salir-aviso:not(:empty),
+  body.es-portada .topbar .badge-sin-conexion:not(:empty) {
+    margin: 12px auto 0;
+    padding: 6px 12px;
+  }
+
+  .resaltado-barra {
+    left: var(--ancho-riel);
+  }
+}
+
+@media (max-width: 760px) {
+  .riel {
+    position: fixed;
+    inset: auto 0 0 0;
+    top: auto;
+    width: 100%;
+    height: auto;
+    flex-direction: row;
+    padding: 4px 8px calc(4px + env(safe-area-inset-bottom));
+    gap: 0;
+    border-right: 0;
+    border-top: 1px solid rgb(255 255 255 / .12);
+  }
+
+  .riel-interior,
+  .riel-arriba {
+    display: contents;
+  }
+
+  .topbar {
+    gap: 8px;
+    padding: 6px 8px 6px 12px;
+  }
+
+  .topbar .brand {
+    min-width: 0;
+    gap: 8px;
+  }
+
+  .topbar .crumb {
+    display: none;
+  }
+
+  .riel-logo,
+  .riel-pie {
+    display: none;
+  }
+
+  .riel-nav {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    align-items: stretch;
+    gap: 4px;
+    flex: 1;
+    min-width: 0;
+    width: 100%;
+    overflow: visible;
+  }
+
+  /* Con Inicio y Panel separados, las seis etiquetas del dock pueden partir en dos líneas. */
+  .riel-nav:has(> li:nth-child(6)) > li > a span {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: clamp(.6rem, 2.75vw, .6875rem);
+  }
+
+  .riel-nav li {
+    display: flex;
+    min-width: 0;
+  }
+
+  .riel-nav a,
+  .riel-nav button {
+    width: 100%;
+    min-height: 52px;
+    padding: 4px 2px;
+    border-radius: 10px;
+    font-size: .6875rem;
+  }
+
+  .cabecera-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .topnav:popover-open {
+    left: auto;
+    right: 12px;
+    top: calc(var(--cabecera-fondo, 67px) + 8px);
+    bottom: auto;
+  }
+
+  .proy-menu:popover-open {
+    left: auto;
+    right: 12px;
+    top: calc(var(--cabecera-fondo, 67px) + 8px);
+  }
+
+  body {
+    padding-bottom: calc(68px + env(safe-area-inset-bottom));
+  }
+
+  .resaltado-barra {
+    bottom: calc(61px + env(safe-area-inset-bottom));
+  }
+
+  .to-top {
+    bottom: calc(72px + env(safe-area-inset-bottom));
+  }
+
+  .aviso-version-chip {
+    left: 12px;
+    right: 12px;
+    bottom: calc(68px + 8px + env(safe-area-inset-bottom));
+    justify-content: space-between;
+  }
+
+  :root:has(.resaltado-barra:not([hidden])) .to-top {
+    bottom: calc(var(--resaltado-alto, 64px) + 72px + env(safe-area-inset-bottom));
+  }
+
+  :root:has(.resaltado-barra:not([hidden])) body {
+    padding-bottom: calc(68px + var(--resaltado-alto, 64px) + 12px + env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 360px) {
+  .topbar {
+    width: calc(100% - 16px);
+    gap: 6px;
+    padding: 6px 8px;
+  }
+
+  .topbar .brand {
+    gap: 6px;
+  }
+
+  .topbar .brand-light {
+    display: none;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .riel a:hover,
+  .riel button:hover {
+    background: rgb(255 255 255 / .1);
+    color: #fff;
+  }
+
+  .cabecera-btn:hover,
+  .aj-item:hover,
+  .proy-menu a:hover {
+    background: var(--glass-strong);
+    color: var(--text);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .riel-logo,
+  .riel-nav a,
+  .riel-nav button,
+  .riel-pie button,
+  .cabecera-btn,
+  .aj-item,
+  .proy-menu a {
+    transition: none;
+  }
+}
+
+@media print {
+  .riel,
+  .proy-menu,
+  .cabecera-btn {
+    display: none !important;
+  }
+}

@@ -1,24 +1,52 @@
 ---
 import Base from "../../layouts/Base.astro";
-import SideNav from "../../components/SideNav.astro";
+import VistaPreviaGrafo from "../../components/VistaPreviaGrafo.astro";
+import SoftwarePagina from "../../components/SoftwarePagina.astro";
 import VehicleArt from "../../components/VehicleArt.astro";
-import { builtProjects, project as load, fmtDate, projectNav, STATUS_LABEL } from "../../lib/data";
-import type { ProjectData } from "../../lib/data";
+import { builtProjects, project as load, fmtDate, projectNav, sections, STATUS_LABEL } from "../../lib/data";
 import { isRestricted } from "../../../access.config.js";
 import { novedades } from "../../lib/novedades.ts";
 import { conteoNodos } from "../../lib/conteos.ts";
+import { gruposTablero, textoAmbito, textoMasN } from "../../lib/seccion-tablero.ts";
+import { etiquetaLectura } from "../../lib/progreso-lectura.ts";
+import "../../styles/tablero.css";
+import "../../styles/software-tablero.css";
 
 export function getStaticPaths() {
   return builtProjects().filter((p) => Boolean(p.repo)).map((p) => ({ params: { project: p.id } }));
 }
 
 const p = load(Astro.params.project!);
+const nav = projectNav(p);
+const esUuv = p.id === "uuv";
 // Proyecto restringido: la exclusión real del índice es data-pagefind-ignore="all" en el body (Base.astro); no se debe quitar (access.config.js).
 const restricted = isRestricted(p.id);
+const grupos = gruposTablero(sections(p.pageList));
+const gruposVisibles = esUuv ? grupos.filter((g) => g.id !== "packages" && g.id !== "discrepancias") : grupos;
+const paginasDiscrepancias = grupos.find((g) => g.id === "discrepancias")?.rutas ?? [];
+const destinoDiscrepancias = paginasDiscrepancias.length === 1 ? paginasDiscrepancias[0] : `/${p.id}/software/discrepancias/`;
+const hayPaquetes = grupos.some((g) => g.id === "packages") || p.pageList.some((pag) => pag.path.startsWith("packages/") && pag.type !== "meta");
+const rutasSeccion = grupos.flatMap((g) => g.rutas);
+const enlacesDelTablero = new Set(rutasSeccion);
+const destinoRutas = `/${p.id}/rutas/`;
+const totalSeccion = rutasSeccion.length;
+const etiquetaInicial = etiquetaLectura(0, totalSeccion);
+const rutasSeccionJson = JSON.stringify(rutasSeccion);
+const rutasProyectoJson = JSON.stringify(p.rutas ?? []);
+const RADIO_ANILLO = 37;
+const CIRC_ANILLO = 2 * Math.PI * RADIO_ANILLO;
+
 const packages = p.pageList.filter((x) => x.path.startsWith("packages/") && x.type !== "index");
 const highlight = ["quickstart.md", "onboarding.md", "operations/estado.md", "architecture/overview.md"]
   .map((path) => p.pageList.find((x) => x.path === path))
   .filter((x) => x !== undefined);
+// En UUV cada página tiene un solo lugar en el tablero, con sus datos junto al enlace.
+const highlightDetalles = highlight.filter((pag) => !esUuv || !enlacesDelTablero.has(pag.route));
+const paquetesDetalles = packages.filter((pag) => !esUuv || !enlacesDelTablero.has(pag.route));
+const rutasFiguranEnTablero = enlacesDelTablero.has(destinoRutas);
+const tieneGrupo = (id: string) => grupos.some((g) => g.id === id);
+const anclaGrupo = (id: string) => id === "raiz" ? "empieza" : undefined;
+const resumenRutas = p.rutas?.length ? "Qué leer, y en qué orden, según tu área: " + p.rutas.map((r) => r.nombre).join(", ") + "." : null;
 const recientes = novedades(p.pageList, p.repoUrl ?? "", 3);
 const rosNodes = p.ros?.nodes.filter((n) => n.category === "ros2_node") ?? [];
 const conteo = conteoNodos(p.ros?.nodes ?? []);
@@ -29,146 +57,399 @@ const statusOf = (pkg: string) => {
     .filter(([, c]) => c);
 };
 ---
-<Base title={`${p.name} · VantTec Docs`} description={p.summary} project={projectNav(p)} current="resumen">
-  <div class="container">
-    <div class="doc doc-2">
-      <SideNav projectId={p.id} projectName={p.name} pages={p.pageList} rutas={p.rutas?.length ? `/${p.id}/rutas/` : undefined} hasDiagrams={p.diagramList.length > 0} />
-      <main id="contenido" tabindex="-1" data-pagefind-body={restricted ? undefined : ""}>
-        {!restricted && <meta data-pagefind-filter="proyecto[content]" content={p.name} />}
-        {!restricted && <meta data-pagefind-filter="tipo[content]" content="Resumen" />}
-        <a class="card continuar" data-continuar-visita data-proyecto={p.id} hidden data-pagefind-ignore href={`/${p.id}/software/`}></a>
-        <section class="block favoritos" id="favoritos" data-favoritos-lista data-proyecto={p.id} data-pagefind-ignore hidden>
-          <div class="block-head"><h2>Favoritos</h2></div>
-        </section>
-        <section class="hero phero">
-          <div>
-            <p class="eyebrow">{p.tagline ?? "Proyecto"}</p>
-            <h1>{p.name}</h1>
-            <p class="lead">{p.summary}</p>
-            {p.note && <p class="card-note">{p.note}</p>}
+<Base title={`${p.name} · VantTEC Docs`} description={p.summary} project={nav} current="resumen" tableroSoftware>
+  <div class="container tb-software">
+    <main
+      id="contenido"
+      tabindex="-1"
+      data-pagefind-body={restricted ? undefined : ""}
+      data-seccion-tablero={p.id}
+      data-seccion-rutas={rutasSeccionJson}
+      data-rutas-proyecto={rutasProyectoJson}
+    >
+      {!restricted && <meta data-pagefind-filter="proyecto[content]" content={p.name} />}
+      {!restricted && <meta data-pagefind-filter="tipo[content]" content="Resumen" />}
+
+      <header class="tb-sec-cab">
+        <h1>Software</h1>
+        <div class="tb-sec-anillo">
+          <div class="tb-anillo" title={etiquetaInicial}>
+            <svg width="88" height="88" viewBox="0 0 88 88" role="img" aria-label={etiquetaInicial}>
+              <circle class="tb-anillo-disco" cx="44" cy="44" r={RADIO_ANILLO} stroke="var(--line)" stroke-width="6" />
+              <circle
+                data-anillo-progreso
+                cx="44"
+                cy="44"
+                r={RADIO_ANILLO}
+                fill="none"
+                stroke="var(--accent)"
+                stroke-width="6"
+                stroke-linecap="round"
+                stroke-dasharray={CIRC_ANILLO}
+                stroke-dashoffset={CIRC_ANILLO}
+                transform="rotate(-90 44 44)"
+              />
+              <text x="44" y="50" text-anchor="middle" fill="var(--text)" font-size="20" font-weight="700" data-anillo-texto>
+                0<tspan class="tb-anillo-total" fill="var(--muted)" font-size="13" font-weight="600">{`/${totalSeccion}`}</tspan>
+              </text>
+            </svg>
           </div>
-          <VehicleArt kind={p.kind} image={p.image} alt={`Ilustración de ${p.name}`} />
-        </section>
-        <section>
-          <dl class="stats stats-proyecto">
-            <div><dt>Páginas</dt><dd>{p.pages}</dd></div>
-            <div><dt>Afirmaciones<span class="sr-only"> verificadas</span></dt><dd>{p.claims}</dd></div>
-            {p.ros && <div><dt>Nodos <span class="sr-only">ROS </span>en uso</dt><dd>{conteo.enUso}<span aria-hidden="true">/{conteo.total}</span><span class="sr-only"> de {conteo.total} nodos del repo</span></dd></div>}
-            {p.ros && <div><dt><span class="sr-only">Nodos </span>Rotos</dt><dd class={conteo.rotos ? "stats-danger" : undefined}>{conteo.rotos}</dd></div>}
-            <div><dt>Actualizado</dt><dd class="stats-fecha">{fmtDate(p.updated)}</dd></div>
-          </dl>
-        </section>
+          <p class="tb-ambito" data-seccion-ambito>{textoAmbito(null)}</p>
+        </div>
+      </header>
 
-        {(highlight.length > 0 || p.rutas?.length) && (
-          <section class="block" id="empieza">
-            <div class="block-head"><h2>Empieza aquí</h2></div>
-            <div class="cards">
-              {p.rutas?.length ? (
-                <a class="card" href={`/${p.id}/rutas/`} data-astro-prefetch>
-                  <span class="card-title">Rutas por rol</span>
-                  <span class="card-desc">Qué leer, y en qué orden, según tu área: {p.rutas.map((r) => r.nombre).join(", ")}.</span>
-                  <span class="card-link">Elegir mi ruta →</span>
-                </a>
-              ) : null}
-              {highlight.map((x) => (
-                <a class="card" href={x.route} data-astro-prefetch>
-                  <span class="card-title">{x.title}</span>
-                  <span class="card-desc">{x.description}</span>
-                  <span class="card-link">Leer →</span>
-                </a>
+      <div class:list={["tb-grupos", esUuv && "tb-grupos-compactos"]}>
+        {esUuv && (
+          <section class="tb-p tb-grupo tb-software-ficha tb-software-datos" id="datos-software">
+            <h2>Datos de Software</h2>
+            <dl class="stats stats-proyecto tb-software-cifras">
+              <div><dt>Páginas</dt><dd>{p.pages}</dd></div>
+              <div><dt>Afirmaciones<span class="sr-only"> verificadas</span></dt><dd>{p.claims}</dd></div>
+              {p.ros && <div><dt>Nodos <span class="sr-only">ROS </span>en uso</dt><dd>{conteo.enUso}<span aria-hidden="true">/{conteo.total}</span><span class="sr-only"> de {conteo.total} nodos del repo</span></dd></div>}
+              {p.ros && <div><dt><span class="sr-only">Nodos </span>Rotos</dt><dd class={conteo.rotos ? "stats-danger" : undefined}>{conteo.rotos}</dd></div>}
+              {p.rosNodes ? <div><dt>Elementos ROS</dt><dd>{p.rosNodes}</dd></div> : null}
+              <div><dt>Actualizado</dt><dd class="stats-fecha">{fmtDate(p.updated)}</dd></div>
+            </dl>
+            {p.repoUrl && p.sha && (
+              <div class="tb-software-fuentes">
+                <p class="hint tb-software-procedencia">
+                  Construido desde <a href={`${p.repoUrl}/tree/${p.sha}`}><code>{p.repo}@{p.sha.slice(0, 7)}</code></a>
+                  {p.lastUpdate?.date && <span> · última revisión de la wiki: {fmtDate(p.lastUpdate.date)}</span>}
+                </p>
+              </div>
+            )}
+            <p class="hint"><a href={"/" + p.id + "/software/acerca/"}>Acerca de este software</a></p>
+          </section>
+        )}
+        {gruposVisibles.map((g) => (
+          <section class="tb-p tb-grupo" data-peso={g.peso} data-grupo={g.id} id={esUuv ? anclaGrupo(g.id) : undefined} aria-label={esUuv && g.id === "raiz" ? "Empieza aquí" : undefined}>
+            <h2>{g.nombre}</h2>
+            <div class="tb-seg" role="img" aria-label={`0 de ${g.rutas.length} páginas leídas`}>
+              {g.rutas.map((ruta) => (
+                <i data-ruta={ruta} aria-hidden="true"></i>
               ))}
             </div>
-          </section>
-        )}
-
-        {p.ros && (
-          <section class="block" id="configuraciones" data-pagefind-ignore>
-            <div class="block-head">
-              <h2>Configuraciones</h2>
-              <a class="btn btn-primary" href={`/${p.id}/grafo/`} data-astro-prefetch>Abrir el grafo</a>
-            </div>
-            <p class="hint">Cada configuración es un launch file en uso. El grafo filtrado muestra solo sus nodos, topics y hardware.</p>
-            <p class="hint"><a href={`/${p.id}/limpieza/`} data-astro-prefetch>Limpieza del repo</a>: {conteo.sinUso} sin uso y {conteo.legado} legado por revisar.</p>
-            <div class="cards">
-              {p.ros.configs.map((c) => {
-                const launch = p.ros!.launches.find((l) => l.path === c.launch);
-                return (
-                  <a class="card" href={`/${p.id}/grafo/?config=${c.id}`} data-astro-prefetch>
-                    <span class="card-title">{c.label}</span>
-                    <span class="card-desc"><code>{c.launch.split("/").slice(-2).join("/")}</code></span>
-                    <span class="card-meta">{launch?.nodes.length ?? 0} nodos{launch?.broken.length ? ` · ${launch.broken.length} roto(s)` : ""}</span>
-                  </a>
-                );
-              })}
-            </div>
-          </section>
-        )}
-
-        {packages.length > 0 && (
-          <section class="block" id="paquetes">
-            <div class="block-head"><h2>Paquetes</h2></div>
-            <div class="cards">
-              {packages.map((x) => {
-                const pkg = x.path.replace(/^packages\/|\.md$/g, "");
-                return (
-                  <a class="card" href={x.route} data-astro-prefetch>
-                    <span class="card-title mono">{x.title}</span>
-                    <span class="card-desc">{x.description}</span>
-                    {p.ros && statusOf(pkg).length > 0 && (
-                      <span class="card-meta card-badges">
-                        {statusOf(pkg).map(([s, c]) => <span class={`badge badge-${s}`}>{c} {STATUS_LABEL[s].toLowerCase()}</span>)}
-                      </span>
-                    )}
-                    {(x.claims > 0 || x.owner) && <span class="card-meta">{x.claims > 0 && <>{x.claims} afirmaciones{x.owner ? " · " : ""}</>}{x.owner}</span>}
-                  </a>
-                );
-              })}
-            </div>
-          </section>
-        )}
-
-        {p.diagramList.length > 0 && (
-          <section class="block" id="diagramas">
-            <div class="block-head"><h2>Diagramas</h2></div>
-            <p class="hint">Diagramas interactivos de Archify. Se abren aparte porque pesan cientos de KB.</p>
-            <div class="cards">
-              {p.diagramList.map((d) => (
-                <a class="card" href={d.file} target="_blank" rel="noopener">
-                  <span class="card-title">{d.title}</span>
-                  <span class="card-meta">{d.kb} KB</span>
-                  <span class="card-link">Abrir a pantalla completa ↗</span>
-                </a>
+            <ul class="tb-pags">
+              {g.visibles.map((pag) => (
+                <SoftwarePagina pag={pag} grupo={g.nombre} mostrarDescripcion={esUuv && highlight.includes(pag)} />
               ))}
-            </div>
+            </ul>
+            {g.resto.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  class="tb-masn"
+                  hidden
+                  data-mas
+                  data-mas-grupo={g.nombre}
+                  data-mas-n={g.resto.length}
+                  aria-expanded="false"
+                  aria-controls={`grupo-mas-${g.id}`}
+                  aria-label={`${g.resto.length} páginas más de ${g.nombre}`}
+                >
+                  {textoMasN(false, g.resto.length)}
+                </button>
+                <details class="tb-mas-nativo">
+                  <summary class="tb-masn tb-mas-resumen" aria-label={`${g.resto.length} páginas más de ${g.nombre}`}>{textoMasN(false, g.resto.length)}</summary>
+                  <ul class="tb-pags tb-mas-lista" id={`grupo-mas-${g.id}`}>
+                    {g.resto.map((pag) => (
+                      <SoftwarePagina pag={pag} grupo={g.nombre} mostrarDescripcion={esUuv && highlight.includes(pag)} />
+                    ))}
+                  </ul>
+                </details>
+              </>
+            )}
+            {esUuv && g.id === "raiz" && (resumenRutas || highlightDetalles.length > 0) && (
+              <div class="tb-software-orientacion">
+                {resumenRutas && <p>{rutasFiguranEnTablero ? "Orden recomendado" : <a href={destinoRutas} data-astro-prefetch>Rutas por rol</a>}</p>}
+                {resumenRutas && <p class="muted">{resumenRutas}</p>}
+                {highlightDetalles.length > 0 && <ul class="tb-pags">{highlightDetalles.map((pag) => <SoftwarePagina pag={pag} grupo={g.nombre} mostrarDescripcion />)}</ul>}
+              </div>
+            )}
+          </section>
+        ))}
+        {!esUuv && p.diagramList.length > 0 && (
+          <details class="tb-p tb-diagramas tb-detalle">
+            <summary class="tb-detalle-titulo">
+              <h2>Diagramas</h2>
+              <span class="muted">{p.diagramList.length} {p.diagramList.length === 1 ? "diagrama interactivo" : "diagramas interactivos"}</span>
+            </summary>
+            <section class="tb-detalle-cuerpo" id="diagramas">
+              <p class="hint">Diagramas interactivos de Archify. Se abren aparte porque pesan cientos de KB.</p>
+              <ul class="tb-detalle-lista">
+                {p.diagramList.map((d) => (
+                  <li>
+                    <a href={d.file} target="_blank" rel="noopener" aria-label={`${d.title}: abrir a pantalla completa en otra pestaña`}>{d.title}</a>
+                    <span class="muted">{d.kb} KB · Abrir a pantalla completa ↗</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </details>
+        )}
+        {esUuv && !tieneGrupo("raiz") && (resumenRutas || highlightDetalles.length > 0) && (
+          <section class="tb-p tb-grupo" id="empieza">
+            <h2>Empieza aquí</h2>
+            {resumenRutas && <p>{rutasFiguranEnTablero ? "Orden recomendado" : <a href={destinoRutas} data-astro-prefetch>Rutas por rol</a>}</p>}
+            {resumenRutas && <p class="muted">{resumenRutas}</p>}
+            {highlightDetalles.length > 0 && <ul class="tb-pags">{highlightDetalles.map((pag) => <SoftwarePagina pag={pag} grupo="Empezar" mostrarDescripcion />)}</ul>}
           </section>
         )}
-
-        {recientes.length > 0 && (
-          <section class="block" id="novedades" data-pagefind-ignore>
-            <div class="block-head">
-              <h2>Novedades</h2>
-              <a class="btn" href={`/${p.id}/novedades/`} data-astro-prefetch>Ver todas</a>
-            </div>
-            <ul class="plain-list">
-              {recientes.map((x) => (
-                <li><a href={x.route} data-astro-prefetch>{x.title}</a> <span class="muted">· {fmtDate(x.updated)}{x.author && ` · ${x.author}`}</span></li>
-              ))}
+        {esUuv && p.ros && <VistaPreviaGrafo ros={p.ros} href={"/" + p.id + "/grafo/"} />}
+        {esUuv && (
+          <section class="tb-p tb-grupo tb-software-ficha" id="novedades" data-pagefind-ignore>
+            <h2>Novedades</h2>
+            {recientes.length > 0 ? (
+              <ul class="tb-pags tb-software-novedades">
+                {recientes.map((x) => (
+                  <li>
+                    <a href={x.route} data-astro-prefetch>{x.title}</a>
+                    <p class="muted">· <time datetime={x.updated}>{fmtDate(x.updated)}</time>{x.author && ` · ${x.author}`}</p>
+                  </li>
+                ))}
+              </ul>
+            ) : <p class="hint">No hay revisiones recientes.</p>}
+            <a class="tb-software-historial" href={`/${p.id}/novedades/`} data-astro-prefetch aria-label="Ver todas las novedades">Ver todas</a>
+          </section>
+        )}
+        {esUuv && (
+          <section class="tb-p tb-grupo tb-software-ficha" id="recursos">
+            <h2>Recursos</h2>
+            <ul class="tb-software-recursos">
+              {p.diagramList.length > 0 && (
+                <li><a id="diagramas" class="card" href={`/${p.id}/software/diagramas/`} data-astro-prefetch><strong>Diagramas</strong><span>{p.diagramList.length} {p.diagramList.length === 1 ? "diagrama interactivo" : "diagramas interactivos"}</span></a></li>
+              )}
+              {hayPaquetes && (
+                <li><a id="paquetes" class="card" href={`/${p.id}/software/paquetes/`} data-astro-prefetch><strong>Paquetes</strong><span>Documentación y estado de los paquetes</span></a></li>
+              )}
+              {paginasDiscrepancias.length > 0 && (
+                <li><a id="discrepancias" class="card" href={destinoDiscrepancias} data-astro-prefetch><strong>Discrepancias</strong><span>Diferencias pendientes de revisar</span></a></li>
+              )}
+              <li><a href={`/${p.id}/comentarios/`} data-astro-prefetch class="card"><strong>Comentarios abiertos</strong><span>Preguntas y observaciones</span></a></li>
+              {nav.repoUrl && <li><a class="card" href={nav.repoUrl}><strong>Código</strong><span>Repositorio del software</span></a></li>}
+              {!p.ros && <li><a href={`/${p.id}/grafo/`} data-astro-prefetch class="card"><strong>Grafo de nodos ROS</strong><span>Explorar las conexiones</span></a></li>}
             </ul>
           </section>
         )}
+      </div>
 
-        {p.repoUrl && p.sha && (
-          <section class="block">
-            <p class="hint">
-              Construido desde <a href={`${p.repoUrl}/tree/${p.sha}`}><code>{p.repo}@{p.sha.slice(0, 7)}</code></a>
-              {p.lastUpdate?.date && <span> · última revisión de la wiki: {fmtDate(p.lastUpdate.date)}</span>}
-            </p>
-          </section>
+      {!esUuv && (
+      <section class="tb-software-contexto" aria-label="Sobre el software del proyecto">
+        <div>
+          <p class="tb-software-nombre">{p.name}{p.tagline ? ` · ${p.tagline}` : ""}</p>
+          <p class="lead">{p.summary}</p>
+          {p.note && <p class="card-note">{p.note}</p>}
+        </div>
+        {!esUuv && (
+          <ul class="tb-software-enlaces" aria-label="Más recursos de software">
+            <li><a href={`/${p.id}/comentarios/`} data-astro-prefetch>Comentarios abiertos</a></li>
+            {recientes.length === 0 && <li><a href={`/${p.id}/novedades/`} data-astro-prefetch>Novedades</a></li>}
+            {!p.ros && <li><a href={`/${p.id}/grafo/`} data-astro-prefetch>Grafo de nodos ROS</a></li>}
+            {nav.repoUrl && <li><a href={nav.repoUrl}>Código</a></li>}
+          </ul>
         )}
-      </main>
-    </div>
+      </section>
+      )}
+
+      <a class="card continuar" data-continuar-visita data-proyecto={p.id} hidden data-pagefind-ignore href={`/${p.id}/software/`}></a>
+      <section class="block tb-p tb-sec-bloque favoritos" id="favoritos" data-favoritos-lista data-proyecto={p.id} data-pagefind-ignore hidden>
+        <div class="block-head"><h2>Favoritos</h2></div>
+      </section>
+
+      {!esUuv && (
+        <>
+          <section class="tb-sec-resumen">
+            <dl class="stats stats-proyecto">
+              <div><dt>Páginas</dt><dd>{p.pages}</dd></div>
+              <div><dt>Afirmaciones<span class="sr-only"> verificadas</span></dt><dd>{p.claims}</dd></div>
+              {p.ros && <div><dt>Nodos <span class="sr-only">ROS </span>en uso</dt><dd>{conteo.enUso}<span aria-hidden="true">/{conteo.total}</span><span class="sr-only"> de {conteo.total} nodos del repo</span></dd></div>}
+              {p.ros && <div><dt><span class="sr-only">Nodos </span>Rotos</dt><dd class={conteo.rotos ? "stats-danger" : undefined}>{conteo.rotos}</dd></div>}
+              {p.rosNodes ? <div><dt>Elementos ROS</dt><dd>{p.rosNodes}</dd></div> : null}
+              <div><dt>Actualizado</dt><dd class="stats-fecha">{fmtDate(p.updated)}</dd></div>
+            </dl>
+            <VehicleArt kind={p.kind} image={p.image} alt={`Ilustración de ${p.name}`} />
+          </section>
+
+          <div class="tb-software-detalles" aria-label="Detalles de Software">
+            {(highlightDetalles.length > 0 || p.rutas?.length) && (
+              <details class="tb-p tb-detalle">
+                <summary class="tb-detalle-titulo"><h2>Empieza aquí</h2></summary>
+                <section class="tb-detalle-cuerpo" id="empieza">
+                  <dl class="tb-detalle-lista">
+                    {p.rutas?.length ? (
+                      <div>
+                        <dt>{rutasFiguranEnTablero ? "Rutas por rol" :
+                          <a href={destinoRutas} data-astro-prefetch>Rutas por rol</a>}</dt>
+                        <dd>Qué leer, y en qué orden, según tu área: {p.rutas.map((r) => r.nombre).join(", ")}.</dd>
+                      </div>
+                    ) : null}
+                    {highlightDetalles.map((x) => (
+                      <div>
+                        <dt>{enlacesDelTablero.has(x.route) ? x.title : <a href={x.route} data-astro-prefetch>{x.title}</a>}</dt>
+                        {x.description && <dd>{x.description}</dd>}
+                      </div>
+                    ))}
+                  </dl>
+                </section>
+              </details>
+            )}
+
+            {p.ros && (
+              <details class="tb-p tb-detalle">
+                <summary class="tb-detalle-titulo"><h2>Configuraciones</h2></summary>
+                <section class="tb-detalle-cuerpo" id="configuraciones" data-pagefind-ignore>
+                  <p class="hint"><strong>Grafo de nodos ROS.</strong> Cada configuración es un launch file en uso. El grafo filtrado muestra solo sus nodos, topics y hardware.</p>
+                  <p class="hint"><a href={`/${p.id}/grafo/`} data-astro-prefetch>Abrir el grafo</a> · <a href={`/${p.id}/limpieza/`} data-astro-prefetch>Limpieza del repo</a>: {conteo.sinUso} sin uso y {conteo.legado} legado por revisar.</p>
+                  <ul class="tb-detalle-lista">
+                    {p.ros.configs.map((c) => {
+                      const launch = p.ros!.launches.find((l) => l.path === c.launch);
+                      return (
+                        <li>
+                          <a href={`/${p.id}/grafo/?config=${c.id}`} data-astro-prefetch>{c.label}</a>
+                          <code>{c.launch.split("/").slice(-2).join("/")}</code>
+                          <span class="muted">{launch?.nodes.length ?? 0} nodos{launch?.broken.length ? ` · ${launch.broken.length} roto(s)` : ""}</span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              </details>
+            )}
+
+            {paquetesDetalles.length > 0 && (
+              <details class="tb-p tb-detalle">
+                <summary class="tb-detalle-titulo"><h2>Paquetes</h2><span class="muted">Estados y detalles</span></summary>
+                <section class="tb-detalle-cuerpo" id="paquetes">
+                  <dl class="tb-detalle-lista">
+                    {paquetesDetalles.map((x) => {
+                      const pkg = x.path.replace(/^packages\/|\.md$/g, "");
+                      const estados = p.ros ? statusOf(pkg) : [];
+                      return (
+                        <div>
+                          <dt class="mono">{enlacesDelTablero.has(x.route) ? x.title : <a href={x.route} data-astro-prefetch>{x.title}</a>}</dt>
+                          {x.description && <dd>{x.description}</dd>}
+                          {estados.length > 0 && (
+                            <dd class="card-badges">
+                              {estados.map(([s, c]) => <span class={`badge badge-${s}`}>{c} {STATUS_LABEL[s].toLowerCase()}</span>)}
+                            </dd>
+                          )}
+                          {(x.claims > 0 || x.owner) && <dd class="muted">{x.claims > 0 && <>{x.claims} afirmaciones{x.owner ? " · " : ""}</>}{x.owner}</dd>}
+                        </div>
+                      );
+                    })}
+                  </dl>
+                </section>
+              </details>
+            )}
+
+            {recientes.length > 0 && (
+              <details class="tb-p tb-detalle">
+                <summary class="tb-detalle-titulo"><h2>Novedades</h2></summary>
+                <section class="tb-detalle-cuerpo" id="novedades" data-pagefind-ignore>
+                  <p><a href={`/${p.id}/novedades/`} data-astro-prefetch>Ver todas</a></p>
+                  <ul class="plain-list">
+                    {recientes.map((x) => (
+                      <li><a href={x.route} data-astro-prefetch>{x.title}</a> <span class="muted">· {fmtDate(x.updated)}{x.author && ` · ${x.author}`}</span></li>
+                    ))}
+                  </ul>
+                </section>
+              </details>
+            )}
+          </div>
+          {p.repoUrl && p.sha && (
+            <section class="block tb-p tb-sec-bloque">
+              <p class="hint">
+                Construido desde <a href={`${p.repoUrl}/tree/${p.sha}`}><code>{p.repo}@{p.sha.slice(0, 7)}</code></a>
+                {p.lastUpdate?.date && <span> · última revisión de la wiki: {fmtDate(p.lastUpdate.date)}</span>}
+              </p>
+            </section>
+          )}
+        </>
+      )}
+    </main>
   </div>
   <script>
     import "../../scripts/personal";
+    import "../../scripts/seccion";
   </script>
 </Base>
+
+<style>
+  .tb-grupos > section[id] { scroll-margin-block-start: 6rem; }
+  .tb-grupos-compactos { align-items: stretch; }
+  .tb-grupos-compactos > section { align-self: stretch; }
+  @media (min-width: 54rem) {
+    .tb-grupos-compactos { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    .tb-grupos-compactos > [data-grupo] { grid-column: span 2; }
+    .tb-grupos-compactos > :global(#configuraciones), .tb-grupos-compactos > #novedades { grid-column: span 3; }
+    .tb-grupos-compactos > :is(#datos-software, #recursos) { grid-column: 1 / -1; }
+  }
+  @media (min-width: 42rem) and (max-width: 53.999rem) {
+    .tb-grupos-compactos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .tb-grupos-compactos > :is(#datos-software, #recursos, #novedades) { grid-column: 1 / -1; }
+  }
+  @media (max-width: 41.999rem) {
+    .tb-grupos-compactos { grid-template-columns: minmax(0, 1fr); }
+    .tb-grupos-compactos > section { grid-column: auto; }
+  }
+  .tb-software-orientacion { border-top: 1px solid var(--line); padding-top: .6rem; }
+  .tb-software-orientacion p, .tb-software-ficha .hint { margin: 0; }
+  .tb-software-orientacion p + p { margin-block-start: .15rem; }
+  .tb-software-orientacion .muted { font-size: .85rem; }
+  .tb-software-configs { border-top: 1px solid var(--line); }
+  .tb-software-recursos {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+    gap: .6rem;
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+  .tb-software-recursos .card {
+    min-block-size: 44px;
+    block-size: 100%;
+    margin: 0;
+    padding: .75rem;
+    text-decoration: none;
+    scroll-margin-block-start: 6rem;
+  }
+  .tb-software-recursos .card span { color: var(--muted); font-size: .85rem; }
+  .tb-software-recursos .card:target, .tb-software-recursos .card:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .tb-software-configs summary, .tb-software-historial {
+    min-block-size: 44px;
+    align-content: center;
+    color: var(--accent-strong);
+  }
+  .tb-software-configs summary { cursor: pointer; font-weight: 700; }
+  .tb-software-ficha-lista { font-size: .85rem; }
+  .tb-software-ficha-lista code, .tb-software-procedencia code { overflow-wrap: anywhere; }
+  .tb-software-novedades li > p { margin: 0 .5rem .4rem; font-size: .8rem; overflow-wrap: anywhere; }
+  .tb-software-historial { align-self: flex-start; }
+  .tb-software-datos {
+    grid-column: 1 / -1;
+    background: var(--brand);
+    border-color: var(--brand);
+    color: var(--on-brand);
+  }
+  .tb-software-datos h2, .tb-software-datos dt, .tb-software-datos dd,
+  .tb-software-datos dd span, .tb-software-datos .hint, .tb-software-datos a {
+    color: var(--on-brand);
+  }
+  .tb-software-datos a { text-decoration: underline; text-underline-offset: .18em; }
+  .tb-software-datos a:focus-visible { outline: 2px solid var(--on-brand); outline-offset: 3px; }
+  .tb-software-datos .tb-software-fuentes { border-color: currentColor; }
+  .tb-software-cifras {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+    margin: .2rem 0;
+    gap: .8rem 1rem;
+  }
+  .tb-software-cifras dd { font-size: clamp(1.5rem, 3.25vw, 2.2rem); }
+  .tb-software-cifras .stats-fecha { font-size: clamp(1.1rem, 2.4vw, 1.55rem); }
+  .tb-software-cifras .stats-danger { text-decoration: underline; text-decoration-style: dotted; }
+  .tb-software-fuentes { border-top: 1px solid var(--line); padding-block-start: .55rem; }
+  .tb-software-procedencia { font-size: .82rem; overflow-wrap: anywhere; }
+</style>

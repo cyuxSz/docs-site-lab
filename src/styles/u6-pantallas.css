@@ -1,0 +1,58 @@
+/* U6: las pantallas secundarias usan las mismas superficies y jerarquía que el tablero.
+   Solo presentación: las acciones, listas, estados y permisos siguen en sus módulos. */
+@media screen {
+  :is(.rutas-pasos, .novedades, .auditoria-lista) {
+    gap: .55rem;
+  }
+  .rutas-pasos > li,
+  .novedades > li,
+  .auditoria-lista > li {
+    min-width: 0;
+    padding: .75rem 1rem;
+    border: 1px solid var(--line);
+    border-radius: .85rem;
+    background: color-mix(in srgb, var(--surface) 92%, var(--accent));
+    overflow-wrap: anywhere;
+  }
+  .rutas-pasos > li {
+    border-inline-start: 3px solid var(--accent);
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: center;
+  }
+  .rutas-roles label, .rutas-acciones .btn, .rutas-check {
+    min-height: 2.75rem;
+  }
+  .rutas-roles label, .rutas-acciones .btn { align-content: center; }
+  .rutas-progreso { padding: .75rem 1rem; border: 1px solid var(--line); border-radius: .85rem; }
+  .novedades > li {
+    grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
+    gap: .3rem 1rem;
+    align-items: baseline;
+  }
+  .novedades > li > a, .auditoria-lista > li > a { font-weight: 700; }
+  .novedades > li > span { color: var(--muted); }
+  .auditoria-pagina [data-auditoria] { max-width: 58rem; }
+  .auditoria-pagina [data-auditoria] > h2 { margin-top: 1.5rem; }
+  :is([data-admin-roles], [data-admin-proyectos]) .admin-cabecera {
+    padding: clamp(1rem, 3vw, 1.75rem);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--surface) 94%, var(--accent));
+  }
+  :is([data-admin-roles], [data-admin-proyectos]) .admin-bloque {
+    margin-block: .4rem;
+    padding: clamp(.85rem, 2.4vw, 1.4rem);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+  }
+  :is(.rutas-pasos, .novedades, .auditoria-lista) a:focus-visible {
+    outline: 2px solid var(--accent-strong);
+    outline-offset: 3px;
+    border-radius: .2rem;
+  }
+}
+@media screen and (max-width: 600px) {
+  .novedades > li { grid-template-columns: minmax(0, 1fr); }
+  .rutas-pasos > li { column-gap: .7rem; padding-inline: .6rem; }
+}

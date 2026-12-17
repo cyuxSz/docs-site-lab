@@ -236,6 +236,6 @@ test("global.css: .mencion, .nav-contador (absoluto, sin mover el layout) y pane
   for (const l of reglas) assert.doesNotMatch(l, /#[0-9a-fA-F]{3,8}\b|rgba?\(/, `usa tokens: ${l.trim()}`);
 });
 
-test("CSP: sigue con solo el hash del tema", () => {
-  assert.match(read("astro.config.mjs"), /hashes:\s*\[\s*temaHash\s*\]/);
+test("CSP: sigue solo con los hashes en línea permitidos", () => {
+  assert.match(read("astro.config.mjs"), /hashes:\s*\[\s*temaHash,\s*tableroHash\s*\]/);
 });

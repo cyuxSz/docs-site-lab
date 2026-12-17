@@ -1,0 +1,140 @@
+---
+import type { FlujoPaquete, GrupoFlujo } from "../lib/flujo-paquete.ts";
+
+interface Props {
+  flujo: FlujoPaquete;
+  rama?: string;
+}
+const { flujo, rama } = Astro.props;
+const pasos: { titulo: string; grupos: GrupoFlujo[] }[] = [
+  { titulo: "Recibe", grupos: flujo.recibe },
+  { titulo: "Hace", grupos: [{ titulo: "Nodos en uso", items: flujo.hace }] },
+  { titulo: "Entrega", grupos: flujo.entrega },
+];
+---
+<figure class="wiki-flujo">
+  <figcaption>
+    <strong>Flujo del paquete{rama ? ` · ${rama}` : ""}</strong>
+    <span>Interfaces ROS registradas para nodos en uso. Pueden pertenecer a distintas configuraciones.</span>
+  </figcaption>
+  <ol role="list">
+    {pasos.map(({ titulo, grupos }, i) => (
+      <li>
+        <div class="wiki-flujo-paso"><span aria-hidden="true">{i + 1}</span><strong>{titulo}</strong></div>
+        {grupos.length ? grupos.map(({ titulo: etiqueta, items }) => (
+          <div class="wiki-flujo-grupo">
+            <p>{etiqueta}</p>
+            <ul role="list" aria-label={etiqueta}>{items.map((item) => <li><code>{item.split(/(?<=[/_])(?=.)/).map((parte, i) => <>{i > 0 && <wbr />}{parte}</>)}</code></li>)}</ul>
+          </div>
+        )) : <p class="wiki-flujo-vacio">Sin interfaces registradas.</p>}
+        {i < pasos.length - 1 && (
+          <svg class="wiki-flujo-flecha" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M3 10h13m-5-5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        )}
+      </li>
+    ))}
+  </ol>
+</figure>
+
+<style>
+  .wiki-flujo {
+    container: wiki-flujo / inline-size;
+    margin: 0 0 24px;
+    padding: 14px;
+    border-radius: 18px;
+    border: 1px solid var(--line);
+    background: var(--accent-soft);
+    color: var(--text);
+    min-width: 0;
+  }
+  .wiki-flujo figcaption {
+    display: grid;
+    gap: 2px;
+    margin: 0 0 12px;
+    font-size: .875em;
+  }
+  .wiki-flujo strong { color: var(--text); }
+  .wiki-flujo figcaption span,
+  .wiki-flujo-grupo p,
+  .wiki-flujo-vacio { color: var(--muted); }
+  .wiki-flujo ol,
+  .wiki-flujo ul {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+  .wiki-flujo ol {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 24px;
+  }
+  .wiki-flujo ol > li {
+    position: relative;
+    min-width: 0;
+    margin: 0;
+    padding: 11px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+    overflow-wrap: anywhere;
+  }
+  .wiki-flujo-paso {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--font-head);
+  }
+  .wiki-flujo-paso > span {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border: 1px solid var(--accent-strong);
+    border-radius: 50%;
+    color: var(--accent-strong);
+    background: var(--accent-soft);
+    font-size: .8125em;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+  }
+  .wiki-flujo-grupo,
+  .wiki-flujo-vacio {
+    margin: 9px 0 0;
+    font-size: .875em;
+  }
+  .wiki-flujo-grupo p {
+    margin: 0 0 4px;
+    font-weight: 700;
+    line-height: 1.3;
+  }
+  .wiki-flujo-grupo ul { display: flex; flex-wrap: wrap; gap: 4px; }
+  .wiki-flujo-grupo li { min-width: 0; margin: 0; }
+  .wiki-flujo-grupo code {
+    display: block;
+    padding: 1px 5px;
+    border-radius: 5px;
+    background: var(--bg);
+    color: var(--text);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .wiki-flujo-flecha {
+    position: absolute;
+    inset-block-start: 14px;
+    inset-inline-end: -23px;
+    color: var(--accent-strong);
+    pointer-events: none;
+  }
+  @container wiki-flujo (width < 33rem) {
+    .wiki-flujo ol { grid-template-columns: minmax(0, 1fr); }
+    .wiki-flujo-flecha {
+      inset-block-start: auto;
+      inset-block-end: -23px;
+      inset-inline-start: calc(50% - 10px);
+      inset-inline-end: auto;
+      transform: rotate(90deg);
+    }
+  }
+</style>

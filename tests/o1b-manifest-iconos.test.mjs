@@ -114,7 +114,7 @@ function manifest() {
 
 test("o1b · manifest: nombre, short_name corto, lang es, standalone, start_url y scope /", () => {
   const m = manifest();
-  assert.equal(m.name, "VantTec Docs");
+  assert.equal(m.name, "VantTEC Docs");
   assert.equal(typeof m.short_name, "string");
   assert.ok(m.short_name.length > 0 && m.short_name.length <= 12, `short_name corto (≤12): ${m.short_name}`);
   assert.equal(m.lang, "es");

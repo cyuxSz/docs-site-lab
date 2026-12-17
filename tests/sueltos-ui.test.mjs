@@ -100,7 +100,7 @@ test("U3 «Nombre»: el campo tiene un texto de ayuda visible asociado con aria-
   const doc = paginaDisp(htmlDispositivos("c", { tokens: [], crear: { id: "x", csrf: "y" } }));
   const campo = doc.querySelector('form input[name="nombre"]');
   assert.ok(campo, "sigue el campo");
-  assert.equal(doc.querySelector(`label[for="${campo.id}"]`)?.textContent, "Nombre", "la etiqueta visible no cambia");
+  assert.equal(doc.querySelector(`label[for="${campo.id}"]`)?.textContent, "Nombre del token", "la etiqueta visible aclara que es el nombre del token");
   const ids = (campo.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean);
   assert.ok(ids.length, "falta aria-describedby en el campo «Nombre»");
   const ayuda = ids.map((id) => doc.getElementById(id)).filter(Boolean);

@@ -57,21 +57,25 @@ test("CSP: no hay scripts is:inline nuevos y la CSP sigue con solo el hash del t
   for (const f of [SLUG, "src/components/RutasRol.astro", "src/components/SideNav.astro"]) {
     if (exists(f)) assert.doesNotMatch(read(f), /is:inline/, f);
   }
-  assert.match(read("astro.config.mjs"), /hashes:\s*\[\s*temaHash\s*\]/);
+  assert.match(read("astro.config.mjs"), /hashes:\s*\[\s*temaHash,\s*tableroHash\s*\]/);
 });
 
-test("SideNav y portada: 'Rutas por rol' solo cuando el proyecto tiene rutas, sin duplicar rutas.md en Empezar", () => {
+test("SideNav y tablero: 'Rutas por rol' disponible sin duplicar el índice de Software", () => {
   const nav = read("src/components/SideNav.astro");
   assert.match(nav, /rutas\?:\s*string/, "prop opcional con la ruta de /<id>/rutas/");
   assert.match(nav, /\{rutas\s*&&[^]*Rutas por rol/);
   assert.match(nav, /rutas\.md/, "con rutas, el enlace normal a rutas.md no se repite en la sección");
-  // Lote carátula: la portada de software vive en software.astro.
-  for (const f of ["src/pages/[project]/software.astro", SLUG, "src/pages/[project]/novedades.astro"]) {
+  // La Wiki conserva su índice; Novedades y Software ya no repiten ese menú.
+  for (const f of [SLUG]) {
     assert.match(read(f), /<SideNav[^>]*rutas=\{/, `${f} pasa rutas al SideNav`);
   }
+  assert.doesNotMatch(read("src/pages/[project]/novedades.astro"), /<SideNav\b/);
   const portada = read("src/pages/[project]/software.astro");
   assert.match(portada, /p\.rutas\?\.length/);
-  assert.match(portada, /Rutas por rol/);
+  assert.doesNotMatch(portada, /<SideNav\b/);
+  assert.match(portada, /const destinoRutas = `\/\$\{p\.id\}\/rutas\/`;/);
+  assert.match(portada, /rutasFiguranEnTablero = enlacesDelTablero\.has\(destinoRutas\)/);
+  assert.match(portada, /rutasFiguranEnTablero \? "Orden recomendado" :\s*<a href=\{destinoRutas\}/);
 });
 
 test("estilos: .rutas y .ruta-paso usan los tokens del tema, sin colores fijos", () => {

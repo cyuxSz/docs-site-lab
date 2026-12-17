@@ -228,7 +228,7 @@ El portal se puede instalar como app desde el navegador. Los pasos para cada sis
 - **Qué es**: el mismo portal como PWA, con manifest, iconos y un service worker en `public/sw.js`.
 - **Instalación**: Edge y Chrome en escritorio, Chrome en Android y Safari en iOS. Firefox de escritorio no la instala.
 - **Sin conexión hoy**: se ven las páginas que ya abriste con red. Lo demás avisa en `/sin-conexion/`.
-- **Descarga completa**: en `/leer-sin-conexion/` se descarga la documentación para leerla sin red. Ocupa unos 30 a 80 MB, según la página.
+- **Descarga completa**: en `/leer-sin-conexion/` se descarga la documentación para leerla sin red. El tamaño depende del contenido del build.
 - **Manifest e iconos**: son públicos y los sirve el Worker sin pasar por el login.
 - **Chip**: sin red, la página muestra el chip «Sin conexión».
 - **Caché**: el service worker versiona sus cachés con `VERSION`. Súbela en `public/sw.js` cuando cambie lo que guarda.

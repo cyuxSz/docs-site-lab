@@ -26,8 +26,8 @@ test("diseño único: nada en src/ ni en astro.config.mjs menciona 'diseno' (?di
   assert.deepEqual(sucios, []);
 });
 
-test("diseño único: la CSP solo lleva el hash del script del tema", () => {
-  assert.match(read("astro.config.mjs"), /hashes:\s*\[\s*temaHash\s*\]/);
+test("diseño único: la CSP solo lleva los hashes permitidos", () => {
+  assert.match(read("astro.config.mjs"), /hashes:\s*\[\s*temaHash,\s*tableroHash\s*\]/);
 });
 
 test("diseño único: tablas como tarjetas en teléfono sin depender de [data-diseno]", () => {

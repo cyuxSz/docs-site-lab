@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { JSDOM } from "jsdom";
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const exists = (p) => existsSync(new URL(`../${p}`, import.meta.url));
@@ -158,10 +159,21 @@ test("lectura.ts y prose.ts usan decodificarAncla en vez de decodeURIComponent d
   }
 });
 
-test("Ajustes de lectura: summary descriptivo", () => {
+test("Ajustes de lectura: el resumen compacto conserva su nombre accesible", () => {
   const s = read("src/pages/[project]/[...slug].astro");
-  assert.match(s, /<summary>Ajustes de texto<\/summary>/);
+  assert.match(s, /<summary\b[^>]*aria-label="Ajustes de texto"[^>]*>/);
   assert.doesNotMatch(s, /<summary>Texto<\/summary>/);
+  const html = "dist/uuv/packages/uuv_control/index.html";
+  if (!exists(html)) return;
+  const { window } = new JSDOM(read(html));
+  try {
+    const resumen = window.document.querySelector('details[data-lectura-ajustes] > summary');
+    assert.equal(resumen?.getAttribute("aria-label"), "Ajustes de texto");
+    assert.equal(resumen?.querySelector(".sr-only")?.textContent, "Ajustes de texto");
+    assert.equal(resumen?.querySelector('[aria-hidden="true"]')?.textContent, "Aa");
+  } finally {
+    window.close();
+  }
 });
 
 test(".to-top sube cuando la barra de resaltado está visible", () => {

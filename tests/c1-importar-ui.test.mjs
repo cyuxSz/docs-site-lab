@@ -1,5 +1,5 @@
 // C1 importar: marcado, pegamento DOM y seguridad del contenido importado.
-// - src/pages/[project]/[disciplina].astro: dos botones «Importar» junto a la creación de páginas (nunca en «Insertar»),
+// - src/pages/[project]/[disciplina].astro: botones «Importar» junto a la creación de páginas (nunca en «Insertar»),
 //   un <input type="file"> oculto y el componente src/components/HwImportar.astro con el diálogo de tres estados.
 // - src/scripts/hardware-importar.ts: único módulo con DOM; hardware-editor.ts solo lo importa y lo conecta.
 // El comportamiento del diálogo (foco, Escape, cuenta atrás, recarga) se comprueba en el navegador: ver «Verificación».
@@ -44,7 +44,8 @@ test("estado vacío: botón secundario «Importar páginas» junto a «Inicializ
   assert.equal(b.className, "btn", "secundario: sin btn-primary");
   assert.ok(b.hasAttribute("data-hw-solo-editor"), "lo muestra el bucle de [data-hw-solo-editor] solo si editable");
   assert.ok(b.hasAttribute("hidden"), "nace oculto");
-  assert.equal(d.querySelectorAll("[data-hw-importar]").length, 2);
+  assert.ok(d.querySelector("[data-hw-panel] [data-hw-solo-editor][hidden] > button[data-hw-importar]"));
+  assert.equal(d.querySelectorAll("[data-hw-importar]").length, 3);
 });
 
 test("«Importar» no está en el menú «Insertar» ni dentro del formulario del editor", () => {

@@ -22,15 +22,30 @@ export function parseCita(href, repoUrl, sha) {
   return { file, start, end, key: `${file}#L${start}-L${end}` };
 }
 
-// Líneas start..end (1-based, inclusivo) de un texto, sin \r. Recorta end al archivo y corta a max líneas.
-export function extraerLineas(texto, start, end, max = 30) {
+function partirLineas(texto) {
   const todas = texto.split(/\r?\n/);
   if (todas[todas.length - 1] === "") todas.pop(); // el salto de línea final no es una línea más
+  return todas;
+}
+
+// Líneas start..end (1-based, inclusivo) de un texto, sin \r. Recorta end al archivo y corta a max líneas.
+export function extraerLineas(texto, start, end, max = 30) {
+  const todas = partirLineas(texto);
   if (start < 1 || start > todas.length) return null;
   let fin = Math.min(end, todas.length);
   const truncated = fin - start + 1 > max;
   if (truncated) fin = start + max - 1;
   return { start, end: fin, lines: todas.slice(start - 1, fin), truncated };
+}
+
+// Igual que extraerLineas, pero además devuelve contexto ±margen alrededor del rango citado.
+export function extraerConContexto(texto, start, end, { max = 30, margen = 3 } = {}) {
+  const base = extraerLineas(texto, start, end, max);
+  if (!base) return null;
+  const todas = partirLineas(texto);
+  const desde = Math.max(1, base.start - margen);
+  const hasta = Math.min(todas.length, base.end + margen);
+  return { ...base, desde, contexto: todas.slice(desde - 1, hasta) };
 }
 
 // Citas únicas (por key) de un Markdown con los enlaces ya reescritos, en orden de aparición.

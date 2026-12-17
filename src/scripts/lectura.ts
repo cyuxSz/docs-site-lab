@@ -1,6 +1,6 @@
 // Lectura en la página de la wiki: resalta el término de ?q= (lo pone Pagefind) y ajusta letra y ancho.
 // Todo el texto (de la wiki y de la URL) se pinta con nodos DOM y textContent; nunca con HTML.
-import { CLAVE_ANCHO, CLAVE_LETRA, coincidencias, decodificarAncla, normalizarAncho, normalizarLetra, PARAM_RESALTADO, terminosResaltado } from "../lib/lectura.ts";
+import { CLAVE_ANCHO, CLAVE_LETRA, coincidencias, decodificarAncla, normalizarAncho, normalizarLetra, PARAM_RESALTADO, revelarSeccion, terminosResaltado } from "../lib/lectura.ts";
 import { almacenSeguro } from "../lib/rutas.ts";
 
 const alm = almacenSeguro(() => localStorage);
@@ -32,6 +32,39 @@ const params = new URLSearchParams(location.search);
 // Pagefind agrega un ?q= por cada palabra buscada.
 const q = params.getAll(PARAM_RESALTADO).join(" ");
 const terminos = terminosResaltado(q);
+
+// --- Enlaces directos a las tarjetas plegadas ---
+const mapaLectura = document.querySelector(".wiki-mapa");
+if (mapaLectura) {
+  const revelarAncla = () => {
+    const id = decodificarAncla(location.hash);
+    const destino = id ? document.getElementById(id) : null;
+    if (destino && revelarSeccion(destino) && !terminos.length) {
+      requestAnimationFrame(() => destino.scrollIntoView({ block: "start" }));
+    }
+  };
+  revelarAncla();
+  addEventListener("hashchange", revelarAncla);
+  addEventListener("pageshow", revelarAncla);
+  document.addEventListener("click", (e) => {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !(e.target instanceof Element)) return;
+    const enlace = e.target.closest<HTMLAnchorElement>("a[href]");
+    if (!enlace?.hash || enlace.download || (enlace.target && enlace.target !== "_self")
+      || enlace.origin !== location.origin || enlace.pathname !== location.pathname || enlace.search !== location.search) return;
+    revelarSeccion(document.getElementById(decodificarAncla(enlace.hash)));
+  }, true);
+
+  let cerrados: HTMLDetailsElement[] = [];
+  addEventListener("beforeprint", () => {
+    cerrados = [...document.querySelectorAll<HTMLDetailsElement>(".wiki-estacion > details:not([open])")];
+    for (const panel of cerrados) panel.open = true;
+  });
+  addEventListener("afterprint", () => {
+    for (const panel of cerrados) panel.open = false;
+    cerrados = [];
+  });
+}
+
 
 if (barra && prose && terminos.length) {
   const saltar = "pre, svg, .mermaid, .anchor, button, mark, script, style, .lectura-meta";
@@ -69,6 +102,7 @@ if (barra && prose && terminos.length) {
   addEventListener("resize", () => !barra.hidden && fijarAlto());
 
   if (marcas.length) {
+    for (const marca of marcas) revelarSeccion(marca);
     const reducido = matchMedia("(prefers-reduced-motion: reduce)").matches;
     let destino = marcas[0];
     const ancla = decodificarAncla(location.hash);

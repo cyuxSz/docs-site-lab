@@ -1,12 +1,17 @@
 ---
-// Grafo del proyecto. El texto y la tabla salen en el HTML; Sigma y los datos llegan solo al hacer scroll al grafo.
+// Grafo del proyecto. El inventario y sus tablas salen en el HTML; Sigma y los datos llegan solo al hacer scroll al grafo.
 import Base from "../../layouts/Base.astro";
 import RoboticsGraph from "../../components/RoboticsGraph.tsx";
+import U5Accesos from "../../components/U5Accesos.astro";
 import { isRestricted } from "../../../access.config.js";
 import { separarPlan } from "../../lib/plan";
-import { builtProjects, project as load, projectNav } from "../../lib/data";
-import { insignias } from "../../lib/estados";
+import { builtProjects, project as load, projectNav, type RosGraph } from "../../lib/data";
+import { conteoNodos } from "../../lib/conteos";
+import GrafoInventario from "../../components/GrafoInventario.astro";
+import { filasInventario, hrefNodoInventario } from "../../lib/grafo-inventario";
 import { enlacesHardware } from "../../lib/hw-enlaces";
+import { opcionesRama } from "../../lib/rama-elegida";
+import { rosDeRama } from "../../lib/ramas";
 
 export function getStaticPaths() {
   return builtProjects().filter((p) => Boolean(p.repo)).map((p) => ({ params: { project: p.id } }));
@@ -20,31 +25,35 @@ const views = [
   { id: "paginas", label: "Páginas de la wiki", url: `/${p.id}/paginas.json` },
 ];
 
-// Tabla alternativa: lo mismo que el grafo, en texto (lectores de pantalla y búsqueda).
-// La tabla describe lo que corre hoy: sin aristas plan ni nodos solo-plan.
-const sep = p.ros ? separarPlan(p.ros.nodes, p.ros.edges) : null;
-const ros = p.ros && sep ? { ...p.ros, edges: sep.edges, nodes: p.ros.nodes.filter((n) => !sep.soloPlan.has(n.id)) } : null;
-const label = (id: string) => ros?.nodes.find((n) => n.id === id)?.label ?? id;
-const rows = (ros?.nodes ?? [])
-  .filter((n) => n.category === "ros2_node" && n.status !== "externo")
-  .sort((a, b) => (a.package ?? "").localeCompare(b.package ?? "") || a.label.localeCompare(b.label))
-  .map((n) => ({
-    ...n,
-    pubs: ros!.edges.filter((e) => e.source === n.id && e.kind !== "hw").map((e) => label(e.target)),
-    subs: ros!.edges.filter((e) => e.target === n.id && e.kind !== "hw").map((e) => label(e.source)),
-  }));
-const enlacesHw = enlacesHardware(p, p.ros?.nodes ?? []).enlaces;
-const filasHw = (ros?.nodes ?? [])
-  .filter((n) => n.category === "hardware")
-  .sort((a, b) => a.label.localeCompare(b.label, "es"))
-  .map((n) => ({
-    ...n,
-    vecinos: [...new Set(ros!.edges.flatMap((e) => (e.source === n.id ? [e.target] : e.target === n.id ? [e.source] : [])))]
-      .filter((id) => ["ros2_node", "hardware"].includes(ros!.nodes.find((x) => x.id === id)?.category ?? ""))
-      .map((id) => ({ id, label: label(id) })),
-    enlace: Object.hasOwn(enlacesHw, n.id) ? enlacesHw[n.id] : null,
-  }));
-const configLabel = (id: string) => ros?.configs.find((c) => c.id === id)?.label ?? id;
+const ramas = opcionesRama(p);
+
+// Inventario textual: solo lo que existe en el código, sin aristas plan ni nodos solo-plan.
+function tablasDe(rosRaw: RosGraph | null) {
+  const sep = rosRaw ? separarPlan(rosRaw.nodes, rosRaw.edges) : null;
+  const ros = rosRaw && sep ? { ...rosRaw, edges: sep.edges, nodes: rosRaw.nodes.filter((n) => !sep.soloPlan.has(n.id)) } : null;
+  const label = (id: string) => ros?.nodes.find((n) => n.id === id)?.label ?? id;
+  const rows = filasInventario(ros?.nodes ?? [], ros?.edges ?? []);
+  const enlacesHw = enlacesHardware(p, rosRaw?.nodes ?? []).enlaces;
+  const filasHw = (ros?.nodes ?? [])
+    .filter((n) => n.category === "hardware")
+    .sort((a, b) => a.label.localeCompare(b.label, "es"))
+    .map((n) => ({
+      ...n,
+      vecinos: [...new Set(ros!.edges.flatMap((e) => (e.source === n.id ? [e.target] : e.target === n.id ? [e.source] : [])))]
+        .filter((id) => ["ros2_node", "hardware"].includes(ros!.nodes.find((x) => x.id === id)?.category ?? ""))
+        .map((id) => ({ id, label: label(id), status: ros!.nodes.find((x) => x.id === id)?.status })),
+      enlace: Object.hasOwn(enlacesHw, n.id) ? enlacesHw[n.id] : null,
+    }));
+  const configLabel = (id: string) => ros?.configs.find((c) => c.id === id)?.label ?? id;
+  return { rows, filasHw, configLabel, ros, conteo: conteoNodos(rosRaw?.nodes ?? []) };
+}
+
+const bloques = ramas.length > 0
+  ? ramas.map((r) => ({ ...r, ...tablasDe(rosDeRama(p, r.id)) }))
+  : [{ id: undefined, principal: true, ...tablasDe(p.ros) }];
+const hayInventario = bloques.some((b) => b.rows.length > 0);
+// v0.1 solo muestra el grafo; el build de desarrollo puede previsualizar las variantes de v0.2.
+const mapasV02 = process.env.DOCS_MAPAS_V02 === "1";
 ---
 <Base title={`Grafo · ${p.name}`} description={`Nodos, topics y hardware de ${p.name}.`} project={projectNav(p)} current="grafo">
   <main class="container" id="contenido" tabindex="-1">
@@ -58,57 +67,78 @@ const configLabel = (id: string) => ros?.configs.find((c) => c.id === id)?.label
       </p>
     </section>
 
-    <RoboticsGraph client:visible projectId={p.id} views={views} />
+    {p.id === "uuv" && <U5Accesos project={projectNav(p)} />}
+    <RoboticsGraph client:visible projectId={p.id} views={views} ramas={ramas.length ? ramas : undefined} mapasV02={mapasV02} />
 
-    {rows.length > 0 && (
-      <section class="block" data-pagefind-body={restricted ? undefined : ""}>
-        {!restricted && <meta data-pagefind-filter="proyecto[content]" content={p.name} />}
-        {!restricted && <meta data-pagefind-filter="tipo[content]" content="Grafo ROS" />}
-        <div class="block-head"><h2>Los mismos datos en tabla</h2></div>
-        <p class="hint">Cada nodo de ROS del repo con lo que publica o sirve y lo que recibe. Para verlo en el grafo, usa el enlace del nombre.</p>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr><th scope="col">Nodo</th><th scope="col">Paquete</th><th scope="col">Estado</th><th scope="col">Publica / sirve</th><th scope="col">Recibe</th><th scope="col">Configuraciones</th></tr>
-            </thead>
-            <tbody>
-              {rows.map((n) => (
-                <tr>
-                  <td><a href={`?node=${encodeURIComponent(n.id)}`}><code>{n.label}</code></a></td>
-                  <td><code>{n.package}</code></td>
-                  <td><span class="insignias">{insignias({ status: n.status, plan: n.plan }).map((b) => <span class={`badge ${b.clase}`} title={b.titulo}>{b.texto}</span>)}</span></td>
-                  <td>{n.pubs.map((t) => <code style="display:block">{t}</code>)}</td>
-                  <td>{n.subs.map((t) => <code style="display:block">{t}</code>)}</td>
-                  <td>{n.configs.map(configLabel).join(", ")}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+    {hayInventario && (
+      <div class="block" id="inventario">
+        <div class="block-head"><h2>Inventario de nodos</h2></div>
+      </div>
     )}
-    {filasHw.length > 0 && (
-      <section class="block" data-pagefind-body={restricted ? undefined : ""}>
-        <div class="block-head"><h2>Hardware</h2></div>
-        <p class="hint">Las piezas físicas del vehículo, con los nodos a los que se conectan y su documentación en Electrónica o Mecánica.</p>
-        <div class="table-wrap">
-          <table class="data-table">
-            <caption class="sr-only">Hardware del grafo con sus conexiones y documentación</caption>
-            <thead>
-              <tr><th scope="col">Pieza</th><th scope="col">Conectado a</th><th scope="col">Documentación</th></tr>
-            </thead>
-            <tbody>
-              {filasHw.map((n) => (
-                <tr>
-                  <td><a href={`?node=${encodeURIComponent(n.id)}`}>{n.label}</a></td>
-                  <td>{n.vecinos.length ? n.vecinos.map((v) => <a href={`?node=${encodeURIComponent(v.id)}`} style="display:block"><code>{v.label}</code></a>) : "—"}</td>
-                  <td>{n.enlace ? <a href={n.enlace.href}>{n.enlace.etiqueta}</a> : "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-    )}
+    {bloques.map((b) => (
+      <div
+        data-rama-bloque={b.id}
+        data-rama-proyecto={b.id ? p.id : undefined}
+        data-rama-principal={b.id && b.principal ? "true" : undefined}
+        hidden={!b.principal}
+        data-pagefind-ignore={b.principal ? undefined : "all"}
+      >
+        {p.id === "uuv" && b.ros && (
+          <details class="block grafo-configs" id={b.principal ? "configuraciones" : undefined}>
+            <summary>Configuraciones{b.ros.configs.length ? " (" + b.ros.configs.length + ")" : ""}</summary>
+            <p class="hint"><strong>Grafo de nodos ROS.</strong> Cada configuración es un launch file en uso. El grafo filtrado muestra solo sus nodos, topics y hardware.</p>
+            <p class="hint"><a href={"/" + p.id + "/limpieza/"} data-astro-prefetch>Limpieza del repo</a>: {b.conteo.sinUso} sin uso y {b.conteo.legado} legado por revisar.</p>
+            <ul class="plain-list">
+              {b.ros.configs.map((c) => {
+                const launch = b.ros?.launches.find((l) => l.path === c.launch);
+                return <li>
+                  <a href={"/" + p.id + "/grafo/?" + new URLSearchParams(b.id && !b.principal ? { config: c.id, rama: b.id } : { config: c.id })}>{c.label}</a>
+                  <code>{c.launch.split("/").slice(-2).join("/")}</code>
+                  <span class="muted">{launch?.nodes.length ?? 0} nodos{launch?.broken.length ? " · " + launch.broken.length + " roto(s)" : ""}</span>
+                </li>;
+              })}
+            </ul>
+          </details>
+        )}
+        {hayInventario && (
+          <GrafoInventario rows={b.rows} configLabel={b.configLabel} rama={b.id} indexar={b.principal && !restricted} proyecto={p.name} />
+        )}
+        {b.filasHw.length > 0 && (
+          <section class="block" data-pagefind-body={b.principal && !restricted ? "" : undefined}>
+            <div class="block-head"><h2>Hardware</h2></div>
+            <p class="hint">Las piezas físicas del vehículo, con los nodos a los que se conectan y su documentación en Electrónica o Mecánica.</p>
+            <div class="table-wrap">
+              <table class="data-table">
+                <caption class="sr-only">Hardware del grafo con sus conexiones y documentación</caption>
+                <thead>
+                  <tr><th scope="col">Pieza</th><th scope="col">Conectado a</th><th scope="col">Documentación</th></tr>
+                </thead>
+                <tbody>
+                  {b.filasHw.map((n) => (
+                    <tr>
+                      <td><a href={hrefNodoInventario(n, b.id)}>{n.label}</a></td>
+                      <td>{n.vecinos.length ? n.vecinos.map((v) => <a href={hrefNodoInventario(v, b.id)} style="display:block"><code>{v.label}</code></a>) : "—"}</td>
+                      <td>{n.enlace ? <a href={n.enlace.href}>{n.enlace.etiqueta}</a> : "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+      </div>
+    ))}
   </main>
+  {ramas.length > 0 && (
+    <script>
+      import "../../scripts/rama";
+    </script>
+  )}
 </Base>
+
+<style>
+  .grafo-configs > summary { cursor: pointer; min-height: 44px; align-content: center; font-weight: 700; }
+  .grafo-configs li { display: grid; gap: .2rem 1rem; grid-template-columns: 1.2fr 1.5fr auto; padding: .35rem 0; }
+  .grafo-configs li code { overflow-wrap: anywhere; }
+  @media (max-width: 44rem) { .grafo-configs li { grid-template-columns: minmax(0, 1fr); } }
+</style>

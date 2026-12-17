@@ -27,13 +27,14 @@ function resolverAlmacen(a: AlmacenOFn | undefined | null): AlmacenLike {
   return { getItem: fallo, setItem: fallo, removeItem: fallo };
 }
 
-export async function registrarServiceWorker(nav: any): Promise<void> {
+export async function registrarServiceWorker(nav: any): Promise<any> {
   try {
     const sw = nav?.serviceWorker;
-    if (!sw) return;
-    await sw.register("/sw.js", { scope: "/" });
+    if (!sw) return undefined;
+    return await sw.register("/sw.js", { scope: "/" });
   } catch {
     // Sin soporte, documento aislado (SecurityError) o registro fallido: el portal sigue funcionando en línea.
+    return undefined;
   }
 }
 
@@ -529,6 +530,182 @@ export function conectarConexion(doc: any, win: any): () => void {
       try {
         win.removeEventListener("online", actualizar);
         win.removeEventListener("offline", actualizar);
+      } catch {}
+    };
+  } catch {
+    return () => {};
+  }
+}
+
+export const TEXTO_VERSION_NUEVA = "Hay una versión nueva";
+export const MENSAJE_SALTAR_ESPERA = { type: "SKIP_WAITING" } as const;
+
+type DepsVersionNueva = {
+  mostrar?: (aceptar: () => void) => void;
+  recargar?: () => void;
+};
+
+// Vigila el ciclo de actualización del service worker: avisa (mostrar(aceptar)) una sola vez por trabajador en espera
+// cuando ya existe controlador (la primera instalación no avisa). Al aceptar manda SKIP_WAITING y recarga una única vez
+// en controllerchange (o recarga directamente si ya no queda trabajador al que mandarlo). Nunca lanza.
+export function vigilarVersionNueva(reg: any, sw: any, { mostrar, recargar }: DepsVersionNueva = {}): () => void {
+  try {
+    if (!reg || !sw) return () => {};
+
+    let aceptado = false;
+    let recargado = false;
+    let limpiado = false;
+    let ultimoTrabajador: any = null;
+    const avisados = new Set<any>();
+    const oyentesEstado: Array<[any, () => void]> = [];
+
+    const hacerRecarga = () => {
+      if (limpiado || recargado) return;
+      recargado = true;
+      try {
+        recargar?.();
+      } catch {}
+    };
+
+    const aceptar = () => {
+      if (limpiado) return;
+      aceptado = true;
+      let destino: any = null;
+      try {
+        destino = reg.waiting ?? ultimoTrabajador;
+      } catch {
+        destino = ultimoTrabajador;
+      }
+      let enviado = false;
+      if (destino && typeof destino.postMessage === "function") {
+        try {
+          destino.postMessage(MENSAJE_SALTAR_ESPERA);
+          enviado = true;
+        } catch {
+          enviado = false;
+        }
+      }
+      if (!enviado) hacerRecarga();
+    };
+
+    const avisar = (trabajador: any) => {
+      if (limpiado || !trabajador) return;
+      let tieneControlador = false;
+      try {
+        tieneControlador = Boolean(sw.controller);
+      } catch {
+        return;
+      }
+      if (!tieneControlador || avisados.has(trabajador)) return;
+      avisados.add(trabajador);
+      ultimoTrabajador = trabajador;
+      try {
+        mostrar?.(aceptar);
+      } catch {}
+    };
+
+    const vigilarInstalando = (inst: any) => {
+      if (!inst || typeof inst.addEventListener !== "function") return;
+      const alCambiarEstado = () => {
+        try {
+          if (inst.state === "installed") avisar(inst);
+        } catch {}
+      };
+      try {
+        inst.addEventListener("statechange", alCambiarEstado);
+        oyentesEstado.push([inst, alCambiarEstado]);
+        if (inst.state === "installed") avisar(inst);
+      } catch {}
+    };
+
+    const alEncontrar = () => {
+      if (limpiado) return;
+      try {
+        vigilarInstalando(reg.installing);
+      } catch {}
+    };
+
+    const alCambiarControlador = () => {
+      if (limpiado || !aceptado) return;
+      hacerRecarga();
+    };
+
+    try {
+      if (typeof reg.addEventListener === "function") reg.addEventListener("updatefound", alEncontrar);
+    } catch {}
+    try {
+      if (typeof sw.addEventListener === "function") sw.addEventListener("controllerchange", alCambiarControlador);
+    } catch {}
+
+    try {
+      if (reg.waiting) avisar(reg.waiting);
+    } catch {}
+    try {
+      if (reg.installing) vigilarInstalando(reg.installing);
+    } catch {}
+
+    return () => {
+      limpiado = true;
+      try {
+        reg.removeEventListener?.("updatefound", alEncontrar);
+      } catch {}
+      try {
+        sw.removeEventListener?.("controllerchange", alCambiarControlador);
+      } catch {}
+      for (const [inst, fn] of oyentesEstado) {
+        try {
+          inst.removeEventListener?.("statechange", fn);
+        } catch {}
+      }
+      oyentesEstado.length = 0;
+      avisados.clear();
+    };
+  } catch {
+    return () => {};
+  }
+}
+
+// Conecta el chip [data-version-nueva] del layout con vigilarVersionNueva. Nunca lanza.
+export function conectarAvisoVersion(doc: any, reg: any, sw: any, recargar?: () => void): () => void {
+  try {
+    const contenedor = doc?.querySelector?.("[data-version-nueva]");
+    if (!contenedor) return () => {};
+    const chip = contenedor.querySelector?.(".aviso-version-chip") ?? doc.querySelector?.(".aviso-version-chip");
+    const btn = contenedor.querySelector?.("[data-version-recargar]") ?? doc.querySelector?.("[data-version-recargar]");
+
+    let aceptarActual: (() => void) | null = null;
+    let pulsado = false;
+    const alPulsar = () => {
+      if (pulsado || !aceptarActual) return;
+      try {
+        if (btn?.getAttribute?.("aria-disabled") === "true") return;
+        pulsado = true;
+        btn?.setAttribute?.("aria-disabled", "true");
+      } catch {}
+      aceptarActual();
+    };
+
+    try {
+      btn?.addEventListener?.("click", alPulsar);
+    } catch {}
+
+    const limpiarVigilia = vigilarVersionNueva(reg, sw, {
+      mostrar: (aceptar) => {
+        aceptarActual = aceptar;
+        try {
+          if (chip) {
+            chip.hidden = false;
+            chip.removeAttribute?.("hidden");
+          }
+        } catch {}
+      },
+      recargar,
+    });
+
+    return () => {
+      limpiarVigilia();
+      try {
+        btn?.removeEventListener?.("click", alPulsar);
       } catch {}
     };
   } catch {

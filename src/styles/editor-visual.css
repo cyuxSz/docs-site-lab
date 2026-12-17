@@ -1,19 +1,27 @@
-/* Editor visual (Milkdown Crepe) con los colores, las fuentes y el foco del portal. Vale en los dos temas porque solo usa
-   tokens (var(--...)); no hay colores fijos. Se importa desde el chunk del editor (src/scripts/editor-visual.ts). */
+/* Editor visual (Milkdown Crepe): una columna sin marco, con los tokens de ambos temas. */
 .hw-visual {
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
+  --editor-columna: 720px;
+  --editor-margen-inicio: 76px;
+  --editor-margen-fin: 76px;
+  inline-size: 100%;
+  max-inline-size: calc(var(--editor-columna) + var(--editor-margen-inicio) + var(--editor-margen-fin));
+  margin-inline: auto;
   min-width: 0;
 }
-/* Crepe quita el outline del editor: el foco se muestra en el contenedor. */
-.hw-visual:focus-within {
+
+/* Crepe quita estos contornos. Se indica el foco del área editable y el de cada control real. */
+.hw-visual:focus-within:has(.ProseMirror:focus-visible) {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+.hw-visual .milkdown :is(button, input, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 html .hw-visual .milkdown {
   --crepe-color-background: var(--surface);
+  background: transparent;
   --crepe-color-on-background: var(--text);
   --crepe-color-surface: var(--surface);
   --crepe-color-surface-low: color-mix(in srgb, var(--text) 5%, var(--surface));
@@ -37,14 +45,82 @@ html .hw-visual .milkdown {
   --crepe-shadow-2: var(--shadow);
 }
 
-/* Crepe trae un padding muy ancho a los lados: aquí uno propio, más estrecho en móvil (deja sitio al asa de bloque). */
+/* El margen inicial reserva el ancho del asa y la separación que calcula Crepe. */
 .hw-visual .milkdown .ProseMirror {
-  padding: 24px 24px 24px 48px;
+  padding: 24px 0;
+  padding-inline: var(--editor-margen-inicio) var(--editor-margen-fin);
   min-height: 40vh;
+  overflow-wrap: anywhere;
 }
 @media (max-width: 600px) {
+  .hw-visual {
+    --editor-margen-fin: 12px;
+  }
   .hw-visual .milkdown .ProseMirror {
-    padding: 16px 12px 16px 40px;
+    padding-block: 16px;
+  }
+}
+
+/* No se alteran data-show, la posición ni los eventos de Crepe. El fondo de la barra
+   solo aparece con una selección, para que los iconos no se mezclen con el texto. */
+.hw-visual .milkdown .milkdown-toolbar[data-show="true"] {
+  max-inline-size: 100%;
+  overflow-x: auto;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.hw-visual .milkdown .milkdown-toolbar .divider {
+  flex: none;
+  align-self: center;
+  margin: 0 3px;
+}
+.hw-visual .milkdown .milkdown-toolbar .toolbar-item {
+  flex: none;
+  display: grid;
+  place-items: center;
+  margin: 2px;
+}
+.hw-visual .milkdown .milkdown-block-handle .operation-item {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+.hw-visual .milkdown .milkdown-block-handle .operation-item svg,
+.hw-visual .milkdown .milkdown-toolbar .toolbar-item:not(.active) svg {
+  color: var(--muted);
+  fill: currentColor;
+}
+.hw-visual .milkdown .milkdown-block-handle {
+  transition: opacity 120ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .hw-visual:not(:hover):not(:focus-within) .milkdown-block-handle[data-show="true"] {
+    opacity: .72;
+  }
+}
+@media (hover: none), (pointer: coarse) {
+  .hw-visual {
+    --editor-margen-inicio: 106px;
+    --editor-margen-fin: 12px;
+  }
+  .hw-visual .milkdown .milkdown-block-handle .operation-item,
+  .hw-visual .milkdown .milkdown-toolbar .toolbar-item {
+    width: 44px;
+    height: 44px;
+  }
+}
+/* Sin ningún puntero de hover, Crepe no ofrece el asa con un toque. No se reserva
+   su ancho en ese caso: el menú de inserción y «/» se mantienen disponibles. */
+@media (any-hover: none) and (pointer: coarse) {
+  .hw-visual {
+    --editor-margen-inicio: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hw-visual .milkdown .milkdown-block-handle {
+    transition: none;
   }
 }
 

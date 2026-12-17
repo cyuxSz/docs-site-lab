@@ -1,0 +1,42 @@
+---
+import type { OpcionRama } from "../lib/rama-elegida";
+
+interface Props {
+  proyecto: string;
+  opciones: readonly Pick<OpcionRama, "id" | "etiqueta" | "principal">[];
+}
+
+const { proyecto, opciones } = Astro.props;
+---
+{opciones.length > 0 && (
+    <fieldset
+      class="rama-selector"
+      data-rama-selector
+      data-proyecto={proyecto}
+      style={`--rama-n:${opciones.length}`}
+      hidden
+    >
+      <legend>Rama del código</legend>
+      {opciones.map((o) => (
+        <label>
+          <input
+            type="radio"
+            name={`rama-${proyecto}`}
+            value={o.id}
+            checked={o.principal}
+            data-etiqueta={o.etiqueta}
+            data-principal={o.principal ? "true" : undefined}
+          />
+          <span class="rama-marca" aria-hidden="true">✓</span>
+          <span class="rama-etiqueta" title={o.etiqueta}>
+            <span>{o.etiqueta}</span>
+            <span class="rama-fantasma" aria-hidden="true">{o.etiqueta}</span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
+)}
+<slot />
+{opciones.length > 0 && (
+  <p class="rama-aviso" data-rama-aviso data-proyecto={proyecto} role="status" hidden></p>
+)}

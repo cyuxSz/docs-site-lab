@@ -209,11 +209,13 @@ function colocarBoton(doc: any, fig: any, fondo: FondoKicad): void {
   else fig.insertBefore(boton, fig.querySelector("figcaption"));
 }
 
-// Pasa la figura a «listo» y quita aria-busy: en un requestAnimationFrame pedido ahora (corre tras el on_draw del visor); sin rAF, en el acto.
-function descubrirKicad(doc: any, fig: any, enActo = false): void {
+// Quita el indicador después de on_draw, en el mismo cuadro. Si no hay cuadro que esperar, lo quita en el acto.
+function descubrirKicad(doc: any, fig: any, region: any, aviso: any, enActo = false): void {
   const listo = () => {
+    if (!region.isConnected) return;
     fig.setAttribute("data-kicad-estado", "listo");
-    for (const r of fig.querySelectorAll(":scope > [role=region]")) r.removeAttribute("aria-busy");
+    region.removeAttribute("aria-busy");
+    aviso.remove();
   };
   const win = doc.defaultView;
   if (!enActo && win && typeof win.requestAnimationFrame === "function") {
@@ -223,51 +225,71 @@ function descubrirKicad(doc: any, fig: any, enActo = false): void {
 }
 
 async function montarKicad(doc: any, fig: any, d: DatosKicad, proyecto: string, kicad: OpcionesKicad): Promise<void> {
-  if (fig.querySelector("kicanvas-embed") || fig.querySelector("[role=status]") || fig.hasAttribute("data-kicad-montando")) return;
-  fig.setAttribute("data-kicad-montando", "");
-  let embed: any = null;
-  let esquema = false;
+  if (fig.hasAttribute("data-kicad-estado")) return;
+  const marco = doc.createElement("div");
+  marco.className = "hw-kicad-visor";
+  const region = doc.createElement("div");
+  region.setAttribute("role", "region");
+  region.setAttribute("aria-label", d.titulo ? `Visor de KiCad: ${d.titulo}` : "Visor de KiCad");
+  region.setAttribute("aria-busy", "true");
+  // El aviso es hermano de la región ocupada: aria-busy no bloquea su anuncio.
+  const aviso = doc.createElement("p");
+  aviso.className = "hw-kicad-cargando";
+  aviso.setAttribute("role", "status");
+  marco.append(region, aviso);
+  fig.setAttribute("data-kicad-fondo", fondoActual(doc));
+  fig.setAttribute("data-kicad-estado", "cargando");
+  fig.insertBefore(marco, fig.firstChild);
+  aviso.textContent = "Cargando visor de KiCad…";
+
+  let embed: any;
+  let esquema: boolean;
   try {
     if (!kicad.webgl2()) throw new Error("Sin WebGL2");
     const texto = await kicad.leer(urlArchivo(proyecto, d.archivo));
-    if (texto.length > MAX_KICAD_VISOR || !tipoKicad(texto)) throw new Error("No es un archivo de KiCad");
+    const tipo = tipoKicad(texto);
+    if (texto.length > MAX_KICAD_VISOR || !tipo) throw new Error("No es un archivo de KiCad");
     await kicad.cargarScript();
-    const region = doc.createElement("div");
-    region.setAttribute("role", "region");
-    esquema = tipoKicad(texto) !== "pcb";
+    esquema = tipo !== "pcb";
     const nombre = esquema ? "Esquemático de KiCad" : "PCB de KiCad";
     region.setAttribute("aria-label", d.titulo ? `${nombre}: ${d.titulo}` : nombre);
     embed = crearEmbed(doc, texto);
+    // La preferencia pudo cambiar (otra figura) durante la descarga o la carga del script.
+    fig.setAttribute("data-kicad-fondo", fondoActual(doc));
     region.appendChild(embed);
     visoresKicad.set(fig, { embed, esquema });
-    region.setAttribute("aria-busy", "true");
-    fig.setAttribute("data-kicad-fondo", fondoActual(doc));
-    fig.setAttribute("data-kicad-estado", "cargando");
-    fig.insertBefore(region, fig.firstChild);
   } catch {
-    embed = null;
-    fig.removeAttribute("data-kicad-estado");
+    fig.setAttribute("data-kicad-estado", "error");
     fig.removeAttribute("data-kicad-fondo");
-    const aviso = doc.createElement("p");
-    aviso.setAttribute("role", "status");
-    aviso.textContent = "No se pudo mostrar el visor de KiCad. Usa el respaldo o descarga el archivo.";
-    fig.insertBefore(aviso, fig.firstChild);
-  } finally {
-    fig.removeAttribute("data-kicad-montando");
+    region.remove();
+    aviso.classList.remove("hw-kicad-cargando");
+    aviso.textContent = d.respaldo
+      ? "No se pudo mostrar el visor de KiCad. Usa el respaldo o descarga el archivo."
+      : "No se pudo mostrar el visor de KiCad. Descarga el archivo.";
+    return;
   }
-  if (!embed) return;
-  // En segundo plano: espera acotada al visor interno, aplica el fondo y solo entonces ofrece el botón (esquemático, y PCB si admite la paleta propia).
-  const ms = kicad.esperaVisorMs ?? 20000;
-  void esperarVisorKicad(embed, doc.defaultView, ms).then((visor) => {
+  // Espera acotada al visor interno y aplica su fondo antes de mostrarlo.
+  const finalizar = (visor: any) => {
     if (!embed.isConnected) return;
-    if (!visor) return descubrirKicad(doc, fig, true); // nada que pintar: se descubre en el acto
+    if (!visor) {
+      // Si vence la espera o el bundle no expone el visor, revela lo que haya sin afirmar que se cargó.
+      descubrirKicad(doc, fig, region, aviso, true);
+      const nota = doc.createElement("p");
+      nota.className = "hw-kicad-nota";
+      nota.textContent = d.respaldo
+        ? "Si el visor no aparece, usa el respaldo o descarga el archivo."
+        : "Si el visor no aparece, descarga el archivo.";
+      marco.appendChild(nota);
+      return;
+    }
     const fondo = fondoActual(doc);
-    fig.setAttribute("data-kicad-fondo", fondo); // la preferencia pudo cambiar (otra figura) mientras cargaba
+    fig.setAttribute("data-kicad-fondo", fondo);
     let ok = false;
     try { ok = aplicarFondoVisor(visor, esquema, fondo); } catch { ok = false; }
     if (ok) colocarBoton(doc, fig, fondo);
-    descubrirKicad(doc, fig);
-  }, () => { if (embed.isConnected) descubrirKicad(doc, fig, true); });
+    descubrirKicad(doc, fig, region, aviso);
+  };
+  void esperarVisorKicad(embed, doc.defaultView, kicad.esperaVisorMs ?? 20000).then(finalizar, () => finalizar(null));
 }
 
 // Añade a los visores ya pintados (y saneados) lo que no puede venir del Markdown: el <iframe> del PDF y el botón "Exportar CSV".
