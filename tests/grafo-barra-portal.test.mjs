@@ -79,10 +79,12 @@ test("Panorama: al abrir, el foco pasa a la primera caja; cajas con aria-label '
 
 test("vistas guardadas: usa src/lib/vistas con almacenSeguro y clave por proyecto; aplicar/renombrar/borrar", () => {
   assert.match(TSX, /from "\.\.\/lib\/vistas(\.ts)?"/);
-  for (const f of ["claveVistas(", "leerVistas(", "serializarVistas(", "agregarVista(", "renombrarVista(", "borrarVista(", "vistaAplicable("]) {
+  for (const f of ["leerVistasProyecto(", "guardarVistasProyecto(", "agregarVista(", "renombrarVista(", "borrarVista(", "vistaAplicable("]) {
     assert.ok(TSX.includes(f), `usa ${f}`);
   }
-  assert.match(TSX, /claveVistas\(projectId\)/);
+  assert.match(TSX, /leerVistasProyecto\(storage, projectId, principalId\)/);
+  assert.match(TSX, /guardarVistasProyecto\(storage, projectId, principalId, lista, vistas\)/);
+  assert.match(TSX, /storage\s*=\s*almacenSeguro\(/);
   assert.match(TSX, /Guardar vista/);
   assert.doesNotMatch(TSX, /localStorage\.(get|set|remove)Item/, "localStorage solo vía almacenSeguro (try/catch)");
   assert.doesNotMatch(TSX, /window\.prompt|\bprompt\(/, "sin prompt(): el nombre se escribe en un campo propio");
