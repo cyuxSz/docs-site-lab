@@ -125,3 +125,22 @@ test("los enlaces de configuración del inventario conservan la rama del bloque,
     assert.equal(Boolean(bloque.querySelector('.grafo-configs a[href$="/limpieza/"]')), bloque.dataset.ramaPrincipal === "true");
   }
 });
+
+test("una vista no desaparece si falla la escritura al pasar de alternativa a principal", () => {
+  const datos = new Map();
+  let bloqueada = null;
+  const alm = { get: (k) => datos.get(k) ?? null, set: (k, v) => { if (k !== bloqueada) datos.set(k, v); }, remove: (k) => datos.delete(k) };
+  const original = agregarVista([], "misma", { ...campos, rama: "desarrollo" }, "id", 1).lista;
+  guardarVistasProyecto(alm, "p", "vehiculo", original);
+  const nueva = agregarVista(original, "misma", { ...campos, rama: "vehiculo" }, "otro", 2).lista;
+  bloqueada = claveVistas("p");
+  guardarVistasProyecto(alm, "p", "vehiculo", nueva);
+  assert.deepEqual(leerVistasProyecto(alm, "p", "vehiculo"), original);
+  bloqueada = null;
+  guardarVistasProyecto(alm, "p", "vehiculo", nueva);
+  assert.deepEqual(leerVistasProyecto(alm, "p", "vehiculo"), nueva);
+  assert.deepEqual(leerVistas(alm.get(claveVistasAlternativas("p"))), []);
+  bloqueada = claveVistasAlternativas("p");
+  guardarVistasProyecto(alm, "p", "vehiculo", original);
+  assert.deepEqual(leerVistasProyecto(alm, "p", "vehiculo"), nueva);
+});

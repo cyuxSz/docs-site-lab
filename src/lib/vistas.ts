@@ -117,16 +117,26 @@ export const serializarRamasVistas = (lista: VistaGuardada[]): string => JSON.st
 const esVistaAlternativa = (v: VistaGuardada, principal: string | null) =>
   v.estado.vista === "ros" && v.estado.rama !== undefined && v.estado.rama !== principal;
 
-export function guardarVistasProyecto(alm: Almacen, proyecto: string, principal: string | null, lista: VistaGuardada[]): void {
+export function guardarVistasProyecto(alm: Almacen, proyecto: string, principal: string | null, lista: VistaGuardada[]): boolean {
   const alternativas = lista.filter((v) => esVistaAlternativa(v, principal));
   const compatibles = lista.filter((v) => !esVistaAlternativa(v, principal));
+  const claveCanon = claveVistas(proyecto);
   const claveAlt = claveVistasAlternativas(proyecto);
-  const jsonAlt = serializarVistas(alternativas);
-  alm.set(claveAlt, jsonAlt);
-  // No pierdas vistas durante una migración si el navegador rechazó escribir su nuevo espacio.
-  if (alternativas.length && alm.get(claveAlt) !== jsonAlt) return;
-  alm.set(claveVistas(proyecto), serializarVistas(compatibles));
+  const idsCanon = new Set(compatibles.map((v) => v.id));
+  // Conserva el origen de un traslado en ambos sentidos hasta confirmar su destino.
+  const anteriores = leerVistas(alm.get(claveAlt)).filter((v) => idsCanon.has(v.id));
+  const jsonPreparado = serializarVistas([...alternativas, ...anteriores]);
+  const jsonCanon = serializarVistas(compatibles);
+  if (alternativas.length) {
+    alm.set(claveAlt, jsonPreparado);
+    if (alm.get(claveAlt) !== jsonPreparado) return false;
+  }
+  alm.set(claveCanon, jsonCanon);
+  if (alm.get(claveCanon) !== jsonCanon) return false;
   alm.set(claveRamasVistas(proyecto), serializarRamasVistas(compatibles));
+  const jsonAlt = serializarVistas(alternativas);
+  if (!alternativas.length || anteriores.length) alm.set(claveAlt, jsonAlt);
+  return alm.get(claveAlt) === jsonAlt;
 }
 
 export function leerVistasProyecto(alm: Almacen, proyecto: string, principal: string | null): VistaGuardada[] {

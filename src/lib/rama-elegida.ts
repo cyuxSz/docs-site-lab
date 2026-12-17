@@ -65,6 +65,24 @@ export function ramaElegida(
   return (opciones.find((o) => o.principal) ?? opciones[0]).id;
 }
 
+export const AVISO_RAMA_NO_DISPONIBLE = "La rama de este enlace no está disponible. No se aplicó su selección al grafo actual.";
+
+/** La principal puede publicarse sola, sin opciones de selector. */
+export function ramaExplicitaNoDisponible(
+  opciones: readonly Pick<OpcionRama, "id">[], search: string, principalId: string | null = null,
+): boolean {
+  const id = new URLSearchParams(search).get("rama");
+  return id !== null && id !== principalId && !opciones.some((r) => r.id === id);
+}
+
+/** Quita solo parámetros que identificarían elementos en la rama retirada. */
+export function sinContextoRama(search: string): string {
+  const q = new URLSearchParams(search);
+  for (const k of ["rama", "node", "config", "seccion", "comparar", "desde", "hasta", "legado", "sinuso"]) q.delete(k);
+  const s = q.toString();
+  return s ? "?" + s : "";
+}
+
 /** Query string con ?rama=<id> solo cuando la rama es válida y no es la principal; conserva el resto. */
 export function buscarConRama(
   search: string,

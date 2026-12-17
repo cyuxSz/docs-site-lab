@@ -61,14 +61,15 @@ const repoDosRamas = (nombre, sin = []) => {
   return repo(nombre, archivos);
 };
 
-function construir(proyectos, locales, { strict = false } = {}) {
-  rmSync(OUT(), { recursive: true, force: true });
+function construir(proyectos, locales, { strict = false, solo } = {}) {
+  if (!solo) rmSync(OUT(), { recursive: true, force: true });
   writeFileSync(join(SITIO(), "projects.json"), JSON.stringify(proyectos));
   const env = { ...process.env, DOCS_LOCAL_REPOS: Object.entries(locales).map(([id, d]) => `${id}=${d}`).join(",") };
   delete env.DOCS_GITHUB_TOKEN;
   delete env.DOCS_SOLO_PROYECTO;
   delete env.DOCS_STRICT;
   if (strict) env.DOCS_STRICT = "1";
+  if (solo) env.DOCS_SOLO_PROYECTO = solo;
   return spawnSync(process.execPath, [join(SITIO(), "tools", "fetch.mjs")], { cwd: SITIO(), env, encoding: "utf8" });
 }
 const datos = (id) => JSON.parse(readFileSync(join(OUT(), "data", `${id}.json`), "utf8"));
@@ -175,6 +176,9 @@ test("grafo alternativo mal formado por dentro: se avisa y se conserva la princi
     ["nodo-configs", { ...validos, nodes: [{ ...validos.nodes[0], configs: "demo" }] }],
     ["arista", { ...validos, edges: [{ ...validos.edges[0], target: 0 }] }],
     ["config", { ...validos, configs: [{ ...validos.configs[0], launch: [] }] }],
+    ["config-reservada-all", { ...validos, configs: [{ ...validos.configs[0], id: "all" }] }],
+    ["config-reservada-old", { ...validos, configs: [{ ...validos.configs[0], id: "old" }] }],
+    ["config-duplicada", { ...validos, configs: [...validos.configs, { ...validos.configs[0], label: "Distinta" }] }],
     ["launch-nodos", { ...validos, launches: [{ ...validos.launches[0], nodes: null }] }],
     ["launch-roto", { ...validos, launches: [{ ...validos.launches[0], broken: [null] }] }],
   ];
@@ -188,5 +192,69 @@ test("grafo alternativo mal formado por dentro: se avisa y se conserva la princi
     assert.deepEqual(datos(id).ros, ROS, id);
     assert.equal(datos(id).rosPorRama?.main, undefined, id);
     assert.match(r.stderr, new RegExp(`${id}: .*ros-main\\.json`));
+  }
+});
+
+test("fetch parcial descarta alternativas inválidas de caché y reutiliza las sanas", () => {
+  const ids = ["objetivo", "vecino", "grande", "sano"];
+  const locales = Object.fromEntries(ids.map((id) => [id, repoDosRamas(id)]));
+  const proyectos = ids.map((id) => base(id, id === "objetivo" ? {} : { ramasCodigo: RAMAS }));
+  const primero = construir(proyectos, locales, { strict: true });
+  assert.equal(primero.status, 0, primero.stderr);
+  const anterior = datos("vecino");
+  assert.deepEqual(anterior.rosPorRama?.main, ROS_MAIN);
+  anterior.rosPorRama.main.configs.push({ id: "all", label: "Caché antiguo", launch: "src/main.launch.py" });
+  writeFileSync(join(OUT(), "data", "vecino.json"), JSON.stringify(anterior));
+  const grande = datos("grande");
+  grande.rosPorRama.main.nota = "á".repeat(133_000);
+  writeFileSync(join(OUT(), "data", "grande.json"), JSON.stringify(grande));
+
+  const parcial = construir(proyectos, locales, { strict: true, solo: "objetivo" });
+  assert.equal(parcial.status, 0, parcial.stderr);
+  assert.doesNotMatch(parcial.stdout, /(?:vecino|grande): desde caché/);
+  assert.match(parcial.stdout, /sano: desde caché/);
+  assert.deepEqual(datos("grande").rosPorRama?.main, ROS_MAIN);
+  assert.deepEqual(datos("vecino").ros, ROS);
+  assert.deepEqual(datos("vecino").rosPorRama?.main, ROS_MAIN);
+});
+
+test("fetch estricto acota el coste de un ROS alternativo sin limitar la principal", () => {
+  const nodos = (n) => Array.from({ length: n }, (_, i) => nodo("ctl/n" + i, "en_uso"));
+  const configs = (n) => Array.from({ length: n }, (_, i) => ({ id: "c" + i, label: "Config " + i, launch: "src/c" + i + ".launch.py" }));
+  const fanout = (cantidad, porLado) => {
+    const duenos = nodos(2 * porLado);
+    const canales = Array.from({ length: cantidad }, (_, i) => ({ id: "topic:/" + i, label: "Canal " + i, category: "ros2_topic", configs: [] }));
+    return {
+      ...ROS_MAIN, nodes: [...duenos, ...canales],
+      edges: canales.flatMap((c) => duenos.map((n, i) => i < porLado
+        ? { source: n.id, target: c.id, kind: "pub" }
+        : { source: c.id, target: n.id, kind: "sub" })),
+    };
+  };
+  const casos = [
+    ["en-limite", { ...ROS_MAIN, nodes: nodos(256), configs: configs(5) }],
+    ["demasiados-nodos", { ...ROS_MAIN, nodes: nodos(257) }],
+    ["demasiadas-aristas", { ...ROS_MAIN, edges: Array.from({ length: 769 }, () => ({ source: ROS_MAIN.nodes[0].id, target: ROS_MAIN.nodes[1].id, kind: "pub" })) }],
+    ["demasiadas-configs", { ...ROS_MAIN, configs: configs(13) }],
+    ["coste-combinado", { ...ROS_MAIN, nodes: nodos(256), configs: configs(6) }],
+    ["canal-denso", fanout(1, 23)],
+    ["canales-acumulados", fanout(5, 21)],
+    ["archivo-grande", { ...ROS_MAIN, nota: "á".repeat(133_000) }],
+    ["muy-anidado", JSON.stringify(ROS_MAIN).slice(0, -1) + ',"extra":' + "[".repeat(80) + "0" + "]".repeat(80) + "}"],
+  ];
+  const principal = { ...ROS, nodes: nodos(257) };
+  const locales = Object.fromEntries(casos.map(([id, alt]) => [id, repo(id, {
+    "openwiki/index.md": "# U\n", "openwiki/.graph/ros.json": principal, "openwiki/.graph/ros-main.json": alt,
+  })]));
+  const r = construir(casos.map(([id]) => base(id, { ramasCodigo: RAMAS })), locales, { strict: true });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(datos("en-limite").rosPorRama?.main, casos[0][1]);
+  for (const [id] of casos) {
+    assert.deepEqual(datos(id).ros, principal, id);
+    assert.equal(entrada(id).error, undefined, id);
+  }
+  for (const [id] of casos.slice(1)) {
+    assert.equal(datos(id).rosPorRama?.main, undefined, id);
+    assert.match(r.stderr, new RegExp(`${id}: .*ros-main\\.json.*${id === "archivo-grande" ? "256 KiB" : "presupuesto"}`));
   }
 });

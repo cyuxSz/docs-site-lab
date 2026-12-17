@@ -1,6 +1,6 @@
 // Estado de la rama del código elegida en el navegador: localStorage seguro, URL con replaceState, bloques y aviso.
 import { almacenSeguro, type Almacen } from "../lib/rutas.ts";
-import { avisoRama, buscarConRama, buscarConRamaExplicita, claveRama, ramaElegida, type OpcionRama } from "../lib/rama-elegida.ts";
+import { avisoRama, AVISO_RAMA_NO_DISPONIBLE, buscarConRama, buscarConRamaExplicita, claveRama, ramaElegida, ramaExplicitaNoDisponible, sinContextoRama, type OpcionRama } from "../lib/rama-elegida.ts";
 
 type OpcionMin = Pick<OpcionRama, "id" | "etiqueta" | "principal">;
 
@@ -62,11 +62,16 @@ function aplicarDom(proyecto: string, id: string, opciones: readonly OpcionMin[]
     }
   }
 
+  const retirada = ramaExplicitaNoDisponible(opciones, loc.search);
   const aviso = avisoRama(opciones, id);
   for (const el of doc.querySelectorAll<HTMLElement>("[data-rama-aviso]")) {
     if (el.dataset.proyecto && el.dataset.proyecto !== proyecto) continue;
     // La región role="status" queda siempre visible tras iniciar JS; vacía no ocupa sitio (:empty).
     el.hidden = false;
+    if (retirada) {
+      el.textContent = AVISO_RAMA_NO_DISPONIBLE;
+      continue;
+    }
     if (!aviso) {
       el.replaceChildren();
       continue;
@@ -94,8 +99,9 @@ function actualizarUrl(
   id: string,
   loc: Pick<Location, "pathname" | "search" | "hash">,
   history: Pick<History, "replaceState">,
+  search = loc.search,
 ): void {
-  const query = buscarConRama(loc.search, opciones, id);
+  const query = buscarConRama(search, opciones, id);
   const destino = `${loc.pathname}${query}${loc.hash}`;
   if (`${loc.pathname}${loc.search}${loc.hash}` !== destino) {
     history.replaceState(null, "", destino);
@@ -119,7 +125,8 @@ export function elegirRama(
   const opts = opciones?.length ? opciones : opcionesParaProyecto(proyecto, doc);
   if (!opts.length || !opts.some((o) => o.id === id)) return;
   almacen.set(claveRama(proyecto), id);
-  actualizarUrl(opts, id, loc, hist);
+  const search = ramaExplicitaNoDisponible(opts, loc.search) ? sinContextoRama(loc.search) : loc.search;
+  actualizarUrl(opts, id, loc, hist, search);
   aplicarDom(proyecto, id, opts, env);
   doc.dispatchEvent(new CE("rama-codigo", { detail: { proyecto, id } }));
 }
@@ -142,10 +149,11 @@ export function iniciar(env?: EntornoRama): void {
     iniciados.add(proyecto);
     sel.hidden = false;
     const opts = opcionesDeSelector(sel);
-    const id = ramaElegida(opts, loc.search, almacen.get(claveRama(proyecto)));
+    const retirada = ramaExplicitaNoDisponible(opts, loc.search);
+    const id = ramaElegida(opts, loc.search, retirada ? null : almacen.get(claveRama(proyecto)));
     if (id) {
       // Un enlace explícito a la principal también debe ganar a la preferencia al hidratar React.
-      if (new URLSearchParams(loc.search).get("rama") !== id) actualizarUrl(opts, id, loc, hist);
+      if (!retirada && new URLSearchParams(loc.search).get("rama") !== id) actualizarUrl(opts, id, loc, hist);
       aplicarDom(proyecto, id, opts, env);
     }
     sel.addEventListener("change", (e) => {
@@ -161,10 +169,11 @@ export function iniciar(env?: EntornoRama): void {
   }
   for (const proyecto of proyectosBloques) {
     const opts = opcionesDeBloques(proyecto, doc);
-    const id = ramaElegida(opts, loc.search, almacen.get(claveRama(proyecto)));
+    const retirada = ramaExplicitaNoDisponible(opts, loc.search);
+    const id = ramaElegida(opts, loc.search, retirada ? null : almacen.get(claveRama(proyecto)));
     if (id) {
       // Un enlace explícito a la principal también debe ganar a la preferencia al hidratar React.
-      if (new URLSearchParams(loc.search).get("rama") !== id) actualizarUrl(opts, id, loc, hist);
+      if (!retirada && new URLSearchParams(loc.search).get("rama") !== id) actualizarUrl(opts, id, loc, hist);
       aplicarDom(proyecto, id, opts, env);
     }
   }
