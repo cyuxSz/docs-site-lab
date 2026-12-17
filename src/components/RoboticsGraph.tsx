@@ -1190,9 +1190,9 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
       nodo: selected,
       ...(cam ? { camara: { x: cam.x, y: cam.y, ratio: cam.ratio } } : {}),
     };
-    const r = agregarVista(vistas, guardando, estado, nuevoId(), Date.now());
+    const r = agregarVista(vistas, guardando, estado, nuevoId(), Date.now(), principalId);
     if (!r.ok) {
-      setAvisoVistas(r.motivo === "lleno" ? `Máximo ${MAX_VISTAS} vistas: borra una para guardar otra` : "Escribe un nombre para la vista");
+      setAvisoVistas(r.motivo === "otra-rama" ? "Ya existe una vista con ese nombre en otra rama. Elige otro nombre." : r.motivo === "lleno" ? `Máximo ${MAX_VISTAS} vistas: borra una para guardar otra` : "Escribe un nombre para la vista");
       return;
     }
     if (!persistirVistas(r.lista)) return;
