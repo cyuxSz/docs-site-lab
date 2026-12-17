@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  agregarVista, renombrarVista, claveVistas, claveVistasAlternativas, guardarVistasProyecto,
+  agregarVista, renombrarVista, claveVistas, claveVistasAlternativas, claveRamasVistas, guardarVistasProyecto,
   leerVistas, leerVistasProyecto, MAX_VISTAS,
 } from "../src/lib/vistas.ts";
 
@@ -10,7 +10,7 @@ const vista = (id, rama, nombre = id, creada = 1) => ({
   id, nombre, creada,
   estado: { vista: "ros", config: "all", seccion: null, legado: false, sinUso: false, plan: false, ocultos: [], nodo: null, rama },
 });
-const guardar = (alm, lista, principal = "principal") => guardarVistasProyecto(alm, "p", principal, lista);
+const guardar = (alm, lista, principal = "principal", base = leer(alm, principal)) => guardarVistasProyecto(alm, "p", principal, lista, base);
 const leer = (alm, principal = "principal") => leerVistasProyecto(alm, "p", principal);
 const memoria = (semilla = []) => {
   const datos = new Map(semilla);
@@ -94,23 +94,19 @@ test("la rama implícita y la principal publicada son equivalentes al sobrescrib
   assert.equal(guardada.lista[0].creada, 2);
 });
 
-test("interrumpir la migración A2 no borra el origen y se puede reintentar", () => {
+test("leer y editar una vista A2 conserva su clave y no la resucita si v1 la borra", () => {
   const p = vista("p", "principal"), a = vista("a", "otra");
   const alm = memoria([[canon, JSON.stringify([p, a])]]);
-  alm.bloquear(alt);
   assert.deepEqual(leer(alm), [p, a]);
+  assert.deepEqual(alm.escrituras, [], "abrir el proyecto no escribe ni migra");
+  assert.equal(guardar(alm, renombrarVista(leer(alm), "a", "A2")), true);
   assert.deepEqual(idsEn(alm, canon), ["p", "a"]);
-  assert.equal(alm.get(alt), null);
-  alm.bloquear(canon);
-  assert.deepEqual(leer(alm), [p, a]);
-  assert.deepEqual(idsEn(alm, canon), ["p", "a"]);
-  assert.deepEqual(idsEn(alm, alt), ["a"]);
-  alm.bloquear(null);
-  assert.deepEqual(leer(alm), [p, a]);
-  assert.deepEqual(idsEn(alm, canon), ["p"]);
-  assert.deepEqual(idsEn(alm, alt), ["a"]);
-  alm.set(canon, "[]");
-  assert.deepEqual(leer(alm), [a]);
+  assert.deepEqual(idsEn(alm, alt), []);
+  const enV1 = JSON.parse(alm.get(canon)).map(({ estado: { rama, ...estado }, ...v }) => ({ ...v, estado }));
+  alm.set(canon, JSON.stringify(enV1));
+  assert.equal(leer(alm).find(v => v.id === "a").estado.rama, "otra", "v2 recupera la rama tras reserializar en v1");
+  alm.set(canon, JSON.stringify(enV1.filter(v => v.id !== "a")));
+  assert.deepEqual(leer(alm).map(v => v.id), ["p"]);
 });
 
 test("cambiar la principal publicada no mueve vistas antiguas en ninguno de los sentidos", () => {
@@ -143,4 +139,65 @@ test("borrar la última vista lateral no confirma éxito si su escritura falla",
   alm.bloquear(alt);
   assert.equal(guardar(alm, []), false);
   assert.deepEqual(leer(alm), [original]);
+});
+
+test("tras rollback cada homónima actualiza solo la vista de su propia rama", () => {
+  for (const rama of ["principal", "otra"]) {
+    const p = vista("p", "principal", "Ruta", 1), a = vista("a", "otra", "ruta", 1);
+    const alm = memoria([[canon, JSON.stringify([p])], [alt, JSON.stringify([a])]]);
+    const esperado = rama === "principal" ? "p" : "a";
+    const cambio = agregarVista(leer(alm), "RUTA", vista("nuevo", rama).estado, "nuevo", 2, "principal");
+    assert.equal(cambio.ok, true);
+    assert.equal(guardar(alm, cambio.lista), true);
+    assert.deepEqual(leer(alm).map(v => [v.id, v.creada]), [["p", esperado === "p" ? 2 : 1], ["a", esperado === "a" ? 2 : 1]]);
+  }
+});
+
+test("una pestaña con base obsoleta no pisa altas, cambios ni borrados de otra", () => {
+  for (const operacion of ["alta", "renombrar", "borrar"]) {
+    const p = vista("p", "principal"), a = vista("a", "otra"), nueva = vista("n", "otra");
+    const alm = memoria();
+    assert.equal(guardar(alm, [p, a]), true);
+    const baseA = leer(alm), baseB = leer(alm);
+    const cambioB = operacion === "alta" ? [...baseB, nueva] : operacion === "borrar" ? [p] : renombrarVista(baseB, "a", "Desde B");
+    assert.equal(guardar(alm, cambioB, "principal", baseB), true);
+    const actual = leer(alm);
+    alm.escrituras.length = 0;
+    assert.equal(guardar(alm, renombrarVista(baseA, "p", "Desde A"), "principal", baseA), false);
+    assert.deepEqual(alm.escrituras, [], "no intenta combinar una lista obsoleta");
+    assert.deepEqual(leer(alm), actual);
+    assert.equal(guardar(alm, renombrarVista(actual, "p", "Desde A"), "principal", actual), true, "reintento con la lista recargada");
+  }
+});
+
+test("metadatos imprescindibles se verifican antes de aceptar la revisión canónica", () => {
+  const alm = memoria(), meta = claveRamasVistas("p");
+  const p = vista("p", "principal"), a = vista("a", "otra"), nueva = vista("p", "principal", "Dos", 2);
+  assert.equal(guardar(alm, [p, a]), true);
+  alm.bloquear(meta);
+  assert.equal(guardar(alm, [nueva, a]), false);
+  assert.deepEqual(leer(alm), [p, a], "una revisión sin metadatos no sustituye la anterior");
+  assert.equal(guardar(alm, [a]), true, "un borrado puede liberar cuota aunque la metadata no se pueda limpiar");
+  assert.deepEqual(leer(alm), [a]);
+});
+
+test("un fallo al escribir el canon conserva también la metadata de su revisión anterior", () => {
+  const alm = memoria(), meta = claveRamasVistas("p");
+  const p = vista("p", "principal"), nueva = vista("p", "principal", "Dos", 2);
+  assert.equal(guardar(alm, [p]), true);
+  const antes = alm.get(meta);
+  alm.bloquear(canon);
+  assert.equal(guardar(alm, [nueva]), false);
+  assert.equal(alm.get(meta), antes);
+  assert.deepEqual(leer(alm), [p]);
+});
+
+test("metadata sobrante no bloquea renombrar una revisión cuya rama ya está protegida", () => {
+  const alm = memoria(), meta = claveRamasVistas("p");
+  const p = vista("p", "principal"), q = vista("q", "principal");
+  assert.equal(guardar(alm, [p, q]), true);
+  alm.bloquear(meta);
+  assert.equal(guardar(alm, [p]), true);
+  assert.equal(guardar(alm, renombrarVista(leer(alm), "p", "Nueva")), true);
+  assert.equal(leer(alm)[0].nombre, "Nueva");
 });

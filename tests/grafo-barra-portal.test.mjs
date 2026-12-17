@@ -83,7 +83,7 @@ test("vistas guardadas: usa src/lib/vistas con almacenSeguro y clave por proyect
     assert.ok(TSX.includes(f), `usa ${f}`);
   }
   assert.match(TSX, /leerVistasProyecto\(storage, projectId, principalId\)/);
-  assert.match(TSX, /guardarVistasProyecto\(storage, projectId, principalId, lista\)/);
+  assert.match(TSX, /guardarVistasProyecto\(storage, projectId, principalId, lista, vistas\)/);
   assert.match(TSX, /storage\s*=\s*almacenSeguro\(/);
   assert.match(TSX, /Guardar vista/);
   assert.doesNotMatch(TSX, /localStorage\.(get|set|remove)Item/, "localStorage solo vía almacenSeguro (try/catch)");

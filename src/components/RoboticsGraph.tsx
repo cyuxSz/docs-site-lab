@@ -97,23 +97,34 @@ function drawHover(dark: boolean, accent: string) {
 function readParams(search: string, retirada = false) {
   const limpio = retirada ? sinContextoRama(search) : search;
   const q = new URLSearchParams(limpio);
-  return { view: q.get("vista"), config: retirada ? "all" : q.get("config"), node: q.get("node"), seccion: q.get("seccion"), filtros: leerFiltrosUrl(limpio), search: limpio, retirada };
+  const ramaRetirada = retirada ? new URLSearchParams(search).get("rama") : null;
+  return { view: q.get("vista"), config: retirada ? "all" : q.get("config"), node: q.get("node"), seccion: q.get("seccion"), filtros: leerFiltrosUrl(limpio), search: limpio, retirada, ramaRetirada };
 }
 
 type ParConfigs = [string, string];
 interface CaminoSel { desde: string | null; hasta: string | null }
 
-function writeParams(view: string, config: string, node: string | null, seccion: string | null, filtros: FiltrosEstado, comparar: ParConfigs | null, camino: CaminoSel | null) {
+function writeParams(view: string, config: string, node: string | null, seccion: string | null, filtros: FiltrosEstado, comparar: ParConfigs | null, camino: CaminoSel | null, ramaEnUrl: string | null) {
   const q = new URLSearchParams(location.search);
   escribirFiltrosUrl(q, filtros);
   escribirCompararUrl(q, comparar && comparar[0] !== comparar[1] ? comparar : null);
   escribirCaminoUrl(q, camino?.desde && camino.hasta ? { desde: camino.desde, hasta: camino.hasta } : null);
-  view === "ros" ? q.delete("vista") : q.set("vista", view);
+  if (view === "ros") {
+    q.delete("vista");
+    if (ramaEnUrl) q.set("rama", ramaEnUrl);
+  } else {
+    q.set("vista", view);
+    q.delete("rama");
+  }
   // Distingue «Todo el repo» elegido de un enlace sin configuración, que abre el recorrido inicial.
   if (config === "all" && view !== "ros") q.delete("config");
   else q.set("config", config);
   node ? q.set("node", node) : q.delete("node");
   seccion ? q.set("seccion", seccion) : q.delete("seccion");
+  reemplazarParametros(q);
+}
+
+function reemplazarParametros(q: URLSearchParams) {
   const s = q.toString();
   history.replaceState(history.state, "", `${location.pathname}${s ? `?${s}` : ""}${location.hash}`);
 }
@@ -182,8 +193,16 @@ function ComboNodo({ id, etiqueta, items, etiquetaValor, onElegir }: { id: strin
 export default function RoboticsGraph({ projectId, views, ramas, principalId = ramas?.find((r) => r.principal)?.id ?? null, mapasV02 = false }: Props) {
   const initial = useMemo(() => {
     if (typeof window === "undefined") return readParams("");
+    const q = new URLSearchParams(location.search);
+    const vistaInicial = views.find((v) => v.id === q.get("vista"))?.id ?? views[0].id;
+    if (vistaInicial !== "ros") {
+      q.delete("rama");
+      return readParams(q.toString());
+    }
     return readParams(location.search, ramaExplicitaNoDisponible(ramas ?? [], location.search, principalId));
   }, []);
+  // Páginas tiene su propia URL; al volver a ROS se conserva un enlace explícito sin escribir la preferencia.
+  const ramaEnUrl = useRef(new URLSearchParams(initial.search).get("rama"));
   const [enlaceRamaRetirada, setEnlaceRamaRetirada] = useState(initial.retirada);
   const [view, setView] = useState(views.find((v) => v.id === initial.view)?.id ?? views[0].id);
   const [hidratado, setHidratado] = useState(false);
@@ -338,27 +357,27 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
 
   // Sincronización con el evento global de rama (wiki ↔ grafo y botón de volver a la principal).
   useEffect(() => {
-    if (!ramas?.length) return;
     const onRama = (e: Event) => {
       const detail = (e as CustomEvent<{ proyecto?: string; id?: string }>).detail;
-      if (!detail || detail.proyecto !== projectId || !detail.id) return;
-      if (ramas.some((r) => r.id === detail.id)) {
-        // Elegir una rama descarta la inicialización del plan del enlace anterior, aun si sigue cargando.
-        planInicialAplicado.current = true;
-        setEnlaceRamaRetirada(false);
-        setRama((prev) => (prev === detail.id ? prev : detail.id!));
-      }
+      const id = detail?.id;
+      if (detail?.proyecto !== projectId || !id || (id !== principalId && !ramas?.some((r) => r.id === id))) return;
+      // Elegir una rama descarta la inicialización del plan del enlace anterior, aun si sigue cargando.
+      planInicialAplicado.current = true;
+      ramaEnUrl.current = new URLSearchParams(location.search).get("rama") === id ? id : null;
+      setEnlaceRamaRetirada(false);
+      if (ramas?.length) setRama(id);
     };
     document.addEventListener("rama-codigo", onRama);
     return () => document.removeEventListener("rama-codigo", onRama);
-  }, [projectId, ramas]);
+  }, [projectId, ramas, principalId]);
 
   const cambiarRama = (nuevaId: string) => {
-    if (!ramas?.length || nuevaId === rama) return;
+    const opciones = ramas?.length ? ramas : principalId ? [{ id: principalId, etiqueta: principalId, principal: true }] : [];
+    if (!opciones.some((r) => r.id === nuevaId) || (nuevaId === rama && !enlaceRamaRetirada)) return;
     vistaPend.current = null;
     setTourStep(null);
     setSecStep(null);
-    elegirRama(projectId, nuevaId, ramas);
+    elegirRama(projectId, nuevaId, opciones);
   };
 
   // Datos de la vista y rama elegidas (JSON estático generado en el build).
@@ -394,6 +413,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   useEffect(() => {
     if (!capas || !data || initial.retirada || initial.seccion || inicioAplicado.current) return;
     inicioAplicado.current = true;
+    if (initial.config === "all") return;
     if (!initial.config && config === "all") setConfig(configInicial(data.configs, tour, data.nodes));
     const propio = data.configs.find((c) => c.id === initial.config)?.tour?.length;
     if (tour.length && tourConfig && !propio && !initial.node && !storage.get(tourSeen)) setTourStep(0);
@@ -759,7 +779,19 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   }, [selected, hovered, tourStep, secStep, planOn, resalte, comparacion]);
 
   useEffect(() => {
-    if (data && !enlaceRamaRetirada) writeParams(view, config, selected, sec?.id ?? null, filtros, comparar, camino);
+    if (!data) return;
+    if (enlaceRamaRetirada && view === "ros") {
+      // Al volver de Páginas sigue pendiente confirmar la rama. Restaura el enlace ROS
+      // sin reusar ni el contexto retirado ni el nodo de la wiki.
+      if (new URLSearchParams(location.search).get("vista") === "paginas" && initial.ramaRetirada !== null) {
+        const q = new URLSearchParams(sinContextoRama(location.search));
+        q.delete("vista");
+        q.set("rama", initial.ramaRetirada);
+        reemplazarParametros(q);
+      }
+      return;
+    }
+    writeParams(view, config, selected, sec?.id ?? null, filtros, comparar, camino, ramaEnUrl.current);
   }, [view, config, selected, data, sec, filtros, comparar, camino, enlaceRamaRetirada]);
 
   // Abre el modo que pida el enlace (comparar gana a camino); los ids se validan contra la configuración y los nodos.
@@ -1038,7 +1070,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
 
   // Copia el enlace al nodo abierto (la URL ya lleva ?node= y, si hay, ?seccion=; la actualiza el efecto de writeParams).
   const copyLink = async () => {
-    if (enlaceRamaRetirada) {
+    if (view === "ros" && enlaceRamaRetirada) {
       setAviso("Elige una rama disponible antes de copiar el enlace.");
       return;
     }
@@ -1047,7 +1079,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
       if (view === "ros") {
         const id = rama ?? principalId;
         if (id) url.searchParams.set("rama", id);
-      }
+      } else url.searchParams.delete("rama");
       await navigator.clipboard.writeText(url.href);
       setAviso("Enlace copiado");
     } catch {
@@ -1167,9 +1199,9 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
 
   // Vistas guardadas (localStorage vía almacenSeguro; lo leído ya viene validado).
   const persistirVistas = (lista: VistaGuardada[]) => {
-    if (!guardarVistasProyecto(storage, projectId, principalId, lista)) {
+    if (!guardarVistasProyecto(storage, projectId, principalId, lista, vistas)) {
       setVistas(leerVistasProyecto(storage, projectId, principalId));
-      setAvisoVistas("No se pudo guardar el cambio. Revisa el almacenamiento del navegador.");
+      setAvisoVistas("No se pudo guardar el cambio. Revisa si la lista cambió en otra pestaña o si el almacenamiento está lleno e inténtalo de nuevo.");
       return false;
     }
     setVistas(lista);
@@ -1230,7 +1262,9 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     }
     vistaPend.current = null;
     cerrarMenu(true);
-    if (destino.rama && destino.rama !== rama && ramas?.length) elegirRama(projectId, destino.rama, ramas);
+    if (destino.vista === "ros" && destino.rama && (enlaceRamaRetirada || (ramas?.length && destino.rama !== rama))) {
+      cambiarRama(destino.rama);
+    }
     if (destino.vista !== view) setView(destino.vista);
     if (data && destino.url === urlVista) aplicarEstado(v.estado);
     else {
@@ -1347,6 +1381,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
                       value={r.id}
                       checked={rama === r.id}
                       onChange={() => cambiarRama(r.id)}
+                      onClick={() => { if (enlaceRamaRetirada && r.id === rama) cambiarRama(r.id); }}
                     />
                     <span className="rama-etiqueta">
                       <span>{r.etiqueta}</span>
@@ -1553,7 +1588,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
         )}
       </div>
 
-      {hidratado && enlaceRamaRetirada && (
+      {hidratado && view === "ros" && enlaceRamaRetirada && (
         <p className="rama-aviso" role="status">
           {AVISO_RAMA_NO_DISPONIBLE}{" "}
           <a href={location.pathname + (principalId

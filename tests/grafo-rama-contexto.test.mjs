@@ -65,14 +65,14 @@ test("las vistas alternativas no aparecen en la clave v1 y sobreviven sus reescr
   const alm = { get: (k) => datos.get(k) ?? null, set: (k, v) => datos.set(k, v), remove: (k) => datos.delete(k) };
   const principal = agregarVista([], "principal", { ...campos, rama: "vehiculo" }, "uno", 1).lista;
   const lista = agregarVista(principal, "alternativa", { ...campos, rama: "desarrollo" }, "dos", 2).lista;
-  alm.set(claveVistas("p"), serializarVistas(lista)); // disposición de A2 anterior a la partición
+  assert.equal(guardarVistasProyecto(alm, "p", "vehiculo", lista, []), true);
   assert.deepEqual(leerVistasProyecto(alm, "p", "vehiculo"), lista);
   const deV1 = leerVistas(alm.get(claveVistas("p")));
   assert.deepEqual(deV1.map((v) => v.id), ["uno"]);
   assert.deepEqual(leerVistas(alm.get(claveVistasAlternativas("p"))).map((v) => v.id), ["dos"]);
   alm.set(claveVistas("p"), serializarVistas(renombrarVista(deV1, "uno", "renombrada")));
   assert.deepEqual(leerVistasProyecto(alm, "p", "vehiculo").map((v) => [v.nombre, v.estado.rama]), [["renombrada", "vehiculo"], ["alternativa", "desarrollo"]]);
-  guardarVistasProyecto(alm, "p", "vehiculo", []);
+  guardarVistasProyecto(alm, "p", "vehiculo", [], leerVistasProyecto(alm, "p", "vehiculo"));
   assert.deepEqual(leerVistasProyecto(alm, "p", "vehiculo"), []);
 });
 
@@ -130,7 +130,7 @@ test("un nombre de otra rama no cambia ni pierde la vista original", () => {
   const datos = new Map();
   const alm = { get: (k) => datos.get(k) ?? null, set: (k, v) => datos.set(k, v), remove: (k) => datos.delete(k) };
   const original = agregarVista([], "misma", { ...campos, rama: "desarrollo" }, "id", 1).lista;
-  assert.equal(guardarVistasProyecto(alm, "p", "vehiculo", original), true);
+  assert.equal(guardarVistasProyecto(alm, "p", "vehiculo", original, []), true);
   assert.deepEqual(agregarVista(original, "misma", { ...campos, rama: "vehiculo" }, "otro", 2, "vehiculo"),
     { ok: false, motivo: "otra-rama" });
   assert.deepEqual(leerVistasProyecto(alm, "p", "vehiculo"), original);

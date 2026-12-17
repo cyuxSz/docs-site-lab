@@ -42,7 +42,7 @@ const data = (title) => ({
   groups: [{ id: "grupo", label: "Grupo", color: "#333" }], configs: reglas,
 });
 
-async function conGrafo(search, props, ejecutar) {
+async function conGrafo(search, props, ejecutar, fixture = data) {
   const { outputFiles } = await bundle;
   const mod = { exports: {} };
   new Function("require", "module", "exports", outputFiles[0].text)(createRequire(import.meta.url), mod, mod.exports);
@@ -64,7 +64,7 @@ async function conGrafo(search, props, ejecutar) {
     IntersectionObserver: class { observe() {} disconnect() {} },
     fetch: async (url) => {
       requests.push(url);
-      return { ok: true, json: async () => data(url) };
+      return { ok: true, json: async () => fixture(url) };
     },
     IS_REACT_ACT_ENVIRONMENT: true,
   };
@@ -216,5 +216,158 @@ test("una vista ROS nueva identifica la principal sin selector y una vista antig
     assert.equal(requests.at(-1), "/uuv/ros-a.json", "la vista nueva conserva la rama A");
     await aplicar("Antigua");
     assert.equal(requests.at(-1), "/uuv/ros.json", "la vista sin rama conserva el comportamiento anterior");
+  });
+});
+
+const avisoRetirado = (app) => [...app.querySelectorAll(".rama-aviso")]
+  .some((el) => el.textContent.includes("La rama de este enlace no está disponible"));
+const botonVistas = (app) => app.querySelector('button[aria-controls="rg-menu-vistas-uuv"]');
+const prefRama = "rama-codigo:uuv";
+const vistaAnterior = { id: "anclada", nombre: "Anclada en A", creada: 1, estado: {
+  vista: "ros", rama: "a", config: "actual", seccion: null, legado: false, sinUso: false, plan: false, ocultos: [], nodo: "regular",
+} };
+
+test("Todo el repo explícito no inicia el recorrido; el enlace sin config conserva la introducción", async () => {
+  const conRecorrido = (url) => ({ ...data(url), tour: [{ node: "regular", text: "Paso sintético" }] });
+  await conGrafo("?config=all", {}, ({ app }) => {
+    assert.equal(app.querySelector(".rg-field select").value, "all");
+    assert.ok(!app.querySelector(".rg-tour"), "config=all no abre el recorrido");
+  }, conRecorrido);
+  await conGrafo("", {}, ({ app }) => {
+    assert.equal(app.querySelector(".rg-field select").value, "actual");
+    assert.ok(app.querySelector(".rg-tour"), "se conserva la introducción por defecto");
+  }, conRecorrido);
+});
+
+test("al activar la rama ya marcada se abandona el contexto retirado sin resucitar nodos", async () => {
+  await conGrafo("?rama=retirada&node=regular&config=anterior&extra=1#grafo-interactivo", { ramas },
+    async ({ app, win, click, montar }) => {
+      win.localStorage.setItem(prefRama, "b");
+      await montar();
+      assert.ok(avisoRetirado(app));
+      assert.ok(!app.querySelector(".rg-drawer"));
+      assert.equal(win.localStorage.getItem(prefRama), "b", "la entrada neutral no cambia la preferencia");
+      const principal = app.querySelector(".rama-selector input:checked");
+      assert.equal(principal.value, "a");
+      await click(principal);
+      const q = new URLSearchParams(win.location.search);
+      assert.ok(!avisoRetirado(app));
+      assert.equal(q.get("rama"), null);
+      assert.equal(q.get("node"), null);
+      assert.equal(q.get("config"), "all");
+      assert.equal(q.get("extra"), "1");
+      assert.equal(win.location.hash, "#grafo-interactivo");
+      assert.equal(win.localStorage.getItem(prefRama), "a", "el clic sí es deliberado");
+    });
+});
+
+test("aplicar una vista de la principal confirma una rama retirada, con y sin selector", async () => {
+  for (const opciones of [ramas, []]) {
+    await conGrafo("?rama=retirada&node=regular&config=anterior&extra=1", { ramas: opciones, principalId: "a" },
+      async ({ app, win, click, montar, requests }) => {
+        win.localStorage.setItem(claveVistas("uuv"), JSON.stringify([vistaAnterior]));
+        await montar();
+        assert.ok(avisoRetirado(app));
+        assert.ok(!app.querySelector(".rg-drawer"));
+        await click(botonVistas(app));
+        await click(app.querySelector(".rg-vistas-nombre"));
+        const q = new URLSearchParams(win.location.search);
+        assert.ok(!avisoRetirado(app));
+        assert.equal(requests.at(-1), "/uuv/ros.json");
+        assert.ok(app.querySelector('.rg-drawer[aria-label="Detalle de Regular"]'));
+        assert.equal(q.get("rama"), null);
+        assert.equal(q.get("config"), "actual");
+        assert.equal(q.get("node"), "regular");
+        assert.equal(q.get("extra"), "1");
+      });
+  }
+});
+
+const vistasWiki = [...vistas, { id: "paginas", label: "Páginas", url: "/uuv/paginas.json" }];
+const fixtureWiki = (url) => url === vistasWiki[1].url ? {
+  ...data(url), view: "paginas", configs: [],
+  nodes: [{ ...nodos[0], id: "portada", label: "Portada", kind: "page", configs: [] }],
+} : data(url);
+
+test("la vista Páginas tolera un enlace antiguo con rama retirada y copia un enlace sin rama", async (t) => {
+  await conGrafo("?vista=paginas&rama=retirada&node=portada#grafo-interactivo", { views: vistasWiki, ramas },
+    async ({ app, win, click, copiados }) => {
+      assert.ok(!avisoRetirado(app));
+      assert.ok(app.querySelector('.rg-drawer[aria-label="Detalle de Portada"]'));
+      assert.equal(new URLSearchParams(win.location.search).get("rama"), null);
+      win.history.replaceState(null, "", "?vista=paginas&node=portada&rama=heredada#grafo-interactivo");
+      const copiar = [...app.querySelectorAll(".rg-drawer button")].find((b) => b.textContent === "Copiar enlace a este nodo");
+      t.mock.timers.enable({ apis: ["setTimeout"] });
+      await click(copiar);
+      await act(async () => t.mock.timers.tick(2500));
+      assert.equal(copiados.length, 1);
+      const url = new URL(copiados[0]);
+      assert.equal(url.searchParams.get("rama"), null);
+      assert.equal(url.searchParams.get("node"), "portada");
+      assert.equal(url.searchParams.get("vista"), "paginas");
+      assert.equal(url.hash, "#grafo-interactivo");
+    }, fixtureWiki);
+});
+
+test("cambiar a Páginas y volver conserva un enlace ROS temporal sin sustituir la preferencia", async () => {
+  await conGrafo("?rama=a&config=all", { views: vistasWiki, ramas }, async ({ app, win, click, montar, requests }) => {
+    win.localStorage.setItem(prefRama, "b");
+    await montar();
+    const tab = (titulo) => [...app.querySelectorAll('[role="tab"]')].find((e) => e.textContent.trim() === titulo);
+    assert.equal(requests.at(-1), "/uuv/ros.json");
+    await click(tab("Páginas"));
+    assert.equal(requests.at(-1), "/uuv/paginas.json");
+    assert.equal(new URLSearchParams(win.location.search).get("rama"), null);
+    await click(tab("Nodos ROS"));
+    assert.equal(requests.at(-1), "/uuv/ros.json");
+    assert.equal(new URLSearchParams(win.location.search).get("rama"), "a");
+    assert.equal(win.localStorage.getItem(prefRama), "b");
+  }, fixtureWiki);
+});
+
+test("volver de Páginas a un enlace ROS retirado restaura solo su rama y admite recarga", async () => {
+  for (const opciones of [ramas, []]) {
+    const search = "?rama=retirada&node=regular&config=anterior&q=buscar#grafo-interactivo";
+    await conGrafo(search, { views: vistasWiki, ramas: opciones, principalId: "a" },
+      async ({ app, win, click, montar, requests }) => {
+        win.localStorage.setItem(prefRama, "b");
+        await montar();
+        const tab = (titulo) => [...app.querySelectorAll('[role="tab"]')].find((e) => e.textContent.trim() === titulo);
+        const query = () => new URLSearchParams(win.location.search);
+        assert.ok(avisoRetirado(app));
+        assert.equal(win.location.search + win.location.hash, search);
+        await click(tab("Páginas"));
+        assert.ok(!avisoRetirado(app));
+        assert.equal(requests.at(-1), "/uuv/paginas.json");
+        assert.equal(query().get("vista"), "paginas");
+        assert.equal(query().has("rama"), false);
+        win.history.replaceState(null, "", win.location.pathname + win.location.search + "&node=portada" + win.location.hash);
+        await click(tab("Nodos ROS"));
+        assert.ok(avisoRetirado(app));
+        assert.ok(!app.querySelector(".rg-drawer"));
+        assert.equal(requests.at(-1), "/uuv/ros.json");
+        assert.deepEqual([...query()], [["q", "buscar"], ["rama", "retirada"]]);
+        assert.equal(win.location.hash, "#grafo-interactivo");
+        assert.equal(win.localStorage.getItem(prefRama), "b");
+        await montar();
+        assert.ok(avisoRetirado(app), "al recargar se sigue en ROS con el mismo aviso");
+        assert.equal(requests.at(-1), "/uuv/ros.json");
+        assert.ok(!app.querySelector(".rg-drawer"));
+      }, fixtureWiki);
+  }
+});
+
+test("las vistas detectan una edición concurrente y recargan el menú sin pisarla", async () => {
+  await conGrafo("?config=all", { ramas }, async ({ app, win, click, montar }) => {
+    const clave = claveVistas("uuv");
+    win.localStorage.setItem(clave, JSON.stringify([vistaAnterior]));
+    await montar();
+    const nueva = { ...vistaAnterior, nombre: "Renombrada en otra pestaña" };
+    win.localStorage.setItem(clave, JSON.stringify([nueva]));
+    await click(botonVistas(app));
+    await click(app.querySelector('button[aria-label="Borrar Anclada en A"]'));
+    assert.match(app.querySelector(".rg-vistas-aviso").textContent, /otra pestaña/);
+    assert.equal(app.querySelector(".rg-vistas-nombre").textContent, nueva.nombre);
+    assert.equal(JSON.parse(win.localStorage.getItem(clave))[0].nombre, nueva.nombre);
   });
 });

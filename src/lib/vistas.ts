@@ -71,6 +71,17 @@ function estadoValido(raw: unknown): EstadoVista | null {
   return out;
 }
 
+type MetaRama = [id: string, creada: number, rama: string];
+
+function leerRamas(raw: string | null): MetaRama[] {
+  if (!raw) return [];
+  try {
+    const datos: unknown = JSON.parse(raw);
+    return Array.isArray(datos) ? datos.slice(0, MAX_VISTAS).filter((m): m is MetaRama =>
+      Array.isArray(m) && m.length === 3 && texto(m[0]) && num(m[1]) && ramaValida(m[2])) : [];
+  } catch { return []; } // Una copia auxiliar ilegible no invalida las vistas.
+}
+
 export function leerVistas(raw: string | null, ramasRaw: string | null = null): VistaGuardada[] {
   if (!raw) return [];
   let datos: unknown;
@@ -94,17 +105,9 @@ export function leerVistas(raw: string | null, ramasRaw: string | null = null): 
   }
   // Una versión anterior puede reserializar la lista sin los campos que no conoce.
   // La revisión (id + fecha) distingue un cambio de nombre de una vista reemplazada.
-  if (ramasRaw) {
-    try {
-      const ramas: unknown = JSON.parse(ramasRaw);
-      if (Array.isArray(ramas)) {
-        for (const meta of ramas.slice(0, MAX_VISTAS)) {
-          if (!Array.isArray(meta) || meta.length !== 3 || !ramaValida(meta[2])) continue;
-          const vista = out.find((v) => v.id === meta[0] && v.creada === meta[1]);
-          if (vista?.estado.vista === "ros" && !vista.estado.rama) vista.estado.rama = meta[2];
-        }
-      }
-    } catch { /* Una copia auxiliar ilegible no invalida las vistas. */ }
+  for (const [id, creada, rama] of leerRamas(ramasRaw)) {
+    const vista = out.find(v => v.id === id && v.creada === creada);
+    if (vista?.estado.vista === "ros" && !vista.estado.rama) vista.estado.rama = rama;
   }
   return out;
 }
@@ -118,58 +121,81 @@ const ramaEfectiva = (estado: EstadoVista, principal: string | null) =>
   estado.vista === "ros" ? estado.rama ?? principal : principal;
 const esVistaAlternativa = (v: VistaGuardada, principal: string | null) => ramaEfectiva(v.estado, principal) !== principal;
 
-// A2 no creaba la clave lateral. Si se interrumpió tras copiar una vista, la
-// misma revisión en las dos claves identifica una migración ya iniciada.
-function migraCanonLegado(v: VistaGuardada, copia: VistaGuardada | undefined, lateralExiste: boolean, principal: string | null) {
-  return esVistaAlternativa(v, principal) && (!lateralExiste || (copia?.creada === v.creada && copia?.estado.rama === v.estado.rama));
+const porId = (lista: readonly VistaGuardada[]) => new Map(lista.map(v => [v.id, v]));
+const misma = (a: VistaGuardada | undefined, b: VistaGuardada) =>
+  a?.id === b.id && a.nombre === b.nombre && a.creada === b.creada &&
+  JSON.stringify(estadoValido(a.estado)) === JSON.stringify(estadoValido(b.estado));
+const mismaLista = (porID: Map<string, VistaGuardada>, lista: readonly VistaGuardada[]) =>
+  porID.size === lista.length && lista.every(v => misma(porID.get(v.id), v));
+
+function almacenamiento(alm: Almacen, proyecto: string) {
+  const copia = (clave: string) => ({ clave, raw: alm.get(clave) });
+  const canon = copia(claveVistas(proyecto)), alt = copia(claveVistasAlternativas(proyecto)), meta = copia(claveRamasVistas(proyecto));
+  const enCanon = porId(leerVistas(canon.raw, meta.raw)), enAlt = porId(leerVistas(alt.raw));
+  const vistas = [...enCanon.values(), ...[...enAlt.values()].filter(v => !enCanon.has(v.id))];
+  return { canon, alt, meta, enCanon, enAlt, vistas };
 }
 
-export function guardarVistasProyecto(alm: Almacen, proyecto: string, principal: string | null, lista: VistaGuardada[]): boolean {
-  const claveCanon = claveVistas(proyecto), claveAlt = claveVistasAlternativas(proyecto), claveRamas = claveRamasVistas(proyecto);
-  const rawAlt = alm.get(claveAlt);
-  const canonAnterior = new Map(leerVistas(alm.get(claveCanon), alm.get(claveRamas)).map((v) => [v.id, v]));
-  const altAnterior = new Map(leerVistas(rawAlt).map((v) => [v.id, v]));
-  const alternativas: VistaGuardada[] = [], compatibles: VistaGuardada[] = [];
-  const ids = new Set<string>();
-  for (const v of lista) {
-    const enCanon = canonAnterior.get(v.id), enAlt = altAnterior.get(v.id);
-    const anterior = enCanon ?? enAlt;
-    if (ids.has(v.id) || (anterior && ramaEfectiva(anterior.estado, principal) !== ramaEfectiva(v.estado, principal))) return false;
-    ids.add(v.id);
-    // Cambiar la rama principal publicada no cambia la clave de un ID existente.
-    const lateral = enCanon
-      ? migraCanonLegado(enCanon, enAlt, rawAlt !== null, principal)
-      : enAlt !== undefined || esVistaAlternativa(v, principal);
-    (lateral ? alternativas : compatibles).push(v);
+export function leerVistasProyecto(alm: Almacen, proyecto: string, _principal?: string | null): VistaGuardada[] {
+  // Incluso para la preview A2, leer nunca duplica ni mueve una vista entre claves.
+  return almacenamiento(alm, proyecto).vistas;
+}
+
+type Escritura = { clave: string; raw: string | null; nuevo: string };
+
+// localStorage no ofrece transacciones entre pestañas. Contrastamos la base y
+// deshacemos solo nuestras escrituras aún intactas si falla una clave posterior.
+function escribirCambios(alm: Almacen, cambios: Escritura[]): boolean {
+  const hechos: Escritura[] = [];
+  for (const c of cambios) {
+    if (alm.get(c.clave) === c.raw) {
+      if (c.nuevo === c.raw) continue;
+      alm.set(c.clave, c.nuevo);
+      if (alm.get(c.clave) === c.nuevo) { hechos.push(c); continue; }
+    }
+    for (const h of hechos.reverse()) {
+      if (alm.get(h.clave) !== h.nuevo) continue;
+      if (h.raw === null) alm.remove(h.clave);
+      else alm.set(h.clave, h.raw);
+    }
+    return false;
   }
-  // v1 puede añadir vistas canónicas sin ver las alternativas. Ninguna partición debe truncarse.
-  if (compatibles.length > MAX_VISTAS || alternativas.length > MAX_VISTAS) return false;
-  const escribir = (k: string, raw: string) => {
-    if (alm.get(k) !== raw) alm.set(k, raw);
-    return alm.get(k) === raw;
-  };
-  // La migración del canon legado confirma el destino antes de retirar la fuente.
-  const jsonAlt = serializarVistas(alternativas);
-  if (alternativas.length && !escribir(claveAlt, jsonAlt)) return false;
-  if (!escribir(claveCanon, serializarVistas(compatibles))) return false;
-  if (!alternativas.length) {
-    // Un borrado canónico permite liberar cuota aun si v1 nunca creó una clave lateral.
-    if (rawAlt === null) escribir(claveAlt, jsonAlt);
-    else if (!escribir(claveAlt, jsonAlt)) return false;
-  }
-  const ramas = serializarRamasVistas(compatibles);
-  if (alm.get(claveRamas) !== ramas) alm.set(claveRamas, ramas);
   return true;
 }
 
-export function leerVistasProyecto(alm: Almacen, proyecto: string, principal: string | null): VistaGuardada[] {
-  const canon = leerVistas(alm.get(claveVistas(proyecto)), alm.get(claveRamasVistas(proyecto)));
-  const rawAlt = alm.get(claveVistasAlternativas(proyecto));
-  const alt = new Map(leerVistas(rawAlt).map((v) => [v.id, v]));
-  const idsCanon = new Set(canon.map((v) => v.id));
-  const lista = canon.concat([...alt.values()].filter((v) => !idsCanon.has(v.id)));
-  if (canon.some((v) => migraCanonLegado(v, alt.get(v.id), rawAlt !== null, principal))) guardarVistasProyecto(alm, proyecto, principal, lista);
-  return lista;
+export function guardarVistasProyecto(alm: Almacen, proyecto: string, principal: string | null, lista: VistaGuardada[], base: readonly VistaGuardada[]): boolean {
+  const { canon, alt, meta, enCanon, enAlt, vistas } = almacenamiento(alm, proyecto);
+  if (!mismaLista(porId(base), vistas)) return false;
+  const alternativas: VistaGuardada[] = [], compatibles: VistaGuardada[] = [];
+  const ids = new Set<string>();
+  for (const v of lista) {
+    const anterior = enCanon.get(v.id) ?? enAlt.get(v.id);
+    if (ids.has(v.id) || (anterior && ramaEfectiva(anterior.estado, principal) !== ramaEfectiva(v.estado, principal))) return false;
+    ids.add(v.id);
+    // Vistas nuevas de otra rama se aíslan de v1. Un ID existente conserva su clave,
+    // incluso al cambiar la rama principal o al editar una vista del formato A2.
+    const lateral = !enCanon.has(v.id) && (enAlt.has(v.id) || esVistaAlternativa(v, principal));
+    (lateral ? alternativas : compatibles).push(v);
+  }
+  if (compatibles.length > MAX_VISTAS || alternativas.length > MAX_VISTAS) return false;
+  const cambios: Escritura[] = [];
+  if (!mismaLista(enAlt, alternativas)) cambios.push({ ...alt, nuevo: serializarVistas(alternativas) });
+  const cambioCanon = !mismaLista(enCanon, compatibles);
+  const editadasConRama = compatibles.filter(v => v.estado.rama && !misma(enCanon.get(v.id), v));
+  const previa = leerRamas(meta.raw);
+  const requiereMeta = editadasConRama.some(v => previa.find(([id, creada]) => id === v.id && creada === v.creada)?.[2] !== v.estado.rama);
+  const ramas = serializarRamasVistas(compatibles);
+  // v1 elimina la rama al reserializar: confirma la metadata antes de reemplazar la revisión.
+  if (editadasConRama.length) cambios.push({ ...meta, nuevo: requiereMeta ? ramas : meta.raw ?? ramas });
+  if (cambioCanon) cambios.push({ ...canon, nuevo: serializarVistas(compatibles) });
+  if (!escribirCambios(alm, cambios)) return false;
+  // Los metadatos sobrantes no restauran una vista borrada (requieren id + fecha).
+  // Su limpieza es opcional: eliminar debe liberar cuota sin crear nuevas claves.
+  if (cambioCanon && !requiereMeta && meta.raw !== null && meta.raw !== ramas &&
+      alm.get(meta.clave) === meta.raw && alm.get(canon.clave) === serializarVistas(compatibles)) {
+    alm.set(meta.clave, ramas);
+  }
+  return true;
 }
 
 export function agregarVista(lista: VistaGuardada[], nombre: string, estado: EstadoVista, id: string, ahora: number, principal: string | null = null): ResultadoAgregar {
@@ -177,8 +203,9 @@ export function agregarVista(lista: VistaGuardada[], nombre: string, estado: Est
   const limpio = estadoValido(estado);
   if (!n || !limpio) return { ok: false, motivo: "nombre" };
   const homonimas = lista.filter((v) => clave(v.nombre) === clave(n));
-  if (homonimas.some((v) => ramaEfectiva(v.estado, principal) !== ramaEfectiva(limpio, principal))) return { ok: false, motivo: "otra-rama" };
-  const i = homonimas.length ? lista.indexOf(homonimas[0]) : -1;
+  const propia = homonimas.find(v => ramaEfectiva(v.estado, principal) === ramaEfectiva(limpio, principal));
+  if (!propia && homonimas.length) return { ok: false, motivo: "otra-rama" };
+  const i = propia ? lista.indexOf(propia) : -1;
   if (i >= 0) {
     const copia = [...lista];
     copia[i] = { ...lista[i], nombre: n, creada: ahora, estado: limpio };

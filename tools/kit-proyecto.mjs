@@ -539,34 +539,26 @@ async function verificarRamaSoloKit(ejecutar, workDir, rama, dirPlantillas) {
     "-C", workDir, "log", "--no-merges", "--name-only", "--format=",
     "--no-renames", "--ignore-submodules=none", "-z", rango, "--",
   ])));
-  // Los commits de frontera (-sha) son los padres directos fuera de este
-  // rango: ya están en el historial de la base. En una fusión con la base,
-  // una ruta idéntica a la de un padre de frontera no nace en el kit.
-  const grafo = String(await ejecutar("git", [
-    "-C", workDir, "rev-list", "--no-abbrev-commit", "--parents", "--boundary", rango, "--",
-  ])).trim().split(/\r?\n/).filter(Boolean).map((linea) => linea.split(" "));
-  const base = new Set(grafo.filter(([sha]) => sha.startsWith("-")).map(([sha]) => sha.slice(1)));
-  for (const [sha, ...padres] of grafo) {
-    if (sha.startsWith("-") || padres.length < 2) continue;
-    const padresBase = padres.filter((p) => base.has(p));
-    if (padresBase.length === 0) {
-      // Sin padre de la base mantenemos la revisión contra todos los padres.
+  // Compara cada fusión con la versión de la base que ya incorporó, incluso
+  // si llegó por otra rama. Así un README heredado no se atribuye al kit.
+  const fusiones = String(await ejecutar("git", [
+    "-C", workDir, "rev-list", "--no-abbrev-commit", "--merges", rango, "--",
+  ])).trim().split(/\s+/).filter(Boolean);
+  for (const sha of fusiones) {
+    const comunes = await intentarEjecutar(ejecutar, "git", ["-C", workDir, "merge-base", "--all", refBase, sha]);
+    const bases = comunes.ok ? comunes.salida.split(/\s+/).filter(Boolean) : [];
+    // -c conserva una resolución nueva frente a TODOS los padres. Las
+    // comparaciones con la base detectan además si se descartó un cambio
+    // suyo eligiendo otro padre, aunque una fusión posterior lo restaure.
+    // Con bases múltiples exigimos que coincidan todas; sin base demostrable
+    // examinamos todos los padres (-m) sin dar nada por heredado.
+    const comparaciones = bases.length ? [["-c", sha], ...bases.map((base) => [base, sha])] : [["-m", sha]];
+    for (const refs of comparaciones) {
       for (const ruta of rutas(await ejecutar("git", [
-        "-C", workDir, "diff-tree", "-m", "-r", "--no-commit-id", "--name-only",
-        "--no-renames", "--ignore-submodules=none", "-z", sha, "--",
-      ]))) historial.add(ruta);
-      continue;
-    }
-    let propias;
-    for (const padre of padresBase) {
-      const cambios = new Set(rutas(await ejecutar("git", [
         "-C", workDir, "diff-tree", "-r", "--no-commit-id", "--name-only",
-        "--no-renames", "--ignore-submodules=none", "-z", padre, sha, "--",
-      ])));
-      propias = propias ? [...propias].filter((ruta) => cambios.has(ruta)) : cambios;
+        "--no-renames", "--ignore-submodules=none", "-z", ...refs, "--",
+      ]))) historial.add(ruta);
     }
-    // Si difiere de todos los padres de la base, la ruta no es heredada.
-    for (const ruta of propias) historial.add(ruta);
   }
 
   const diferencia = rutas(await ejecutar("git", [

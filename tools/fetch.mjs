@@ -238,7 +238,7 @@ function grafoRosValido(g) {
     opcional(e.label, (v) => nullable(v, texto)) && opcional(e.file, texto) &&
     opcional(e.line, (v) => nullable(v, Number.isFinite));
   // layoutAll y el selector usan estos dos identificadores para vistas agregadas.
-  const config = (c) => objeto(c) && clave(c.id) && c.id !== "all" && c.id !== "old" &&
+  const config = (c) => objeto(c) && clave(c.id) && c.id !== "all" && c.id !== "old" && !Object.hasOwn(Object.prototype, c.id) &&
     texto(c.label) && clave(c.launch);
   const idsUnicos = (items) => new Set(items.map((item) => item.id)).size === items.length;
   const launch = (l) => objeto(l) && clave(l.path) && nullable(l.config, clave) && textos(l.nodes) &&

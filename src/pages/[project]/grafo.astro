@@ -57,6 +57,9 @@ const mapasV02 = process.env.DOCS_MAPAS_V02 === "1";
 ---
 <Base title={`Grafo · ${p.name}`} description={`Nodos, topics y hardware de ${p.name}.`} project={projectNav(p)} current="grafo">
   <main class="container" id="contenido" tabindex="-1">
+    {!restricted && principalId && bloques.some((b) => b.principal && (b.rows.length || b.filasHw.length)) && (
+      <meta data-pagefind-meta="rama_grafo[content]" content={principalId} />
+    )}
     <section class="hero" style="padding-bottom: 12px">
       <p class="eyebrow">Grafo</p>
       <h1>{p.ros ? "Nodos, topics y hardware" : "Mapa de la wiki"}</h1>
