@@ -10,7 +10,7 @@ import GrafoInventario from "../../components/GrafoInventario.astro";
 import { filasInventario, hrefNodoInventario } from "../../lib/grafo-inventario";
 import { enlacesHardware } from "../../lib/hw-enlaces";
 import { opcionesRama } from "../../lib/rama-elegida";
-import { rosDeRama } from "../../lib/ramas";
+import { principalPublicada, rosDeRama } from "../../lib/ramas";
 
 export function getStaticPaths() {
   return builtProjects().filter((p) => Boolean(p.repo)).map((p) => ({ params: { project: p.id } }));
@@ -66,7 +66,7 @@ const mapasV02 = process.env.DOCS_MAPAS_V02 === "1";
       </p>
     </section>
 
-    <RoboticsGraph client:visible projectId={p.id} views={views} ramas={ramas.length ? ramas : undefined} mapasV02={mapasV02} />
+    <RoboticsGraph client:visible projectId={p.id} views={views} ramas={ramas.length ? ramas : undefined} principalId={principalPublicada(p)} mapasV02={mapasV02} />
 
     {hayInventario && (
       <div class="block" id="inventario">
@@ -85,7 +85,9 @@ const mapasV02 = process.env.DOCS_MAPAS_V02 === "1";
           <details class="block grafo-configs" id={b.principal ? "configuraciones" : undefined}>
             <summary>Configuraciones{b.ros.configs.length ? " (" + b.ros.configs.length + ")" : ""}</summary>
             <p class="hint"><strong>Grafo de nodos ROS.</strong> Cada configuración es un launch file en uso. El grafo filtrado muestra solo sus nodos, topics y hardware.</p>
-            <p class="hint"><a href={"/" + p.id + "/limpieza/"} data-astro-prefetch>Limpieza del repo</a>: {b.conteo.sinUso} sin uso y {b.conteo.legado} legado por revisar.</p>
+            <p class="hint">{b.principal
+              ? <a href={"/" + p.id + "/limpieza/"} data-astro-prefetch>Limpieza del repo</a>
+              : "Revisión de esta rama"}: {b.conteo.sinUso} sin uso y {b.conteo.legado} legado por revisar.</p>
             <ul class="plain-list">
               {b.ros.configs.map((c) => {
                 const launch = b.ros?.launches.find((l) => l.path === c.launch);

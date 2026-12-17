@@ -1,5 +1,6 @@
 // Vistas guardadas del grafo (por proyecto, en localStorage). Todo lo leído se valida: lo corrupto se descarta y solo
 // se copian campos conocidos. Al aplicar se descarta lo que ya no existe en los datos.
+import type { Almacen } from "./rutas.ts";
 export const MAX_VISTAS = 20;
 const MAX_NOMBRE = 60;
 
@@ -33,6 +34,7 @@ export type ResultadoAgregar = { ok: true; lista: VistaGuardada[] } | { ok: fals
 
 export const claveVistas = (projectId: string) => `grafo-vistas-${projectId}`;
 export const claveRamasVistas = (projectId: string) => `grafo-vistas-rama-${projectId}`;
+export const claveVistasAlternativas = (projectId: string) => `grafo-ramas-vistas:${projectId}`;
 
 const nombreLimpio = (n: unknown) => (typeof n === "string" ? n.trim().slice(0, MAX_NOMBRE) : "");
 const clave = (n: string) => n.toLowerCase();
@@ -112,6 +114,30 @@ export const serializarRamasVistas = (lista: VistaGuardada[]): string => JSON.st
   estado.vista === "ros" && ramaValida(estado.rama) ? [[id, creada, estado.rama]] : [],
 ));
 
+const esVistaAlternativa = (v: VistaGuardada, principal: string | null) =>
+  v.estado.vista === "ros" && v.estado.rama !== undefined && v.estado.rama !== principal;
+
+export function guardarVistasProyecto(alm: Almacen, proyecto: string, principal: string | null, lista: VistaGuardada[]): void {
+  const alternativas = lista.filter((v) => esVistaAlternativa(v, principal));
+  const compatibles = lista.filter((v) => !esVistaAlternativa(v, principal));
+  const claveAlt = claveVistasAlternativas(proyecto);
+  const jsonAlt = serializarVistas(alternativas);
+  alm.set(claveAlt, jsonAlt);
+  // No pierdas vistas durante una migración si el navegador rechazó escribir su nuevo espacio.
+  if (alternativas.length && alm.get(claveAlt) !== jsonAlt) return;
+  alm.set(claveVistas(proyecto), serializarVistas(compatibles));
+  alm.set(claveRamasVistas(proyecto), serializarRamasVistas(compatibles));
+}
+
+export function leerVistasProyecto(alm: Almacen, proyecto: string, principal: string | null): VistaGuardada[] {
+  const canon = leerVistas(alm.get(claveVistas(proyecto)), alm.get(claveRamasVistas(proyecto)));
+  const alternativas = leerVistas(alm.get(claveVistasAlternativas(proyecto)));
+  const ids = new Set(canon.map((v) => v.id));
+  const lista = canon.concat(alternativas.filter((v) => !ids.has(v.id)));
+  if (canon.some((v) => esVistaAlternativa(v, principal))) guardarVistasProyecto(alm, proyecto, principal, lista);
+  return lista;
+}
+
 export function agregarVista(lista: VistaGuardada[], nombre: string, estado: EstadoVista, id: string, ahora: number): ResultadoAgregar {
   const n = nombreLimpio(nombre);
   const limpio = estadoValido(estado);
@@ -141,11 +167,12 @@ export function urlVistaGrafo(vistas: readonly FuenteVista[], ramas: readonly Fu
     ?? (vistas.find((v) => v.id === vista) ?? vistas[0]).url;
 }
 
-export function destinoVistaGuardada(estado: EstadoVista, actual: { vista: string; rama: string | null }, vistas: readonly FuenteVista[], ramas: readonly (FuenteVista & { principal?: boolean })[]) {
+export function destinoVistaGuardada(estado: EstadoVista, actual: { vista: string; rama: string | null }, vistas: readonly FuenteVista[], ramas: readonly (FuenteVista & { principal?: boolean })[], principalId = ramas.find((r) => r.principal)?.id ?? null) {
   const vista = vistas.some((v) => v.id === estado.vista) ? estado.vista : actual.vista;
-  if (estado.vista === "ros" && estado.rama && !ramas.some((r) => r.id === estado.rama)) return null;
+  if (estado.vista === "ros" && estado.rama && (!vistas.some((v) => v.id === "ros") ||
+    (estado.rama !== principalId && !ramas.some((r) => r.id === estado.rama)))) return null;
   const rama = vista === "ros"
-    ? estado.rama ?? ramas.find((r) => r.principal)?.id ?? ramas[0]?.id ?? null
+    ? estado.rama ?? principalId ?? ramas[0]?.id ?? null
     : actual.rama;
   return { vista, rama, url: urlVistaGrafo(vistas, ramas, vista, rama) };
 }

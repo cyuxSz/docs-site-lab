@@ -25,7 +25,7 @@ import { navegarLista, accionMenu } from "../lib/menu";
 import { compararConfigs, miembrosConfig, textoResumen, estiloComparar, leerCompararUrl, escribirCompararUrl } from "../lib/comparar";
 import { caminoMasCorto, aristasCamino, textoCamino, leerCaminoUrl, escribirCaminoUrl, modoInicialUrl } from "../lib/camino";
 import { candidatosBusqueda, filtrarBusqueda, destinoBusqueda, type ItemBusqueda } from "../lib/busqueda";
-import { MAX_VISTAS, claveVistas, claveRamasVistas, leerVistas, serializarVistas, serializarRamasVistas, agregarVista, renombrarVista, borrarVista, destinoVistaGuardada, urlVistaGrafo, vistaAplicable, type EstadoVista, type VistaGuardada } from "../lib/vistas";
+import { MAX_VISTAS, leerVistasProyecto, guardarVistasProyecto, agregarVista, renombrarVista, borrarVista, destinoVistaGuardada, urlVistaGrafo, vistaAplicable, type EstadoVista, type VistaGuardada } from "../lib/vistas";
 import { avisoRama, buscarConRamaExplicita, claveRama, conteoDeGrafo, ramaElegida } from "../lib/rama-elegida";
 import { elegirRama } from "../scripts/rama";
 import { compartenConfiguracion } from "../lib/u5-dot";
@@ -45,6 +45,7 @@ interface Props {
   views: View[];
   mapasV02?: boolean;
   ramas?: { id: string; etiqueta: string; principal: boolean; url: string }[];
+  principalId?: string | null;
 }
 
 const BROKEN = "#EF4444";
@@ -177,7 +178,7 @@ function ComboNodo({ id, etiqueta, items, etiquetaValor, onElegir }: { id: strin
   );
 }
 
-export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = false }: Props) {
+export default function RoboticsGraph({ projectId, views, ramas, principalId = ramas?.find((r) => r.principal)?.id ?? null, mapasV02 = false }: Props) {
   const initial = useMemo(() => (typeof window === "undefined" ? { view: null, config: null, node: null, seccion: null, filtros: FILTROS_INICIALES, search: "" } : readParams()), []);
   const [view, setView] = useState(views.find((v) => v.id === initial.view)?.id ?? views[0].id);
   const [hidratado, setHidratado] = useState(false);
@@ -304,7 +305,7 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
     document.addEventListener("fullscreenchange", onFs);
     setMiniOn(minimapaVisible(storage.get(claveMinimapa), innerWidth));
     // Leyenda plegada por defecto en todas las pantallas (sin persistir); las vistas guardadas se validan.
-    setVistas(leerVistas(storage.get(claveVistas(projectId)), storage.get(claveRamasVistas(projectId))));
+    setVistas(leerVistasProyecto(storage, projectId, principalId));
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       const escribiendo = Boolean(t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)));
@@ -1149,8 +1150,7 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
   // Vistas guardadas (localStorage vía almacenSeguro; lo leído ya viene validado).
   const persistirVistas = (lista: VistaGuardada[]) => {
     setVistas(lista);
-    storage.set(claveVistas(projectId), serializarVistas(lista));
-    storage.set(claveRamasVistas(projectId), serializarRamasVistas(lista));
+    guardarVistasProyecto(storage, projectId, principalId, lista);
   };
   const guardarVista = () => {
     if (guardando === null) return;
@@ -1199,7 +1199,7 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
     }
   };
   const aplicarVista = (v: VistaGuardada) => {
-    const destino = destinoVistaGuardada(v.estado, { vista: view, rama }, views, ramas ?? []);
+    const destino = destinoVistaGuardada(v.estado, { vista: view, rama }, views, ramas ?? [], principalId);
     if (!destino) {
       setAvisoVistas("La rama de esta vista guardada ya no está disponible.");
       return;
@@ -1517,7 +1517,7 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
                   {fsOk && <button type="button" role="menuitem" className="rg-menu-item" {...rv("fs")} onClick={accion(toggleFullscreen)}>{fs ? "Salir de pantalla completa" : "Pantalla completa"}</button>}
                   <button type="button" role="menuitem" className="rg-menu-item" aria-disabled={ready === 0} {...rv("png")} onClick={accion(() => { if (ready !== 0) exportPng(); })}>Exportar PNG</button>
                   <button type="button" role="menuitem" className="rg-menu-item" {...rv("enlace")} onClick={accion(() => { void copyLink(); })}>Copiar enlace</button>
-                  {data.view === "ros" && <a role="menuitem" className="rg-menu-item" href={`/${projectId}/limpieza/`} {...rv("limpieza")}>Limpieza del repo</a>}
+                  {data.view === "ros" && !ramaRecorrido && <a role="menuitem" className="rg-menu-item" href={`/${projectId}/limpieza/`} {...rv("limpieza")}>Limpieza del repo</a>}
                 </div>
               </div>
             )}

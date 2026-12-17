@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { buscarConRama, buscarConRamaExplicita, ramaElegida } from "../src/lib/rama-elegida.ts";
-import { agregarVista, destinoVistaGuardada, leerVistas, renombrarVista, serializarVistas, serializarRamasVistas } from "../src/lib/vistas.ts";
+import { agregarVista, claveVistas, claveVistasAlternativas, destinoVistaGuardada, guardarVistasProyecto, leerVistasProyecto, leerVistas, renombrarVista, serializarVistas, serializarRamasVistas } from "../src/lib/vistas.ts";
+import { principalPublicada, ramasDe } from "../src/lib/ramas.ts";
+import { iniciar } from "../src/scripts/rama.ts";
 import { claveRecorrido, claveRecorridoVisto, guardarPaso, pasoGuardado } from "../src/lib/recorrido.ts";
 
 const ramas = [
@@ -48,6 +50,46 @@ test("el sidecar restaura la rama solo para la revisión que sobrevive a la escr
   assert.deepEqual(leerVistas(serializarVistas(legado), "no-json"), legado);
 });
 
+test("la principal publicada abre su vista guardada aunque no aparezca selector", () => {
+  const p = { ros: { nodes: [] }, ramasCodigo: [{ id: "vehiculo", etiqueta: "Vehículo", archivo: "ros.json", principal: true }] };
+  assert.deepEqual(ramasDe(p), []);
+  assert.equal(principalPublicada(p), "vehiculo");
+  const actual = { vista: "paginas", rama: null };
+  assert.deepEqual(destinoVistaGuardada({ ...campos, rama: "vehiculo" }, actual, vistas, [], principalPublicada(p)), { vista: "ros", rama: "vehiculo", url: "/p/ros.json" });
+  assert.equal(destinoVistaGuardada({ ...campos, rama: "desarrollo" }, actual, vistas, [], principalPublicada(p)), null);
+  assert.equal(principalPublicada({ ...p, ros: null }), null);
+});
+
+test("las vistas alternativas no aparecen en la clave v1 y sobreviven sus reescrituras", () => {
+  const datos = new Map();
+  const alm = { get: (k) => datos.get(k) ?? null, set: (k, v) => datos.set(k, v), remove: (k) => datos.delete(k) };
+  const principal = agregarVista([], "principal", { ...campos, rama: "vehiculo" }, "uno", 1).lista;
+  const lista = agregarVista(principal, "alternativa", { ...campos, rama: "desarrollo" }, "dos", 2).lista;
+  alm.set(claveVistas("p"), serializarVistas(lista)); // disposición de A2 anterior a la partición
+  assert.deepEqual(leerVistasProyecto(alm, "p", "vehiculo"), lista);
+  const deV1 = leerVistas(alm.get(claveVistas("p")));
+  assert.deepEqual(deV1.map((v) => v.id), ["uno"]);
+  assert.deepEqual(leerVistas(alm.get(claveVistasAlternativas("p"))).map((v) => v.id), ["dos"]);
+  alm.set(claveVistas("p"), serializarVistas(renombrarVista(deV1, "uno", "renombrada")));
+  assert.deepEqual(leerVistasProyecto(alm, "p", "vehiculo").map((v) => [v.nombre, v.estado.rama]), [["renombrada", "vehiculo"], ["alternativa", "desarrollo"]]);
+  guardarVistasProyecto(alm, "p", "vehiculo", []);
+  assert.deepEqual(leerVistasProyecto(alm, "p", "vehiculo"), []);
+});
+
+test("un enlace compartido selecciona temporalmente su rama sin cambiar la preferencia", async () => {
+  const { JSDOM } = await import("jsdom");
+  const w = new JSDOM(`<div data-rama-bloque="vehiculo" data-rama-proyecto="uuv" data-rama-principal="true"></div>
+    <div data-rama-bloque="desarrollo" data-rama-proyecto="uuv" hidden></div>`,
+    { url: "https://example.invalid/uuv/grafo/?rama=desarrollo" }).window;
+  const writes = [];
+  iniciar({ document: w.document, location: w.location, history: w.history,
+    almacen: { get: () => "vehiculo", set: (k, v) => writes.push([k, v]) }, CustomEvent: w.CustomEvent });
+  assert.equal(w.document.querySelector('[data-rama-bloque="desarrollo"]').hidden, false);
+  assert.equal(w.location.search, "?rama=desarrollo");
+  assert.deepEqual(writes, []);
+  w.close();
+});
+
 test("el progreso de recorridos separa ramas y conserva las marcas históricas de la principal", () => {
   const valores = new Map();
   const alm = { get: (k) => valores.get(k), set: (k, v) => valores.set(k, v) };
@@ -80,5 +122,6 @@ test("los enlaces de configuración del inventario conservan la rama del bloque,
       const params = new URL(a.getAttribute("href"), "https://example.invalid/").searchParams;
       assert.equal(params.get("rama"), bloque.dataset.ramaBloque);
     }
+    assert.equal(Boolean(bloque.querySelector('.grafo-configs a[href$="/limpieza/"]')), bloque.dataset.ramaPrincipal === "true");
   }
 });
