@@ -9,6 +9,8 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unli
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { grafoDeVista } from "../src/lib/graph.ts";
+import { claveLayout } from "../src/lib/plan.ts";
 
 const RAIZ = fileURLToPath(new URL("..", import.meta.url));
 let T;
@@ -195,6 +197,88 @@ test("grafo alternativo mal formado por dentro: se avisa y se conserva la princi
     assert.deepEqual(datos(id).ros, ROS, id);
     assert.equal(datos(id).rosPorRama?.main, undefined, id);
     assert.match(r.stderr, new RegExp(`${id}: .*ros-main\\.json`));
+  }
+});
+
+test("las configuraciones de autor conservan sus ids y no ocupan los espacios de posiciones del layout", () => {
+  const config = (id) => ({ id, label: id, launch: "demo.launch.py" });
+  const grafo = (ids) => ({ ...ROS_MAIN, configs: ids.map(config) });
+  const permitidas = grafo(["demo", "capas-base", "plan_anual", "seccion", "equipo:demo"]);
+  const casos = [
+    ["autores", permitidas],
+    ["vista-capas", grafo(["capas:resumen"])],
+    ["vista-plan", grafo(["plan:resumen"])],
+    ["vista-seccion", grafo(["seccion:resumen"])],
+  ];
+  const locales = Object.fromEntries(casos.map(([id, alternativo]) => [id, repo(id, {
+    "openwiki/index.md": "# Ejemplo", "openwiki/.graph/ros.json": ROS, "openwiki/.graph/ros-main.json": alternativo,
+  })]));
+  const r = construir(casos.map(([id]) => base(id, { ramasCodigo: RAMAS })), locales, { strict: true });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(datos("autores").rosPorRama.main, permitidas);
+  for (const [id] of casos.slice(1)) {
+    assert.equal(datos(id).rosPorRama?.main, undefined, id);
+    assert.deepEqual(datos(id).ros, ROS, id);
+  }
+});
+
+test("fetch → grafo publicado: las configuraciones mantienen su orden y no cambian las posiciones internas", () => {
+  // Filtro de autor y vistas generadas son dos espacios distintos aunque compartan datos.
+  const ids = ["resumen", "capas-base", "plan_anual", "seccion", "equipo:demo"];
+  const alternativo = {
+    version: 1,
+    configs: ids.map((id, i) => ({ id, label: `Ejemplo ${i + 1}`, launch: `docs/filtro-${i + 1}.launch.py` })),
+    launches: [],
+    nodes: [
+      { ...nodo("docs/origen", "en_uso"), configs: ids },
+      { ...nodo("docs/destino", "en_uso"), configs: [ids[0], ids[3]] },
+      { ...nodo("docs/archivo", "legado"), configs: [ids[2]] },
+    ],
+    edges: [
+      { source: "docs/origen", target: "docs/destino", label: "Borrador", kind: "directo" },
+      { source: "docs/origen", target: "docs/archivo", label: "Revisión", kind: "plan" },
+    ],
+  };
+  const repoGrafo = (id, ros) => repo(id, {
+    "openwiki/index.md": "# Flujo documental",
+    "openwiki/.graph/ros.json": ROS,
+    "openwiki/.graph/ros-main.json": ros,
+  });
+  const locales = { completo: repoGrafo("completo", alternativo), referencia: repoGrafo("referencia", { ...alternativo, configs: [] }) };
+  const r = construir(Object.keys(locales).map((id) => base(id, { ramasCodigo: RAMAS })), locales, { strict: true });
+  assert.equal(r.status, 0, r.stderr);
+
+  // Mismo generador y serialización que usa la ruta [view].json.ts.
+  const salida = (id) => JSON.parse(JSON.stringify(grafoDeVista(datos(id), "ros-main")));
+  const generado = salida("completo");
+  const referencia = salida("referencia");
+  assert.deepEqual(generado.configs.map((c) => c.id), ids);
+  assert.deepEqual(referencia.configs, []);
+  const origen = generado.nodes.find((n) => n.id === "docs/origen");
+  assert.ok(origen.pos);
+  for (const config of ids) {
+    assert.deepEqual(origen.pos[claveLayout({ seccion: null, showOld: false, config, plan: false })]?.length, 2, config);
+    assert.ok(origen.pos[`capas:${config}`]?.every(Number.isFinite), config);
+  }
+
+  // Los modos que usa el cliente seleccionan posiciones, no opciones de configuración.
+  const opciones = [
+    { seccion: null, showOld: false, config: "all", plan: false },
+    { seccion: null, showOld: true, config: "all", plan: false },
+    { seccion: "control", showOld: false, config: "all", plan: false },
+    { seccion: "control", showOld: true, config: "all", plan: false },
+    { seccion: null, showOld: false, config: "all", plan: true },
+  ];
+  for (const o of opciones) {
+    const clave = `capas:${claveLayout(o)}`;
+    assert.ok(origen.pos[clave]?.every(Number.isFinite), clave);
+    assert.ok(!generado.configs.some((c) => c.id === clave), clave);
+  }
+  for (const n of referencia.nodes) {
+    const otro = generado.nodes.find(({ id }) => id === n.id);
+    for (const [clave, xy] of Object.entries(n.pos ?? {})) {
+      assert.deepEqual(otro.pos?.[clave], xy, `${n.id}: ${clave}`);
+    }
   }
 });
 
