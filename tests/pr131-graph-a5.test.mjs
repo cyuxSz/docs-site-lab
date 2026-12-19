@@ -371,3 +371,122 @@ test("las vistas detectan una edición concurrente y recargan el menú sin pisar
     assert.equal(JSON.parse(win.localStorage.getItem(clave))[0].nombre, nueva.nombre);
   });
 });
+
+for (const [modo, parametros, selector] of [
+  ["comparar", "comparar=actual,anterior", ".rg-comparar"],
+  ["camino", "desde=regular&hasta=previsto", ".rg-camino"],
+]) {
+  for (const [destino, url] of [["a", "/uuv/ros.json"], ["b", "/uuv/ros-b.json"]]) {
+    test(`restaurar una vista en ${destino} sale del modo ${modo} y limpia su enlace`, async () => {
+      await conGrafo(`?rama=a&config=all&${parametros}&extra=1#grafo-interactivo`, { ramas },
+        async ({ app, win, click, montar, requests }) => {
+          const guardada = { ...vistaAnterior, estado: { ...vistaAnterior.estado, rama: destino } };
+          win.localStorage.setItem(claveVistas("uuv"), JSON.stringify([guardada]));
+          await montar();
+          assert.ok(app.querySelector(selector), "el modo estaba abierto en A");
+          const n = requests.length;
+          await click(botonVistas(app));
+          await click(app.querySelector(".rg-vistas-nombre"));
+          assert.deepEqual(requests.slice(n), destino === "a" ? [] : [url]);
+          assert.ok(!app.querySelector(selector), "la vista guardada no hereda el modo anterior");
+          const q = new URLSearchParams(win.location.search);
+          for (const k of ["comparar", "desde", "hasta"]) assert.equal(q.has(k), false, k);
+          assert.equal(app.querySelector(".rg-field select").value, "actual");
+          assert.ok(app.querySelector('.rg-drawer[aria-label="Detalle de Regular"]'));
+          assert.equal(q.get("extra"), "1");
+          assert.equal(win.location.hash, "#grafo-interactivo");
+        });
+    });
+  }
+}
+
+for (const [modo, parametros] of [
+  ["comparar", { comparar: "actual,anterior" }],
+  ["camino", { desde: "regular", hasta: "previsto" }],
+]) {
+  test(`rechazar una vista de una rama retirada no cierra el modo ${modo}`, async () => {
+    const busqueda = new URLSearchParams({ rama: "a", config: "all", ...parametros });
+    await conGrafo(`?${busqueda}`, { ramas }, async ({ app, win, click, montar, requests }) => {
+      const retirada = { ...vistaAnterior, estado: { ...vistaAnterior.estado, rama: "retirada" } };
+      win.localStorage.setItem(claveVistas("uuv"), JSON.stringify([retirada]));
+      await montar();
+      const n = requests.length;
+      await click(botonVistas(app));
+      await click(app.querySelector(".rg-vistas-nombre"));
+      assert.ok(app.querySelector(`.rg-${modo}`));
+      const q = new URLSearchParams(win.location.search);
+      for (const [clave, valor] of Object.entries(parametros)) assert.equal(q.get(clave), valor);
+      assert.match(app.querySelector(".rg-vistas-aviso").textContent, /ya no está disponible/);
+      assert.equal(requests.length, n);
+    });
+  });
+}
+
+for (const [comparacion, modo] of [["actual,anterior", "comparar"], ["actual,inexistente", "camino"]]) {
+  test(`restaurar limpia un enlace con ambos modos que abrió ${modo}`, async () => {
+    const consulta = `?rama=a&config=all&comparar=${comparacion}&desde=regular&hasta=previsto&extra=1#grafo-interactivo`;
+    await conGrafo(consulta, { ramas }, async ({ app, win, click, montar, requests }) => {
+      const guardada = { ...vistaAnterior, estado: { ...vistaAnterior.estado, rama: "b" } };
+      win.localStorage.setItem(claveVistas("uuv"), JSON.stringify([guardada]));
+      await montar();
+      assert.ok(app.querySelector(`.rg-${modo}`));
+      assert.equal(app.querySelectorAll(".rg-comparar, .rg-camino").length, 1);
+      const antes = new URLSearchParams(win.location.search);
+      assert.equal(antes.has("comparar"), modo === "comparar");
+      assert.equal(antes.has("desde"), modo === "camino");
+      assert.equal(antes.has("hasta"), modo === "camino");
+      const n = requests.length;
+      await click(botonVistas(app));
+      await click(app.querySelector(".rg-vistas-nombre"));
+      assert.deepEqual(requests.slice(n), ["/uuv/ros-b.json"]);
+      assert.equal(app.querySelectorAll(".rg-comparar, .rg-camino").length, 0);
+      const q = new URLSearchParams(win.location.search);
+      for (const k of ["comparar", "desde", "hasta"]) assert.equal(q.has(k), false, k);
+      assert.deepEqual([q.get("rama"), q.get("config"), q.get("extra"), win.location.hash],
+        ["b", "actual", "1", "#grafo-interactivo"]);
+    });
+  });
+}
+
+test("restauraciones consecutivas respetan el último destino sin agregar entradas al historial", async () => {
+  await conGrafo("?rama=a&config=all&comparar=actual,anterior&extra=1#grafo-interactivo", { ramas },
+    async ({ app, win, click, montar, requests }) => {
+      const otra = { id: "otra", nombre: "Ruta B", creada: 2,
+        estado: { ...vistaAnterior.estado, rama: "b", config: "anterior", nodo: null } };
+      win.localStorage.setItem(claveVistas("uuv"), JSON.stringify([vistaAnterior, otra]));
+      await montar();
+      const entradas = win.history.length;
+      const n = requests.length;
+      for (const [nombre, rama, config, nodo] of [
+        [otra.nombre, "b", "anterior", null], [vistaAnterior.nombre, "a", "actual", "regular"],
+      ]) {
+        await click(botonVistas(app));
+        const item = [...app.querySelectorAll(".rg-vistas-nombre")].find(b => b.textContent === nombre);
+        assert.ok(item);
+        await click(item);
+        const q = new URLSearchParams(win.location.search);
+        assert.equal(app.querySelector(".rama-selector input:checked").value, rama);
+        // La rama principal se representa sin parámetro cuando se confirma la preferencia.
+        assert.deepEqual([q.get("rama"), q.get("config"), q.get("node"), q.get("extra")], [rama === "a" ? null : rama, config, nodo, "1"]);
+        assert.equal(win.location.hash, "#grafo-interactivo");
+        assert.equal(win.history.length, entradas);
+        assert.equal(app.querySelectorAll(".rg-comparar, .rg-camino").length, 0);
+      }
+      assert.deepEqual(requests.slice(n), ["/uuv/ros-b.json", "/uuv/ros.json"]);
+    });
+});
+
+test("el selector muestra una sola etiqueta por rama antes y después de cambiarla", async () => {
+  const opciones = ramas.map((r) => ({ ...r, etiqueta: "Rama " + r.id.toUpperCase() }));
+  await conGrafo("?rama=a", { ramas: opciones }, async ({ app, click }) => {
+    const selector = () => app.querySelector(".rama-selector");
+    const comprobar = (elegida) => {
+      const radios = [...selector().querySelectorAll('input[type="radio"]')];
+      assert.deepEqual(radios.map((radio) => radio.labels[0].textContent.trim()), ["Rama A", "Rama B"]);
+      assert.deepEqual(radios.filter((radio) => radio.checked).map((radio) => radio.value), [elegida]);
+    };
+    comprobar("a");
+    await click(selector().querySelector('input[value="b"]'));
+    comprobar("b");
+  });
+});
