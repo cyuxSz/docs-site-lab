@@ -9,7 +9,8 @@ import { BlockList, isIP } from "node:net";
 import { dirname, posix, resolve, sep } from "node:path";
 import { Duplex, pipeline } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { constants as zlibConstantes, crc32, createBrotliDecompress, createGunzip, createInflate, createInflateRaw, deflateRawSync } from "node:zlib";
+import { promisify } from "node:util";
+import { constants as zlibConstantes, crc32, createBrotliDecompress, createGunzip, createInflate, createInflateRaw, deflateRawSync, inflate, inflateRaw } from "node:zlib";
 
 export const NOTION_API_BASE = "https://api.notion.com/v1";
 export const NOTION_VERSION = "2022-06-28";
@@ -856,24 +857,96 @@ async function direccionesPublicasDe(url, resolverFn) {
   return publicas;
 }
 
-/** Paso DEFLATE que elige zlib o crudo según los 2 primeros bytes del cuerpo de su capa, en flujo. */
+// Solo para la detección ambigua: se acotan por separado el cuerpo comprimido y
+// cada candidato. El margen de entrada admite el sobrecoste normal de la compresión.
+const TOPE_ENTRADA_DEFLATE_AMBIGUO = LIMITES.imagen + 64 * KB;
+const validarZlib = promisify(inflate);
+const validarCrudo = promisify(inflateRaw);
+
+/** Comprueba el espacio restante antes de incorporar un trozo al cuerpo ambiguo. */
+export function sumarEntradaDeflateAmbigua(total, bytes) {
+  if (bytes > TOPE_ENTRADA_DEFLATE_AMBIGUO - total) {
+    throw new Error("La entrada del DEFLATE ambiguo supera el límite de 10 MiB + 64 KiB.");
+  }
+  return total + bytes;
+}
+
+function formatoDeflate(h) {
+  const esZlib = h.length >= 2 && (h[0] & 0x0f) === 8 && (h[0] >>> 4) <= 7 && h.readUInt16BE(0) % 31 === 0;
+  if (!esZlib) return "crudo";
+  // Este mismo prefijo podría encabezar un bloque almacenado crudo solo cuando
+  // sus campos LEN y NLEN son complementarios.
+  if (h.length === 5 && (h.readUInt16LE(1) ^ h.readUInt16LE(3)) === 0xffff) return "ambiguo";
+  return "zlib";
+}
+
+async function candidatoDeflate(validar, comprimido) {
+  try {
+    // La finalización estricta predeterminada exige un flujo completo. bytesWritten
+    // comprueba que el decodificador no haya ignorado bytes después del final.
+    const { buffer, engine } = await validar(comprimido, { info: true, maxOutputLength: LIMITES.imagen });
+    return engine.bytesWritten === comprimido.length ? buffer : null;
+  } catch (error) {
+    if (error.code === "Z_DATA_ERROR" || error.code === "Z_BUF_ERROR") return null;
+    // Rebasar el tope no invalida el formato: rechazar la representación ambigua
+    // sin intentar otro candidato ni publicar parte de la salida.
+    if (error.code === "ERR_BUFFER_TOO_LARGE") {
+      throw new Error("La salida del DEFLATE ambiguo supera el límite de 10 MiB.", { cause: error });
+    }
+    throw error;
+  }
+}
+
+/** Paso DEFLATE: RFC 1950 (zlib) o, por compatibilidad, RFC 1951 sin envoltura. */
 function pasoDeflate() {
   const opciones = { flush: zlibConstantes.Z_SYNC_FLUSH, finishFlush: zlibConstantes.Z_SYNC_FLUSH };
   return Duplex.from(async function* (fuente) {
-    let cabecera = Buffer.alloc(0);
     const trozos = fuente[Symbol.asyncIterator]();
-    let fin = false;
-    while (cabecera.length < 2 && !fin) {
+    let cabecera = Buffer.alloc(5);
+    let leidos = 0;
+    let resto;
+    let formato;
+    let longitudAmbigua;
+    while (leidos < cabecera.length) {
       const { value, done } = await trozos.next();
-      if (done) fin = true;
-      else cabecera = Buffer.concat([cabecera, value]);
+      if (done) break;
+      const usados = value.copy(cabecera, leidos, 0, cabecera.length - leidos);
+      leidos += usados;
+      if (leidos === cabecera.length) {
+        formato = formatoDeflate(cabecera);
+        if (formato === "ambiguo") {
+          // Validar el resto del primer trozo antes de conservar su referencia.
+          longitudAmbigua = sumarEntradaDeflateAmbigua(leidos, value.length - usados);
+        }
+        resto = value.subarray(usados);
+      }
     }
-    if (!cabecera.length) return;
-    const esZlib = cabecera.length >= 2 && (cabecera[0] & 0x0f) === 8 && ((cabecera[0] << 8) | cabecera[1]) % 31 === 0;
-    const descompresor = esZlib ? createInflate(opciones) : createInflateRaw(opciones);
+    if (!leidos) return;
+    cabecera = cabecera.subarray(0, leidos);
+    formato ??= formatoDeflate(cabecera);
+    if (formato === "ambiguo") {
+      const partes = [cabecera, resto];
+      for (;;) {
+        const { value, done } = await trozos.next();
+        if (done) break;
+        if (!value.length) continue;
+        longitudAmbigua = sumarEntradaDeflateAmbigua(longitudAmbigua, value.length);
+        partes.push(value);
+      }
+      const comprimido = Buffer.concat(partes, longitudAmbigua);
+      partes.length = 0;
+      resto = null;
+      const salida = await candidatoDeflate(validarZlib, comprimido) ?? await candidatoDeflate(validarCrudo, comprimido);
+      if (salida === null) throw new Error("Ningún formato DEFLATE coincide con el cuerpo completo.");
+      yield salida; // No se emite salida de ningún candidato antes de validarlo entero.
+      return;
+    }
+    const descompresor = formato === "zlib" ? createInflate(opciones) : createInflateRaw(opciones);
     const entrada = (async function* () {
       yield cabecera;
-      if (!fin) for (;;) {
+      if (resto?.length) yield resto;
+      resto = null;
+      for (;;) {
         const { value, done } = await trozos.next();
         if (done) return;
         yield value;

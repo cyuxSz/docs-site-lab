@@ -29,14 +29,11 @@ function fn(nombre) {
 const MB = 1024 * 1024;
 const TOPE = 10 * MB; // LIMITES.imagen
 const HOLGURA_DESCOMPRESION = 1 * MB;
-const TOKEN_PRUEBA = "secret_TestTokenNoDebeFiltrarseNunca123456";
 const ID_PAGINA = "84848484-8484-8484-8484-848484848484";
 const TITULO = "Con Imagen";
 const PNG_MINIMO = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]);
 const SVG_MINIMO = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>';
 const LOOPBACK = [{ address: "127.0.0.1", family: 4 }];
-const PUBLICA = [{ address: "93.184.216.34", family: 4 }];
-const AVISO_FALLO = `No se pudo descargar una imagen en «${TITULO}».`;
 
 /** ¿Los dos primeros bytes forman una cabecera zlib válida (RFC 1950)? Solo para comprobar las muestras. */
 const pareceZlib = (b) => b.length >= 2 && (b[0] & 0x0f) === 8 && ((b[0] << 8) | b[1]) % 31 === 0;
@@ -160,37 +157,6 @@ function rt(texto) {
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
 const bloqueImagen = (url, id) => ({ id, type: "image", image: { type: "external", external: { url }, caption: [rt("Foto")] } });
 
-/** Opciones de `exportarNotion` con las imágenes por el transporte real contra el servidor de loopback. */
-function montarConTransporteReal(urlsImagen) {
-  const pedirImagenFijada = fn("pedirImagenFijada");
-  const bloques = [
-    { id: "p1", type: "paragraph", paragraph: { rich_text: [rt("Texto antes de las imágenes.")] } },
-    ...urlsImagen.map((u, i) => bloqueImagen(u, `i${i + 1}`)),
-  ];
-  const fugas = [];
-  return {
-    fugas,
-    opciones: {
-      paginas: [ID_PAGINA],
-      token: TOKEN_PRUEBA,
-      fetchFn: async (url) => {
-        const u = String(url);
-        if (u === `https://api.notion.com/v1/pages/${ID_PAGINA}`) {
-          return json({ object: "page", id: ID_PAGINA, properties: { title: { id: "title", type: "title", title: [rt(TITULO)] } } });
-        }
-        if (u === `https://api.notion.com/v1/blocks/${ID_PAGINA}/children?page_size=100`) {
-          return json({ object: "list", results: bloques, next_cursor: null, has_more: false });
-        }
-        if (u.startsWith("https://api.notion.com/")) return json({ object: "error", message: `No mockeado: ${u}` }, 404);
-        fugas.push(u);
-        return new Response("no", { status: 500 });
-      },
-      resolverFn: async () => PUBLICA,
-      pedirImagenFn: (url, opciones) => pedirImagenFijada(url, { ...opciones, direcciones: LOOPBACK }),
-    },
-  };
-}
-
 // Muestras: DEFLATE crudo (sin envoltura) y con envoltura zlib.
 const SVG_CRUDO = deflateRawSync(Buffer.from(SVG_MINIMO));
 const PNG_CRUDO = deflateRawSync(PNG_MINIMO);
@@ -250,6 +216,68 @@ test("CR84 c1: DEFLATE crudo también se decodifica dentro de varias capas (inte
         }
       },
     );
+  });
+});
+
+test("CR102 v4: la cuota de entrada acepta el límite exacto en el primer trozo y los siguientes", () => {
+  const sumar = fn("sumarEntradaDeflateAmbigua");
+  const limite = TOPE + 64 * 1024;
+  assert.equal(sumar(5, limite - 5), limite);
+  assert.equal(sumar(limite - 7, 7), limite);
+  assert.equal(sumar(limite, 0), limite);
+});
+
+test("CR102 v4: la cuota de entrada rechaza un byte extra antes de guardar el trozo", () => {
+  const sumar = fn("sumarEntradaDeflateAmbigua");
+  const limite = TOPE + 64 * 1024;
+  for (const [total, trozo] of [[5, limite - 4], [limite - 7, 8], [limite, 1]]) {
+    assert.throws(() => sumar(total, trozo), /entrada del DEFLATE ambiguo supera el límite/);
+  }
+});
+
+// Usar salidas de compresores estándar sin tocar sus bytes. Con esta longitud,
+// el zlib de bloques almacenados coincide en sus cinco primeros bytes con ambos formatos.
+function svgZlibAmbiguo() {
+  const svg = Buffer.from("<svg>" + " ".repeat(0xfefe - 11) + "</svg>");
+  const bloque = deflateSync(svg, { level: 0, chunkSize: 128 * 1024 });
+  assert.ok(pareceZlib(bloque));
+  assert.equal(bloque.readUInt16LE(1) ^ bloque.readUInt16LE(3), 0xffff);
+  return { svg, bloque };
+}
+
+test("CR102 v4: zlib válido ambiguo se conserva entero aunque llegue fragmentado", async () => {
+  const { svg, bloque } = svgZlibAmbiguo();
+  await conServidor({ "/envuelto.svg": responderPartido("image/svg+xml", "deflate", bloque) }, async ({ base }) => {
+    const { error, bytes } = await pedirYLeerConPlazo(base + "/envuelto.svg");
+    assert.ifError(error);
+    assert.deepEqual(bytes, svg);
+  });
+});
+
+test("CR102 v4: cancelar la descarga de un zlib válido no devuelve una imagen parcial", async () => {
+  const { bloque } = svgZlibAmbiguo();
+  await conServidor({
+    "/interrumpido.svg": (_req, res) => {
+      res.writeHead(200, { "content-type": "image/svg+xml", "content-encoding": "deflate", "content-length": bloque.length });
+      const cabeza = bloque.subarray(0, Math.floor(bloque.length / 2));
+      res.write(cabeza, () => res.destroy());
+    },
+  }, async ({ base }) => {
+    const { error, bytes } = await pedirYLeerConPlazo(base + "/interrumpido.svg");
+    assert.ok(error);
+    assert.equal(bytes, undefined);
+  });
+});
+
+test("CR102 v4: cadena cruda estándar y zlib ambiguo conserva todos los bytes por HTTP local", async (t) => {
+  const { svg, bloque } = svgZlibAmbiguo();
+  const doble = deflateRawSync(bloque);
+  await sinDnsReal(t, async () => {
+    await conServidor({ "/dos.svg": responderPartido("image/svg+xml", "deflate, deflate", doble) }, async ({ base }) => {
+      const { error, bytes } = await pedirYLeerConPlazo(base + "/dos.svg");
+      assert.ifError(error);
+      assert.deepEqual(bytes, svg);
+    });
   });
 });
 
@@ -348,27 +376,71 @@ test("CR84 c5: deflate con bytes que no son ni zlib ni DEFLATE válido se rechaz
   });
 });
 
-// ---------- Criterio 6 · Lo que ve la persona: la imagen se importa sin aviso ----------
+// ---------- Criterio 6 · Separar el transporte local de la política del exportador ----------
 
-test("CR84 c6: exportarNotion importa una imagen servida con DEFLATE crudo sin aviso; la basura sigue dando el aviso genérico", { timeout: 30_000 }, async (t) => {
-  const exportarNotion = fn("exportarNotion");
+test("CR84 c6a: HTTP local conserva PNG válidos y el fallo de otra lectura no impide la siguiente", { timeout: 30_000 }, async (t) => {
   await sinDnsReal(t, async () => {
     await conServidor(
       {
         "/cruda.png": responder("image/png", "deflate", PNG_CRUDO),
+        "/sin-imagen.png": (_req, res) => res.writeHead(404).end(),
         "/zlib.png": responder("image/png", "deflate", deflateSync(PNG_MINIMO)),
-        "/basura.png": responder("image/png", "deflate", Buffer.alloc(32, 0xff)),
       },
       async ({ base }) => {
-        const montaje = montarConTransporteReal([`${base}/cruda.png`, `${base}/zlib.png`, `${base}/basura.png`]);
-        const res = await exportarNotion(montaje.opciones);
-        assert.deepEqual(montaje.fugas, [], "las imágenes no pasan por fetchFn");
-        assert.deepEqual(res.imagenes.map((i) => i.ruta).sort(), ["imagenes/cruda.png", "imagenes/zlib.png"], res.avisos.join("; "));
-        for (const img of res.imagenes) assert.ok(Buffer.from(img.bytes).equals(PNG_MINIMO), img.ruta);
-        assert.deepEqual(res.avisos, [AVISO_FALLO]);
-        const md = res.paginas[0].md;
-        assert.ok(md.includes("![Foto](imagenes/cruda.png)"), md);
+        const cruda = await pedirYLeerConPlazo(base + "/cruda.png");
+        assert.ifError(cruda.error);
+        assert.deepEqual(cruda.bytes, PNG_MINIMO);
+        const ausente = await pedirYLeerConPlazo(base + "/sin-imagen.png");
+        assert.ifError(ausente.error);
+        assert.equal(ausente.resp.status, 404);
+        const envuelta = await pedirYLeerConPlazo(base + "/zlib.png");
+        assert.ifError(envuelta.error);
+        assert.deepEqual(envuelta.bytes, PNG_MINIMO);
       },
     );
+  });
+});
+
+test("CR84 c6b: el exportador no solicita imágenes de TEST-NET-1 ni las enlaza como archivos locales", async (t) => {
+  const urlImagen = "https://imagenes.invalid/muestra.png";
+  const apiBase = "https://notion.invalid/v1";
+  // Contiene espacios, no es un valor Bearer válido y solo existe para el doble de fetch.
+  const marcaLocal = "marcador de prueba sin credenciales";
+  const rutasApi = [];
+  const hostsImagen = [];
+  const solicitudesImagen = [];
+  await sinDnsReal(t, async () => {
+    const resultado = await fn("exportarNotion")({
+      paginas: [ID_PAGINA],
+      apiBase,
+      token: marcaLocal,
+      fetchFn: async (url, peticion) => {
+        assert.equal(peticion.headers.Authorization, `Bearer ${marcaLocal}`);
+        rutasApi.push(url);
+        if (url === `${apiBase}/pages/${ID_PAGINA}`) {
+          return json({ object: "page", id: ID_PAGINA, properties: { title: { id: "title", type: "title", title: [rt(TITULO)] } } });
+        }
+        if (url === `${apiBase}/blocks/${ID_PAGINA}/children?page_size=100`) {
+          return json({ object: "list", results: [bloqueImagen(urlImagen, "i1")], next_cursor: null, has_more: false });
+        }
+        throw new Error("Solicitud no prevista en el doble local.");
+      },
+      resolverFn: async (host) => {
+        hostsImagen.push(host);
+        // 192.0.2.0/24 está reservado para documentación (RFC 5737); no debe usarse como destino.
+        return [{ address: "192.0.2.1", family: 4 }];
+      },
+      pedirImagenFn: async (url) => {
+        solicitudesImagen.push(url);
+        throw new Error("No se debe invocar el transporte.");
+      },
+    });
+    assert.deepEqual(rutasApi, [`${apiBase}/pages/${ID_PAGINA}`, `${apiBase}/blocks/${ID_PAGINA}/children?page_size=100`]);
+    assert.deepEqual(hostsImagen, ["imagenes.invalid"]);
+    assert.deepEqual(solicitudesImagen, []);
+    assert.deepEqual(resultado.imagenes, []);
+    assert.deepEqual(resultado.avisos, [`Se omitió una imagen que apunta a una dirección interna o no permitida en «${TITULO}».`]);
+    assert.ok(resultado.paginas[0].md.includes(`![Foto](${urlImagen})`));
+    assert.ok(!resultado.paginas[0].md.includes("imagenes/muestra.png"));
   });
 });
