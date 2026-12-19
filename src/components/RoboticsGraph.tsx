@@ -277,6 +277,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   const exitPresentRef = useRef<() => void>(() => {});
 
   const root = useRef<HTMLDivElement>(null);
+  const barra = useRef<HTMLDivElement>(null);
   const container = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
   const sigma = useRef<Sigma | null>(null);
@@ -1263,12 +1264,15 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
       return;
     }
     vistaPend.current = null;
-    cerrarMenu(true);
+    const mismaFuente = Boolean(data && destino.url === urlVista);
+    cerrarMenu(mismaFuente);
+    // Al cambiar de fuente se desmonta Guardadas. La barra sigue disponible mientras carga.
+    if (!mismaFuente) barra.current?.focus({ preventScroll: true });
     if (destino.vista === "ros" && destino.rama && (enlaceRamaRetirada || (ramas?.length && destino.rama !== rama))) {
       cambiarRama(destino.rama);
     }
     if (destino.vista !== view) setView(destino.vista);
-    if (data && destino.url === urlVista) aplicarEstado(v.estado);
+    if (mismaFuente) aplicarEstado(v.estado);
     else {
       setSelected(null);
       vistaPend.current = { estado: v.estado, url: destino.url };
@@ -1280,6 +1284,8 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     if (!pendiente || !data || pendiente.url !== urlVista) return;
     vistaPend.current = null;
     aplicarEstado(pendiente.estado);
+    // Si el usuario ya tabuló a otro control, no interrumpirlo al terminar la petición.
+    if (document.activeElement === barra.current) menuBtns.current.vistas?.focus({ preventScroll: true });
   }, [data, urlVista]);
 
   const node = selected ? nodeById.get(selected) : undefined;
@@ -1359,7 +1365,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
 
   return (
     <div className={present ? "rg rg-presenting" : "rg"} ref={root} data-pagefind-ignore="all" data-tablero-grafo={projectId === "uuv" ? "" : undefined} onKeyDown={escapeDelMapa}>
-      <div className="rg-toolbar">
+      <div className="rg-toolbar" ref={barra} role="group" aria-label="Controles del grafo" tabIndex={-1}>
         {(views.length > 1 || (hidratado && view === "ros" && ramas && ramas.length > 0)) && (
           <div className="rg-bloque" role="group" aria-label="Datos del mapa">
             <span className="rg-bloque-titulo" aria-hidden="true">Datos del mapa</span>

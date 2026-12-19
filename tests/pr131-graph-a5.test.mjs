@@ -388,6 +388,7 @@ for (const [modo, parametros, selector] of [
           await click(botonVistas(app));
           await click(app.querySelector(".rg-vistas-nombre"));
           assert.deepEqual(requests.slice(n), destino === "a" ? [] : [url]);
+          assert.ok(win.document.activeElement === botonVistas(app), "el menú cerrado devuelve el foco a Guardadas");
           assert.ok(!app.querySelector(selector), "la vista guardada no hereda el modo anterior");
           const q = new URLSearchParams(win.location.search);
           for (const k of ["comparar", "desde", "hasta"]) assert.equal(q.has(k), false, k);
@@ -475,6 +476,35 @@ test("restauraciones consecutivas respetan el último destino sin agregar entrad
       assert.deepEqual(requests.slice(n), ["/uuv/ros-b.json", "/uuv/ros.json"]);
     });
 });
+
+// Un fetch diferido permite navegar antes de que React vuelva a montar el botón Guardadas.
+for (const fin of ["carga", "usuario navega", "error"]) {
+  test(`restaurar con cambio de rama conserva el contexto de teclado: ${fin}`, async () => {
+    const carga = Promise.withResolvers();
+    await conGrafo("?rama=a&config=all", { ramas }, async ({ app, win, click, montar }) => {
+      const otra = { ...vistaAnterior, estado: { ...vistaAnterior.estado, rama: "b" } };
+      win.localStorage.setItem(claveVistas("uuv"), JSON.stringify([otra]));
+      await montar();
+      await click(botonVistas(app));
+      await click(app.querySelector(".rg-vistas-nombre"));
+      const barra = app.querySelector(".rg-toolbar");
+      const radio = barra.querySelector("input:checked");
+      assert.ok(win.document.activeElement === barra, "ancla estable mientras carga");
+      assert.equal(barra.tabIndex, -1, "no añade una parada de Tab");
+      assert.equal(radio.value, "b");
+
+      if (fin === "usuario navega") radio.focus();
+      await act(async () => {
+        if (fin === "error") carga.reject(new Error("sin conexión"));
+        else carga.resolve(data(ramas[1].url));
+      });
+      if (fin === "error") assert.match(app.querySelector(".rg-msg").textContent, /No se pudo cargar/);
+      else assert.ok(botonVistas(app));
+      const esperado = fin === "error" ? barra : fin === "usuario navega" ? radio : botonVistas(app);
+      assert.ok(win.document.activeElement === esperado, "respeta el foco tras terminar la petición");
+    }, url => url === ramas[1].url ? carga.promise : data(url));
+  });
+}
 
 test("el selector muestra una sola etiqueta por rama antes y después de cambiarla", async () => {
   const opciones = ramas.map((r) => ({ ...r, etiqueta: "Rama " + r.id.toUpperCase() }));
