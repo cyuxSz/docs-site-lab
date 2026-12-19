@@ -1243,6 +1243,8 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     });
     setTourStep(null);
     setSecStep(null);
+    setComparar(null);
+    setCamino(null);
     setSeccionId(a.seccion);
     setConfig(a.config);
     setFiltros({ legado: a.legado, sinUso: a.sinUso });
@@ -1385,7 +1387,6 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
                     />
                     <span className="rama-etiqueta">
                       <span>{r.etiqueta}</span>
-                      <span className="rama-fantasma" aria-hidden="true">{r.etiqueta}</span>
                     </span>
                   </label>
                 ))}
