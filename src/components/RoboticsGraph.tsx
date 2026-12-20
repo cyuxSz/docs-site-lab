@@ -25,7 +25,7 @@ import { navegarLista, accionMenu } from "../lib/menu";
 import { compararConfigs, miembrosConfig, textoResumen, estiloComparar, leerCompararUrl, escribirCompararUrl } from "../lib/comparar";
 import { caminoMasCorto, aristasCamino, textoCamino, leerCaminoUrl, escribirCaminoUrl, modoInicialUrl } from "../lib/camino";
 import { candidatosBusqueda, filtrarBusqueda, destinoBusqueda, type ItemBusqueda } from "../lib/busqueda";
-import { MAX_VISTAS, leerVistasProyecto, guardarVistasProyecto, agregarVista, renombrarVista, borrarVista, destinoVistaGuardada, urlVistaGrafo, vistaAplicable, type EstadoVista, type VistaGuardada } from "../lib/vistas";
+import { MAX_VISTAS, leerVistasProyecto, guardarVistasProyecto, esClaveVistasProyecto, agregarVista, renombrarVista, borrarVista, destinoVistaGuardada, urlVistaGrafo, vistaAplicable, type EstadoVista, type VistaGuardada } from "../lib/vistas";
 import { avisoRama, AVISO_RAMA_NO_DISPONIBLE, buscarConRamaExplicita, claveRama, conteoDeGrafo, ramaElegida, ramaExplicitaNoDisponible, sinContextoRama } from "../lib/rama-elegida";
 import { elegirRama } from "../scripts/rama";
 import { compartenConfiguracion } from "../lib/u5-dot";
@@ -1197,6 +1197,17 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   useEffect(() => {
     if (panoramaOn) root.current?.querySelector<HTMLElement>(".rg-panorama-caja")?.focus();
   }, [panoramaOn]);
+
+  // Sincronización en vivo entre pestañas del mismo proyecto cuando cambia localStorage.
+  useEffect(() => {
+    const onStorage = (ev: StorageEvent) => {
+      if (esClaveVistasProyecto(projectId, ev.key)) {
+        setVistas(leerVistasProyecto(storage, projectId, principalId));
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [projectId, principalId]);
 
   // Vistas guardadas (localStorage vía almacenSeguro; lo leído ya viene validado).
   const persistirVistas = (lista: VistaGuardada[]) => {
