@@ -36,6 +36,13 @@ export const claveVistas = (projectId: string) => `grafo-vistas-${projectId}`;
 export const claveRamasVistas = (projectId: string) => `grafo-vistas-rama-${projectId}`;
 export const claveVistasAlternativas = (projectId: string) => `grafo-ramas-vistas:${projectId}`;
 
+export function esClaveVistasProyecto(projectId: string, key: string | null): boolean {
+  return key === null
+    || key === claveVistas(projectId)
+    || key === claveRamasVistas(projectId)
+    || key === claveVistasAlternativas(projectId);
+}
+
 const nombreLimpio = (n: unknown) => (typeof n === "string" ? n.trim().slice(0, MAX_NOMBRE) : "");
 const clave = (n: string) => n.toLowerCase();
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -196,6 +203,34 @@ export function guardarVistasProyecto(alm: Almacen, proyecto: string, principal:
     alm.set(meta.clave, ramas);
   }
   return true;
+}
+
+export interface LockManagerLike {
+  request<T>(name: string, callback: () => Promise<T> | T): Promise<T>;
+}
+
+export interface ResultadoGuardarSerializado {
+  ok: boolean;
+  actuales: VistaGuardada[];
+}
+
+export async function guardarVistasProyectoSerializado(
+  alm: Almacen,
+  proyecto: string,
+  principal: string | null,
+  lista: VistaGuardada[],
+  base: readonly VistaGuardada[],
+  locks: LockManagerLike | undefined = (globalThis as { navigator?: { locks?: LockManagerLike } }).navigator?.locks,
+): Promise<ResultadoGuardarSerializado> {
+  const ejecutar = (): ResultadoGuardarSerializado => {
+    const ok = guardarVistasProyecto(alm, proyecto, principal, lista, base);
+    const actuales = ok ? lista : leerVistasProyecto(alm, proyecto, principal);
+    return { ok, actuales };
+  };
+  if (locks && typeof locks.request === "function") {
+    return locks.request(`vanttec-vistas:${proyecto}`, ejecutar);
+  }
+  return ejecutar();
 }
 
 export function agregarVista(lista: VistaGuardada[], nombre: string, estado: EstadoVista, id: string, ahora: number, principal: string | null = null): ResultadoAgregar {
