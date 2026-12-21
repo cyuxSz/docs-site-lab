@@ -49,8 +49,11 @@ test("grafo: estilo por estado en el lienzo y chips de leyenda separados", () =>
 test("insignias agrupadas: panel del nodo y tabla usan insignias() dentro de un contenedor .insignias", () => {
   assert.match(TSX, /insignias\(/);
   assert.match(TSX, /className="insignias"/);
-  assert.match(GRAFO, /insignias\(/);
-  assert.match(GRAFO, /class="insignias"/);
+  assert.match(GRAFO, /<GrafoInventario\s/);
+  const inventario = read("src/components/GrafoInventario.astro");
+  assert.match(inventario, /insignias\(/);
+  assert.match(inventario, /class="insignias"/);
+  assert.match(inventario, /class:list=\{\["badge", bg\.clase\]\}/);
 });
 
 test("menú Más: enlace 'Limpieza del repo' como menuitem hacia /<proyecto>/limpieza/", () => {

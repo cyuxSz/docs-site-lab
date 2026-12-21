@@ -2,6 +2,7 @@
 // El texto de localStorage se pinta solo con textContent; nunca con HTML.
 import { agregarReciente, borrarRecientes, PARAM_RESALTADO, recientes } from "../lib/lectura.ts";
 import { almacenSeguro } from "../lib/rutas.ts";
+import { fijarRamaResultado } from "../lib/pagefind-grafo.ts";
 import { enComponente, escribiendoEn } from "../lib/atajos";
 
 const alm = almacenSeguro(() => localStorage);
@@ -75,7 +76,7 @@ async function openSearch() {
       });
       // highlightParam: la UI lo reenvía al núcleo (pagefind_options) y los resultados enlazan a …/?q=término.
       // @ts-expect-error global que define pagefind-ui.js
-      ui = new window.PagefindUI({ element: "#pagefind", showSubResults: true, resetStyles: false, autofocus: true, highlightParam: PARAM_RESALTADO, openFilters: ["proyecto", "tipo", "paquete"] }) as PagefindUIInstancia;
+      ui = new window.PagefindUI({ element: "#pagefind", showSubResults: true, resetStyles: false, autofocus: true, highlightParam: PARAM_RESALTADO, openFilters: ["proyecto", "tipo", "paquete"], processResult: (r: Parameters<typeof fijarRamaResultado>[0]) => fijarRamaResultado(r, location.origin) }) as PagefindUIInstancia;
     } catch {
       document.getElementById("pagefind")!.textContent = "La búsqueda solo existe en el sitio construido (npm run build).";
     }

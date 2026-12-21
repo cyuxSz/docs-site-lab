@@ -4,6 +4,7 @@ import SideNav from "../../components/SideNav.astro";
 import VehicleArt from "../../components/VehicleArt.astro";
 import { builtProjects, project as load, fmtDate, projectNav, STATUS_LABEL } from "../../lib/data";
 import type { ProjectData } from "../../lib/data";
+import { hrefDatoGrafo, principalPublicada } from "../../lib/ramas";
 import { isRestricted } from "../../../access.config.js";
 import { novedades } from "../../lib/novedades.ts";
 import { conteoNodos } from "../../lib/conteos.ts";
@@ -15,6 +16,7 @@ export function getStaticPaths() {
 const p = load(Astro.params.project!);
 // Proyecto restringido: la exclusión real del índice es data-pagefind-ignore="all" en el body (Base.astro); no se debe quitar (access.config.js).
 const restricted = isRestricted(p.id);
+const principalId = principalPublicada(p);
 const packages = p.pageList.filter((x) => x.path.startsWith("packages/") && x.type !== "index");
 const highlight = ["quickstart.md", "onboarding.md", "operations/estado.md", "architecture/overview.md"]
   .map((path) => p.pageList.find((x) => x.path === path))
@@ -93,7 +95,7 @@ const statusOf = (pkg: string) => {
               {p.ros.configs.map((c) => {
                 const launch = p.ros!.launches.find((l) => l.path === c.launch);
                 return (
-                  <a class="card" href={`/${p.id}/grafo/?config=${c.id}`} data-astro-prefetch>
+                  <a class="card" href={hrefDatoGrafo(p.id, "config", c.id, principalId)} data-astro-prefetch>
                     <span class="card-title">{c.label}</span>
                     <span class="card-desc"><code>{c.launch.split("/").slice(-2).join("/")}</code></span>
                     <span class="card-meta">{launch?.nodes.length ?? 0} nodos{launch?.broken.length ? ` · ${launch.broken.length} roto(s)` : ""}</span>
