@@ -1,0 +1,218 @@
+/* Ajustes de la sección Software; no afectan al índice ni a las páginas de la wiki. */
+:root:not([data-theme="light"]) body.es-tablero-software {
+  /* Tonos de ui-lab/v2/comun/base.css y v3/comun/r3.css, usados por 16-tablero. */
+  --bg: #020b2d;
+  --bg-image: none;
+  --surface: #061238;
+  --line: #142560;
+  --accent: #9fe0ff;
+  --accent-strong: #9fe0ff;
+  --muted: #a9bddd;
+  --text: #eaf1fc;
+  --riel: #01165c;
+  --tb-software-tramo: #1c3070;
+}
+
+:root[data-theme="light"] body.es-tablero-software {
+  --bg: #f6f8fc;
+  --surface: #eef2f9;
+  --line: #d3dceb;
+  --text: #0b1430;
+  --muted: #46557a;
+}
+
+.tb-software {
+  --tb-software-margen: clamp(16px, 4vw, 32px);
+  width: 100%;
+  max-width: 1128px;
+  padding: clamp(12px, 3vw, 32px) var(--tb-software-margen) 0;
+}
+
+.tb-software main {
+  min-width: 0;
+}
+
+.tb-software .tb-sec-cab {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 0 0 16px;
+}
+
+.tb-software .tb-sec-anillo {
+  display: contents;
+}
+
+.tb-software .tb-sec-anillo .tb-anillo {
+  justify-self: center;
+}
+
+.tb-software .tb-ambito {
+  grid-column: 2;
+  max-width: 15ch;
+  text-align: center;
+}
+
+.tb-software .tb-anillo-disco {
+  stroke: var(--tb-software-tramo, var(--line));
+}
+
+.tb-software .tb-seg i:not(.on) {
+  background: var(--tb-software-tramo, var(--line));
+}
+
+.tb-software .tb-masn {
+  min-inline-size: 44px;
+}
+
+.tb-mas-nativo {
+  align-self: flex-start;
+  width: 100%;
+  margin-top: auto;
+}
+
+.tb-mas-resumen {
+  display: inline-grid;
+  place-items: center;
+  list-style: none;
+}
+
+.tb-mas-nativo[open] > .tb-mas-lista {
+  margin-top: 8px;
+}
+
+.tb-software-contexto {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: 12px 28px;
+  margin: 0 0 24px;
+  padding: 14px 0;
+  border-block: 1px solid var(--line);
+}
+
+.tb-software-contexto > div {
+  flex: 2 1 33ch;
+  max-width: 68ch;
+}
+
+.tb-software-nombre { font-weight: 700; }
+.tb-software-contexto p { margin: 0 0 4px; }
+.tb-software-contexto .lead { font-size: 1rem; }
+.tb-software-contexto .card-note { margin-block: 6px 0; }
+
+.tb-software-enlaces {
+  flex: 1 1 18ch;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tb-software-enlaces a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.tb-software-detalles {
+  display: grid;
+  gap: 10px;
+  margin-block: 20px;
+}
+
+.tb-detalle-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tb-detalle-lista > :is(div, li) {
+  display: grid;
+  gap: 2px;
+  padding-block: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.tb-detalle-lista dt {
+  font-weight: 700;
+}
+
+.tb-detalle-lista dd {
+  margin: 0;
+}
+
+@media (min-width: 761px) {
+  .es-tablero-software .riel {
+    position: fixed;
+    height: 100dvh;
+    min-height: 0;
+  }
+
+  .es-tablero-software .riel-interior {
+    position: static;
+    height: 100%;
+  }
+
+  .es-tablero-software .riel-arriba,
+  .es-tablero-software .riel-nav {
+    min-height: 0;
+  }
+
+  .es-tablero-software .riel-pie {
+    flex: none;
+    margin-block-start: auto;
+  }
+}
+
+@media (min-width: 1100px) {
+  /* Tres tarjetas arriba sin reordenarlas; Paquetes mantiene más ancho. */
+  .tb-software .tb-grupos:has(> .tb-grupo[data-peso="1"]:first-child
+    + .tb-grupo[data-peso="1"] + .tb-grupo[data-peso="2"]) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.6fr);
+    align-items: start;
+  }
+
+  .tb-software .tb-grupos > .tb-grupo[data-peso="1"]:first-child
+    + .tb-grupo[data-peso="1"]:has(+ .tb-grupo[data-peso="2"]),
+  .tb-software .tb-grupos > .tb-grupo[data-peso="1"]:first-child
+    + .tb-grupo[data-peso="1"] + .tb-grupo[data-peso="2"] {
+    grid-column: auto;
+  }
+
+  .tb-software .tb-grupos > .tb-grupo[data-peso="1"]:first-child
+    + .tb-grupo[data-peso="1"] + .tb-grupo[data-peso="2"]
+    + .tb-grupo[data-peso="1"]:nth-last-child(2):has(+ .tb-grupo[data-peso="1"]),
+  .tb-software .tb-grupos > .tb-grupo[data-peso="1"]:first-child
+    + .tb-grupo[data-peso="1"] + .tb-grupo[data-peso="2"]
+    + .tb-grupo[data-peso="1"]:nth-last-child(3):has(+ .tb-grupo[data-peso="1"] + .tb-diagramas) {
+    grid-column: span 2;
+  }
+
+  .tb-software .tb-grupos:has(> .tb-grupo[data-peso="1"]:first-child
+    + .tb-grupo[data-peso="1"] + .tb-grupo[data-peso="2"]
+    + .tb-grupo[data-peso="1"] + .tb-grupo[data-peso="1"] + .tb-diagramas:last-child) {
+    grid-template-rows: auto min-content minmax(0, 1fr);
+  }
+
+  .tb-software .tb-grupos > .tb-grupo[data-peso="1"]:first-child
+    + .tb-grupo[data-peso="1"] + .tb-grupo[data-peso="2"]
+    + .tb-grupo[data-peso="1"]:nth-last-child(3):has(+ .tb-grupo[data-peso="1"] + .tb-diagramas) {
+    grid-row: span 2;
+  }
+}
+
+@media (max-width: 760px) {
+  .tb-software .tb-anillo,
+  .tb-software .tb-anillo svg {
+    width: 60px;
+    height: 60px;
+  }
+
+  .tb-software-contexto {
+    gap: 6px;
+  }
+}

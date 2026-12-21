@@ -96,13 +96,20 @@ function atributos(cuerpo) {
 }
 
 // Etiquetas de apertura respetando comillas: un «>» dentro de "…" o '…' no la corta.
+// Salta comentarios HTML y el contenido de <script>/<style>, y se recupera si queda una comilla sin cerrar.
 function* etiquetas(html) {
   const n = html.length;
   let i = 0;
   while (i < n) {
     const j = html.indexOf("<", i);
-    if (j === -1 || !/[A-Za-z]/.test(html[j + 1] ?? "")) {
-      if (j === -1) return;
+    if (j === -1) return;
+    if (html.startsWith("<!--", j)) {
+      const fin = html.indexOf("-->", j + 4);
+      if (fin === -1) return;
+      i = fin + 3;
+      continue;
+    }
+    if (!/[A-Za-z]/.test(html[j + 1] ?? "")) {
       i = j + 1;
       continue;
     }
@@ -120,9 +127,25 @@ function* etiquetas(html) {
       } else if (c === ">") break;
       k++;
     }
-    if (k >= n) return;
-    yield html.slice(j + 1, k);
+    if (k >= n) {
+      if (q) {
+        i = j + 1;
+        continue;
+      }
+      return;
+    }
+    const cuerpo = html.slice(j + 1, k);
+    yield cuerpo;
     i = k + 1;
+    const mNombre = cuerpo.match(/^([A-Za-z][^\s/>]*)/);
+    const nombre = mNombre ? mNombre[1].toLowerCase() : "";
+    if (nombre === "script" || nombre === "style") {
+      const reCierre = nombre === "script" ? /<\/script(?=[\s/>])[^>]*>/gi : /<\/style(?=[\s/>])[^>]*>/gi;
+      reCierre.lastIndex = i;
+      const cierre = reCierre.exec(html);
+      if (!cierre) return;
+      i = cierre.index + cierre[0].length;
+    }
   }
 }
 

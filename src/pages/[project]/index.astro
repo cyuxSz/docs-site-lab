@@ -1,11 +1,13 @@
 ---
-// Carátula del proyecto: título, arte del vehículo y tarjetas Software · Electrónica · Mecánica.
-// La portada de software vive en software.astro. Un proyecto sin disciplinas salta directo a Software.
+// Carátula del proyecto: tablero de vehículo con accesos a rutas, novedades y áreas.
+// El resumen técnico de Software se mantiene en software.astro; todos los proyectos comparten la carátula.
 import Base from "../../layouts/Base.astro";
-import VehicleArt from "../../components/VehicleArt.astro";
 import EstadoProyecto from "../../components/EstadoProyecto.astro";
-import { portal, project as load, projectNav, tarjetasCaratula, nombreCorto, nombreRepo, fmtDate } from "../../lib/data";
+import { portal, project as load, projectNav, tarjetasCaratula, nombreCorto } from "../../lib/data";
 import type { ProjectData } from "../../lib/data";
+import { rutasPorArea, novedadDestacada, areasDePortada, rutaGuiadaDePortada } from "../../lib/portada-proyecto";
+import { etiquetaLectura } from "../../lib/progreso-lectura";
+import "../../styles/tablero.css";
 
 export function getStaticPaths() {
   return portal().projects.map((p) => ({ params: { project: p.id } }));
@@ -17,12 +19,23 @@ const resumen = projects.find((x) => x.id === Astro.params.project)!;
 const sinConstruir = Boolean(resumen.error || resumen.empty);
 const p = (sinConstruir ? resumen : load(resumen.id)) as ProjectData;
 const tarjetas = sinConstruir ? [] : tarjetasCaratula(p);
-const conSoloSoftware = tarjetas.length <= 1 && tarjetas[0]?.id === "software";
+const areas = areasDePortada(tarjetas, Boolean(p.repo));
 const corto = nombreCorto(p.name);
-const repoNombre = nombreRepo(p.name);
+const piezas = ["rutas", "areas", "nov"];
+const TagNovedades = p.repo ? "a" : "div";
+
+const RADIO_ANILLO = 30;
+const CIRC_ANILLO = 2 * Math.PI * RADIO_ANILLO;
+const paginasVisibles = sinConstruir ? [] : (p.pageList ?? []).filter((x) => x.type !== "meta");
+const rutasSoftwareJson = JSON.stringify(paginasVisibles.map((x) => x.route));
+const rutaGuiada = rutaGuiadaDePortada(p.id, paginasVisibles);
+const rutasProyecto = rutaGuiada ? p.rutas ?? [] : [];
+const rutasArea = rutasPorArea(rutasProyecto, areas.map((t) => t.id));
+const rutasSerializadas = JSON.stringify(rutasProyecto);
+const nov = p.repo && !sinConstruir ? novedadDestacada(p.pageList ?? []) : null;
 ---
 {sinConstruir ? (
-  <Base title={`${p.name} · VantTec Docs`} description={p.summary}>
+  <Base title={`${p.name} · VantTEC Docs`} description={p.summary}>
     <div class="container">
       <main id="contenido" tabindex="-1" class="estado-pagina" data-pagefind-ignore="all">
         <h1>{p.name}</h1>
@@ -31,58 +44,148 @@ const repoNombre = nombreRepo(p.name);
       </main>
     </div>
   </Base>
-) : conSoloSoftware ? (
-  <Base title={`${p.name} · VantTec Docs`} description={p.summary} project={projectNav(p)} current="caratula">
-    <meta http-equiv="refresh" content={`0; url=/${p.id}/software/`} slot="head" />
-    <div class="container">
-      <main id="contenido" tabindex="-1" data-caratula-redirige data-pagefind-ignore="all">
-        <h1>{p.name}</h1>
-        <p><a class="btn btn-primary" href={`/${p.id}/software/`}>Ir a Software</a></p>
-      </main>
-    </div>
-    <script>
-      import "../../scripts/caratula";
-    </script>
-  </Base>
 ) : (
-  <Base title={`${p.name} · VantTec Docs`} description={p.summary} project={projectNav(p)} current="caratula">
+  <Base title={`${p.name} · VantTEC Docs`} description={p.summary} project={projectNav(p)} current="caratula">
     <div class="container">
-      <main id="contenido" tabindex="-1" class="caratula" data-pagefind-ignore="all">
-        <section class="hero phero">
-          <div>
-            <p class="eyebrow">{p.tagline ?? "Proyecto"}</p>
-            <h1>{corto}</h1>
+      <main id="contenido" tabindex="-1" class="caratula" data-pagefind-ignore="all" data-proyecto-tablero={p.id}>
+        <header class="tb-cabecera">
+          <h1>{corto}</h1>
+          <p class="tb-sub">{p.tagline ?? "Proyecto"}</p>
+        </header>
+
+        <ul class="tb tb-veh" data-rutas-principal>
+          {piezas.map((pieza) => pieza === "rutas" ? (
+            <li class="tb-p tb-rutas" data-rutas={rutasSerializadas}>
+              <div class="tb-rutas-cab">
+                <h2 class="tb-pieza-titulo tb-rutas-titulo">Rutas para empezar</h2>
+                <div class="tb-tabs" role="tablist" aria-label="Rutas para empezar">
+                  {areas.map((t, i) => (
+                    <button
+                      type="button"
+                      role="tab"
+                      id={`tab-ruta-${t.id}`}
+                      aria-selected={i === 0 ? "true" : "false"}
+                      aria-controls={`panel-ruta-${t.id}`}
+                      tabindex={i === 0 ? 0 : -1}
+                    >
+                      {t.titulo}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div class="tb-rutas-paneles">
+                {areas.map((t, i) => {
+                  const lista = rutasArea[t.id] ?? [];
+                  return (
+                    <div
+                      role="tabpanel"
+                      id={`panel-ruta-${t.id}`}
+                      aria-labelledby={`tab-ruta-${t.id}`}
+                      hidden={i !== 0}
+                    >
+                      {rutaGuiada && lista.length > 0 ? (
+                        <ul class="tb-rt-lista">
+                          {lista.map((r) => (
+                            <li>
+                              <a class="tb-rt" href={`${rutaGuiada}#rol-${r.id}`} data-astro-prefetch data-ruta-id={r.id}>
+                                <span class="tb-rt-n">{r.nombre}</span>
+                                <span class="tb-rt-pasos" aria-label={`0 de ${r.pasos.length} pasos`}>
+                                  {r.pasos.map((_, pi) => (
+                                    <span class="tb-punto" data-ruta-paso={pi} aria-hidden="true"></span>
+                                  ))}
+                                </span>
+                              </a>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p class="tb-por-documentar">Por documentar</p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </li>
+          ) : pieza === "areas" ? (
+            <li class="tb-p tb-areas">
+              {areas.map((t) => {
+                const esSw = t.id === "software";
+                const totalSw = paginasVisibles.length;
+                const etiquetaInicial = esSw ? etiquetaLectura(0, totalSw) : t.titulo;
+                const disponible = Boolean(t.href);
+                const Area = disponible ? "a" : "div";
+                return (
+                  <Area
+                    class:list={["tb-area", !disponible && "tb-area-pendiente"]}
+                    href={t.href}
+                    data-astro-prefetch={disponible ? "" : undefined}
+                    data-lectura-area={disponible ? t.id : undefined}
+                    data-caratula-hw={disponible && !esSw ? t.id : undefined}
+                    data-proyecto={disponible && !esSw ? p.id : undefined}
+                    data-lectura-rutas={disponible && esSw ? rutasSoftwareJson : undefined}
+                  >
+                    <div class="tb-anillo" title={etiquetaInicial}>
+                      <svg width="64" height="64" viewBox="0 0 72 72" role="img" aria-label={etiquetaInicial}>
+                        <circle class="tb-anillo-disco" cx="36" cy="36" r={RADIO_ANILLO} stroke="var(--line)" stroke-width="5" />
+                        <circle
+                          data-anillo-progreso
+                          cx="36"
+                          cy="36"
+                          r={RADIO_ANILLO}
+                          fill="none"
+                          stroke="var(--accent)"
+                          stroke-width="5"
+                          stroke-linecap="round"
+                          stroke-dasharray={CIRC_ANILLO}
+                          stroke-dashoffset={CIRC_ANILLO}
+                          transform="rotate(-90 36 36)"
+                        />
+                        <text x="36" y="42" text-anchor="middle" fill="var(--text)" font-size="18" font-weight="700" data-anillo-texto>
+                          {disponible && esSw && (
+                            <>
+                              0<tspan class="tb-anillo-total" fill="var(--muted)" font-size="12" font-weight="600">{`/${totalSw}`}</tspan>
+                            </>
+                          )}
+                        </text>
+                      </svg>
+                    </div>
+                    <span class="tb-area-nombre">{t.titulo}</span>
+                    {disponible && !esSw && <time class="muted tb-area-fecha" data-caratula-fecha hidden></time>}
+                    {!disponible && <span class="tb-area-fecha muted">Por documentar</span>}
+                  </Area>
+                );
+              })}
+            </li>
+          ) : pieza === "nov" ? (
+            <li class="tb-p tb-nov">
+              <TagNovedades
+                class="tb-nov-enlace"
+                href={p.repo ? `/${p.id}/novedades/` : undefined}
+                data-astro-prefetch={p.repo ? "" : undefined}
+              >
+                {nov ? (
+                  <time class="tb-fecha" datetime={nov.iso}>
+                    <b>{nov.dia}</b>
+                    <span>{nov.mes}</span>
+                  </time>
+                ) : (
+                  <span class="tb-fecha" aria-hidden="true"><b>—</b></span>
+                )}
+                <div class="tb-nov-pie">
+                  <strong class="tb-pieza-titulo">Novedades</strong>
+                  <span class="tb-nov-sub">{nov ? nov.titulo : "Sin cambios recientes"}</span>
+                </div>
+              </TagNovedades>
+            </li>
+          ) : null)}
+        </ul>
+
+        <details class="tb-p tb-detalles tb-detalle">
+          <summary class="tb-detalle-titulo">Sobre el {corto}</summary>
+          <div class="tb-detalle-cuerpo">
             <p class="lead">{p.descripcionCaratula ?? p.summary}</p>
           </div>
-          <VehicleArt kind={p.kind} image={p.image} alt={`Ilustración de ${p.name}`} />
-        </section>
-        <section class="block">
-          <div class="cards caratula-cards">
-            {tarjetasCaratula(p).map((t) =>
-              t.id === "software" ? (
-                <a class="card caratula-card" href={t.href} data-astro-prefetch data-caratula="software">
-                  <span class="card-title">{t.titulo}</span>
-                  {repoNombre && <span class="card-meta">Repositorio <code>{repoNombre}</code></span>}
-                  {p.note && <span class="card-note">{p.note}</span>}
-                  <span class="card-desc">{p.summary}</span>
-                  <span class="vcard-chips">
-                    <span>{resumen.pages} páginas</span>
-                    <span>{resumen.claims} afirmaciones</span>
-                    {resumen.rosNodes ? <span>{resumen.rosNodes} elementos ROS</span> : null}
-                    {resumen.diagrams ? <span>{resumen.diagrams} diagrama(s)</span> : null}
-                  </span>
-                  <span class="card-meta">Actualizado {fmtDate(resumen.updated)}</span>
-                </a>
-              ) : (
-                <a class="card caratula-card" href={t.href} data-astro-prefetch data-caratula-hw={t.id} data-proyecto={p.id}>
-                  <span class="card-title">{t.titulo}</span>
-                  <span class="card-desc">{t.descripcion}</span>
-                  <span class="card-meta caratula-cifras" data-caratula-cifras></span>
-                </a>
-              ),
-            )}
-          </div>
-        </section>
+        </details>
       </main>
     </div>
     <script>
@@ -90,3 +193,40 @@ const repoNombre = nombreRepo(p.name);
     </script>
   </Base>
 )}
+
+<style>
+  .tb-area-fecha { font-size: 0.75rem; line-height: 1.25; }
+  .tb-rutas-titulo { margin: 0; }
+  .tb-area-pendiente:hover { background: transparent; }
+
+  .tb-veh[data-rutas-principal] {
+    grid-template-areas:
+      "rutas rutas rutas rutas rutas rutas areas areas areas areas areas areas"
+      "rutas rutas rutas rutas rutas rutas nov   nov   nov   nov   nov   nov";
+  }
+  [data-rutas-principal] .tb-rutas {
+    gap: 14px;
+    padding: clamp(14px, 2.5vw, 24px);
+    min-width: 0;
+  }
+  [data-rutas-principal] .tb-rutas-titulo { font-size: clamp(1.125rem, 2vw, 1.375rem); }
+  [data-rutas-principal] .tb-rutas [role="tab"] {
+    min-width: 0;
+    min-height: 44px;
+    padding-inline: 4px;
+    font-size: 0.875rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  [data-rutas-principal] .tb-rt { min-height: 44px; }
+  [data-rutas-principal] .tb-rt-n { overflow-wrap: anywhere; min-width: 0; }
+
+  @media (max-width: 760px) {
+    .tb-veh[data-rutas-principal] {
+      grid-template-areas:
+        "rutas"
+        "areas"
+        "nov";
+    }
+  }
+</style>

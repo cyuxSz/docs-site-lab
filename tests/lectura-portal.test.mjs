@@ -155,7 +155,7 @@ test("CSP: tema-inline sigue siendo el único script en línea y su hash se calc
   assert.doesNotMatch(read(SLUG), /is:inline/);
   const cfg = read("astro.config.mjs");
   assert.match(cfg, /readFileSync\(new URL\("\.\/src\/scripts\/tema-inline\.js"/);
-  assert.match(cfg, /hashes:\s*\[\s*temaHash\s*\]/);
+  assert.match(cfg, /hashes:\s*\[\s*temaHash,\s*tableroHash\s*\]/);
   const tema = read("src/scripts/tema-inline.js");
   assert.doesNotMatch(tema, /innerHTML|setAttribute\(\s*["']style|eval\(/);
 });

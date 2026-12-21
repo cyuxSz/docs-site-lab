@@ -51,11 +51,11 @@ test("tarjetasCaratula: nunca expone editores ni plantillas (van al HTML)", asyn
   assert.doesNotMatch(JSON.stringify(tarjetasCaratula(base({ disciplinas: DISC }))), /editores|cyuxSz|otra-persona|plantilla/);
 });
 
-test("entradaProyecto: con disciplinas la carátula; sin ellas directo a Software", async () => {
+test("entradaProyecto: todos los proyectos llevan a su carátula común", async () => {
   const { entradaProyecto } = await data();
   assert.equal(entradaProyecto(base({ disciplinas: DISC })), "/uuv/");
-  assert.equal(entradaProyecto(base({ id: "otro-proyecto" })), "/otro-proyecto/software/");
-  assert.equal(entradaProyecto(base({ id: "otro-proyecto", disciplinas: {} })), "/otro-proyecto/software/");
+  assert.equal(entradaProyecto(base({ id: "otro-proyecto" })), "/otro-proyecto/");
+  assert.equal(entradaProyecto(base({ id: "otro-proyecto", disciplinas: {} })), "/otro-proyecto/");
 });
 
 // ---------- precedencia de rutas ----------
@@ -130,4 +130,19 @@ test("textoCifras: singular/plural, vacío y fecha es-MX de Monterrey", async ()
   assert.equal(textoCifras({ paginas: 3, actualizado: null }), "3 páginas");
   assert.equal(textoCifras({ paginas: 3, actualizado: iso }), `3 páginas · editado ${fecha}`);
   assert.equal(textoCifras({ paginas: 0, actualizado: null }), "Sin páginas todavía");
+});
+
+test("slugReservado: software/<recurso> solo se reserva donde el portal genera esa página", async () => {
+  const { recursosSoftware, slugReservado } = await data();
+  const pag = (path, type = "page") => ({ path, type, title: path, route: "/x/" });
+  const pageList = [pag("packages/a.md"), pag("discrepancias/a.md"), pag("discrepancias/b.md")];
+  const uuv = { id: "uuv", repo: "o/r", pageList, diagramList: [{}] };
+  assert.deepEqual(recursosSoftware(uuv), ["acerca", "diagramas", "paquetes", "discrepancias"]);
+  assert.deepEqual(recursosSoftware({ ...uuv, pageList: [], diagramList: [] }), ["acerca"]);
+  assert.deepEqual(recursosSoftware({ ...uuv, id: "otro" }), []);
+  assert.deepEqual(recursosSoftware({ ...uuv, repo: "" }), []);
+  for (const r of ["acerca", "diagramas", "paquetes", "discrepancias"]) {
+    assert.equal(slugReservado(`software/${r}`, [], recursosSoftware(uuv)), true, r);
+    assert.equal(slugReservado(`software/${r}`, [], recursosSoftware({ ...uuv, id: "otro" })), false, `otro: ${r}`);
+  }
 });

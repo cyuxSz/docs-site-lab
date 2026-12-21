@@ -1,0 +1,1091 @@
+[
+  {
+    "id": "ultima-visita",
+    "nombre": "Última visita y continuar lectura",
+    "ubicacion": "src/lib/personal.ts:41",
+    "codigo": [
+      {
+        "archivo": "src/lib/personal.ts",
+        "patron": "export function guardarVisita("
+      },
+      {
+        "archivo": "src/lib/personal.ts",
+        "patron": "export function ultimaVisita("
+      },
+      {
+        "archivo": "src/scripts/personal.ts",
+        "patron": "data-continuar-visita"
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "uuv/software/index.html",
+        "patron": "data-continuar-visita"
+      }
+    ]
+  },
+  {
+    "id": "favoritos",
+    "nombre": "Favoritos de la wiki",
+    "ubicacion": "src/lib/personal.ts:70",
+    "codigo": [
+      {
+        "archivo": "src/lib/personal.ts",
+        "patron": "export function favoritos("
+      },
+      {
+        "archivo": "src/lib/personal.ts",
+        "patron": "export function alternarFavorito("
+      },
+      {
+        "archivo": "src/scripts/personal.ts",
+        "patron": "data-favorito"
+      },
+      {
+        "archivo": "src/scripts/personal.ts",
+        "patron": "data-favoritos-lista"
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "uuv/software/index.html",
+        "patron": "data-favoritos-lista"
+      },
+      {
+        "ruta": "uuv/quickstart/index.html",
+        "patron": "data-favorito"
+      }
+    ]
+  },
+  {
+    "id": "aviso-cambios",
+    "nombre": "Aviso de cambios desde la última visita",
+    "ubicacion": "src/lib/personal.ts:108",
+    "codigo": [
+      {
+        "archivo": "src/lib/personal.ts",
+        "patron": "export function revisarCambio("
+      },
+      {
+        "archivo": "src/scripts/personal.ts",
+        "patron": "aviso-cambio"
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "uuv/quickstart/index.html",
+        "patron": "aviso-cambio"
+      }
+    ]
+  },
+  {
+    "id": "rutas-paso-pagina",
+    "nombre": "Rutas por rol: localizar paso en página",
+    "ubicacion": "src/lib/rutas.ts:135",
+    "codigo": [
+      {
+        "archivo": "src/lib/rutas.ts",
+        "patron": "export function pasoEnPagina("
+      },
+      {
+        "archivo": "src/scripts/rutas.ts",
+        "patron": "paso ${i + 1} de ${ruta.pasos.length}"
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "uuv/rutas/index.html",
+        "patron": "Rutas por rol"
+      }
+    ]
+  },
+  {
+    "id": "rutas-paso-activo",
+    "nombre": "Rutas por rol: paso activo al pie de página (paso N de M)",
+    "ubicacion": "src/lib/rutas.ts:169",
+    "codigo": [
+      {
+        "archivo": "src/lib/rutas.ts",
+        "patron": "export function activarRuta("
+      },
+      {
+        "archivo": "src/lib/rutas.ts",
+        "patron": "export function pasoActivo("
+      },
+      {
+        "archivo": "src/scripts/rutas.ts",
+        "patron": "aside.ruta-paso[data-proyecto]"
+      },
+      {
+        "archivo": "src/scripts/rutas.ts",
+        "patron": "Ruta ${ruta.nombre} · paso ${i + 1} de ${ruta.pasos.length}"
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "uuv/quickstart/index.html",
+        "patron": "ruta-paso"
+      }
+    ]
+  },
+  {
+    "id": "rutas-continuar",
+    "nombre": "Rutas por rol: botón Empezar / Continuar",
+    "ubicacion": "src/lib/rutas.ts:177",
+    "codigo": [
+      {
+        "archivo": "src/lib/rutas.ts",
+        "patron": "export function textoContinuar("
+      },
+      {
+        "archivo": "src/lib/rutas.ts",
+        "patron": "Continuar con el siguiente paso"
+      },
+      {
+        "archivo": "src/scripts/rutas.ts",
+        "patron": "[data-continuar]"
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "uuv/rutas/index.html",
+        "patron": "data-continuar"
+      }
+    ]
+  },
+  {
+    "id": "tutoriales-reanudar",
+    "nombre": "Mini tutoriales con botón Reanudar y enlace al paso",
+    "ubicacion": "src/lib/tutoriales.ts:58",
+    "codigo": [
+      {
+        "archivo": "src/lib/tutoriales.ts",
+        "patron": "export function enlaceReanudar("
+      },
+      {
+        "archivo": "src/lib/tutoriales.ts",
+        "patron": "export function textoAccion("
+      },
+      {
+        "archivo": "src/lib/tutoriales.ts",
+        "patron": "Reanudar"
+      },
+      {
+        "archivo": "src/scripts/tutoriales.ts",
+        "patron": "data-reanudar"
+      }
+    ]
+  },
+  {
+    "id": "limpieza-progreso-local",
+    "nombre": "Limpieza del repo con progreso local y exportación Markdown",
+    "ubicacion": "src/lib/limpieza.ts:58",
+    "codigo": [
+      {
+        "archivo": "src/lib/limpieza.ts",
+        "patron": "export const claveRevisados ="
+      },
+      {
+        "archivo": "src/lib/limpieza.ts",
+        "patron": "export function leerRevisados("
+      },
+      {
+        "archivo": "src/lib/limpieza.ts",
+        "patron": "export function limpiezaMarkdown("
+      },
+      {
+        "archivo": "src/scripts/limpieza.ts",
+        "patron": "claveRevisados(proyecto)"
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "uuv/limpieza/index.html",
+        "patron": "data-ocultar"
+      },
+      {
+        "ruta": "uuv/limpieza/index.html",
+        "patron": "data-exportar"
+      }
+    ]
+  },
+  {
+    "id": "atajos-navegacion-ayuda",
+    "nombre": "Atajos de teclado g w, g g, g n, ?, [, ] y f",
+    "ubicacion": "src/lib/atajos.ts:104",
+    "codigo": [
+      {
+        "archivo": "src/lib/atajos.ts",
+        "patron": "{ teclas: [\"g\", \"w\"]"
+      },
+      {
+        "archivo": "src/lib/atajos.ts",
+        "patron": "{ teclas: [\"g\", \"g\"]"
+      },
+      {
+        "archivo": "src/lib/atajos.ts",
+        "patron": "{ teclas: [\"g\", \"n\"]"
+      },
+      {
+        "archivo": "src/lib/atajos.ts",
+        "patron": "{ teclas: [\"?\"]"
+      },
+      {
+        "archivo": "src/lib/atajos.ts",
+        "patron": "{ teclas: [\"[\"]"
+      },
+      {
+        "archivo": "src/lib/atajos.ts",
+        "patron": "{ teclas: [\"]\"]"
+      },
+      {
+        "archivo": "src/lib/atajos.ts",
+        "patron": "{ teclas: [\"f\"]"
+      },
+      {
+        "archivo": "src/scripts/atajos.ts",
+        "patron": "wiki:barras"
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "uuv/index.html",
+        "patron": "id=\"atajos\""
+      },
+      {
+        "ruta": "uuv/index.html",
+        "patron": "Ir a la wiki"
+      },
+      {
+        "ruta": "uuv/index.html",
+        "patron": "Ir al grafo"
+      },
+      {
+        "ruta": "uuv/index.html",
+        "patron": "Ir a novedades"
+      }
+    ]
+  },
+  {
+    "id": "atajos-corchetes-enfoque",
+    "nombre": "Atajos de teclado [ ] para barras y f para modo enfoque",
+    "ubicacion": "src/lib/atajos.ts:39",
+    "codigo": [
+      {
+        "archivo": "src/lib/atajos.ts",
+        "patron": "if (k.key === \"[\") return { accion: \"izquierda\""
+      },
+      {
+        "archivo": "src/lib/atajos.ts",
+        "patron": "if (k.key === \"]\") return { accion: \"derecha\""
+      },
+      {
+        "archivo": "src/lib/atajos.ts",
+        "patron": "if (key === \"f\") return { accion: \"enfoque\""
+      },
+      {
+        "archivo": "src/scripts/barras.ts",
+        "patron": "wiki:barras"
+      }
+    ]
+  },
+  {
+    "id": "busquedas-recientes",
+    "nombre": "Búsquedas recientes en el buscador",
+    "ubicacion": "src/lib/lectura.ts:6",
+    "codigo": [
+      {
+        "archivo": "src/lib/lectura.ts",
+        "patron": "export const CLAVE_RECIENTES = \"busqueda:recientes\";"
+      },
+      {
+        "archivo": "src/lib/lectura.ts",
+        "patron": "export function agregarReciente("
+      },
+      {
+        "archivo": "src/scripts/busqueda.ts",
+        "patron": "pintarRecientes"
+      },
+      {
+        "archivo": "src/scripts/busqueda.ts",
+        "patron": "data-borrar-recientes"
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "index.html",
+        "patron": "Búsquedas recientes"
+      },
+      {
+        "ruta": "index.html",
+        "patron": "data-borrar-recientes"
+      }
+    ]
+  },
+  {
+    "id": "leer-sin-conexion",
+    "nombre": "Leer sin conexión (descarga local y borrado)",
+    "ubicacion": "src/pages/leer-sin-conexion.astro:18",
+    "codigo": [
+      {
+        "archivo": "src/pages/leer-sin-conexion.astro",
+        "patron": "data-lsc-descargar"
+      },
+      {
+        "archivo": "src/pages/leer-sin-conexion.astro",
+        "patron": "data-lsc-borrar"
+      },
+      {
+        "archivo": "src/lib/leer-sin-conexion.ts",
+        "patron": "conectarLeerSinConexion"
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "leer-sin-conexion/index.html",
+        "patron": "data-lsc-descargar"
+      },
+      {
+        "ruta": "leer-sin-conexion/index.html",
+        "patron": "data-lsc-borrar"
+      }
+    ]
+  },
+  {
+    "id": "salir-conserva-preferencias",
+    "nombre": "Salir borra sesión/caché/borradores conservando personal:* y vt:kicad-fondo",
+    "ubicacion": "src/lib/pwa.ts:185",
+    "codigo": [
+      {
+        "archivo": "src/lib/kicad-fondo.ts",
+        "patron": "export const CLAVE_FONDO_KICAD = \"vt:kicad-fondo\";"
+      },
+      {
+        "archivo": "src/lib/pwa.ts",
+        "patron": "export async function limpiarAlSalir("
+      },
+      {
+        "archivo": "src/lib/pwa.ts",
+        "patron": "almacen.removeItem(CLAVE_USUARIO);"
+      },
+      {
+        "archivo": "src/layouts/Base.astro",
+        "patron": "data-salir"
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "index.html",
+        "patron": "data-salir"
+      }
+    ]
+  },
+  {
+    "id": "kicad-fondo",
+    "nombre": "Preferencia de fondo claro/oscuro en visores KiCad",
+    "ubicacion": "src/lib/kicad-fondo.ts:4",
+    "codigo": [
+      {
+        "archivo": "src/lib/kicad-fondo.ts",
+        "patron": "export const CLAVE_FONDO_KICAD = \"vt:kicad-fondo\";"
+      },
+      {
+        "archivo": "src/lib/kicad-fondo.ts",
+        "patron": "export function aplicarFondoPcbKicad("
+      }
+    ]
+  },
+  {
+    "id": "selector-rama",
+    "nombre": "Selector de rama de código (B1)",
+    "ubicacion": "src/components/SelectorRama.astro:15",
+    "codigo": [
+      {
+        "archivo": "src/components/SelectorRama.astro",
+        "patron": "data-rama-selector"
+      },
+      {
+        "archivo": "src/lib/rama-elegida.ts",
+        "patron": "export function opcionesRama("
+      },
+      {
+        "archivo": "src/scripts/rama.ts",
+        "patron": "export function elegirRama("
+      }
+    ]
+  },
+  {
+    "id": "editor-usar-la-mia",
+    "nombre": "Editor de hardware: resolución de conflictos con Usar la mía",
+    "ubicacion": "src/pages/[project]/[disciplina].astro:226",
+    "codigo": [
+      {
+        "archivo": "src/pages/[project]/[disciplina].astro",
+        "patron": "data-hw-usar-mia"
+      },
+      {
+        "archivo": "src/lib/borradores-ui.ts",
+        "patron": "export function trasUsarMia("
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "uuv/electronica/index.html",
+        "patron": "data-hw-usar-mia"
+      },
+      {
+        "ruta": "uuv/electronica/index.html",
+        "patron": "Usar la mía"
+      }
+    ]
+  },
+  {
+    "id": "editor-borradores",
+    "nombre": "Editor de hardware: borradores locales y cola sin conexión",
+    "ubicacion": "src/lib/borradores-ui.ts:253",
+    "codigo": [
+      {
+        "archivo": "src/lib/borradores-ui.ts",
+        "patron": "export function resumenBorradores("
+      },
+      {
+        "archivo": "src/lib/borradores-ui.ts",
+        "patron": "export function borradorParaOfrecer("
+      },
+      {
+        "archivo": "src/lib/borradores-ui.ts",
+        "patron": "export function trasUsarMia("
+      },
+      {
+        "archivo": "src/lib/borradores.ts",
+        "patron": "BD_BORRADORES"
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "uuv/electronica/index.html",
+        "patron": "data-hw-borradores-contador"
+      }
+    ]
+  },
+  {
+    "id": "grafo-vistas",
+    "nombre": "Grafo: pestañas Nodos ROS / Páginas de la wiki",
+    "ubicacion": "src/pages/[project]/grafo.astro:21",
+    "codigo": [
+      {
+        "archivo": "src/pages/[project]/grafo.astro",
+        "patron": "Nodos ROS"
+      },
+      {
+        "archivo": "src/pages/[project]/grafo.astro",
+        "patron": "Páginas de la wiki"
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "uuv/grafo/index.html",
+        "patron": "Nodos ROS"
+      },
+      {
+        "ruta": "uuv/grafo/index.html",
+        "patron": "Páginas de la wiki"
+      }
+    ]
+  },
+  {
+    "id": "grafo-todo-el-sistema",
+    "nombre": "Grafo: selector de sección Todo el sistema",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1246",
+    "codigo": [
+      {
+        "archivo": "src/components/RoboticsGraph.tsx",
+        "patron": "<option value=\"\">Todo el sistema</option>"
+      }
+    ]
+  },
+  {
+    "id": "grafo-panorama",
+    "nombre": "Grafo: botón Panorama",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1252",
+    "codigo": [
+      {
+        "archivo": "src/components/RoboticsGraph.tsx",
+        "patron": ">Panorama</button>"
+      }
+    ]
+  },
+  {
+    "id": "grafo-mostrar",
+    "nombre": "Grafo: menú Mostrar",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1315",
+    "codigo": [
+      {
+        "archivo": "src/components/RoboticsGraph.tsx",
+        "patron": ">Mostrar ▾</button>"
+      }
+    ]
+  },
+  {
+    "id": "grafo-guardadas",
+    "nombre": "Grafo: menú Guardadas (vistas guardadas)",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1336",
+    "codigo": [
+      {
+        "archivo": "src/components/RoboticsGraph.tsx",
+        "patron": ">Guardadas ▾</button>"
+      }
+    ]
+  },
+  {
+    "id": "grafo-mas",
+    "nombre": "Grafo: menú Más (presentación, pantalla completa, PNG, enlace, limpieza)",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1403",
+    "codigo": [
+      {
+        "archivo": "src/components/RoboticsGraph.tsx",
+        "patron": ">Más ▾</button>"
+      }
+    ]
+  },
+  {
+    "id": "grafo-leyenda",
+    "nombre": "Grafo: botón Leyenda",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1414",
+    "codigo": [
+      {
+        "archivo": "src/components/RoboticsGraph.tsx",
+        "patron": ">Leyenda</button>"
+      }
+    ]
+  },
+  {
+    "id": "grafo-recorrido-pasos",
+    "nombre": "Grafo: recorrido guiado Paso N de M",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1647",
+    "codigo": [
+      {
+        "archivo": "src/components/RoboticsGraph.tsx",
+        "patron": "Paso {stepIdx + 1} de {steps.length}"
+      }
+    ]
+  },
+  {
+    "id": "buscador-global",
+    "nombre": "Buscador global con Ctrl+K y /",
+    "ubicacion": "src/scripts/busqueda.ts:58",
+    "codigo": [
+      {
+        "archivo": "src/scripts/busqueda.ts",
+        "patron": "async function openSearch()"
+      },
+      {
+        "archivo": "src/scripts/busqueda.ts",
+        "patron": "highlightParam: PARAM_RESALTADO"
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "index.html",
+        "patron": "data-search-open"
+      }
+    ]
+  },
+  {
+    "id": "tema-claro-oscuro",
+    "nombre": "Cambio de tema claro y oscuro sin parpadeo",
+    "ubicacion": "src/layouts/Base.astro:61",
+    "codigo": [
+      {
+        "archivo": "src/layouts/Base.astro",
+        "patron": "id=\"tema\""
+      },
+      {
+        "archivo": "src/scripts/tema-inline.js",
+        "patron": "localStorage.getItem(\"tema\")"
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "index.html",
+        "patron": "id=\"tema\""
+      }
+    ]
+  },
+  {
+    "id": "volver-arriba",
+    "nombre": "Botón Volver arriba con foco accesible",
+    "ubicacion": "src/layouts/Base.astro:99",
+    "codigo": [
+      {
+        "archivo": "src/layouts/Base.astro",
+        "patron": "id=\"to-top\""
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "index.html",
+        "patron": "id=\"to-top\""
+      }
+    ]
+  },
+  {
+    "id": "barras-plegables",
+    "nombre": "Barras laterales plegables y modo lectura",
+    "ubicacion": "src/lib/barras.ts:26",
+    "codigo": [
+      {
+        "archivo": "src/lib/barras.ts",
+        "patron": "export function barras("
+      },
+      {
+        "archivo": "src/scripts/barras.ts",
+        "patron": "document.addEventListener(\"wiki:barras\""
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "uuv/quickstart/index.html",
+        "patron": "data-barra=\"izq\""
+      }
+    ]
+  },
+  {
+    "id": "modo-enfoque",
+    "nombre": "Modo enfoque persistente con botón en cabecera y tecla f",
+    "ubicacion": "src/lib/barras.ts:22",
+    "codigo": [
+      {
+        "archivo": "src/lib/barras.ts",
+        "patron": "export const CLAVE_ENFOQUE"
+      },
+      {
+        "archivo": "src/scripts/barras.ts",
+        "patron": "data-boton-enfoque"
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "uuv/quickstart/index.html",
+        "patron": "data-boton-enfoque"
+      }
+    ]
+  },
+  {
+    "id": "ajustes-lectura",
+    "nombre": "Ajustes de texto: tamaño de letra y ancho de lectura",
+    "ubicacion": "src/scripts/lectura.ts:10",
+    "codigo": [
+      {
+        "archivo": "src/scripts/lectura.ts",
+        "patron": "data-lectura-ajustes"
+      },
+      {
+        "archivo": "src/lib/lectura.ts",
+        "patron": "export const CLAVE_LETRA ="
+      },
+      {
+        "archivo": "src/lib/lectura.ts",
+        "patron": "export const CLAVE_ANCHO ="
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "uuv/quickstart/index.html",
+        "patron": "data-lectura-ajustes"
+      }
+    ]
+  },
+  {
+    "id": "resaltado-busqueda",
+    "nombre": "Resaltado del término buscado (?q=)",
+    "ubicacion": "src/scripts/lectura.ts:36",
+    "codigo": [
+      {
+        "archivo": "src/scripts/lectura.ts",
+        "patron": "data-quitar-resaltado"
+      },
+      {
+        "archivo": "src/lib/lectura.ts",
+        "patron": "export function coincidencias("
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "uuv/quickstart/index.html",
+        "patron": "data-resaltado"
+      }
+    ]
+  },
+  {
+    "id": "tiempo-lectura-nivel",
+    "nombre": "Tiempo estimado de lectura y nivel de página",
+    "ubicacion": "src/lib/lectura.ts:174",
+    "codigo": [
+      {
+        "archivo": "src/lib/lectura.ts",
+        "patron": "export const minutosLectura ="
+      },
+      {
+        "archivo": "src/lib/lectura.ts",
+        "patron": "export function nivelPagina("
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "uuv/quickstart/index.html",
+        "patron": "lectura-meta"
+      }
+    ]
+  },
+  {
+    "id": "citas-codigo",
+    "nombre": "Citas de código con vista previa enlazada al repositorio",
+    "ubicacion": "src/pages/[project]/[...slug].astro:198",
+    "codigo": [
+      {
+        "archivo": "src/pages/[project]/[...slug].astro",
+        "patron": "data-cita={c.key}"
+      }
+    ]
+  },
+  {
+    "id": "menu-pagina",
+    "nombre": "Menú de acciones de página (editar en GitHub, reportar error, historial)",
+    "ubicacion": "src/pages/[project]/[...slug].astro:145",
+    "codigo": [
+      {
+        "archivo": "src/pages/[project]/[...slug].astro",
+        "patron": "data-pagina-menu-btn"
+      },
+      {
+        "archivo": "src/lib/acciones.ts",
+        "patron": "export function urlReportar("
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "uuv/quickstart/index.html",
+        "patron": "data-pagina-menu-btn"
+      }
+    ]
+  },
+  {
+    "id": "navegacion-anterior-siguiente",
+    "nombre": "Navegación Anterior / Siguiente y migas de pan",
+    "ubicacion": "src/lib/navegacion.ts:13",
+    "codigo": [
+      {
+        "archivo": "src/lib/navegacion.ts",
+        "patron": "export function anteriorSiguiente("
+      },
+      {
+        "archivo": "src/lib/navegacion.ts",
+        "patron": "export function migas("
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "uuv/quickstart/index.html",
+        "patron": "Anterior y siguiente"
+      }
+    ]
+  },
+  {
+    "id": "comentarios-pagina",
+    "nombre": "Hilos de comentarios por página y panel de comentarios abiertos",
+    "ubicacion": "src/components/Comentarios.astro:6",
+    "codigo": [
+      {
+        "archivo": "src/components/Comentarios.astro",
+        "patron": "data-comentarios-toggle"
+      },
+      {
+        "archivo": "src/pages/[project]/comentarios.astro",
+        "patron": "data-panel-comentarios"
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "uuv/quickstart/index.html",
+        "patron": "data-comentarios-toggle"
+      },
+      {
+        "ruta": "uuv/comentarios/index.html",
+        "patron": "data-panel-comentarios"
+      }
+    ]
+  },
+  {
+    "id": "editor-hw-insertar",
+    "nombre": "Editor de hardware: menú Insertar (archivo, diagrama, PDF, BOM, KiCad, 3D)",
+    "ubicacion": "src/pages/[project]/[disciplina].astro:126",
+    "codigo": [
+      {
+        "archivo": "src/pages/[project]/[disciplina].astro",
+        "patron": "data-hw-menu-insertar"
+      },
+      {
+        "archivo": "src/pages/[project]/[disciplina].astro",
+        "patron": "data-hw-insertar-diagrama"
+      },
+      {
+        "archivo": "src/pages/[project]/[disciplina].astro",
+        "patron": "data-hw-insertar-kicad"
+      },
+      {
+        "archivo": "src/pages/[project]/[disciplina].astro",
+        "patron": "data-hw-insertar-modelo"
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "uuv/electronica/index.html",
+        "patron": "data-hw-menu-insertar"
+      }
+    ]
+  },
+  {
+    "id": "editor-hw-vista-lector",
+    "nombre": "Editor de hardware: vista de lector y barra de edición",
+    "ubicacion": "src/pages/[project]/[disciplina].astro:69",
+    "codigo": [
+      {
+        "archivo": "src/pages/[project]/[disciplina].astro",
+        "patron": "data-hw-ver-lector"
+      },
+      {
+        "archivo": "src/pages/[project]/[disciplina].astro",
+        "patron": "data-hw-salir-lector"
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "uuv/electronica/index.html",
+        "patron": "data-hw-ver-lector"
+      }
+    ]
+  },
+  {
+    "id": "hardware-importar",
+    "nombre": "Importación de páginas de hardware desde Markdown o ZIP",
+    "ubicacion": "src/components/HwImportar.astro:6",
+    "codigo": [
+      {
+        "archivo": "src/components/HwImportar.astro",
+        "patron": "id=\"hw-importar\""
+      },
+      {
+        "archivo": "src/components/HwImportar.astro",
+        "patron": "data-hw-importar-archivos"
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "uuv/electronica/index.html",
+        "patron": "id=\"hw-importar\""
+      }
+    ]
+  },
+  {
+    "id": "auditoria-proyecto",
+    "nombre": "Panel de auditoría y publicación del proyecto",
+    "ubicacion": "src/pages/[project]/auditoria.astro:27",
+    "codigo": [
+      {
+        "archivo": "src/pages/[project]/auditoria.astro",
+        "patron": "data-auditoria"
+      },
+      {
+        "archivo": "src/pages/[project]/auditoria.astro",
+        "patron": "data-publicar-btn"
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "uuv/auditoria/index.html",
+        "patron": "data-auditoria"
+      }
+    ]
+  },
+  {
+    "id": "novedades-wiki",
+    "nombre": "Página de novedades recientes de la wiki",
+    "ubicacion": "src/pages/[project]/novedades.astro:13",
+    "codigo": [
+      {
+        "archivo": "src/pages/[project]/novedades.astro",
+        "patron": "novedades("
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "uuv/novedades/index.html",
+        "patron": "Novedades"
+      }
+    ]
+  },
+  {
+    "id": "tokens-dispositivos",
+    "nombre": "Gestión de tokens de subida y dispositivos (/auth/dispositivos)",
+    "ubicacion": "lib/dispositivos-paginas.mjs:9",
+    "codigo": [
+      {
+        "archivo": "lib/dispositivos-paginas.mjs",
+        "patron": "export const RUTA_PAGINA = \"/auth/dispositivos\";"
+      }
+    ]
+  },
+  {
+    "id": "admin-roles-proyectos",
+    "nombre": "Administración de roles, editores y proyectos",
+    "ubicacion": "src/pages/admin/index.astro:31",
+    "codigo": [
+      {
+        "archivo": "src/pages/admin/index.astro",
+        "patron": "data-admin-roles"
+      },
+      {
+        "archivo": "src/pages/admin/proyectos.astro",
+        "patron": "data-admin-proyectos"
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "admin/index.html",
+        "patron": "data-admin-roles"
+      },
+      {
+        "ruta": "admin/proyectos/index.html",
+        "patron": "data-admin-proyectos"
+      }
+    ]
+  },
+  {
+    "id": "solicitud-borrado",
+    "nombre": "Aprobación de solicitud de borrado de proyecto",
+    "ubicacion": "src/pages/borrado.astro:8",
+    "codigo": [
+      {
+        "archivo": "src/pages/borrado.astro",
+        "patron": "data-borrado-pagina"
+      },
+      {
+        "archivo": "src/pages/borrado.astro",
+        "patron": "data-borrado-aprobar-btn"
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "borrado/index.html",
+        "patron": "data-borrado-pagina"
+      }
+    ]
+  },
+  {
+    "id": "chip-sin-conexion",
+    "nombre": "Indicador de estado Sin conexión en la cabecera",
+    "ubicacion": "src/lib/pwa.ts:511",
+    "codigo": [
+      {
+        "archivo": "src/lib/pwa.ts",
+        "patron": "export function conectarConexion("
+      },
+      {
+        "archivo": "src/layouts/Base.astro",
+        "patron": "data-sin-conexion"
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "index.html",
+        "patron": "data-sin-conexion"
+      }
+    ]
+  },
+  {
+    "id": "aviso-version-nueva",
+    "nombre": "Aviso discreto de versión nueva de la PWA con botón Recargar",
+    "ubicacion": "src/lib/pwa.ts:551",
+    "codigo": [
+      {
+        "archivo": "src/lib/pwa.ts",
+        "patron": "export function vigilarVersionNueva("
+      },
+      {
+        "archivo": "src/layouts/Base.astro",
+        "patron": "data-version-nueva"
+      }
+    ]
+  },
+  {
+    "id": "opciones-prueba",
+    "nombre": "Opciones de prueba en Ajustes para variantes de barra y vista",
+    "ubicacion": "src/lib/riel.ts:170",
+    "codigo": [
+      {
+        "archivo": "src/lib/riel.ts",
+        "patron": "export function conectarOpcionesPrueba("
+      },
+      {
+        "archivo": "src/layouts/Base.astro",
+        "patron": "data-ui-barra-select"
+      }
+    ]
+  },
+  {
+    "id": "tablero-fijar",
+    "nombre": "Tablero de portada: fijar vehículo como pieza grande",
+    "ubicacion": "src/lib/tablero.ts:1",
+    "codigo": [
+      {
+        "archivo": "src/lib/tablero.ts",
+        "patron": "alternarFijada("
+      },
+      {
+        "archivo": "src/lib/tablero.ts",
+        "patron": "aplicarGrande("
+      },
+      {
+        "archivo": "src/scripts/tablero.ts",
+        "patron": "data-fijar-proy"
+      }
+    ],
+    "dist": [
+      {
+        "ruta": "index.html",
+        "patron": "data-fijar-proy"
+      }
+    ]
+  },
+  {
+    "id": "vista-previa-codigo",
+    "nombre": "Vista previa de código con contexto ±3 y hoja inferior en móvil",
+    "ubicacion": "src/lib/vista-codigo.ts:6",
+    "codigo": [
+      {
+        "archivo": "src/lib/vista-codigo.ts",
+        "patron": "MENSAJE_SIN_COPIA"
+      },
+      {
+        "archivo": "src/scripts/prose.ts",
+        "patron": "vista-codigo-hoja"
+      }
+    ]
+  },
+  {
+    "id": "enlaces-pagina",
+    "nombre": "Bloque de enlaces entrantes y salientes al final de cada página",
+    "ubicacion": "src/components/EnlacesPagina.astro:21",
+    "codigo": [
+      {
+        "archivo": "src/lib/enlaces-pagina.ts",
+        "patron": "export function enlacesDePagina("
+      },
+      {
+        "archivo": "src/components/EnlacesPagina.astro",
+        "patron": "data-enlaces-pagina"
+      }
+    ]
+  }
+]

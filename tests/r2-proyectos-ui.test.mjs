@@ -304,7 +304,7 @@ test("src/lib/data.ts y src/pages/[project]/*: tipo opcional y filtrado solo-har
   assert.match(dataSrc, /soloHardware\?:\s*boolean;/);
 
   const idxSrc = read("src/pages/[project]/index.astro");
-  assert.match(idxSrc, /const conSoloSoftware = tarjetas\.length <= 1 && tarjetas\[0\]\?\.id === "software";/);
+  assert.doesNotMatch(idxSrc, /conSoloSoftware|data-caratula-redirige/);
 
   for (const pag of ["src/pages/[project]/software.astro", "src/pages/[project]/grafo.astro", "src/pages/[project]/novedades.astro"]) {
     const s = read(pag);

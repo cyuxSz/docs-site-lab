@@ -12,3 +12,30 @@ figure.hw-kicad[data-kicad-fondo="oscuro"] [role="region"] {
 figure.hw-kicad[data-kicad-estado="cargando"] kicanvas-embed {
   visibility: hidden;
 }
+
+figure.hw-kicad[data-kicad-estado="cargando"] .hw-kicad-visor {
+  display: grid;
+}
+/* Reserva el mismo alto que kicanvas-embed en global.css antes incluso de que exista. */
+figure.hw-kicad[data-kicad-estado="cargando"] .hw-kicad-visor > [role="region"] {
+  grid-area: 1 / 1;
+  min-height: max(320px, min(70vh, 700px));
+}
+/* El indicador se superpone al hueco sin afectar su tamaño ni requerir movimiento. */
+figure.hw-kicad .hw-kicad-visor > .hw-kicad-cargando {
+  grid-area: 1 / 1;
+  place-self: center;
+  z-index: 1;
+  margin: 12px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  text-align: center;
+}
+
+figure.hw-kicad .hw-kicad-nota {
+  margin: 8px 0 0;
+  color: var(--muted);
+}

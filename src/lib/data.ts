@@ -1,6 +1,7 @@
 // Datos que deja tools/fetch.mjs en .content/ (solo en build).
 import { readFileSync } from "node:fs";
 import type { PanoramaCaja } from "./panorama";
+import type { RamaCodigo } from "./ramas.ts";
 import type { Ruta } from "./rutas";
 import type { Tutorial } from "./tutoriales.ts";
 import { sugerenciasBusqueda } from "./lectura.ts";
@@ -107,16 +108,18 @@ export interface ProjectSummary {
   empty?: boolean;
   causa?: string;
   ramas?: string[];
+  ramasCodigo?: RamaCodigo[];
 }
 
 export interface ProjectData extends ProjectSummary {
   lastUpdate: { date?: string; commit?: string } | null;
   // Vista previa de las citas al código: líneas ya extraídas en el build (tools/citas.mjs), por clave "archivo#La-Lb".
-  citas?: Record<string, { start: number; end: number; lines: string[]; truncated: boolean }>;
+  citas?: Record<string, { start: number; end: number; lines: string[]; truncated: boolean; desde?: number; contexto?: string[] }>;
   pageList: PageInfo[];
   diagramList: { file: string; title: string; kb: number }[];
   links: { source: string; target: string }[];
   ros: RosGraph | null;
+  rosPorRama?: Record<string, RosGraph>;
   // Rutas de lectura por rol (tools/rutas.mjs); solo está si openwiki/rutas.md trae pasos válidos.
   rutas?: Ruta[];
   tutoriales?: Tutorial[];
@@ -215,15 +218,27 @@ export function tarjetasCaratula(
   return [{ id: "software", titulo: "Software", href: `/${p.id}/software/`, descripcion: DESCRIPCION_CARATULA.software }, ...tarjetas];
 }
 
-// Dónde entra el portal a un proyecto: la carátula si tiene disciplinas; si no, directo a Software.
-export const entradaProyecto = (p: Pick<ProjectSummary, "id" | "disciplinas">) =>
-  Object.keys(p.disciplinas ?? {}).length > 0 ? `/${p.id}/` : `/${p.id}/software/`;
+// Todos los proyectos abren la carátula común; dentro, cada área tiene su destino.
+export const entradaProyecto = (p: Pick<ProjectSummary, "id">) => `/${p.id}/`;
 
 // Slugs de la wiki que no se generan porque la ruta ya es de otra página (software.astro, grafo, etc.) o de una disciplina.
-const SLUGS_FIJOS = ["software", "grafo", "limpieza", "novedades", "comentarios", "auditoria", "img"];
+const SLUGS_FIJOS = ["software", "editor-bloques", "grafo", "limpieza", "novedades", "comentarios", "auditoria", "img"];
 // img/ entero: /<id>/img/... es la carpeta de imágenes y el Worker le aplica la CSP sandbox sin distinguir mayúsculas.
-export const slugReservado = (slug: string, disciplinas: string[] = []) =>
-  SLUGS_FIJOS.includes(slug) || disciplinas.includes(slug) || /^img(\/|$)/i.test(slug);
+// recursos: los de recursosSoftware(p); /<id>/software/<recurso>/ solo se reserva si el portal genera esa página.
+export const slugReservado = (slug: string, disciplinas: string[] = [], recursos: string[] = []) =>
+  SLUGS_FIJOS.includes(slug) || disciplinas.includes(slug) || recursos.some((r) => slug === `software/${r}`) || /^img(\/|$)/i.test(slug);
+
+// Páginas /<id>/software/<recurso>/ que genera el portal para un proyecto (software/[recurso].astro).
+export function recursosSoftware(p: Pick<ProjectData, "id" | "repo" | "pageList" | "diagramList">): string[] {
+  if (p.id !== "uuv" || !p.repo) return [];
+  const grupos = sections(p.pageList);
+  return [
+    "acerca",
+    ...(p.diagramList.length ? ["diagramas"] : []),
+    ...(grupos.some((g) => g.id === "packages") ? ["paquetes"] : []),
+    ...(grupos.some((g) => g.id === "discrepancias" && g.pages.length > 1) ? ["discrepancias"] : []),
+  ];
+}
 
 // Nombre corto para el título de la carátula: «UUV · uuv_software» -> «UUV»; sin « · », el nombre entero.
 export const nombreCorto = (name: string) => name.split(" · ")[0];

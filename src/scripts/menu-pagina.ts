@@ -1,9 +1,9 @@
 // Menú "⋯" de la página de la wiki y colocación de la línea de metadatos bajo el título. La lógica está en src/lib/menu-pagina.ts.
 import { menuPagina } from "../lib/menu-pagina.ts";
 
-// La línea viene en el artículo (sin JS queda encima del título): se mueve tras el H1 o la fila del título (estrella).
+// La nueva cabecera de la wiki ya ordena el título, la introducción y los datos en el servidor.
 const linea = document.querySelector<HTMLElement>("[data-pagina-meta]");
-if (linea) {
+if (linea && !linea.closest(".wiki-titular")) {
   const ancla = document.querySelector<HTMLElement>(".prose .titulo-pagina") ?? document.querySelector<HTMLElement>(".prose h1");
   if (ancla) ancla.after(linea);
 }

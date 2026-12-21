@@ -7,7 +7,16 @@ import RutasRol from "../../components/RutasRol.astro";
 import TutorialesLista from "../../components/TutorialesLista.astro";
 import TutorialPasos from "../../components/TutorialPasos.astro";
 import Comentarios from "../../components/Comentarios.astro";
-import { builtProjects, project as load, fmtDate, projectNav, sections, slugReservado, STATUS_LABEL } from "../../lib/data";
+import EnlacesPagina from "../../components/EnlacesPagina.astro";
+import SelectorRama from "../../components/SelectorRama.astro";
+import WikiLectura from "../../components/WikiLectura.astro";
+import FlujoPaquete from "../../components/FlujoPaquete.astro";
+import { flujoPaquete } from "../../lib/flujo-paquete.ts";
+import { rosDeRama } from "../../lib/ramas.ts";
+import "../../styles/pagina.css";
+import { builtProjects, project as load, fmtDate, projectNav, recursosSoftware, sections, slugReservado, STATUS_LABEL } from "../../lib/data";
+import { conteoNodos } from "../../lib/conteos";
+import { chipsEstado, nodosPaqueteRamas, opcionesRama } from "../../lib/rama-elegida";
 import { isRestricted } from "../../../access.config.js";
 import { TYPE_LABEL } from "../../lib/labels";
 import { anteriorSiguiente, migas } from "../../lib/navegacion.ts";
@@ -21,10 +30,11 @@ export async function getStaticPaths() {
   const ok = new Set(builtProjects().map((p) => p.id));
   const docs = await getCollection("docs", (d) => ok.has(d.data.project) && d.data.path !== "index.md");
   const disciplinas = new Map(builtProjects().map((p) => [p.id, Object.keys(p.disciplinas ?? {})]));
+  const recursos = new Map(builtProjects().map((p) => [p.id, recursosSoftware(load(p.id))]));
   return docs.flatMap((entry) => {
     const slug = entry.data.path.replace(/\.md$/, "").replace(/(^|\/)index$/, "");
-    // Una página de la wiki no puede ocupar una ruta fija ni una disciplina: se avisa y no se genera.
-    if (slugReservado(slug, disciplinas.get(entry.data.project))) {
+    // Una página de la wiki no puede ocupar una ruta fija, un recurso de Software generado ni una disciplina: se avisa y no se genera.
+    if (slugReservado(slug, disciplinas.get(entry.data.project), recursos.get(entry.data.project))) {
       console.warn(`[${entry.data.project}] la página «${entry.data.path}» choca con una ruta del portal (/${slug}/) y no se genera.`);
       return [];
     }
@@ -41,8 +51,15 @@ const restricted = isRestricted(p.id);
 // Índice "En esta página": h2 y, sangrados, h3.
 const pkg = entry.data.path.startsWith("packages/") ? entry.data.path.replace(/^packages\/|\.md$/g, "") : null;
 const historial = p.pageList.find((x) => x.path === entry.data.path)?.historial ?? [];
-const rosNodes = pkg && p.ros ? p.ros.nodes.filter((n) => n.category === "ros2_node" && n.package === pkg) : [];
-// Encabezado al estilo de vanttec.com: sección en mayúsculas espaciadas sobre el título de la página.
+const paqueteRamas = pkg ? nodosPaqueteRamas(p, pkg) : [];
+const ramas = paqueteRamas.length > 0 ? opcionesRama(p) : [];
+const flujosPorRama = pkg ? ramas.flatMap((r) => {
+  const flujo = flujoPaquete(rosDeRama(p, r.id), pkg);
+  return flujo ? [{ ...r, flujo }] : [];
+}) : [];
+const flujoSinSelector = pkg && !ramas.length ? flujoPaquete(p.ros, pkg) : null;
+const rosNodes = !paqueteRamas.length && pkg && p.ros ? p.ros.nodes.filter((n) => n.category === "ros2_node" && n.package === pkg) : [];
+// El nombre de sección se conserva como contexto dentro del cajón de datos.
 const section = sections(p.pageList).find((s) => s.pages.some((x) => x.route === route))?.label;
 const hasMermaid = entry.body?.includes("```mermaid") ?? false;
 const crumbs = migas(p.pageList, route, { id: p.id, name: p.name });
@@ -59,6 +76,7 @@ const tutorial = p.tutoriales?.find((t) => t.page === entry.data.path);
 const toc = tutorial
   ? tutorial.pasos.map((s) => ({ depth: 2, text: s.titulo, slug: `paso-${s.id}` }))
   : headings.filter((h) => h.depth === 2 || h.depth === 3);
+const hayCajonDer = (!esRutas && toc.length > 1) || paqueteRamas.length > 0 || rosNodes.length > 0;
 const rutasDePagina = esRutas ? [] : (p.rutas ?? []).filter((r) => r.pasos.some((s) => s.page === entry.data.path));
 const firma = firmaPagina(entry.data.updated, p.pageList.find((x) => x.path === entry.data.path)?.commit);
 // Tiempo de lectura y nivel, calculados en el build (heurística documentada en lib/lectura.ts).
@@ -68,35 +86,21 @@ const glosario = p.pageList.find((x) => x.path === "glosario.md");
 // Estado de auditoría: solo si la página lo declara (y el build lo dio por válido).
 const estado = etiquetaEstado(entry.data.estado) ? entry.data.estado : null;
 ---
-<Base title={`${entry.data.title} · ${p.name}`} description={entry.data.description} project={projectNav(p)} current="wiki">
+<Base title={`${entry.data.title} · ${p.name}`} description={entry.data.description} project={projectNav(p)} current="wiki" enfoqueWiki>
+  <nav slot="wiki-migas" class="migas" aria-label="Migas" data-pagefind-ignore="all">
+    <ol>
+      {crumbs.map((c, i) => (
+        <li>{c.href ? <a href={c.href} data-astro-prefetch>{c.label}</a> : <span aria-current={i === crumbs.length - 1 ? "page" : undefined}>{c.label}</span>}</li>
+      ))}
+    </ol>
+  </nav>
   <div class="container">
     <div class="doc doc-wiki">
-      <div class="barra-caja barra-caja-izq">
-        <button type="button" class="barra-btn" data-barra="izq" aria-controls="barra-izq" aria-expanded="true" aria-label="Ocultar navegación" title="Ocultar navegación"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M9 4v16"></path></svg></button>
+      <div class="barra-caja barra-caja-izq" role="dialog" aria-modal="true" aria-label="Navegación de la wiki">
+        <button type="button" class="barra-btn" data-barra="izq" aria-controls="barra-izq" aria-expanded="false" aria-label="Ocultar navegación" title="Ocultar navegación"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
         <SideNav id="barra-izq" projectId={p.id} projectName={p.name} pages={p.pageList} currentRoute={route} rutas={p.rutas?.length ? `/${p.id}/rutas/` : undefined} hasDiagrams={p.diagramList.length > 0} />
       </div>
       <main id="contenido" tabindex="-1">
-        <div class="barras-movil" data-pagefind-ignore="all">
-          <button type="button" data-barra="izq" aria-controls="barra-izq" aria-expanded="false" aria-label="Mostrar navegación" title="Mostrar navegación"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg></button>
-          <button type="button" data-barra="der" aria-controls="barra-der" aria-expanded="false" aria-label="Mostrar índice" title="Mostrar índice"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M15 4v16"></path></svg></button>
-        </div>
-        <nav class="migas" aria-label="Migas" data-pagefind-ignore="all">
-          <ol>
-            {crumbs.map((c, i) => (
-              <li>{c.href ? <a href={c.href} data-astro-prefetch>{c.label}</a> : <span aria-current={i === crumbs.length - 1 ? "page" : undefined}>{c.label}</span>}</li>
-            ))}
-          </ol>
-        </nav>
-        {!esRutas && toc.length > 1 && (
-          <nav class="toc-movil" data-toc-movil aria-label="En esta página" data-pagefind-ignore="all">
-            <details>
-              <summary>En esta página</summary>
-              <ul class="toc">
-                {toc.map((h) => <li class={h.depth === 3 ? "toc-sub" : undefined}><a href={`#${h.slug}`}>{h.text}</a></li>)}
-              </ul>
-            </details>
-          </nav>
-        )}
         <div data-pagina data-proyecto={p.id} data-route={route} data-title={entry.data.title} data-firma={firma} data-pagefind-ignore="all">
           <div class="aviso-cambio" role="status" hidden>
             <span>Esta página cambió desde tu última visita · <a href={`/${p.id}/novedades/`}>ver en Novedades</a></span>
@@ -105,73 +109,97 @@ const estado = etiquetaEstado(entry.data.estado) ? entry.data.estado : null;
           <button type="button" class="favorito-btn" data-favorito aria-pressed="false" aria-label="Guardar en favoritos" title="Guardar en favoritos" hidden>
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"></path></svg>
           </button>
-          <details class="lectura-ajustes" data-lectura-ajustes>
-            <summary>Ajustes de texto</summary>
-            <fieldset>
-              <legend>Tamaño de letra</legend>
-              <label><input type="radio" name="letra" value="s" /> Pequeña</label>
-              <label><input type="radio" name="letra" value="m" /> Normal</label>
-              <label><input type="radio" name="letra" value="l" /> Grande</label>
-            </fieldset>
-            <fieldset>
-              <legend>Ancho de lectura</legend>
-              <label><input type="radio" name="ancho" value="estrecho" /> Estrecho</label>
-              <label><input type="radio" name="ancho" value="normal" /> Normal</label>
-              <label><input type="radio" name="ancho" value="ancho" /> Ancho</label>
-            </fieldset>
-          </details>
         </div>
         <article class="prose" data-pagefind-body={restricted ? undefined : ""} data-glosario={glosario && glosario.route !== route ? glosario.route : undefined}>
           {!restricted && <meta data-pagefind-filter="proyecto[content]" content={p.name} />}
           {!restricted && <meta data-pagefind-filter="tipo[content]" content={TYPE_LABEL[entry.data.type] ?? entry.data.type} />}
           {!restricted && pkg && <meta data-pagefind-filter="paquete[content]" content={pkg} />}
-          <p class="eyebrow page-eyebrow">{p.tagline ?? p.name}{section && ` · ${section}`}</p>
-          <div class="pagina-meta" data-pagina-meta data-pagefind-ignore>
-            <p class="pagina-meta-linea">
-              <span>Actualizado {entry.data.updated ? <time datetime={entry.data.updated} data-hace>{fmtDate(entry.data.updated)}</time> : fmtDate(entry.data.updated)}{entry.data.author && <span class="muted"> · {entry.data.author}</span>}</span>
-              {entry.data.claims > 0 && <span>{entry.data.claims} afirmaciones verificadas<span class="sr-only"> contra el código</span></span>}
-              {entry.data.owner && <span>Responsable: {entry.data.owner}</span>}
-              {estado && <a class={claseEstado(estado)} href={`/${p.id}/auditoria/`} title="Estado de auditoría: ver lo pendiente del proyecto"><span class="sr-only">Estado de auditoría: </span>{etiquetaEstado(estado)}</a>}
-              <a href={entry.data.source} aria-label="Ver en GitHub (se abre en otra pestaña)" target="_blank" rel="noopener noreferrer">GitHub <span aria-hidden="true">↗</span></a>
-            </p>
-            <button type="button" class="pagina-menu-btn" data-pagina-menu-btn aria-expanded="false" aria-controls="pagina-menu" aria-label="Más acciones de la página: editar, reportar e historial"><span aria-hidden="true">⋯</span></button>
-            <div class="pagina-menu" id="pagina-menu" data-pagefind-ignore hidden>
-              <a href={editar}>Editar en GitHub</a>
-              <a href={urlReportar(p.repo ?? "", pageRef)} data-reportar data-repo={p.repo} data-title={pageRef.title} data-route={pageRef.route} data-path={pageRef.path}>Reportar un error</a>
-              {historial.length > 0 && (
-                <details class="historial">
-                  <summary>Historial</summary>
-                  <ol>
-                    {historial.map((c) => (
-                      <li>
-                        <span>{c.mensaje}</span>
-                        <span class="hist-meta"><time datetime={c.fecha}>{fmtDate(c.fecha)}</time> · {c.autor}</span>
-                        <span class="hist-enlaces">
-                          <a href={c.url} aria-label={`Commit ${c.sha}`}><code>{c.corto}</code></a>
-                          <a href={c.diff} aria-label={`Ver diff del commit ${c.corto}`}>ver diff</a>
-                        </span>
-                      </li>
-                    ))}
-                  </ol>
-                </details>
-              )}
-            </div>
-          </div>
-          <p class="lectura-meta" data-pagefind-ignore><span>{minutos} min de lectura</span><span data-nivel={nivel.nivel}>{nivel.etiqueta}</span></p>
-          {esRutas ? (
-            <>
-              <h1>{entry.data.title}</h1>
-              {entry.data.description && <p class="lead">{entry.data.description}</p>}
-              {p.rutas?.length ? <RutasRol projectId={p.id} rutas={p.rutas} /> : null}
-              {p.tutoriales?.length ? <TutorialesLista projectId={p.id} tutoriales={p.tutoriales} /> : null}
-            </>
-          ) : tutorial ? (
-            <>
-              <h1>{tutorial.titulo}</h1>
-              {tutorial.descripcion && <p class="lead">{tutorial.descripcion}</p>}
+          <WikiLectura titulo={tutorial?.titulo ?? entry.data.title} intro={tutorial?.descripcion ?? entry.data.description} plegarSecciones={!esRutas && !tutorial}>
+            <Fragment slot="meta">
+              <div class="pagina-meta" data-pagina-meta data-pagefind-ignore>
+                <p class="pagina-meta-linea">
+                  <span>Actualizado {entry.data.updated ? <time datetime={entry.data.updated} data-hace>{fmtDate(entry.data.updated)}</time> : fmtDate(entry.data.updated)}{entry.data.author && <span class="muted"> · {entry.data.author}</span>}</span>
+                  {entry.data.claims > 0 && <span>{entry.data.claims} afirmaciones verificadas<span class="sr-only"> contra el código</span></span>}
+                  {entry.data.owner && <span>Responsable: {entry.data.owner}</span>}
+                  {estado && <a class={claseEstado(estado)} href={`/${p.id}/auditoria/`} title="Estado de auditoría: ver lo pendiente del proyecto"><span class="sr-only">Estado de auditoría: </span>{etiquetaEstado(estado)}</a>}
+                  <a href={entry.data.source} aria-label="Ver en GitHub (se abre en otra pestaña)" target="_blank" rel="noopener noreferrer">GitHub <span aria-hidden="true">↗</span></a>
+                </p>
+                <button type="button" class="pagina-menu-btn" data-pagina-menu-btn aria-expanded="false" aria-controls="pagina-menu" aria-label="Más acciones de la página: editar, reportar e historial"><span aria-hidden="true">⋯</span></button>
+                <div class="pagina-menu" id="pagina-menu" data-pagefind-ignore hidden>
+                  <a href={editar}>Editar en GitHub</a>
+                  <a href={urlReportar(p.repo ?? "", pageRef)} data-reportar data-repo={p.repo} data-title={pageRef.title} data-route={pageRef.route} data-path={pageRef.path}>Reportar un error</a>
+                  {historial.length > 0 && (
+                    <details class="historial">
+                      <summary>Historial</summary>
+                      <ol>
+                        {historial.map((c) => (
+                          <li>
+                            <span>{c.mensaje}</span>
+                            <span class="hist-meta"><time datetime={c.fecha}>{fmtDate(c.fecha)}</time> · {c.autor}</span>
+                            <span class="hist-enlaces">
+                              <a href={c.url} aria-label={`Commit ${c.sha}`}><code>{c.corto}</code></a>
+                              <a href={c.diff} aria-label={`Ver diff del commit ${c.corto}`}>ver diff</a>
+                            </span>
+                          </li>
+                        ))}
+                      </ol>
+                    </details>
+                  )}
+                </div>
+              </div>
+              <p class="lectura-meta" data-pagefind-ignore><span>{minutos} min de lectura</span><span data-nivel={nivel.nivel}>{nivel.etiqueta}</span></p>
+            </Fragment>
+            <Fragment slot="herramientas">
+              <div class="pagina-cabecera" data-pagina-cabecera data-pagefind-ignore="all">
+                <SelectorRama proyecto={p.id} opciones={ramas}>
+                  <div class="wiki-herramientas-grupo">
+                    <div class="barras-movil" data-pagefind-ignore="all">
+                      <button type="button" data-barra="izq" aria-controls="barra-izq" aria-expanded="false" aria-label="Mostrar navegación" title="Mostrar navegación"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg></button>
+                      <button type="button" data-barra="der" disabled={!hayCajonDer} aria-controls="barra-der" aria-expanded="false" aria-label="Mostrar índice" title="Mostrar índice"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M7 6h13M7 12h13M7 18h13M3 6h.01M3 12h.01M3 18h.01"></path></svg></button>
+                    </div>
+                    <details class="lectura-ajustes" data-lectura-ajustes>
+                      <summary aria-label="Ajustes de texto" title="Ajustes de texto"><span aria-hidden="true">Aa</span><span class="sr-only">Ajustes de texto</span></summary>
+                      <div class="wiki-ajustes-opciones">
+                        <fieldset>
+                          <legend>Tamaño de letra</legend>
+                          <label><input type="radio" name="letra" value="s" /> Pequeña</label>
+                          <label><input type="radio" name="letra" value="m" /> Normal</label>
+                          <label><input type="radio" name="letra" value="l" /> Grande</label>
+                        </fieldset>
+                        <fieldset>
+                          <legend>Ancho de lectura</legend>
+                          <label><input type="radio" name="ancho" value="estrecho" /> Estrecho</label>
+                          <label><input type="radio" name="ancho" value="normal" /> Normal</label>
+                          <label><input type="radio" name="ancho" value="ancho" /> Ancho</label>
+                        </fieldset>
+                      </div>
+                    </details>
+                    <button type="button" class="boton-enfoque" data-boton-enfoque aria-pressed="false">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                      <span class="enfoque-entrar">Enfoque</span>
+                      <span class="enfoque-salir">Salir del enfoque</span>
+                    </button>
+                  </div>
+                </SelectorRama>
+              </div>
+            </Fragment>
+            <Fragment slot="flujo">
+              {flujosPorRama.map((r) => (
+                <div data-rama-bloque={r.id} data-rama-proyecto={p.id} hidden={!r.principal}>
+                  <FlujoPaquete flujo={r.flujo} rama={r.id} />
+                </div>
+              ))}
+              {flujoSinSelector && <FlujoPaquete flujo={flujoSinSelector} />}
+            </Fragment>
+            {esRutas ? (
+              <>
+                {p.rutas?.length ? <RutasRol projectId={p.id} rutas={p.rutas} /> : null}
+                {p.tutoriales?.length ? <TutorialesLista projectId={p.id} tutoriales={p.tutoriales} /> : null}
+              </>
+            ) : tutorial ? (
               <TutorialPasos projectId={p.id} tutorial={tutorial} rolNombre={p.rutas?.find((r) => r.id === tutorial.rol)?.nombre} />
-            </>
-          ) : <Content />}
+            ) : <Content />}
+          </WikiLectura>
         </article>
         <div class="resaltado-barra" data-resaltado role="status" data-pagefind-ignore="all" hidden>
           <span data-resaltado-texto></span>
@@ -183,21 +211,49 @@ const estado = etiquetaEstado(entry.data.estado) ? entry.data.estado : null;
             {next ? <a class="next" href={next.route} rel="next" data-astro-prefetch><span>Siguiente →</span><strong>{next.label}</strong></a> : <span />}
           </nav>
         )}
+        <EnlacesPagina links={p.links} pages={p.pageList} path={entry.data.path} secciones={sections(p.pageList)} />
         <Comentarios pagina={route} />
         {rutasDePagina.length > 0 && (
           <aside class="ruta-paso" hidden data-pagefind-ignore="all" aria-label="Ruta de lectura" data-proyecto={p.id} data-page={entry.data.path} data-rutas={JSON.stringify(rutasDePagina)}></aside>
         )}
         {citas.map((c) => (
-          <template data-cita={c.key} data-file={c.file} data-start={c.start} data-end={c.end} data-truncated={c.truncated ? "1" : undefined} data-pagefind-ignore="all">
-            <pre><code>{c.lines.join("\n")}</code></pre>
+          <template data-cita={c.key} data-file={c.file} data-start={c.start} data-end={c.end} data-desde={c.desde ?? c.start} data-truncated={c.truncated ? "1" : undefined} data-pagefind-ignore="all">
+            <pre><code>{(c.contexto ?? c.lines).join("\n")}</code></pre>
           </template>
         ))}
       </main>
-      <div class="barra-caja barra-caja-der">
-      <button type="button" class="barra-btn" data-barra="der" aria-controls="barra-der" aria-expanded="true" aria-label="Ocultar índice" title="Ocultar índice"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M15 4v16"></path></svg></button>
+      <div class="barra-caja barra-caja-der" role="dialog" aria-modal="true" aria-label="Índice y datos de la página">
+      <button type="button" class="barra-btn" data-barra="der" aria-controls="barra-der" aria-expanded="false" aria-label="Ocultar índice" title="Ocultar índice"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
       <aside class="meta" id="barra-der" aria-label="Datos de la página" data-pagefind-ignore="all">
         <dl>
-          {rosNodes.length > 0 && (
+          {paqueteRamas.length > 0 ? (
+            <div>
+              <dt>Nodos en el grafo</dt>
+              <dd>
+                {paqueteRamas.map((r) => {
+                  const chips = chipsEstado(conteoNodos(r.nodos.map((n) => ({ category: "ros2_node", status: n.status }))));
+                  return (
+                    <div data-rama-bloque={r.id} hidden={!r.principal}>
+                      {chips.length > 0 && (
+                        <div class="rama-chips" role="group" aria-label="Resumen de estados">
+                          {chips.map((c) => <span class={`badge ${c.clase}`}>{c.texto} · {c.n}</span>)}
+                        </div>
+                      )}
+                      {r.nodos.length > 0 ? (
+                        <ul style="list-style:none;margin:4px 0 0;padding:0;display:grid;gap:4px">
+                          {r.nodos.map((n) => (
+                            <li><a href={`/${p.id}/grafo/?node=${encodeURIComponent(n.id)}`}><code>{n.label}</code></a> <span class={`badge badge-${n.status}`}>{STATUS_LABEL[n.status ?? ""]}</span></li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p class="rama-vacia">Sin nodos de este paquete en esta rama.</p>
+                      )}
+                    </div>
+                  );
+                })}
+              </dd>
+            </div>
+          ) : rosNodes.length > 0 && (
             <div>
               <dt>Nodos en el grafo</dt>
               <dd>
@@ -210,12 +266,15 @@ const estado = etiquetaEstado(entry.data.estado) ? entry.data.estado : null;
             </div>
           )}
         </dl>
+          <p class="wiki-seccion-nota">{p.tagline ?? p.name}{section && ` · ${section}`}</p>
         {!esRutas && toc.length > 1 && (
-          <nav class="toc-box" aria-labelledby="toc-title">
-            <p class="toc-title" id="toc-title">En esta página</p>
-            <ul class="toc">
-              {toc.map((h) => <li class={h.depth === 3 ? "toc-sub" : undefined}><a href={`#${h.slug}`}>{h.text}</a></li>)}
-            </ul>
+          <nav class="toc-movil toc-box" data-toc-movil aria-label="En esta página" data-pagefind-ignore="all">
+            <details open>
+              <summary id="toc-title">En esta página</summary>
+              <ul class="toc">
+                {toc.map((h) => <li class={h.depth === 3 ? "toc-sub" : undefined}><a href={`#${h.slug}`}>{h.text}</a></li>)}
+              </ul>
+            </details>
           </nav>
         )}
       </aside>
@@ -238,5 +297,6 @@ const estado = etiquetaEstado(entry.data.estado) ? entry.data.estado : null;
     import "../../scripts/comentarios";
     import "../../scripts/barras";
     import "../../scripts/menu-pagina";
+    import "../../scripts/rama";
   </script>
 </Base>

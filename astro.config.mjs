@@ -4,8 +4,9 @@ import { readFileSync } from "node:fs";
 import { defineConfig } from "astro/config";
 import react from "@astrojs/react";
 
-// Astro no calcula el hash de los is:inline, así que va a mano: script en línea del tema claro/oscuro: se aplica en <head> antes de pintar, para que no parpadee.
+// Astro no calcula el hash de los is:inline, así que va a mano: script en línea del tema claro/oscuro (antes de pintar) y orden inicial del tablero.
 const temaHash = `sha256-${createHash("sha256").update(readFileSync(new URL("./src/scripts/tema-inline.js", import.meta.url), "utf8")).digest("base64")}`;
+const tableroHash = `sha256-${createHash("sha256").update(readFileSync(new URL("./src/scripts/tablero-inline.js", import.meta.url), "utf8")).digest("base64")}`;
 
 export default defineConfig({
   output: "static",
@@ -33,7 +34,7 @@ export default defineConfig({
     // de carga (se intersecarían con el <meta>).
     // frame-ancestors no funciona en <meta>: lo pone la cabecera del Worker.
     csp: {
-      scriptDirective: { resources: ["'self'", "'wasm-unsafe-eval'"], hashes: [temaHash] },
+      scriptDirective: { resources: ["'self'", "'wasm-unsafe-eval'"], hashes: [temaHash, tableroHash] },
       styleDirective: { resources: ["'self'", "'unsafe-inline'"] },
       directives: [
         "default-src 'self'",

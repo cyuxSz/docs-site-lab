@@ -1,0 +1,110 @@
+/* Seis filtros visuales opcionales (apagados por defecto). Todo selector depende de [data-fx=...]. */
+
+html[data-fx] body {
+  isolation: isolate;
+}
+
+html[data-fx] body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+
+/* 1. Duotono */
+html[data-fx="duotono"] body::before {
+  background: radial-gradient(90% 70% at 50% 0%, rgb(73 193 210 / .16), rgb(1 22 92 / .24) 70%, transparent);
+}
+
+html[data-fx="duotono"] .vart img,
+html[data-fx="duotono"] .vart svg {
+  filter: url(#fx-duotono);
+}
+
+html[data-fx="duotono"] .hero h1,
+html[data-fx="duotono"] .phero h1,
+html[data-fx="duotono"] .vcard .card-title {
+  text-shadow: 0 2px 18px rgb(73 193 210 / .35);
+}
+
+/* 2. Nube LiDAR */
+html[data-fx="lidar"] body::before {
+  background-image: radial-gradient(rgb(73 193 210 / .22) 1px, transparent 1px);
+  background-size: 14px 14px;
+}
+
+html[data-theme="light"][data-fx="lidar"] body::before {
+  background-image: radial-gradient(rgb(11 122 138 / .16) 1px, transparent 1px);
+}
+
+html[data-fx="lidar"] .hero h1,
+html[data-fx="lidar"] .phero h1 {
+  text-shadow: 0 0 20px rgb(73 193 210 / .28);
+}
+
+/* 3. CRT */
+html[data-fx="crt"] body::before {
+  background:
+    repeating-linear-gradient(0deg, rgb(159 224 255 / .055) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at center, transparent 60%, rgb(1 5 42 / .36) 100%);
+}
+
+html[data-theme="light"][data-fx="crt"] body::before {
+  background:
+    repeating-linear-gradient(0deg, rgb(15 27 42 / .06) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at center, transparent 65%, rgb(15 27 42 / .08) 100%);
+}
+
+html[data-fx="crt"] .hero h1,
+html[data-fx="crt"] .phero h1 {
+  text-shadow: 0 0 12px rgb(73 193 210 / .4), 1px 0 0 rgb(37 99 235 / .35);
+}
+
+
+/* 4. Trama */
+html[data-fx="trama"] body::before {
+  background-image:
+    linear-gradient(rgb(184 205 233 / .08) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(184 205 233 / .08) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+html[data-theme="light"][data-fx="trama"] body::before {
+  background-image:
+    linear-gradient(rgb(15 27 42 / .06) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(15 27 42 / .06) 1px, transparent 1px);
+}
+
+/* 5. Pixel */
+html[data-fx="pixel"] body::before {
+  background-image:
+    linear-gradient(rgb(73 193 210 / .07) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(73 193 210 / .07) 1px, transparent 1px);
+  background-size: 8px 8px;
+}
+
+html[data-theme="light"][data-fx="pixel"] body::before {
+  background-image:
+    linear-gradient(rgb(11 122 138 / .07) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(11 122 138 / .07) 1px, transparent 1px);
+}
+
+html[data-fx="pixel"] .vart img,
+html[data-fx="pixel"] .vart svg {
+  filter: url(#fx-pixel);
+  image-rendering: pixelated;
+}
+
+/* 6. Aberración */
+html[data-fx="aberracion"] body::before {
+  background:
+    radial-gradient(60% 50% at 20% 10%, rgb(73 193 210 / .1), transparent 70%),
+    radial-gradient(60% 50% at 80% 90%, rgb(240 144 13 / .08), transparent 70%);
+}
+
+html[data-fx="aberracion"] .hero h1,
+html[data-fx="aberracion"] .phero h1,
+html[data-fx="aberracion"] .vcard .card-title {
+  text-shadow: -2px 0 0 rgb(73 193 210 / .55), 2px 0 0 rgb(240 144 13 / .55);
+}

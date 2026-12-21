@@ -1,0 +1,85 @@
+---
+import Base from "../../layouts/Base.astro";
+import { builtProjects, project as load, projectNav } from "../../lib/data";
+
+export function getStaticPaths() {
+  return process.env.DOCS_PREVIEW_BLOQUES === "1"
+    ? builtProjects().filter((p) => p.id === "uuv" && p.repo).map((p) => ({ params: { project: p.id } }))
+    : [];
+}
+const p = load(Astro.params.project!);
+---
+<Base title="Editor por bloques | Vista local" project={projectNav(p)} current="resumen" tableroSoftware>
+  <main class="container editor-demo" id="contenido" tabindex="-1" data-editor-demo data-pagefind-ignore="all">
+    <header>
+      <a href="/uuv/software/">← Volver a Software</a>
+      <h1>Editor por bloques</h1>
+      <p class="muted">Prueba con ejemplos. El borrador se guarda en este navegador; no cambia el sitio ni los documentos originales.</p>
+    </header>
+    <div class="editor-barra">
+      <label>Editar ejemplo de <select data-contexto><option value="tablero">Tablero</option><option value="pagina">Página</option></select></label>
+      <button type="button" class="btn" data-vista aria-pressed="false">Vista de lectura</button>
+      <button type="button" class="btn btn-primary" data-guardar>Guardar borrador</button>
+    </div>
+    <p role="status" class="muted editor-estado" data-estado></p>
+    <section data-edicion aria-label="Bloques editables">
+      <ol class="editor-fichas" data-fichas></ol>
+      <button class="btn" type="button" data-agregar>+ Añadir bloque</button>
+    </section>
+    <section class="editor-hoja" data-hoja aria-label="Vista de lectura" hidden>
+      <h2 tabindex="-1" data-titulo></h2>
+      <div class="editor-vista" data-cuerpo></div>
+    </section>
+    <noscript><p>Activa JavaScript para probar el editor local.</p></noscript>
+  </main>
+  <script>
+    import "../../scripts/bloques-editor-demo";
+  </script>
+</Base>
+
+<style>
+  .editor-demo { max-inline-size: 66rem; display: grid; gap: .75rem; padding-block: 1.35rem 3rem; }
+  header h1 { margin-block: .35rem; }
+  header p { margin: 0; }
+  header a, button, select { min-block-size: 44px; }
+  header a { display: inline-flex; align-items: center; }
+  .editor-barra, .editor-demo :global(.bloque-opciones) { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem; }
+  .editor-estado { min-block-size: 1.5em; margin: 0; }
+  .editor-fichas { display: grid; gap: .75rem; list-style: none; padding: 0; margin: 0 0 .85rem; }
+  .editor-demo :global(.bloque-edicion), .editor-demo :global(.bloque-hoja) {
+    background: var(--surface); border: 1px solid var(--line);
+    border-inline-start: .28rem solid var(--tono, var(--line)); border-radius: var(--radius);
+    padding: .85rem; min-inline-size: 0;
+  }
+  .editor-demo :global(.bloque-edicion) { display: grid; gap: .5rem; }
+  .editor-demo :global([data-tono="azul"]) { --tono: #5989f4; }
+  .editor-demo :global([data-tono="turquesa"]) { --tono: #239d9d; }
+  .editor-demo :global([data-tono="ambar"]) { --tono: #c48b29; }
+  .editor-demo :global(.bloque-edicion label) { display: grid; gap: .2rem; }
+  .editor-demo :global(.bloque-edicion :is(input:not([type="checkbox"]), textarea, select)), select {
+    min-inline-size: 0; max-inline-size: 100%; min-block-size: 44px;
+    font: inherit; border: 1px solid var(--line); border-radius: 6px;
+    padding: .35rem .5rem; background: var(--bg); color: var(--text);
+  }
+  .editor-demo :global(.bloque-edicion textarea) { resize: vertical; }
+  .editor-demo :global(.bloque-opciones button) { min-block-size: 44px; }
+  .editor-hoja { inline-size: 100%; margin-inline: auto; }
+  .editor-hoja[data-formato="pagina"] { max-inline-size: 44rem; }
+  .editor-vista { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+  [data-formato="pagina"] .editor-vista { grid-template-columns: minmax(0, 1fr); }
+  .editor-demo :global(.bloque-hoja[data-ancho="ancho"]) { grid-column: 1 / -1; }
+  [data-formato="pagina"] :global(.bloque-hoja[data-ancho="normal"]) { max-inline-size: 35rem; }
+  .editor-demo :global(.bloque-hoja[data-enfasis="true"]) { background: color-mix(in srgb, var(--tono, var(--accent)) 16%, var(--surface)); }
+  .editor-demo :global(.bloque-hoja[data-enfasis="true"] :is(h3,summary)) { font-size: 1.3rem; }
+  .editor-demo :global(.bloque-hoja :is(h3,summary,p,li)) { overflow-wrap: anywhere; margin-block: .2rem; }
+  .editor-demo :global(.bloque-hoja summary) { cursor: pointer; min-block-size: 44px; align-content: center; font-weight: 700; }
+  .editor-demo :global(.bloque-hoja p) { white-space: pre-wrap; }
+  .editor-demo :global(.mapa-demo) { display: flex; align-items: stretch; flex-wrap: wrap; gap: .4rem 1.15rem; padding: 0; list-style: none; }
+  .editor-demo :global(.mapa-demo li) { position: relative; border: 1px solid var(--line); border-radius: 8px; padding: .45rem .65rem; background: var(--bg); }
+  .editor-demo :global(.mapa-demo li:not(:last-child)::after) { content: "→"; position: absolute; inset-inline-end: -.95rem; color: var(--accent-strong); }
+  @media (max-width: 38rem) {
+    .editor-vista { grid-template-columns: minmax(0, 1fr); }
+    .editor-demo :global(.mapa-demo) { flex-direction: column; gap: .6rem; }
+    .editor-demo :global(.mapa-demo li:not(:last-child)::after) { content: "↓"; inset-inline-end: 50%; bottom: -.95rem; }
+  }
+</style>

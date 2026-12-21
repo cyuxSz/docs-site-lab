@@ -26,6 +26,12 @@ import { compararConfigs, miembrosConfig, textoResumen, estiloComparar, leerComp
 import { caminoMasCorto, aristasCamino, textoCamino, leerCaminoUrl, escribirCaminoUrl, modoInicialUrl } from "../lib/camino";
 import { candidatosBusqueda, filtrarBusqueda, destinoBusqueda, type ItemBusqueda } from "../lib/busqueda";
 import { MAX_VISTAS, claveVistas, leerVistas, serializarVistas, agregarVista, renombrarVista, borrarVista, vistaAplicable, type EstadoVista, type VistaGuardada } from "../lib/vistas";
+import { avisoRama, buscarConRama, claveRama, conteoDeGrafo, ramaElegida } from "../lib/rama-elegida";
+import { elegirRama } from "../scripts/rama";
+import { compartenConfiguracion } from "../lib/u5-dot";
+import { escapeDeselecciona } from "../lib/u6-escape";
+import U5Map from "./U5Map";
+import U5CircuitPreview from "./U5CircuitPreview";
 import "./RoboticsGraph.css";
 
 interface View {
@@ -37,6 +43,8 @@ interface View {
 interface Props {
   projectId: string;
   views: View[];
+  mapasV02?: boolean;
+  ramas?: { id: string; etiqueta: string; principal: boolean; url: string }[];
 }
 
 const BROKEN = "#EF4444";
@@ -100,11 +108,13 @@ function writeParams(view: string, config: string, node: string | null, seccion:
   escribirCompararUrl(q, comparar && comparar[0] !== comparar[1] ? comparar : null);
   escribirCaminoUrl(q, camino?.desde && camino.hasta ? { desde: camino.desde, hasta: camino.hasta } : null);
   view === "ros" ? q.delete("vista") : q.set("vista", view);
-  config === "all" ? q.delete("config") : q.set("config", config);
+  // Distingue «Todo el repo» elegido de un enlace sin configuración, que abre el recorrido inicial.
+  if (config === "all" && view !== "ros") q.delete("config");
+  else q.set("config", config);
   node ? q.set("node", node) : q.delete("node");
   seccion ? q.set("seccion", seccion) : q.delete("seccion");
   const s = q.toString();
-  history.replaceState(null, "", `${location.pathname}${s ? `?${s}` : ""}`);
+  history.replaceState(history.state, "", `${location.pathname}${s ? `?${s}` : ""}${location.hash}`);
 }
 
 // Combobox de nodo para el camino (origen y destino): mismos candidatos y filtro que el buscador de la barra.
@@ -168,9 +178,17 @@ function ComboNodo({ id, etiqueta, items, etiquetaValor, onElegir }: { id: strin
   );
 }
 
-export default function RoboticsGraph({ projectId, views }: Props) {
+export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = false }: Props) {
   const initial = useMemo(() => (typeof window === "undefined" ? { view: null, config: null, node: null, seccion: null, filtros: FILTROS_INICIALES, search: "" } : readParams()), []);
   const [view, setView] = useState(views.find((v) => v.id === initial.view)?.id ?? views[0].id);
+  const [hidratado, setHidratado] = useState(false);
+  const [mapaCircuito, setMapaCircuito] = useState(() => mapasV02 && new URLSearchParams(initial.search).get("mapa") === "circuito");
+  const volverDeDetalleU5 = useRef<HTMLElement | null>(null);
+  const [rama, setRama] = useState<string | null>(() =>
+    typeof window === "undefined" || !ramas?.length
+      ? null
+      : ramaElegida(ramas, location.search, storage.get(claveRama(projectId))),
+  );
   const [data, setData] = useState<GraphData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [config, setConfig] = useState(initial.config ?? "all");
@@ -178,6 +196,9 @@ export default function RoboticsGraph({ projectId, views }: Props) {
   const [filtros, setFiltros] = useState<FiltrosEstado>(initial.filtros);
   const showOld = filtros.legado || filtros.sinUso;
   const [selected, setSelected] = useState<string | null>(initial.node);
+  useEffect(() => {
+    if (!selected) volverDeDetalleU5.current = null;
+  }, [selected]);
   const [hovered, setHovered] = useState<string | null>(null);
   const [tourStep, setTourStep] = useState<number | null>(null);
   const [touch, setTouch] = useState(false);
@@ -209,6 +230,7 @@ export default function RoboticsGraph({ projectId, views }: Props) {
   const [comparar, setComparar] = useState<ParConfigs | null>(null);
   const [camino, setCamino] = useState<CaminoSel | null>(null);
   const modoAplicado = useRef(false);
+  const inicioAplicado = useRef(false);
   const enfocarModo = useRef(false);
   const resalteRef = useRef<{ nodos: Set<string>; aristas: Set<string> } | null>(null);
   const ladosRef = useRef<Map<string, "a" | "b" | "ambas"> | null>(null);
@@ -259,6 +281,7 @@ export default function RoboticsGraph({ projectId, views }: Props) {
   nav.current = { present, stepIdx, total: steps.length, setStepIdx };
 
   useEffect(() => {
+    setHidratado(true);
     const coarse = matchMedia("(pointer: coarse)").matches;
     setTouch(coarse);
     setActive(!coarse);
@@ -303,15 +326,49 @@ export default function RoboticsGraph({ projectId, views }: Props) {
     };
   }, []);
 
-  // Datos de la vista elegida (JSON estático generado en el build).
+  // Sincronización con el evento global de rama (wiki ↔ grafo y botón de volver a la principal).
   useEffect(() => {
+    if (!ramas?.length) return;
+    const onRama = (e: Event) => {
+      const detail = (e as CustomEvent<{ proyecto?: string; id?: string }>).detail;
+      if (!detail || detail.proyecto !== projectId || !detail.id) return;
+      if (ramas.some((r) => r.id === detail.id)) {
+        setRama((prev) => (prev === detail.id ? prev : detail.id!));
+      }
+    };
+    document.addEventListener("rama-codigo", onRama);
+    return () => document.removeEventListener("rama-codigo", onRama);
+  }, [projectId, ramas]);
+
+  const cambiarRama = (nuevaId: string) => {
+    if (!ramas?.length || nuevaId === rama) return;
+    setTourStep(null);
+    setSecStep(null);
+    elegirRama(projectId, nuevaId, ramas);
+  };
+
+  // Datos de la vista elegida (JSON estático generado en el build).
+  const urlVista =
+    view === "ros" && ramas?.length && rama
+      ? (ramas.find((r) => r.id === rama)?.url ?? views.find((v) => v.id === view)!.url)
+      : views.find((v) => v.id === view)!.url;
+
+  useEffect(() => {
+    let cancelled = false;
     setData(null);
     setError(null);
-    fetch(views.find((v) => v.id === view)!.url)
+    fetch(urlVista)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then(setData)
-      .catch((e) => setError(String(e.message || e)));
-  }, [view]);
+      .then((d) => {
+        if (!cancelled) setData(d);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(String(e.message || e));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [urlVista]);
 
   // Vista ROS: flechas nodo → nodo y columnas.
   const capas = data?.view === "ros" && Boolean(data.flowEdges);
@@ -326,11 +383,22 @@ export default function RoboticsGraph({ projectId, views }: Props) {
 
   // Abre en la configuración del recorrido y lo muestra la primera vez.
   useEffect(() => {
-    if (!capas || !data || initial.seccion) return;
+    if (!capas || !data || initial.seccion || inicioAplicado.current) return;
+    inicioAplicado.current = true;
     if (!initial.config && config === "all") setConfig(configInicial(data.configs, tour, data.nodes));
     const propio = data.configs.find((c) => c.id === initial.config)?.tour?.length;
     if (tour.length && tourConfig && !propio && !initial.node && !storage.get(TOUR_SEEN)) setTourStep(0);
   }, [capas, data]);
+
+  // Al cambiar de rama, conserva ?node=/?config= si existen en la nueva rama; si no, los limpia.
+  useEffect(() => {
+    if (!data || data.view !== "ros") return;
+    if (selected && !data.nodes.some((n) => n.id === selected)) setSelected(null);
+    if (config !== "all" && !data.configs.some((c) => c.id === config)) setConfig("all");
+    if (seccionId && !(data.sections ?? []).some((s) => s.id === seccionId)) setSeccionId(null);
+    if (comparar && (!data.configs.some((c) => c.id === comparar[0]) || !data.configs.some((c) => c.id === comparar[1]))) setComparar(null);
+    if (camino && ((camino.desde && !data.nodes.some((n) => n.id === camino.desde)) || (camino.hasta && !data.nodes.some((n) => n.id === camino.hasta)))) setCamino(null);
+  }, [data]);
 
   // ?node= hacia un nodo solo-plan: sin el plan activo el grafo no lo mostraría.
   useEffect(() => {
@@ -350,7 +418,7 @@ export default function RoboticsGraph({ projectId, views }: Props) {
 
   // Qué se ve con los filtros actuales. Un topic o servicio solo se muestra si algún nodo visible lo usa,
   // para que al ocultar el legado no queden topics sueltos. En el diseño A los topics no son nodos.
-  const visibleIds = useMemo(() => {
+  const visiblesReales = useMemo(() => {
     const ids = new Set<string>();
     if (!data) return ids;
     // Con sección: solo su núcleo, canales y contexto (la variante con legado si "mostrar legado" está activo).
@@ -373,7 +441,7 @@ export default function RoboticsGraph({ projectId, views }: Props) {
       return true;
     };
     for (const n of data.nodes) if (OWNERS.has(n.kind) && passes(n)) ids.add(n.id);
-    if (capas) return planOn ? new Set([...idsConPlan(ids, planFlow, true)].filter((id) => !hiddenGroups.has(nodeById.get(id)?.group ?? ""))) : ids;
+    if (capas) return ids;
     for (const e of data.edges) {
       for (const [a, b] of [[e.source, e.target], [e.target, e.source]]) {
         const other = nodeById.get(b);
@@ -381,7 +449,27 @@ export default function RoboticsGraph({ projectId, views }: Props) {
       }
     }
     return ids;
-  }, [data, config, hiddenGroups, filtros, capas, sec, planOn, comparacion]);
+  }, [data, config, hiddenGroups, filtros, capas, secVariant, comparacion, nodeById]);
+  const visibleIds = useMemo(() => {
+    if (!capas || !planOn || secVariant || comparacion) return visiblesReales;
+    return new Set([...idsConPlan(visiblesReales, planFlow, true)].filter((id) => !hiddenGroups.has(nodeById.get(id)?.group ?? "")));
+  }, [visiblesReales, capas, planOn, secVariant, comparacion, planFlow, hiddenGroups, nodeById]);
+  const resumenU5 = useMemo(() => {
+    if (!mapasV02 || !data) return null;
+    const nodosU5 = data.nodes.filter((n) => visibleIds.has(n.id));
+    const visibles = (e: { source: string; target: string }) => visibleIds.has(e.source) && visibleIds.has(e.target);
+    const reales = (e: { source: string; target: string }) =>
+      visiblesReales.has(e.source) && visiblesReales.has(e.target) &&
+      (!comparacion || compartenConfiguracion(comparacion.lado.get(e.source), comparacion.lado.get(e.target)));
+    const flujo = data.flowEdges ?? data.edges;
+    const principales = capas ? flujo : data.edges;
+    const previstos = planOn ? (capas ? data.planFlowEdges : data.planEdges) ?? [] : [];
+    return {
+      nodes: nodosU5,
+      edgeDot: [...principales.filter(reales), ...previstos.filter(visibles)],
+      edgeCircuito: flujo.filter(reales),
+    };
+  }, [mapasV02, data, visibleIds, visiblesReales, capas, planOn, comparacion]);
   const visibleRef = useRef(visibleIds);
   visibleRef.current = visibleIds;
   // Camino entre nodos: solo por lo que existe en la configuración y los filtros actuales.
@@ -431,7 +519,7 @@ export default function RoboticsGraph({ projectId, views }: Props) {
     const narrow = isNarrow(el);
     const faded = dark ? "#1b2a63" : "#e3e8ee";
     // Colores sólidos ya mezclados con el fondo: Sigma pinta las líneas sin respetar bien el alfa.
-    const edgeColor = capas ? (dark ? "#344a86" : "#c3ccd7") : dark ? "#26397a" : "#d3dbe4";
+    const edgeColor = projectId === "uuv" ? (dark ? "#283863" : "#cfd8e4") : capas ? (dark ? "#344a86" : "#c3ccd7") : dark ? "#26397a" : "#d3dbe4";
     const edgeFaded = dark ? "#121d55" : "#eef2f6";
     const accent = cssVar("--accent", dark ? "#49c1d2" : "#0b7a8a");
     const edgeFocus = accent;
@@ -561,7 +649,7 @@ export default function RoboticsGraph({ projectId, views }: Props) {
           }
           const focus = focusOf();
           // El nombre del topic solo aparece en las flechas del nodo enfocado, para no llenar el dibujo de texto.
-          if (!focus) return { ...attrs, color: edgeColor, label: undefined };
+          if (!focus) return { ...attrs, color: edgeColor, size: projectId === "uuv" ? 0.85 : attrs.size, label: undefined };
           if (s === focus || t === focus) return { ...attrs, type: "arrow", color: edgeFocus, size: 2.4, zIndex: 1 };
           return { ...attrs, color: edgeFaded, label: undefined };
         },
@@ -569,6 +657,9 @@ export default function RoboticsGraph({ projectId, views }: Props) {
       renderer.on("enterNode", ({ node }) => setHovered(node));
       renderer.on("leaveNode", () => setHovered(null));
       renderer.on("clickNode", ({ node }) => {
+        volverDeDetalleU5.current = null;
+        // Sigma dibuja en canvas; dale foco al área para que Escape llegue desde un clic con ratón.
+        container.current?.focus({ preventScroll: true });
         setTourStep(null);
         setSecStep(null);
         setSelected(node);
@@ -1138,202 +1229,314 @@ export default function RoboticsGraph({ projectId, views }: Props) {
   const step = stepIdx !== null ? steps[stepIdx] : null;
   const sinNucleo = Boolean(sec && !showOld && sec.core.length === 0);
 
+  const cambiarMapaU5 = (circuito: boolean) => {
+    setMapaCircuito(circuito);
+    const url = new URL(location.href);
+    if (circuito) url.searchParams.set("mapa", "circuito");
+    else url.searchParams.delete("mapa");
+    history.replaceState(history.state, "", url);
+  };
+  const seleccionarU5 = (id: string) => {
+    if (!visibleIds.has(id)) return;
+    volverDeDetalleU5.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setTourStep(null);
+    setSecStep(null);
+    setSelected(id);
+    requestAnimationFrame(() => root.current?.querySelector<HTMLButtonElement>(".rg-drawer header button")?.focus());
+  };
+  const cerrarDetalleU5 = () => {
+    setSelected(null);
+    const origen = volverDeDetalleU5.current;
+    volverDeDetalleU5.current = null;
+    if (origen?.isConnected) origen.focus();
+  };
+  const conteoRama = useMemo(() => (ramas?.length && data?.view === "ros" ? conteoDeGrafo(data) : null), [ramas, data]);
+  const avisoDeRama = hidratado && view === "ros" && ramas?.length && rama ? avisoRama(ramas, rama) : null;
+
+  const escapeDelMapa = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const target = e.target instanceof Element ? e.target : null;
+    if (!escapeDeselecciona(e, {
+      seleccionado: Boolean(selected),
+      protegido: Boolean(target?.closest("input, textarea, select, [contenteditable=true], [role=menu], [role=dialog]")),
+      pantallaCompleta: fs || present,
+    })) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!volverDeDetalleU5.current?.isConnected && target?.closest(".rg-drawer")) {
+      root.current?.querySelector<HTMLElement>("#grafo-interactivo")?.focus();
+    }
+    cerrarDetalleU5();
+  };
+  const tarjetaRecorrido = step && stepIdx !== null ? (
+    <div className="rg-tour" role="dialog" aria-label={secStep !== null ? "Recorrido de la sección" : activo.tipo === "config" ? (configObj?.legado ? "Recorrido del sistema anterior" : "Recorrido de la configuración") : "Recorrido guiado"} aria-live="polite">
+      <p className="rg-tour-step">{secStep !== null && sec ? `${sec.label} · ` : ""}Paso {stepIdx + 1} de {steps.length}</p>
+      <p>{step.text}</p>
+      {activo.tipo === "config" && configObj?.legado && configObj.enlace && <p><a className="rg-tour-link" href={configObj.enlace}>Ver discrepancias</a></p>}
+      <div className="rg-tour-actions">
+        <button onClick={endTour}>{secStep !== null ? "Cerrar" : "Saltar"}</button>
+        {present && stepIdx > 0 && <button onClick={() => setStepIdx(0)}>Desde el inicio</button>}
+        {present ? <small className="rg-keys">← → para avanzar</small> : null}
+        <span />
+        {stepIdx > 0 && <button onClick={() => setStepIdx(stepIdx - 1)}>Anterior</button>}
+        {stepIdx < steps.length - 1
+          ? <button className="rg-primary" onClick={() => setStepIdx(stepIdx + 1)}>Siguiente</button>
+          : <button className="rg-primary" onClick={endTour}>Terminar</button>}
+      </div>
+    </div>
+  ) : null;
+
   return (
-    <div className={present ? "rg rg-presenting" : "rg"} ref={root} data-pagefind-ignore="all">
+    <div className={present ? "rg rg-presenting" : "rg"} ref={root} data-pagefind-ignore="all" data-tablero-grafo={projectId === "uuv" ? "" : undefined} onKeyDown={escapeDelMapa}>
       <div className="rg-toolbar">
-        {views.length > 1 && (
-          <div className="rg-tabs" role="tablist" aria-label="Vista">
-            {views.map((v) => (
-              <button key={v.id} role="tab" aria-selected={view === v.id} onClick={() => { setSelected(null); setTourStep(null); setSecStep(null); setSeccionId(null); setComparar(null); setCamino(null); setConfig("all"); setHiddenGroups(new Set()); setView(v.id); }}>
-                {v.label}
-              </button>
-            ))}
+        {(views.length > 1 || (hidratado && view === "ros" && ramas && ramas.length > 0)) && (
+          <div className="rg-bloque" role="group" aria-label="Datos del mapa">
+            <span className="rg-bloque-titulo" aria-hidden="true">Datos del mapa</span>
+            {views.length > 1 && (
+              <div className="rg-tabs" role="tablist" aria-label="Vista">
+                {views.map((v) => (
+                  <button key={v.id} role="tab" aria-selected={view === v.id} onClick={() => { setSelected(null); setTourStep(null); setSecStep(null); setSeccionId(null); setComparar(null); setCamino(null); setConfig("all"); setHiddenGroups(new Set()); setView(v.id); }}>
+                    {v.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {hidratado && view === "ros" && ramas && ramas.length > 0 && (
+              <fieldset className="rama-selector" style={{ "--rama-n": ramas.length } as React.CSSProperties}>
+                <legend>Rama del código</legend>
+                {ramas.map((r) => (
+                  <label key={r.id}>
+                    <input
+                      type="radio"
+                      name={`rg-rama-${projectId}`}
+                      value={r.id}
+                      checked={rama === r.id}
+                      onChange={() => cambiarRama(r.id)}
+                    />
+                    <span className="rama-etiqueta">
+                      <span>{r.etiqueta}</span>
+                      <span className="rama-fantasma" aria-hidden="true">{r.etiqueta}</span>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+            )}
           </div>
         )}
-        {data && data.configs.length > 0 && (
-          <label className="rg-field">
-            <span>Configuración</span>
-            <select value={config} onChange={(e) => { setSelected(null); setTourStep(null); setSecStep(null); setSeccionId(null); setConfig(e.target.value); }}>
-              <option value="all">Todo el repo</option>
-              {data.configs.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
-            </select>
-          </label>
-        )}
-        {data?.view === "ros" && data.sections && data.sections.length > 0 && (
-          <label className="rg-field">
-            <span>Sección</span>
-            <select value={sec?.id ?? ""} onChange={(e) => pickSection(e.target.value)}>
-              <option value="">Todo el sistema</option>
-              {data.sections.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-            </select>
-          </label>
-        )}
-        {data?.view === "ros" && data.panorama?.length ? (
-          <button ref={panoramaBtn} type="button" className="rg-tour-btn" aria-pressed={panoramaOn} onClick={() => { if (!panoramaOn) { setComparar(null); setCamino(null); } setPanoramaOn((v) => !v); }}>Panorama</button>
-        ) : null}
         {data && (
-          <div className="rg-combo rg-search">
-            <label className="sr-only" htmlFor={`rg-combo-${projectId}`}>Ir a un nodo o topic</label>
-            <input
-              id={`rg-combo-${projectId}`}
-              type="text"
-              role="combobox"
-              autoComplete="off"
-              placeholder="Ir a nodo o topic…"
-              aria-expanded={listaAbierta}
-              aria-controls={comboListId}
-              aria-autocomplete="list"
-              aria-activedescendant={listaAbierta && resultados[comboIdx] ? `${comboListId}-${comboIdx}` : undefined}
-              value={query}
-              onChange={(e) => { setQuery(e.target.value); setComboOpen(true); setComboIdx(0); }}
-              onKeyDown={teclaCombo}
-              onBlur={() => setComboOpen(false)}
-            />
-            <ul className="rg-combo-lista" id={comboListId} role="listbox" aria-label="Resultados" hidden={!listaAbierta || resultados.length === 0}>
-              {resultados.map((it, i) => (
-                <li
-                  key={it.id}
-                  id={`${comboListId}-${i}`}
-                  role="option"
-                  aria-selected={i === comboIdx}
-                  className="rg-combo-op"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => elegirResultado(it)}
-                >
-                  <span className="rg-combo-nombre">{it.label}</span>
-                  <span className="rg-combo-meta">{it.tipo}{it.paquete ? ` · ${it.paquete}` : ""}</span>
-                </li>
-              ))}
-            </ul>
-            {listaAbierta && resultados.length === 0 && <p className="rg-combo-lista rg-combo-vacio">Sin resultados</p>}
+          <div className="rg-bloque" role="group" aria-label="Explorar">
+            <span className="rg-bloque-titulo" aria-hidden="true">Explorar</span>
+            {data && data.configs.length > 0 && (
+              <label className="rg-field">
+                <span>Configuración</span>
+                <select value={config} onChange={(e) => { setSelected(null); setTourStep(null); setSecStep(null); setSeccionId(null); setConfig(e.target.value); }}>
+                  <option value="all">Todo el repo</option>
+                  {data.configs.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+                </select>
+              </label>
+            )}
+            {data?.view === "ros" && data.sections && data.sections.length > 0 && (
+              <label className="rg-field">
+                <span>Sección</span>
+                <select value={sec?.id ?? ""} onChange={(e) => pickSection(e.target.value)}>
+                  <option value="">Todo el sistema</option>
+                  {data.sections.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+                </select>
+              </label>
+            )}
+            {data?.view === "ros" && data.panorama?.length ? (
+              <button ref={panoramaBtn} type="button" className="rg-tour-btn" aria-pressed={panoramaOn} onClick={() => { if (!panoramaOn) { setComparar(null); setCamino(null); } setPanoramaOn((v) => !v); }}>Panorama</button>
+            ) : null}
+            {data && (
+              <div className="rg-combo rg-search">
+                <label className="sr-only" htmlFor={`rg-combo-${projectId}`}>Ir a un nodo o topic</label>
+                <input
+                  id={`rg-combo-${projectId}`}
+                  type="text"
+                  role="combobox"
+                  autoComplete="off"
+                  placeholder="Ir a nodo o topic…"
+                  aria-expanded={listaAbierta}
+                  aria-controls={comboListId}
+                  aria-autocomplete="list"
+                  aria-activedescendant={listaAbierta && resultados[comboIdx] ? `${comboListId}-${comboIdx}` : undefined}
+                  value={query}
+                  onChange={(e) => { setQuery(e.target.value); setComboOpen(true); setComboIdx(0); }}
+                  onKeyDown={teclaCombo}
+                  onBlur={() => setComboOpen(false)}
+                />
+                <ul className="rg-combo-lista" id={comboListId} role="listbox" aria-label="Resultados" hidden={!listaAbierta || resultados.length === 0}>
+                  {resultados.map((it, i) => (
+                    <li
+                      key={it.id}
+                      id={`${comboListId}-${i}`}
+                      role="option"
+                      aria-selected={i === comboIdx}
+                      className="rg-combo-op"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => elegirResultado(it)}
+                    >
+                      <span className="rg-combo-nombre">{it.label}</span>
+                      <span className="rg-combo-meta">{it.tipo}{it.paquete ? ` · ${it.paquete}` : ""}</span>
+                    </li>
+                  ))}
+                </ul>
+                {listaAbierta && resultados.length === 0 && <p className="rg-combo-lista rg-combo-vacio">Sin resultados</p>}
+              </div>
+            )}
           </div>
         )}
-        {capas && !sec && activo.pasos.length > 0 && tourStep === null && (
-          <>
-            <button className="rg-tour-btn" onClick={() => startTour(0)}>{activo.tipo === "config" ? (configObj?.legado ? "▶ Recorrido del sistema anterior" : "▶ Recorrido de la configuración") : "▶ Recorrido"}</button>
-            {saved !== null && (
+        {data && (
+          <div className="rg-bloque rg-bloque--herramientas" role="group" aria-label="Herramientas">
+            <span className="rg-bloque-titulo" aria-hidden="true">Herramientas</span>
+            {capas && !sec && activo.pasos.length > 0 && tourStep === null && (
               <>
-                <button className="rg-tour-btn" onClick={() => startTour(saved)}>{textoRetomar(saved, activo.pasos.length)}</button>
-                <button className="rg-tool" type="button" onClick={() => { borrarPaso(storage, recKey); startTour(0); }}>Empezar de nuevo</button>
+                <button className="rg-tour-btn" onClick={() => startTour(0)}>{activo.tipo === "config" ? (configObj?.legado ? "▶ Recorrido del sistema anterior" : "▶ Recorrido de la configuración") : "▶ Recorrido"}</button>
+                {saved !== null && (
+                  <>
+                    <button className="rg-tour-btn" onClick={() => startTour(saved)}>{textoRetomar(saved, activo.pasos.length)}</button>
+                    <button className="rg-tool" type="button" onClick={() => { borrarPaso(storage, recKey); startTour(0); }}>Empezar de nuevo</button>
+                  </>
+                )}
               </>
             )}
-          </>
-        )}
-        {sec && sec.tour.length > 0 && secStep === null && (
-          <>
-            <button className="rg-tour-btn" onClick={() => startSecTour(0)}>▶ Recorrido de la sección</button>
-            {saved !== null && (
+            {sec && sec.tour.length > 0 && secStep === null && (
               <>
-                <button className="rg-tour-btn" onClick={() => startSecTour(saved)}>{textoRetomar(saved, sec.tour.length)}</button>
-                <button className="rg-tool" type="button" onClick={() => startSecTour(0)}>Empezar de nuevo</button>
+                <button className="rg-tour-btn" onClick={() => startSecTour(0)}>▶ Recorrido de la sección</button>
+                {saved !== null && (
+                  <>
+                    <button className="rg-tour-btn" onClick={() => startSecTour(saved)}>{textoRetomar(saved, sec.tour.length)}</button>
+                    <button className="rg-tool" type="button" onClick={() => startSecTour(0)}>Empezar de nuevo</button>
+                  </>
+                )}
               </>
             )}
-          </>
-        )}
-        {data && (
-          <div className="rg-menu" onKeyDown={teclaMenu("vista")}>
-            <button ref={(el) => { menuBtns.current.vista = el; }} id={menuBtnId("vista")} type="button" className="rg-tool" aria-haspopup="menu" aria-expanded={menu === "vista"} aria-controls={menuPanelId("vista")} onClick={() => alternarMenu("vista")}>Mostrar ▾</button>
-            <div className="rg-menu-panel" role="menu" id={menuPanelId("vista")} aria-labelledby={menuBtnId("vista")} data-menu="vista" hidden={menu !== "vista"}>
-              {data.view === "ros" && config === "all" && (<>
-                <button type="button" role="menuitemcheckbox" aria-checked={filtros.legado} className="rg-menu-item" {...rv("legado")} onClick={() => setFiltros((f) => ({ ...f, legado: !f.legado }))}>Mostrar legado</button>
-                <button type="button" role="menuitemcheckbox" aria-checked={filtros.sinUso} className="rg-menu-item" {...rv("sinuso")} onClick={() => setFiltros((f) => ({ ...f, sinUso: !f.sinUso }))}>Mostrar sin uso</button>
-              </>)}
-              {data.view === "ros" && planDisponible({ planFlow: planFlow.length, seccion: sec?.id ?? null, config: configObj }) && (
-                <button type="button" role="menuitemcheckbox" aria-checked={showPlan} className="rg-menu-item" {...rv("plan")} onClick={() => setShowPlan((v) => !v)}>Mostrar plan (arquitectura objetivo)</button>
-              )}
-              <button type="button" role="menuitemcheckbox" aria-checked={miniOn} className="rg-menu-item" {...rv("mini")} onClick={toggleMini}>Mostrar minimapa</button>
-              {data.view === "ros" && data.configs.length >= 2 && (
-                <button type="button" role="menuitem" className="rg-menu-item" aria-pressed={Boolean(comparar)} {...rv("comparar")} onClick={accion(entrarComparar)}>Comparar configuraciones</button>
-              )}
-              {data.view === "ros" && (
-                <button type="button" role="menuitem" className="rg-menu-item" aria-pressed={Boolean(camino)} {...rv("camino")} onClick={accion(entrarCamino)}>Camino entre nodos</button>
-              )}
-            </div>
-          </div>
-        )}
-        {data && (
-          <div className="rg-menu rg-vistas" onKeyDown={teclaMenu("vistas")}>
-            <button ref={(el) => { menuBtns.current.vistas = el; }} id={menuBtnId("vistas")} type="button" className="rg-tool" aria-haspopup="menu" aria-expanded={menu === "vistas"} aria-controls={menuPanelId("vistas")} onClick={() => alternarMenu("vistas")}>Guardadas ▾</button>
-            <div className="rg-menu-panel" role="menu" id={menuPanelId("vistas")} aria-labelledby={menuBtnId("vistas")} data-menu="vistas" hidden={menu !== "vistas"}>
-              <button type="button" role="menuitem" className="rg-menu-item" {...rv("guardar")} onClick={() => { setGuardando(""); setAvisoVistas(vistas.length >= MAX_VISTAS ? `Máximo ${MAX_VISTAS} vistas: borra una para guardar otra` : ""); }}>Guardar vista…</button>
-              {guardando !== null && (
-                <form className="rg-vistas-form" onSubmit={(e) => { e.preventDefault(); guardarVista(); }}>
-                  <input
-                    type="text"
-                    maxLength={60}
-                    autoFocus
-                    aria-label="Nombre de la vista"
-                    placeholder="Nombre de la vista"
-                    value={guardando}
-                    onChange={(e) => setGuardando(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key !== "Escape") return;
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setGuardando(null);
-                      setAvisoVistas("");
-                      itemsMenu("vistas")[0]?.focus();
-                    }}
-                  />
-                  <button type="submit" className="rg-tool">Guardar</button>
-                </form>
-              )}
-              <p className="rg-vistas-aviso" role="status">{avisoVistas}</p>
-              {vistas.length === 0 && <p className="rg-vistas-vacio">Aún no hay vistas guardadas.</p>}
-              <ul className="rg-vistas-lista" role="none">
-                {vistas.map((v) => (
-                  <li key={v.id} role="none">
-                    {renombrando?.id === v.id ? (
+            {data && (
+              <div className="rg-menu" onKeyDown={teclaMenu("vista")}>
+                <button ref={(el) => { menuBtns.current.vista = el; }} id={menuBtnId("vista")} type="button" className="rg-tool" aria-haspopup="menu" aria-expanded={menu === "vista"} aria-controls={menuPanelId("vista")} onClick={() => alternarMenu("vista")}>Mostrar ▾</button>
+                <div className="rg-menu-panel" role="menu" id={menuPanelId("vista")} aria-labelledby={menuBtnId("vista")} data-menu="vista" hidden={menu !== "vista"}>
+                  {data.view === "ros" && config === "all" && (<>
+                    <button type="button" role="menuitemcheckbox" aria-checked={filtros.legado} className="rg-menu-item" {...rv("legado")} onClick={() => setFiltros((f) => ({ ...f, legado: !f.legado }))}>Mostrar legado</button>
+                    <button type="button" role="menuitemcheckbox" aria-checked={filtros.sinUso} className="rg-menu-item" {...rv("sinuso")} onClick={() => setFiltros((f) => ({ ...f, sinUso: !f.sinUso }))}>Mostrar sin uso</button>
+                  </>)}
+                  {data.view === "ros" && planDisponible({ planFlow: planFlow.length, seccion: sec?.id ?? null, config: configObj }) && (
+                    <button type="button" role="menuitemcheckbox" aria-checked={showPlan} className="rg-menu-item" {...rv("plan")} onClick={() => setShowPlan((v) => !v)}>Mostrar plan (arquitectura objetivo)</button>
+                  )}
+                  <button type="button" role="menuitemcheckbox" aria-checked={miniOn} className="rg-menu-item" {...rv("mini")} onClick={toggleMini}>Mostrar minimapa</button>
+                  {data.view === "ros" && data.configs.length >= 2 && (
+                    <button type="button" role="menuitem" className="rg-menu-item" aria-pressed={Boolean(comparar)} {...rv("comparar")} onClick={accion(entrarComparar)}>Comparar configuraciones</button>
+                  )}
+                  {data.view === "ros" && (
+                    <button type="button" role="menuitem" className="rg-menu-item" aria-pressed={Boolean(camino)} {...rv("camino")} onClick={accion(entrarCamino)}>Camino entre nodos</button>
+                  )}
+                </div>
+              </div>
+            )}
+            {data && (
+              <div className="rg-menu rg-vistas" onKeyDown={teclaMenu("vistas")}>
+                <button ref={(el) => { menuBtns.current.vistas = el; }} id={menuBtnId("vistas")} type="button" className="rg-tool" aria-haspopup="menu" aria-expanded={menu === "vistas"} aria-controls={menuPanelId("vistas")} onClick={() => alternarMenu("vistas")}>Guardadas ▾</button>
+                <div className="rg-menu-panel" role="menu" id={menuPanelId("vistas")} aria-labelledby={menuBtnId("vistas")} data-menu="vistas" hidden={menu !== "vistas"}>
+                  <button type="button" role="menuitem" className="rg-menu-item" {...rv("guardar")} onClick={() => { setGuardando(""); setAvisoVistas(vistas.length >= MAX_VISTAS ? `Máximo ${MAX_VISTAS} vistas: borra una para guardar otra` : ""); }}>Guardar vista…</button>
+                  {guardando !== null && (
+                    <form className="rg-vistas-form" onSubmit={(e) => { e.preventDefault(); guardarVista(); }}>
                       <input
                         type="text"
                         maxLength={60}
                         autoFocus
-                        aria-label={`Nuevo nombre de ${v.nombre}`}
-                        value={renombrando.texto}
-                        onChange={(e) => setRenombrando({ id: v.id, texto: e.target.value })}
+                        aria-label="Nombre de la vista"
+                        placeholder="Nombre de la vista"
+                        value={guardando}
+                        onChange={(e) => setGuardando(e.target.value)}
                         onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            e.preventDefault();
-                            persistirVistas(renombrarVista(vistas, v.id, renombrando.texto));
-                            setRenombrando(null);
-                            requestAnimationFrame(() => itemsMenu("vistas")[0]?.focus());
-                          } else if (e.key === "Escape") {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setRenombrando(null);
-                            requestAnimationFrame(() => itemsMenu("vistas")[0]?.focus());
-                          }
+                          if (e.key !== "Escape") return;
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setGuardando(null);
+                          setAvisoVistas("");
+                          itemsMenu("vistas")[0]?.focus();
                         }}
                       />
-                    ) : (
-                      <>
-                        <button type="button" role="menuitem" className="rg-menu-item rg-vistas-nombre" {...rv(`aplicar-${v.id}`)} onClick={accion(() => aplicarVista(v))}>{v.nombre}</button>
-                        <button type="button" role="menuitem" className="rg-menu-item rg-vistas-op" aria-label={`Renombrar ${v.nombre}`} {...rv(`ren-${v.id}`)} onClick={() => setRenombrando({ id: v.id, texto: v.nombre })}>Renombrar</button>
-                        <button type="button" role="menuitem" className="rg-menu-item rg-vistas-op" aria-label={`Borrar ${v.nombre}`} {...rv(`del-${v.id}`)} onClick={() => { persistirVistas(borrarVista(vistas, v.id)); setAvisoVistas("Vista borrada"); requestAnimationFrame(() => itemsMenu("vistas")[0]?.focus()); }}>Borrar</button>
-                      </>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </div>
+                      <button type="submit" className="rg-tool">Guardar</button>
+                    </form>
+                  )}
+                  <p className="rg-vistas-aviso" role="status">{avisoVistas}</p>
+                  {vistas.length === 0 && <p className="rg-vistas-vacio">Aún no hay vistas guardadas.</p>}
+                  <ul className="rg-vistas-lista" role="none">
+                    {vistas.map((v) => (
+                      <li key={v.id} role="none">
+                        {renombrando?.id === v.id ? (
+                          <input
+                            type="text"
+                            maxLength={60}
+                            autoFocus
+                            aria-label={`Nuevo nombre de ${v.nombre}`}
+                            value={renombrando.texto}
+                            onChange={(e) => setRenombrando({ id: v.id, texto: e.target.value })}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                persistirVistas(renombrarVista(vistas, v.id, renombrando.texto));
+                                setRenombrando(null);
+                                requestAnimationFrame(() => itemsMenu("vistas")[0]?.focus());
+                              } else if (e.key === "Escape") {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setRenombrando(null);
+                                requestAnimationFrame(() => itemsMenu("vistas")[0]?.focus());
+                              }
+                            }}
+                          />
+                        ) : (
+                          <>
+                            <button type="button" role="menuitem" className="rg-menu-item rg-vistas-nombre" {...rv(`aplicar-${v.id}`)} onClick={accion(() => aplicarVista(v))}>{v.nombre}</button>
+                            <button type="button" role="menuitem" className="rg-menu-item rg-vistas-op" aria-label={`Renombrar ${v.nombre}`} {...rv(`ren-${v.id}`)} onClick={() => setRenombrando({ id: v.id, texto: v.nombre })}>Renombrar</button>
+                            <button type="button" role="menuitem" className="rg-menu-item rg-vistas-op" aria-label={`Borrar ${v.nombre}`} {...rv(`del-${v.id}`)} onClick={() => { persistirVistas(borrarVista(vistas, v.id)); setAvisoVistas("Vista borrada"); requestAnimationFrame(() => itemsMenu("vistas")[0]?.focus()); }}>Borrar</button>
+                          </>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            )}
+            {data && (
+              <div className="rg-menu" onKeyDown={teclaMenu("mas")}>
+                <button ref={(el) => { menuBtns.current.mas = el; }} id={menuBtnId("mas")} type="button" className="rg-tool" aria-haspopup="menu" aria-expanded={menu === "mas"} aria-controls={menuPanelId("mas")} onClick={() => alternarMenu("mas")}>Más ▾</button>
+                <div className="rg-menu-panel" role="menu" id={menuPanelId("mas")} aria-labelledby={menuBtnId("mas")} data-menu="mas" hidden={menu !== "mas"}>
+                  <button ref={presBtn} type="button" role="menuitem" className="rg-menu-item" aria-pressed={present} aria-keyshortcuts="P" {...rv("pres")} onClick={accion(() => (present ? exitPresent() : enterPresent()))}>Modo presentación</button>
+                  {fsOk && <button type="button" role="menuitem" className="rg-menu-item" {...rv("fs")} onClick={accion(toggleFullscreen)}>{fs ? "Salir de pantalla completa" : "Pantalla completa"}</button>}
+                  <button type="button" role="menuitem" className="rg-menu-item" aria-disabled={ready === 0} {...rv("png")} onClick={accion(() => { if (ready !== 0) exportPng(); })}>Exportar PNG</button>
+                  <button type="button" role="menuitem" className="rg-menu-item" {...rv("enlace")} onClick={accion(() => { void copyLink(); })}>Copiar enlace</button>
+                  {data.view === "ros" && <a role="menuitem" className="rg-menu-item" href={`/${projectId}/limpieza/`} {...rv("limpieza")}>Limpieza del repo</a>}
+                </div>
+              </div>
+            )}
+            {data && (
+              <button type="button" className="rg-tool rg-leyenda-btn" aria-expanded={leyendaOn} aria-controls={`rg-leyenda-${projectId}`} onClick={() => setLeyendaOn((v) => !v)}>Leyenda</button>
+            )}
           </div>
-        )}
-        {data && (
-          <div className="rg-menu" onKeyDown={teclaMenu("mas")}>
-            <button ref={(el) => { menuBtns.current.mas = el; }} id={menuBtnId("mas")} type="button" className="rg-tool" aria-haspopup="menu" aria-expanded={menu === "mas"} aria-controls={menuPanelId("mas")} onClick={() => alternarMenu("mas")}>Más ▾</button>
-            <div className="rg-menu-panel" role="menu" id={menuPanelId("mas")} aria-labelledby={menuBtnId("mas")} data-menu="mas" hidden={menu !== "mas"}>
-              <button ref={presBtn} type="button" role="menuitem" className="rg-menu-item" aria-pressed={present} aria-keyshortcuts="P" {...rv("pres")} onClick={accion(() => (present ? exitPresent() : enterPresent()))}>Modo presentación</button>
-              {fsOk && <button type="button" role="menuitem" className="rg-menu-item" {...rv("fs")} onClick={accion(toggleFullscreen)}>{fs ? "Salir de pantalla completa" : "Pantalla completa"}</button>}
-              <button type="button" role="menuitem" className="rg-menu-item" aria-disabled={ready === 0} {...rv("png")} onClick={accion(() => { if (ready !== 0) exportPng(); })}>Exportar PNG</button>
-              <button type="button" role="menuitem" className="rg-menu-item" {...rv("enlace")} onClick={accion(() => { void copyLink(); })}>Copiar enlace</button>
-              {data.view === "ros" && <a role="menuitem" className="rg-menu-item" href={`/${projectId}/limpieza/`} {...rv("limpieza")}>Limpieza del repo</a>}
-            </div>
-          </div>
-        )}
-        {data && (
-          <button type="button" className="rg-tool rg-leyenda-btn" aria-expanded={leyendaOn} aria-controls={`rg-leyenda-${projectId}`} onClick={() => setLeyendaOn((v) => !v)}>Leyenda</button>
         )}
       </div>
+
+      {view === "ros" && ramas && ramas.length > 0 && (
+        <p className="rama-aviso" role="status">
+          {avisoDeRama && (
+            <>
+              {avisoDeRama.texto}{" "}
+              <a
+                href={`${location.pathname}${buscarConRama(location.search, ramas, avisoDeRama.principal)}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  cambiarRama(avisoDeRama.principal);
+                  const esc = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(avisoDeRama.principal) : avisoDeRama.principal;
+                  root.current?.querySelector<HTMLInputElement>(`.rama-selector input[value="${esc}"]`)?.focus();
+                }}
+              >
+                {avisoDeRama.enlace}
+              </a>
+            </>
+          )}
+        </p>
+      )}
 
       <p className="rg-copied rg-aviso" role="status" aria-live="polite">{aviso}</p>
 
@@ -1345,9 +1548,9 @@ export default function RoboticsGraph({ projectId, views }: Props) {
               {gr.label}
             </button>
           ))}
-          {data.view === "ros" && <span className="rg-chip rg-static"><span className="rg-dot" style={{ background: BROKEN }} aria-hidden="true" />Roto</span>}
-          {data.view === "ros" && <span className="rg-chip rg-chip-legado rg-static" title="Solo lo lanza el sistema anterior"><span className="rg-reloj" aria-hidden="true">◷</span>Legado</span>}
-          {data.view === "ros" && <span className="rg-chip rg-chip-sin_uso rg-static" title="Ningún launch file lo lanza"><span className="rg-dot" style={{ background: GRIS_SIN_USO }} aria-hidden="true" />Sin uso</span>}
+          {data.view === "ros" && <span className="rg-chip rg-static"><span className="rg-dot" style={{ background: BROKEN }} aria-hidden="true" />Roto{conteoRama ? ` · ${conteoRama.rotos}` : ""}</span>}
+          {data.view === "ros" && <span className="rg-chip rg-chip-legado rg-static" title="Solo lo lanza el sistema anterior"><span className="rg-reloj" aria-hidden="true">◷</span>Legado{conteoRama ? ` · ${conteoRama.legado}` : ""}</span>}
+          {data.view === "ros" && <span className="rg-chip rg-chip-sin_uso rg-static" title="Ningún launch file lo lanza"><span className="rg-dot" style={{ background: GRIS_SIN_USO }} aria-hidden="true" />Sin uso{conteoRama ? ` · ${conteoRama.sinUso}` : ""}</span>}
           {planOn && <span className="rg-chip rg-static"><span className="rg-dot rg-dot-plan" />{LEYENDA_PLAN}</span>}
           {sec && contextRef.current.size > 0 && <span className="rg-chip rg-static"><span className="rg-dot" style={{ background: isDark() ? CONTEXT.dark : CONTEXT.light }} />En gris: lo que conecta con la sección</span>}
         </div>
@@ -1469,8 +1672,32 @@ export default function RoboticsGraph({ projectId, views }: Props) {
         </section>
       )}
 
-      <div className="rg-stage" style={stageHeight ? { height: stageHeight } : undefined}>
-        <div ref={container} className="rg-canvas" style={{ pointerEvents: active ? "auto" : "none" }} role="img" aria-label={`Grafo: ${data?.title ?? ""}. La tabla de abajo tiene la misma información en texto.`} />
+      {mapasV02 && data && resumenU5 && !present && !fs && (
+        <section className="u5-overview" aria-labelledby="formato-mapa-titulo">
+          <header className="u5-overview-head">
+            <h2 id="formato-mapa-titulo">Mapa de dependencias</h2>
+            <a href="#grafo-interactivo">Ir al grafo interactivo ↓</a>
+          </header>
+          {data.view === "ros" && (
+            <div className="u5-map-switch" role="group" aria-label="Formato del mapa">
+              <button type="button" aria-pressed={!mapaCircuito} onClick={() => cambiarMapaU5(false)}>Por secciones</button>
+              <button type="button" aria-pressed={mapaCircuito} onClick={() => cambiarMapaU5(true)}>Circuito de puntos</button>
+            </div>
+          )}
+          {comparacion && <p className="u5-map-note">En comparación, solo se muestran conexiones cuyos dos extremos comparten al menos una configuración.</p>}
+          {mapaCircuito && data.view === "ros" ? (
+            <U5CircuitPreview nodes={resumenU5.nodes} edges={resumenU5.edgeCircuito} onSelect={seleccionarU5} />
+          ) : (
+            <U5Map nodes={resumenU5.nodes} edges={resumenU5.edgeDot} groups={data.groups} onSelect={seleccionarU5} />
+          )}
+        </section>
+      )}
+      {data && !present && !fs && <h2 id="grafo-interactivo" className="u5-graph-title" tabIndex={-1}>Grafo interactivo</h2>}
+      {!present && tarjetaRecorrido}
+      <div className="rg-stage" style={stageHeight ? { height: stageHeight } : undefined} onClick={(e) => {
+        if (e.target === e.currentTarget) setSelected(null);
+      }}>
+        <div ref={container} className="rg-canvas" tabIndex={-1} style={{ pointerEvents: active ? "auto" : "none" }} role="img" aria-label={`Grafo: ${data?.title ?? ""}. La tabla de abajo tiene la misma información en texto.`} />
         <canvas ref={overlay} className="rg-flow" aria-hidden="true" />
         {!data && !error && <p className="rg-msg">Cargando el grafo…</p>}
         {error && <p className="rg-msg">No se pudo cargar el grafo ({error}).</p>}
@@ -1506,7 +1733,7 @@ export default function RoboticsGraph({ projectId, views }: Props) {
                   <span className="insignias">{insignias({ status: node.status, plan: node.plan, soloPlan: node.soloPlan }).map((b) => <span key={b.clase} className={`badge ${b.clase}`} title={b.titulo}>{b.texto}</span>)}</span>
                 </span>
               </div>
-              <button onClick={() => setSelected(null)} aria-label="Cerrar">×</button>
+              <button onClick={cerrarDetalleU5} aria-label="Cerrar">×</button>
             </header>
             {notaPlan(node) && <p className="rg-row rg-plan-nota">{notaPlan(node)}</p>}
             {node.rosName && <p className="rg-row">Nombre en ROS: <code>{node.rosName}</code></p>}
@@ -1541,23 +1768,7 @@ export default function RoboticsGraph({ projectId, views }: Props) {
         )}
       </div>
 
-      {step && stepIdx !== null && (
-        <div className="rg-tour" role="dialog" aria-label={secStep !== null ? "Recorrido de la sección" : activo.tipo === "config" ? (configObj?.legado ? "Recorrido del sistema anterior" : "Recorrido de la configuración") : "Recorrido guiado"} aria-live="polite">
-          <p className="rg-tour-step">{secStep !== null && sec ? `${sec.label} · ` : ""}Paso {stepIdx + 1} de {steps.length}</p>
-          <p>{step.text}</p>
-          {activo.tipo === "config" && configObj?.legado && configObj.enlace && <p><a className="rg-tour-link" href={configObj.enlace}>Ver discrepancias</a></p>}
-          <div className="rg-tour-actions">
-            <button onClick={endTour}>{secStep !== null ? "Cerrar" : "Saltar"}</button>
-            {present && stepIdx > 0 && <button onClick={() => setStepIdx(0)}>Desde el inicio</button>}
-            {present ? <small className="rg-keys">← → para avanzar</small> : null}
-            <span />
-            {stepIdx > 0 && <button onClick={() => setStepIdx(stepIdx - 1)}>Anterior</button>}
-            {stepIdx < steps.length - 1
-              ? <button className="rg-primary" onClick={() => setStepIdx(stepIdx + 1)}>Siguiente</button>
-              : <button className="rg-primary" onClick={endTour}>Terminar</button>}
-          </div>
-        </div>
-      )}
+      {present && tarjetaRecorrido}
     </div>
   );
 }
