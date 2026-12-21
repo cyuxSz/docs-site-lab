@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef } from "react";
+
 export type DiffLineaTipo = "igual" | "alta" | "baja";
 
 export interface DiffLinea {
@@ -23,7 +25,7 @@ export interface DiffBorradorModalProps {
 
 const LINEA_ESTILOS: Record<
   DiffLineaTipo,
-  { prefijo: string; color: string; fondo: string }
+  { prefijo: string; etiqueta?: string; color: string; fondo: string }
 > = {
   igual: {
     prefijo: " ",
@@ -32,11 +34,13 @@ const LINEA_ESTILOS: Record<
   },
   alta: {
     prefijo: "+",
+    etiqueta: "Añadida",
     color: "#166534",
     fondo: "#dcfce7",
   },
   baja: {
     prefijo: "-",
+    etiqueta: "Eliminada",
     color: "#991b1b",
     fondo: "#fee2e2",
   },
@@ -51,17 +55,47 @@ export function DiffBorradorModal({
   onConservarBorrador,
   onCerrar,
 }: DiffBorradorModalProps) {
+  const dialogo = useRef<HTMLDialogElement>(null);
+
+  // showModal() lleva el foco dentro y deja inerte el resto de la página.
+  useLayoutEffect(() => {
+    const dlg = dialogo.current;
+    if (!abierto || !dlg) return;
+    const previo = document.activeElement as HTMLElement | null;
+    dlg.showModal();
+    return () => {
+      dlg.close();
+      // React ya pudo retirar el diálogo: el foco se devuelve de forma explícita.
+      if (previo?.isConnected) previo.focus();
+    };
+  }, [abierto]);
+
   if (!abierto) {
     return null;
   }
 
   return (
-    <div
-      role="presentation"
+    <dialog
+      ref={dialogo}
+      aria-labelledby="diff-borrador-titulo"
+      onCancel={(e) => {
+        e.preventDefault(); // Escape: quien abre decide cuándo cerrar
+        onCerrar();
+      }}
+      onClose={() => {
+        // El navegador puede cerrar sin «cancel» tras varios Escape seguidos.
+        if (dialogo.current && !dialogo.current.open) onCerrar();
+      }}
       style={{
         position: "fixed",
         inset: 0,
-        zIndex: 1100,
+        boxSizing: "border-box",
+        width: "100%",
+        height: "100%",
+        maxWidth: "none",
+        maxHeight: "none",
+        margin: 0,
+        border: 0,
         display: "grid",
         placeItems: "center",
         padding: 20,
@@ -69,9 +103,6 @@ export function DiffBorradorModal({
       }}
     >
       <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="diff-borrador-titulo"
         style={{
           width: "min(760px, 100%)",
           maxHeight: "min(760px, 90vh)",
@@ -194,6 +225,7 @@ export function DiffBorradorModal({
                   <div
                     key={`${linea.tipo}-${linea.numero ?? indice}-${indice}`}
                     style={{
+                      position: "relative",
                       display: "grid",
                       gridTemplateColumns: "42px 20px 1fr",
                       gap: 8,
@@ -214,7 +246,12 @@ export function DiffBorradorModal({
                     <span aria-hidden="true" style={{ fontWeight: 700 }}>
                       {estilo.prefijo}
                     </span>
-                    <span>{linea.texto}</span>
+                    <span>
+                      {estilo.etiqueta && (
+                        <span className="sr-only">{estilo.etiqueta}: </span>
+                      )}
+                      {linea.texto}
+                    </span>
                   </div>
                 );
               })
@@ -264,7 +301,7 @@ export function DiffBorradorModal({
           </footer>
         </div>
       </section>
-    </div>
+    </dialog>
   );
 }
 

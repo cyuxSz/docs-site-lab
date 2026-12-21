@@ -153,3 +153,51 @@ test("calcula progreso para electrónica y mecánica", () => {
     assert.equal(progreso.siguientePaso, undefined);
   }
 });
+
+test("un tópico no genera códigos con sus segmentos y conserva los paquetes independientes", () => {
+  assert.deepEqual(extraerCodigosTecnicos("/uuv/cmd_vel"), ["/uuv/cmd_vel"]);
+  assert.deepEqual(
+    extraerCodigosTecnicos("/uuv/cmd_vel con nav2_controller y cmd_vel"),
+    ["/uuv/cmd_vel", "nav2_controller", "cmd_vel"],
+  );
+
+  const entrada = (id, texto) => ({
+    id, titulo: id, ruta: "/" + id, tipo: "wiki", codigos: [], texto,
+  });
+  const resultados = buscarConPrecision(
+    [entrada("usv", "Publica /usv/cmd_vel"), entrada("uuv", "Publica /uuv/cmd_vel")],
+    "/uuv/cmd_vel",
+    { habilitada: true },
+  );
+  assert.deepEqual(resultados.map((r) => [r.id, r.motivo]), [["uuv", "topico"]]);
+});
+
+test("el onboarding solo enlaza páginas que el proyecto publica", () => {
+  const pagina = (route) => ({ route });
+  const proyecto = {
+    id: "uuv",
+    repo: "org/uuv",
+    disciplinas: { electronica: { plantilla: "electronica", editores: [] } },
+    pageList: [
+      pagina("/uuv/software/arquitectura-control/"),
+      pagina("/uuv/electronica/sensores-uuv-usv/"),
+      pagina("/uuv/mecanica/casco-flotabilidad/"),
+    ],
+  };
+  const rutas = (disciplina, p) => obtenerRutaOnboarding(disciplina, p).map((paso) => paso.rutaWiki);
+
+  assert.deepEqual(rutas("software", proyecto), [
+    "/uuv/software/arquitectura-control/", "/uuv/software/", "/uuv/software/", "/uuv/software/",
+  ]);
+  assert.deepEqual(rutas("electronica", proyecto), [
+    "/uuv/electronica/", "/uuv/electronica/sensores-uuv-usv/", "/uuv/electronica/", "/uuv/electronica/",
+  ]);
+  assert.deepEqual(rutas("mecanica", proyecto), [
+    "/uuv/mecanica/casco-flotabilidad/", undefined, undefined, undefined,
+  ], "sin portada de la disciplina no se inventa un destino");
+  assert.deepEqual(rutas("software"), [undefined, undefined, undefined, undefined]);
+  assert.equal(
+    calcularProgresoOnboarding("software", [], proyecto).siguientePaso.rutaWiki,
+    "/uuv/software/arquitectura-control/",
+  );
+});

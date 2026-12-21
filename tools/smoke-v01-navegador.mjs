@@ -66,9 +66,7 @@ function obtenerUrlGrafo(baseUrl) {
   return new URL(GRAFO_PATH, `${baseUrl}/`).toString();
 }
 
-function crearRecolectorErrores(page, etiqueta) {
-  const errores = [];
-
+function crearRecolectorErrores(page, etiqueta, errores = []) {
   page.on('console', (mensaje) => {
     if (mensaje.type() === 'error') {
       errores.push(`[${etiqueta}] console.error: ${mensaje.text()}`);
@@ -82,7 +80,7 @@ function crearRecolectorErrores(page, etiqueta) {
   return errores;
 }
 
-async function comprobarGrafo(page, viewport, baseUrl) {
+export async function comprobarGrafo(page, viewport, baseUrl) {
   const errores = crearRecolectorErrores(page, viewport.nombre);
   let cargada = false;
 
@@ -95,7 +93,7 @@ async function comprobarGrafo(page, viewport, baseUrl) {
     await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => {});
     await page.waitForFunction(
       () =>
-        [...document.querySelectorAll('canvas')].some((canvas) => {
+        [...document.querySelectorAll('.rg-canvas canvas')].some((canvas) => {
           const rect = canvas.getBoundingClientRect();
           return (
             canvas.width > 0 &&
@@ -113,7 +111,7 @@ async function comprobarGrafo(page, viewport, baseUrl) {
 
   const canvas = await page
     .evaluate(() => {
-      const canvases = [...document.querySelectorAll('canvas')];
+      const canvases = [...document.querySelectorAll('.rg-canvas canvas')];
       const valido = canvases.find((elemento) => {
         const rect = elemento.getBoundingClientRect();
         return (
@@ -160,214 +158,90 @@ async function comprobarGrafo(page, viewport, baseUrl) {
   };
 }
 
-async function cambiarRamaYGuardar(page) {
-  let ramaCambiada = false;
-  let vistaGuardada = false;
+const RADIOS_RAMA = 'input[name="rg-rama-uuv"]';
+const BOTON_GUARDADAS = 'button[aria-controls="rg-menu-vistas-uuv"]';
+const MENU_GUARDADAS = '#rg-menu-vistas-uuv';
 
-  const selectoresRama = [
-    'select[data-branch]',
-    'select[name="branch"]',
-    'select[name="rama"]',
-    '[role="combobox"][data-branch]',
-  ];
+const vistaEnMenu = (page, nombre) =>
+  page.locator(`${MENU_GUARDADAS} .rg-vistas-nombre`, { hasText: nombre });
 
-  for (const selector of selectoresRama) {
-    const control = page.locator(selector).first();
+// Marca cada indicador en `controles` solo después de ver el resultado en la interfaz.
+export async function cambiarRamaYGuardar(page, nombre, controles = {}) {
+  const otraRama = page.locator(`${RADIOS_RAMA}:not(:checked)`).first();
+  const rama = await otraRama.getAttribute('value', { timeout: 10_000 });
 
-    if ((await control.count()) === 0) {
-      continue;
-    }
+  await page.locator(`${RADIOS_RAMA}[value="${rama}"]`).check();
+  await page
+    .locator(`${RADIOS_RAMA}[value="${rama}"]:checked`)
+    .waitFor({ state: 'attached', timeout: 10_000 });
+  // «Guardadas» solo existe con los datos de la rama elegida ya cargados.
+  await page.locator(BOTON_GUARDADAS).waitFor({ state: 'visible', timeout: 10_000 });
+  controles.ramaCambiada = true;
 
-    try {
-      const opciones = await control.locator('option').count();
+  await page.locator(BOTON_GUARDADAS).click();
+  await page
+    .locator(`${MENU_GUARDADAS} > button[role="menuitem"]`, { hasText: 'Guardar vista…' })
+    .click();
+  await page.locator(`${MENU_GUARDADAS} form input`).fill(nombre);
+  await page.locator(`${MENU_GUARDADAS} form button[type="submit"]`).click();
+  await vistaEnMenu(page, nombre).waitFor({ state: 'visible', timeout: 10_000 });
+  controles.vistaGuardada = true;
 
-      if (opciones > 1) {
-        await control.selectOption({ index: 1 });
-        ramaCambiada = true;
-      } else {
-        await control.click();
-        ramaCambiada = true;
-      }
-    } catch {
-      // Se intenta el siguiente selector.
-    }
-
-    if (ramaCambiada) {
-      break;
-    }
-  }
-
-  if (!ramaCambiada) {
-    try {
-      const botonRama = page.getByRole('button', { name: /rama|branch/i }).first();
-
-      if ((await botonRama.count()) > 0) {
-        await botonRama.click();
-        ramaCambiada = true;
-      }
-    } catch {
-      // La interfaz puede no exponer un botón con ese nombre.
-    }
-  }
-
-  const selectoresGuardar = [
-    '[data-save-view]',
-    '[data-action="save-view"]',
-    'button[name="save-view"]',
-    'button[name="guardar-vista"]',
-  ];
-
-  for (const selector of selectoresGuardar) {
-    const control = page.locator(selector).first();
-
-    if ((await control.count()) === 0) {
-      continue;
-    }
-
-    try {
-      await control.click();
-      vistaGuardada = true;
-    } catch {
-      // Se intenta el siguiente selector.
-    }
-
-    if (vistaGuardada) {
-      break;
-    }
-  }
-
-  if (!vistaGuardada) {
-    try {
-      const botonGuardar = page
-        .getByRole('button', { name: /guardar vista|save view|guardar/i })
-        .first();
-
-      if ((await botonGuardar.count()) > 0) {
-        await botonGuardar.click();
-        vistaGuardada = true;
-      }
-    } catch {
-      // La interfaz puede no exponer un botón con ese nombre.
-    }
-  }
-
-  return { ramaCambiada, vistaGuardada };
+  return controles;
 }
 
-async function comprobarDosPestanas(context, baseUrl) {
+export async function comprobarDosPestanas(context, baseUrl) {
   const tab1 = await context.newPage();
   const tab2 = await context.newPage();
-  const errores = [
-    ...crearRecolectorErrores(tab1, 'pestaña-1'),
-    ...crearRecolectorErrores(tab2, 'pestaña-2'),
-  ];
+  const errores = [];
+  crearRecolectorErrores(tab1, 'pestaña-1', errores);
+  crearRecolectorErrores(tab2, 'pestaña-2', errores);
 
-  const key = `vanttec:smoke:view:${Date.now()}`;
-  const value = JSON.stringify({
-    rama: 'smoke-v01',
-    vista: 'grafo',
-    guardada: true,
-  });
+  const nombre = `Smoke ${Date.now()}`;
+  const controles = { ramaCambiada: false, vistaGuardada: false };
+  const reflejada = { visible: false, sinRecarga: false };
 
   try {
-    await Promise.all([
-      tab1.goto(obtenerUrlGrafo(baseUrl), {
-        waitUntil: 'domcontentloaded',
-        timeout: 20_000,
-      }),
-      tab2.goto(obtenerUrlGrafo(baseUrl), {
-        waitUntil: 'domcontentloaded',
-        timeout: 20_000,
-      }),
-    ]);
-
-    const urlInicialTab2 = tab2.url();
-
-    const eventoStorage = tab2.evaluate(
-      (storageKey) =>
-        new Promise((resolve) => {
-          const temporizador = setTimeout(
-            () => resolve({ recibido: false }),
-            4_000,
-          );
-
-          window.addEventListener(
-            'storage',
-            (evento) => {
-              if (evento.key !== storageKey) {
-                return;
-              }
-
-              clearTimeout(temporizador);
-              window.__vanttecSmokeStorageEvent = {
-                key: evento.key,
-                newValue: evento.newValue,
-              };
-              resolve({
-                recibido: true,
-                key: evento.key,
-                newValue: evento.newValue,
-              });
-            },
-            { once: true },
-          );
+    await Promise.all(
+      [tab1, tab2].map((tab) =>
+        tab.goto(obtenerUrlGrafo(baseUrl), {
+          waitUntil: 'domcontentloaded',
+          timeout: 20_000,
         }),
-      key,
+      ),
     );
 
-    const controles = await cambiarRamaYGuardar(tab1);
+    // El menú se abre antes de guardar: la vista debe aparecer en él sin recargar.
+    await tab2.locator(BOTON_GUARDADAS).click({ timeout: 10_000 });
+    await tab2.evaluate(() => {
+      window.__smokeSinRecarga = true;
+    });
 
-    await tab1.evaluate(
-      ({ storageKey, storageValue }) => {
-        localStorage.setItem(storageKey, storageValue);
-      },
-      { storageKey: key, storageValue: value },
+    await cambiarRamaYGuardar(tab1, nombre, controles);
+
+    await vistaEnMenu(tab2, nombre).waitFor({ state: 'visible', timeout: 5_000 });
+    reflejada.visible = true;
+    reflejada.sinRecarga = await tab2.evaluate(
+      () => window.__smokeSinRecarga === true,
     );
-
-    const evento = await eventoStorage;
-    const reflejada = await tab2.evaluate(
-      ({ storageKey, expectedValue, initialUrl }) => ({
-        valor: localStorage.getItem(storageKey),
-        evento: window.__vanttecSmokeStorageEvent ?? null,
-        sinRecarga: location.href === initialUrl,
-        coincide: localStorage.getItem(storageKey) === expectedValue,
-      }),
-      {
-        storageKey: key,
-        expectedValue: value,
-        initialUrl: urlInicialTab2,
-      },
-    );
-
-    return {
-      ok:
-        controles.ramaCambiada &&
-        controles.vistaGuardada &&
-        evento.recibido === true &&
-        reflejada.coincide === true &&
-        reflejada.sinRecarga === true &&
-        errores.length === 0,
-      ramaCambiada: controles.ramaCambiada,
-      vistaGuardada: controles.vistaGuardada,
-      eventoStorage: evento,
-      reflejada,
-      errores,
-    };
   } catch (error) {
     errores.push(`[dos pestañas] ${error?.message ?? String(error)}`);
-
-    return {
-      ok: false,
-      ramaCambiada: false,
-      vistaGuardada: false,
-      eventoStorage: { recibido: false },
-      reflejada: { coincide: false, sinRecarga: false },
-      errores,
-    };
   } finally {
     await tab1.close().catch(() => {});
     await tab2.close().catch(() => {});
   }
+
+  return {
+    ok:
+      controles.ramaCambiada &&
+      controles.vistaGuardada &&
+      reflejada.visible &&
+      reflejada.sinRecarga &&
+      errores.length === 0,
+    ...controles,
+    reflejada,
+    errores,
+  };
 }
 
 async function comprobarPrint(page, nombreViewport) {

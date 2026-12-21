@@ -25,7 +25,7 @@ import { navegarLista, accionMenu } from "../lib/menu";
 import { compararConfigs, miembrosConfig, textoResumen, estiloComparar, leerCompararUrl, escribirCompararUrl } from "../lib/comparar";
 import { caminoMasCorto, aristasCamino, textoCamino, leerCaminoUrl, escribirCaminoUrl, modoInicialUrl } from "../lib/camino";
 import { candidatosBusqueda, filtrarBusqueda, destinoBusqueda, type ItemBusqueda } from "../lib/busqueda";
-import { MAX_VISTAS, leerVistasProyecto, guardarVistasProyecto, esClaveVistasProyecto, agregarVista, renombrarVista, borrarVista, destinoVistaGuardada, urlVistaGrafo, vistaAplicable, type EstadoVista, type VistaGuardada } from "../lib/vistas";
+import { MAX_VISTAS, leerVistasProyecto, guardarVistasProyectoSerializado, esClaveVistasProyecto, agregarVista, renombrarVista, borrarVista, destinoVistaGuardada, urlVistaGrafo, vistaAplicable, type EstadoVista, type VistaGuardada } from "../lib/vistas";
 import { avisoRama, AVISO_RAMA_NO_DISPONIBLE, buscarConRamaExplicita, claveRama, conteoDeGrafo, ramaElegida, ramaExplicitaNoDisponible, sinContextoRama } from "../lib/rama-elegida";
 import { elegirRama } from "../scripts/rama";
 import { compartenConfiguracion } from "../lib/u5-dot";
@@ -266,6 +266,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   const camaraPend = useRef<EstadoVista["camara"]>(undefined);
   const saltarCentro = useRef(false);
   const vistaPend = useRef<{ estado: EstadoVista; url: string } | null>(null);
+  const vistasPend = useRef(false);
   const mini = useRef<HTMLCanvasElement>(null);
   const miniT = useRef<Encuadre | null>(null);
   const miniDrag = useRef(false);
@@ -1210,16 +1211,27 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   }, [projectId, principalId]);
 
   // Vistas guardadas (localStorage vía almacenSeguro; lo leído ya viene validado).
-  const persistirVistas = (lista: VistaGuardada[]) => {
-    if (!guardarVistasProyecto(storage, projectId, principalId, lista, vistas)) {
-      setVistas(leerVistasProyecto(storage, projectId, principalId));
+  // Mientras se espera el candado del proyecto se ignora otra orden: partiría de la misma base y se rechazaría.
+  const persistirVistas = async (lista: VistaGuardada[]) => {
+    if (vistasPend.current) return false;
+    vistasPend.current = true;
+    let ok = false;
+    try {
+      ({ ok } = await guardarVistasProyectoSerializado(storage, projectId, principalId ?? null, lista, vistas));
+    } catch {
+      // Sin candado no se escribe: se avisa igual que con una base obsoleta.
+    } finally {
+      vistasPend.current = false;
+    }
+    // Se relee: otra pestaña pudo escribir entre la liberación del candado y este punto.
+    setVistas(leerVistasProyecto(storage, projectId, principalId));
+    if (!ok) {
       setAvisoVistas("No se pudo guardar el cambio. Revisa si la lista cambió en otra pestaña o si el almacenamiento está lleno e inténtalo de nuevo.");
       return false;
     }
-    setVistas(lista);
     return true;
   };
-  const guardarVista = () => {
+  const guardarVista = async () => {
     if (guardando === null) return;
     const cam = sigma.current?.getCamera().getState();
     const ramaVista = view === "ros" ? rama ?? principalId : null;
@@ -1240,7 +1252,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
       setAvisoVistas(r.motivo === "otra-rama" ? "Ya existe una vista con ese nombre en otra rama. Elige otro nombre." : r.motivo === "lleno" ? `Máximo ${MAX_VISTAS} vistas: borra una para guardar otra` : "Escribe un nombre para la vista");
       return;
     }
-    if (!persistirVistas(r.lista)) return;
+    if (!(await persistirVistas(r.lista))) return;
     setGuardando(null);
     setAvisoVistas("Vista guardada");
     requestAnimationFrame(() => itemsMenu("vistas")[0]?.focus());
@@ -1526,7 +1538,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
                 <div className="rg-menu-panel" role="menu" id={menuPanelId("vistas")} aria-labelledby={menuBtnId("vistas")} data-menu="vistas" hidden={menu !== "vistas"}>
                   <button type="button" role="menuitem" className="rg-menu-item" {...rv("guardar")} onClick={() => { setGuardando(""); setAvisoVistas(vistas.length >= MAX_VISTAS ? `Máximo ${MAX_VISTAS} vistas: borra una para guardar otra` : ""); }}>Guardar vista…</button>
                   {guardando !== null && (
-                    <form className="rg-vistas-form" onSubmit={(e) => { e.preventDefault(); guardarVista(); }}>
+                    <form className="rg-vistas-form" onSubmit={(e) => { e.preventDefault(); void guardarVista(); }}>
                       <input
                         type="text"
                         maxLength={60}
@@ -1560,10 +1572,10 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
                             aria-label={`Nuevo nombre de ${v.nombre}`}
                             value={renombrando.texto}
                             onChange={(e) => setRenombrando({ id: v.id, texto: e.target.value })}
-                            onKeyDown={(e) => {
+                            onKeyDown={async (e) => {
                               if (e.key === "Enter") {
                                 e.preventDefault();
-                                if (!persistirVistas(renombrarVista(vistas, v.id, renombrando.texto))) return;
+                                if (!(await persistirVistas(renombrarVista(vistas, v.id, renombrando.texto)))) return;
                                 setRenombrando(null);
                                 requestAnimationFrame(() => itemsMenu("vistas")[0]?.focus());
                               } else if (e.key === "Escape") {
@@ -1578,7 +1590,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
                           <>
                             <button type="button" role="menuitem" className="rg-menu-item rg-vistas-nombre" {...rv(`aplicar-${v.id}`)} onClick={() => aplicarVista(v)}>{v.nombre}</button>
                             <button type="button" role="menuitem" className="rg-menu-item rg-vistas-op" aria-label={`Renombrar ${v.nombre}`} {...rv(`ren-${v.id}`)} onClick={() => setRenombrando({ id: v.id, texto: v.nombre })}>Renombrar</button>
-                            <button type="button" role="menuitem" className="rg-menu-item rg-vistas-op" aria-label={`Borrar ${v.nombre}`} {...rv(`del-${v.id}`)} onClick={() => { if (!persistirVistas(borrarVista(vistas, v.id))) return; setAvisoVistas("Vista borrada"); requestAnimationFrame(() => itemsMenu("vistas")[0]?.focus()); }}>Borrar</button>
+                            <button type="button" role="menuitem" className="rg-menu-item rg-vistas-op" aria-label={`Borrar ${v.nombre}`} {...rv(`del-${v.id}`)} onClick={async () => { if (!(await persistirVistas(borrarVista(vistas, v.id)))) return; setAvisoVistas("Vista borrada"); requestAnimationFrame(() => itemsMenu("vistas")[0]?.focus()); }}>Borrar</button>
                           </>
                         )}
                       </li>

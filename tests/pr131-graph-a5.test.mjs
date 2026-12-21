@@ -6,6 +6,7 @@ import { build } from "esbuild";
 import { JSDOM } from "jsdom";
 import { act, createElement } from "react";
 import { claveRamasVistas, claveVistas, leerVistas } from "../src/lib/vistas.ts";
+import { comprobarDosPestanas } from "../tools/smoke-v01-navegador.mjs";
 
 const bundle = build({
   entryPoints: [fileURLToPath(new URL("../src/components/RoboticsGraph.tsx", import.meta.url))],
@@ -85,11 +86,19 @@ async function conGrafo(search, props, ejecutar, fixture = data) {
   const montar = (cambios = {}) => act(async () => root.render(createElement(mod.exports.default, {
     projectId: "uuv", views: vistas, ...props, ...cambios, key: ++montaje,
   })));
+  const raices = [root];
+  // Otra instancia de la interfaz con el mismo almacenamiento; el <form> aísla su grupo de radios.
+  const otraPestana = async () => {
+    const otra = win.document.body.appendChild(win.document.createElement("form"));
+    raices.push(createRoot(otra));
+    await act(async () => raices.at(-1).render(createElement(mod.exports.default, { projectId: "uuv", views: vistas, ...props })));
+    return otra;
+  };
   try {
     await montar();
-    await ejecutar({ app, win, click, pintar, requests, copiados, montar });
+    await ejecutar({ app, win, click, pintar, requests, copiados, montar, otraPestana });
   } finally {
-    try { await act(async () => root.unmount()); }
+    try { await act(async () => { for (const r of raices) r.unmount(); }); }
     finally {
       for (const [key, desc] of Object.entries(prev)) {
         if (desc) Object.defineProperty(globalThis, key, desc);
@@ -520,3 +529,98 @@ test("el selector muestra una sola etiqueta por rama antes y después de cambiar
     comprobar("b");
   });
 });
+
+test("guardar, renombrar y borrar vistas esperan el candado del proyecto antes de escribir", async () => {
+  await conGrafo("?config=all", { ramas }, async ({ app, win, click }) => {
+    const clave = claveVistas("uuv");
+    const nombres = () => leerVistas(win.localStorage.getItem(clave)).map((v) => v.nombre);
+    const aviso = () => app.querySelector(".rg-vistas-aviso").textContent;
+    const pedidos = [];
+    let abrir;
+    Object.defineProperty(win.navigator, "locks", { value: {
+      async request(nombre, fn) {
+        pedidos.push(nombre);
+        await new Promise((resolve) => { abrir = resolve; });
+        return fn();
+      },
+    } });
+    const escribir = (input, valor) => act(async () => {
+      Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value").set.call(input, valor);
+      input.dispatchEvent(new win.Event("input", { bubbles: true }));
+    });
+    const soltar = () => act(async () => abrir());
+
+    await click(botonVistas(app));
+    await click(app.querySelector(".rg-vistas .rg-menu-panel > button"));
+    await escribir(app.querySelector(".rg-vistas-form input"), "Uno");
+    const enviar = app.querySelector('.rg-vistas-form button[type="submit"]');
+    await click(enviar);
+    await click(enviar);
+    assert.deepEqual(pedidos, ["vanttec-vistas:uuv"], "un doble envío no pide otra escritura");
+    assert.deepEqual(nombres(), []);
+    assert.notEqual(aviso(), "Vista guardada", "no confirma antes de escribir");
+    await soltar();
+    assert.deepEqual(nombres(), ["Uno"]);
+    assert.equal(aviso(), "Vista guardada");
+
+    await click(app.querySelector('button[aria-label="Renombrar Uno"]'));
+    const campo = app.querySelector('input[aria-label="Nuevo nombre de Uno"]');
+    await escribir(campo, "Dos");
+    await act(async () => campo.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+    assert.deepEqual(nombres(), ["Uno"]);
+    await soltar();
+    assert.deepEqual(nombres(), ["Dos"]);
+
+    await click(app.querySelector('button[aria-label="Borrar Dos"]'));
+    assert.deepEqual(nombres(), ["Dos"]);
+    await soltar();
+    assert.deepEqual(nombres(), []);
+    assert.equal(aviso(), "Vista borrada");
+    assert.equal(pedidos.length, 3);
+  });
+});
+
+// El smoke usa selectores reales: aquí actúa sobre el componente, sin navegador.
+for (const sincroniza of [true, false]) {
+  test(`smoke de dos pestañas: ${sincroniza ? "la segunda recibe la vista guardada" : "falla si la segunda no se actualiza"}`, async () => {
+    await conGrafo("?config=all", { ramas }, async ({ app, win, click, otraPestana }) => {
+      const pagina = (raiz) => {
+        const locator = (selector, { hasText = "" } = {}) => {
+          const el = () => [...raiz.querySelectorAll(selector)].find((e) => e.textContent.includes(hasText));
+          const visible = () => {
+            assert.ok(el() && !el().closest("[hidden]"), `no visible: ${selector} ${hasText}`);
+            return el();
+          };
+          const pulsar = () => click(visible());
+          return {
+            first: () => locator(selector, { hasText }),
+            getAttribute: async (nombre) => el().getAttribute(nombre),
+            waitFor: async ({ state }) => { if (state === "visible") visible(); else assert.ok(el(), selector); },
+            check: pulsar,
+            click: pulsar,
+            fill: (valor) => act(async () => {
+              Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value").set.call(visible(), valor);
+              el().dispatchEvent(new win.Event("input", { bubbles: true }));
+            }),
+          };
+        };
+        return { on() {}, goto: async () => {}, close: async () => {}, evaluate: async (fn) => fn(), locator };
+      };
+      const segunda = await otraPestana();
+      if (sincroniza) {
+        // El navegador avisa a las demás pestañas; en una sola ventana hay que emitir el evento.
+        const { setItem } = win.Storage.prototype;
+        win.Storage.prototype.setItem = function (key, valor) {
+          setItem.call(this, key, valor);
+          win.dispatchEvent(new win.StorageEvent("storage", { key }));
+        };
+      }
+      const paginas = [pagina(app), pagina(segunda)];
+      const r = await comprobarDosPestanas({ newPage: async () => paginas.shift() }, "https://docs.example");
+      assert.deepEqual([r.ramaCambiada, r.vistaGuardada], [true, true], r.errores.join("\n"));
+      assert.equal(app.querySelector(".rama-selector input:checked").value, "b");
+      assert.equal(r.reflejada.visible, sincroniza);
+      assert.equal(r.ok, sincroniza, r.errores.join("\n"));
+    });
+  });
+}

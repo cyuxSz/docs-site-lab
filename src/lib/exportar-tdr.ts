@@ -26,7 +26,7 @@ export interface ResultadoCompilacionTdr {
 }
 
 function escaparTabla(valor: string): string {
-  return valor.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+  return valor.replace(/[\\|]/g, "\\$&").replace(/\r?\n/g, " ");
 }
 
 function crearAncla(titulo: string): string {
@@ -39,6 +39,18 @@ function crearAncla(titulo: string): string {
     .replace(/\s+/g, "-");
 }
 
+// Un id por sección, también con títulos repetidos o sin caracteres aptos para un ancla.
+function crearAnclas(secciones: readonly SeccionTdr[]): string[] {
+  const usadas = new Set<string>();
+  return secciones.map(({ titulo }) => {
+    const base = crearAncla(titulo) || "seccion";
+    let ancla = base;
+    for (let n = 2; usadas.has(ancla); n += 1) ancla = `${base}-${n}`;
+    usadas.add(ancla);
+    return ancla;
+  });
+}
+
 export function compilarManualTdr(
   entrada: EntradaCompilacionTdr,
 ): ResultadoCompilacionTdr {
@@ -46,6 +58,8 @@ export function compilarManualTdr(
     (total, seccion) => total + (seccion.diagramasMermaid?.length ?? 0),
     0,
   );
+
+  const anclas = crearAnclas(entrada.secciones);
 
   const partes: string[] = [
     `# Manual TDR — ${entrada.proyecto}`,
@@ -60,14 +74,14 @@ export function compilarManualTdr(
   if (entrada.secciones.length === 0) {
     partes.push("_Sin secciones._", "");
   } else {
-    for (const seccion of entrada.secciones) {
-      partes.push(`- [${seccion.titulo}](#${crearAncla(seccion.titulo)})`);
+    for (const [indice, seccion] of entrada.secciones.entries()) {
+      partes.push(`- [${seccion.titulo}](#${anclas[indice]})`);
     }
     partes.push("");
   }
 
-  for (const seccion of entrada.secciones) {
-    partes.push(`## ${seccion.titulo}`, "");
+  for (const [indice, seccion] of entrada.secciones.entries()) {
+    partes.push(`<a id="${anclas[indice]}"></a>`, "", `## ${seccion.titulo}`, "");
     if (seccion.markdown.trim().length > 0) {
       partes.push(seccion.markdown.trim(), "");
     }

@@ -19,9 +19,11 @@ export type ResultadoBusquedaExacta = EntradaBusquedaExacta & {
   motivo: MotivoBusqueda;
 };
 
+const PATRON_TOPICO = /\/[A-Za-z][A-Za-z0-9_-]*(?:\/[A-Za-z0-9_.-]+)+/g;
+
 const PATRONES_CODIGOS = [
   /\bSTM32[A-Z0-9]*\b/gi,
-  /\/[A-Za-z][A-Za-z0-9_-]*(?:\/[A-Za-z0-9_.-]+)+/g,
+  PATRON_TOPICO,
   /\b0x[0-9A-Fa-f]+\b/g,
   /\b(?:[a-z][a-z0-9]*(?:_[a-z0-9]+)+|rclcpp|rclpy|nav2_[a-z0-9_]+|ros2_[a-z0-9_]+)\b/gi,
 ] as const;
@@ -37,12 +39,26 @@ function esTopico(codigo: string): boolean {
 export function extraerCodigosTecnicos(texto: string): string[] {
   const encontrados: string[] = [];
   const vistos = new Set<string>();
+  const topicos = [...texto.matchAll(PATRON_TOPICO)].map((t) => ({
+    inicio: t.index,
+    fin: t.index + t[0].length,
+  }));
 
   for (const patron of PATRONES_CODIGOS) {
     patron.lastIndex = 0;
 
     for (const coincidencia of texto.matchAll(patron)) {
       const codigo = coincidencia[0];
+      const { index } = coincidencia;
+
+      // Un segmento de un tópico no es un código por sí solo.
+      if (
+        patron !== PATRON_TOPICO &&
+        topicos.some(({ inicio, fin }) => index >= inicio && index < fin)
+      ) {
+        continue;
+      }
+
       const clave = normalizar(codigo);
 
       if (!vistos.has(clave)) {

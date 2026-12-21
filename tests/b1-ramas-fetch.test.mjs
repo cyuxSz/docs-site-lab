@@ -165,7 +165,7 @@ test("4 · guarda: las citas a src-main/ se reescriben al repo en el commit y ti
 test("grafo alternativo mal formado por dentro: se avisa y se conserva la principal aun en modo estricto", () => {
   const validos = {
     ...ROS_MAIN,
-    nodes: [...ROS_MAIN.nodes, { id: "topic:/demo", label: "/demo", category: "ros2_topic", configs: ["demo"], types: ["std_msgs/msg/String"] }],
+    nodes: [...ROS_MAIN.nodes, { id: "topic:/demo", label: "/demo", category: "ros2_topic", configs: ["demo"], types: ["std_msgs/msg/String"], plan: false }],
     edges: [{ source: "ctl/control_demo", target: "topic:/demo", label: null, kind: "pub", file: "src/control.py", line: null }],
     configs: [{ id: "demo", label: "Demo", launch: "src/demo.launch.py", legado: true }],
     launches: [{ path: "src/demo.launch.py", config: "demo", nodes: ["ctl/control_demo"], broken: [{ node: "ctl/fantasma", line: 12 }] }],
@@ -176,6 +176,8 @@ test("grafo alternativo mal formado por dentro: se avisa y se conserva la princi
     ["nodo-id-duplicado", { ...validos, nodes: [...validos.nodes, { ...validos.nodes[0], label: "Otro nombre" }] }],
     ["nodo-etiqueta", { ...validos, nodes: [{ ...validos.nodes[0], label: {} }] }],
     ["nodo-configs", { ...validos, nodes: [{ ...validos.nodes[0], configs: "demo" }] }],
+    ["nodo-plan-texto", { ...validos, nodes: [{ ...validos.nodes[0], plan: "false" }] }],
+    ["config-legado-texto", { ...validos, configs: [{ ...validos.configs[0], legado: "false" }] }],
     ["arista", { ...validos, edges: [{ ...validos.edges[0], target: 0 }] }],
     ["config", { ...validos, configs: [{ ...validos.configs[0], launch: [] }] }],
     ["config-reservada-all", { ...validos, configs: [{ ...validos.configs[0], id: "all" }] }],

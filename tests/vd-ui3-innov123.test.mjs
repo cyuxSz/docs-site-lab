@@ -1,5 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+import { buildSync } from "esbuild";
+import { JSDOM } from "jsdom";
+import { act, createElement } from "react";
 
 import {
   calcularDiffLineas,
@@ -195,4 +200,94 @@ test("busca nodos por hardware y conserva el orden", () => {
     "/camera/front",
     "/camera/rear",
   ]);
+});
+
+const tdr = (secciones, nodosRos = []) => compilarManualTdr({
+  proyecto: "P", version: "1", fechaIso: "2026-12-19", secciones, nodosRos,
+}).markdown;
+
+test("la tabla del TDR escapa barras invertidas y separadores", () => {
+  const markdown = tdr([], [{ nombre: "a\\|b", paquete: "c\\", estado: "x|y" }]);
+  assert.ok(markdown.includes("| a\\\\\\|b | c\\\\ | x\\|y |"), markdown);
+});
+
+test("cada sección del índice del TDR tiene un destino propio", () => {
+  const titulos = ["Arquitectura", "Arquitectura 2", "Arquitectura", "Operación", "日本"];
+  const markdown = tdr(titulos.map((titulo) => ({ titulo, markdown: "" })));
+  const enlaces = [...markdown.matchAll(/^- \[.*\]\(#(.*)\)$/gm)].map((m) => m[1]);
+  const destinos = [...markdown.matchAll(/^<a id="(.*)"><\/a>\n\n## (.*)$/gm)];
+
+  assert.deepEqual(enlaces, ["arquitectura", "arquitectura-2", "arquitectura-3", "operacion", "seccion"]);
+  assert.deepEqual(destinos.map((m) => m[1]), enlaces);
+  assert.deepEqual(destinos.map((m) => m[2]), titulos);
+});
+
+async function conModal(comprobar) {
+  const { outputFiles } = buildSync({
+    entryPoints: [fileURLToPath(new URL("../src/components/DiffBorradorModal.tsx", import.meta.url))],
+    bundle: true, platform: "node", format: "cjs", jsx: "automatic",
+    external: ["react", "react/jsx-runtime"], write: false,
+  });
+  const mod = { exports: {} };
+  new Function("require", "module", "exports", outputFiles[0].text)(createRequire(import.meta.url), mod, mod.exports);
+  const win = new JSDOM('<button id="origen">Revisar</button><main id="app"></main>').window;
+  // jsdom no implementa showModal: se imita la entrada del foco del navegador.
+  Object.assign(win.HTMLDialogElement.prototype, {
+    showModal() { this.open = true; this.querySelector("button").focus(); },
+    close() { this.open = false; },
+  });
+  Object.assign(globalThis, { window: win, document: win.document, IS_REACT_ACT_ENVIRONMENT: true });
+  const { createRoot } = await import("react-dom/client");
+  const root = createRoot(win.document.querySelector("#app"));
+  const cierres = [];
+  const pintar = (abierto) => act(async () => root.render(createElement(mod.exports.default, {
+    abierto, resumen: { altas: 1, bajas: 1 }, conflictoSha: false,
+    lineas: [{ tipo: "igual", texto: "uno" }, { tipo: "baja", texto: "dos" }, { tipo: "alta", texto: "tres" }],
+    onEnviar() {}, onConservarBorrador() {}, onCerrar: () => cierres.push("cerrar"),
+  })));
+  try {
+    await comprobar({ win, pintar, cierres });
+  } finally {
+    await act(async () => root.unmount());
+    win.close();
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT;
+    delete globalThis.document;
+    delete globalThis.window;
+  }
+}
+
+test("la revisión del borrador es un diálogo modal: foco dentro, Escape cierra y el foco vuelve", async () => {
+  await conModal(async ({ win, pintar, cierres }) => {
+    const origen = win.document.querySelector("#origen");
+    origen.focus();
+    await pintar(true);
+    const dialogo = win.document.querySelector("dialog");
+    assert.ok(dialogo?.open, "se abre con showModal");
+    assert.ok(dialogo.contains(win.document.activeElement));
+
+    const escape = new win.Event("cancel", { cancelable: true });
+    await act(async () => dialogo.dispatchEvent(escape));
+    assert.deepEqual(cierres, ["cerrar"]);
+    assert.ok(escape.defaultPrevented, "el estado de apertura lo decide quien lo abre");
+
+    await pintar(false);
+    assert.equal(win.document.querySelector("dialog"), null);
+    assert.ok(win.document.activeElement === origen);
+
+    await pintar(true);
+    await act(async () => win.document.querySelector('[aria-label="Cerrar revisión del borrador"]').click());
+    assert.equal(cierres.length, 2, "se conserva el botón de cierre");
+  });
+});
+
+test("cada línea del diff expone su tipo de cambio como texto accesible", async () => {
+  await conModal(async ({ win, pintar }) => {
+    await pintar(true);
+    const lineas = [...win.document.querySelector('[aria-label="Diff línea a línea"]').children].map((linea) => {
+      const copia = linea.cloneNode(true);
+      for (const oculto of copia.querySelectorAll('[aria-hidden="true"]')) oculto.remove();
+      return copia.textContent;
+    });
+    assert.deepEqual(lineas, ["uno", "Eliminada: dos", "Añadida: tres"]);
+  });
 });

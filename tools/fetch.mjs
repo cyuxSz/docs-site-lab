@@ -224,6 +224,7 @@ function presupuestoRosAlternativo(g) {
 function grafoRosValido(g) {
   const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
   const texto = (v) => typeof v === "string";
+  const booleano = (v) => typeof v === "boolean";
   const clave = (v) => texto(v) && v.trim() !== "";
   const lista = (v, valida) => Array.isArray(v) && v.every(valida);
   const textos = (v) => lista(v, texto);
@@ -231,7 +232,7 @@ function grafoRosValido(g) {
   const nullable = (v, valida) => v === null || valida(v);
   const categorias = new Set(["ros2_node", "ros2_topic", "ros2_service", "ros2_action", "hardware"]);
   const nodo = (n) => objeto(n) && clave(n.id) && texto(n.label) && categorias.has(n.category) &&
-    textos(n.configs) && opcional(n.launches, textos) && opcional(n.types, textos) &&
+    textos(n.configs) && opcional(n.plan, booleano) && opcional(n.launches, textos) && opcional(n.types, textos) &&
     [n.package, n.layer, n.status, n.file, n.ros_name].every((v) => opcional(v, texto)) &&
     opcional(n.line, (v) => nullable(v, Number.isFinite));
   const arista = (e) => objeto(e) && clave(e.source) && clave(e.target) && clave(e.kind) &&
@@ -240,7 +241,8 @@ function grafoRosValido(g) {
   // Las vistas agregadas y los espacios de posiciones del layout no son ids de configuración.
   const idConfig = (id) => clave(id) && id !== "all" && id !== "old" &&
     !/^(?:capas|plan|seccion):/.test(id) && !Object.hasOwn(Object.prototype, id);
-  const config = (c) => objeto(c) && idConfig(c.id) && texto(c.label) && clave(c.launch);
+  const config = (c) => objeto(c) && idConfig(c.id) && texto(c.label) && clave(c.launch) &&
+    opcional(c.legado, booleano);
   const idsUnicos = (items) => new Set(items.map((item) => item.id)).size === items.length;
   const launch = (l) => objeto(l) && clave(l.path) && nullable(l.config, clave) && textos(l.nodes) &&
     lista(l.broken, (b) => objeto(b) && clave(b.node) && Number.isFinite(b.line));
