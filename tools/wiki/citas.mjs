@@ -1,8 +1,13 @@
 // Comprueba las citas al código con el script del kit (tools/wiki_claims.py) y traduce su salida.
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const SCRIPT = "tools/wiki_claims.py";
+// Se corre la copia del portal, nunca la del repositorio revisado: esa puede traer cualquier código.
+const COPIA_DEL_PORTAL = fileURLToPath(new URL(`../../plantillas/kit/${SCRIPT}`, import.meta.url));
+// Python arranca en la carpeta de esa copia, para que tampoco busque nada en el repositorio.
+const EN_EL_PORTAL = { cwd: dirname(COPIA_DEL_PORTAL) };
 
 const QUE_HACER = {
   CAMBIADA: "Abre el código citado. Si la frase ya no es cierta, corrígela; si lo sigue siendo, corre «python tools/wiki_claims.py stamp --revisado».",
@@ -21,7 +26,7 @@ function buscarPython(ctx) {
   for (const nombre of ["python3", "python", "py"]) {
     const ruta = ctx.buscar(nombre);
     if (!ruta) continue;
-    const r = ctx.correr(ruta, ["--version"]);
+    const r = ctx.correr(ruta, ["--version"], EN_EL_PORTAL);
     if (r.status === 0 && /^Python 3\./.test(`${r.stdout}${r.stderr}`)) return ruta;
   }
   return null;
@@ -51,7 +56,8 @@ export function revisarCitas(ctx, raiz) {
   if (!python) {
     return sinComprobar("aviso", "No se encontró Python 3: no se sabe si las citas están bien.", "Instala Python 3 desde https://www.python.org/downloads/ y vuelve a correr «vanttec-wiki revisar».");
   }
-  const r = ctx.correr(python, ["-B", SCRIPT, "check"], { cwd: raiz });
+  // -I: modo aislado, sin variables PYTHON* ni módulos de otras carpetas. -B: sin dejar __pycache__.
+  const r = ctx.correr(python, ["-I", "-B", COPIA_DEL_PORTAL, "check", "--raiz", raiz], EN_EL_PORTAL);
   const hallazgos = String(r.stdout ?? "").split(/\r?\n/).map(leerProblema).filter(Boolean);
   // Termina con 0 (todo bien) o con 1 y la lista de problemas; cualquier otra cosa es que el script se rompió.
   if (r.status !== 0 && !(r.status === 1 && hallazgos.length)) {

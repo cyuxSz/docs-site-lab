@@ -34,6 +34,15 @@ FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 TICKS = re.compile(r"`+")
 
 
+def use_root(root):
+    """Revisa ese repositorio en vez del que contiene este script."""
+    global ROOT, WIKI, README, CLAIMS
+    ROOT = Path(root).resolve()
+    WIKI = ROOT / "openwiki"
+    README = ROOT / "README.md"
+    CLAIMS = WIKI / ".claims" / "claims.json"
+
+
 def read_text(path):
     try:
         return path.read_text(encoding="utf-8")
@@ -264,9 +273,12 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("check")
     c.add_argument("--fix-moved", action="store_true")
+    c.add_argument("--raiz", help="repositorio que se revisa (por defecto, el que contiene este script)")
     s = sub.add_parser("stamp")
     s.add_argument("--revisado", action="store_true", help="registra también las citas CAMBIADA ya revisadas")
     args = ap.parse_args()
+    if getattr(args, "raiz", None):
+        use_root(args.raiz)
     sys.exit(check(args) if args.cmd == "check" else stamp(args))
 
 

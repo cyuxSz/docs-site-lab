@@ -2,14 +2,16 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { cabecerasDeVistaPrevia } from "../tools/wiki/aislamiento.mjs";
 import { main } from "../tools/wiki/cli.mjs";
 import { Cancelado } from "../tools/wiki/consola.mjs";
 import { crearContexto } from "../tools/wiki/contexto.mjs";
 import { buscarEnPath, comandoPara } from "../tools/wiki/programas.mjs";
+import { destinosDeOrigin } from "../tools/wiki/repo.mjs";
 import { analizar } from "../tools/wiki/revisar.mjs";
 import { detectarTipos } from "../tools/wiki/tipos.mjs";
 import { ver } from "../tools/wiki/ver.mjs";
@@ -52,7 +54,8 @@ function clon(archivos = { "src/main.py": "uno\ndos\ntres\n" }) {
 }
 
 // Contexto con git real, y con la persona, gh y la IA simuladas. `respuestas` se consumen en orden; "" es Enter.
-function contexto(dir, { respuestas = [], programas = {}, ...cambios } = {}) {
+// `urls` son las URL a las que sube origin.
+function contexto(dir, { respuestas = [], programas = {}, urls = [`https://github.com/${REPO}.git`], ...cambios } = {}) {
   const textos = [];
   const registro = { preguntas: [], gh: [], git: [], abiertos: [] };
   const ctx = crearContexto({
@@ -69,7 +72,7 @@ function contexto(dir, { respuestas = [], programas = {}, ...cambios } = {}) {
     ejecutar: (cmd, args, opciones = {}) => {
       registro[cmd].push(args);
       if (cmd === "gh") return args[1] === "create" ? `${URL_PR}\n` : "";
-      if (args.includes("get-url")) return `https://github.com/${REPO}.git\n`;
+      if (args.includes("get-url")) return `${urls.join("\n")}\n`;
       return execFileSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...opciones });
     },
     buscar: (nombre) => programas[nombre] ?? null,
@@ -93,6 +96,7 @@ const pythonSimulado = (stdout = "Todas las afirmaciones siguen respaldadas por 
 const pagina = (cuerpo, frontmatter = 'title: "P"\ntype: page\ndescription: "d"\nestado: sin-auditar') => `---\n${frontmatter}\n---\n# P\n\n${cuerpo}\n`;
 const SCRIPT = readFileSync(join(PORTAL, "plantillas/kit/tools/wiki_claims.py"), "utf8");
 const DATOS = ["", "", "ana-perez"]; // nombre, id y responsable
+const ESCRITA = "s"; // sin IA: «¿Ya está escrita la wiki?»
 const estadoDe = (dir) => ({ estado: git(dir, "--no-optional-locks", "status", "--porcelain", "-uall"), indice: readFileSync(join(dir, ".git/index")), rama: git(dir, "branch", "-a") });
 
 // ---------- Menú y ayuda ----------
@@ -197,11 +201,20 @@ test("IA: se elige entre las instaladas, se abre en el repo solo con la instrucc
   assert.ok(salida().indexOf("Se abre Codex") < salida().indexOf("Revisión de la wiki"));
 });
 
-test("IA: «Ninguna» no abre nada", async () => {
+test("IA: «Ninguna» no abre nada, y mientras la wiki no esté escrita no la revisa ni ofrece el PR", async () => {
   const { dir } = clon();
-  const { ctx, registro } = contexto(dir, { respuestas: [...DATOS, "2", ""], programas: { claude: "/bin/claude" } });
-  assert.equal(await main(["crear"], ctx), 0);
-  assert.deepEqual(registro.abiertos, []);
+  const programas = { claude: "/bin/claude" };
+  const pendiente = contexto(dir, { respuestas: [...DATOS, "2", ""], programas });
+  assert.equal(await main(["crear"], pendiente.ctx), 0);
+  assert.deepEqual(pendiente.registro.abiertos, []);
+  assert.match(pendiente.registro.preguntas.at(-1), /Ya está escrita.*\[s\/N\]/);
+  assert.match(pendiente.salida(), /pendiente y sin revisar[\s\S]*vanttec-wiki actualizar/);
+  assert.doesNotMatch(pendiente.salida(), /Revisión de la wiki/);
+
+  const escrita = contexto(dir, { respuestas: ["2", ESCRITA, ""], programas });
+  assert.equal(await main(["actualizar"], escrita.ctx), 0);
+  assert.match(escrita.salida(), /Revisión de la wiki/);
+  assert.match(escrita.registro.preguntas.at(-1), /PR.*\[s\/N\]/);
 });
 
 test("crear con páginas propias y actualizar usan la skill actualizar-docs; actualizar exige openwiki/", async () => {
@@ -244,6 +257,27 @@ test("Windows de verdad: un .cmd como los de npm recibe el argumento intacto y n
   const r = crearContexto().correr(join(dir, "ia.cmd"), [texto], { cwd: dir });
   assert.deepEqual(JSON.parse(r.stdout), [texto]);
   assert.ok(!existsSync(join(dir, "x.txt")));
+});
+
+test("git y gh se abren por su ruta completa: si no están en el PATH no se busca en otro lado", () => {
+  const ctx = crearContexto({ env: { PATH: "." } });
+  for (const programa of ["git", "gh"]) assert.throws(() => ctx.ejecutar(programa, ["--version"]), new RegExp(`No se encontró '${programa}'`));
+});
+
+test("Windows de verdad: un git.exe dentro del repositorio no se ejecuta, ni desde aquí ni desde lo que se abre", { skip: process.platform !== "win32" }, () => {
+  const dir = carpeta();
+  copyFileSync(join(process.env.SystemRoot, "System32", "whoami.exe"), join(dir, "git.exe"));
+  const variable = "NoDefaultCurrentDirectoryInExePath";
+  const antes = process.env[variable];
+  delete process.env[variable];
+  try {
+    const ctx = crearContexto();
+    assert.match(ctx.ejecutar("git", ["--version"], { cwd: dir }), /^git version/);
+    const hijo = 'process.stdout.write(require("child_process").execFileSync("git", ["--version"], { encoding: "utf8" }))';
+    assert.match(ctx.correr(process.execPath, ["-e", hijo], { cwd: dir }).stdout, /^git version/);
+  } finally {
+    if (antes !== undefined) process.env[variable] = antes;
+  }
 });
 
 // ---------- revisar ----------
@@ -314,6 +348,34 @@ test("revisar: si el script de citas se rompe es error, no «todo bien»", () =>
   assert.equal(citasComprobadas, false);
 });
 
+test("revisar: no ejecuta el wiki_claims.py del repositorio, sino la copia del portal en modo aislado y fuera del repo", () => {
+  const { dir } = clon({ "openwiki/p.md": pagina("hola"), "tools/wiki_claims.py": 'open("ejecutado.txt", "w")\n' });
+  const llamadas = [];
+  const { programas, correr } = pythonSimulado();
+  const anotar = (ruta, args, opciones) => {
+    llamadas.push({ args, ...opciones });
+    return correr(ruta, args);
+  };
+  analizar(contexto(dir, { programas, correr: anotar }).ctx, dir);
+  assert.equal(llamadas.length, 2);
+  for (const { cwd } of llamadas) assert.equal(cwd, join(PORTAL, "plantillas", "kit", "tools"));
+  assert.deepEqual(llamadas[1].args, ["-I", "-B", join(PORTAL, "plantillas", "kit", "tools", "wiki_claims.py"), "check", "--raiz", dir]);
+
+  const { buscar, correr: deVerdad } = crearContexto();
+  analizar(contexto(dir, { buscar, correr: deVerdad }).ctx, dir);
+  assert.ok(!existsSync(join(dir, "ejecutado.txt")));
+  assert.equal(git(dir, "status", "--porcelain"), "");
+});
+
+test("revisar: no enseña un token pegado en el frontmatter", async () => {
+  const token = `ghp_${"a1B2".repeat(9)}`;
+  const { dir } = clon({ "openwiki/p.md": pagina("x", `title: P\ntype: page\ndescription: d\nestado: sin-auditar\ntoken ${token}`) });
+  const { ctx, salida } = contexto(dir);
+  assert.equal(await main(["revisar"], ctx), 1);
+  assert.match(salida(), /p\.md:6 .*token \[oculto\]/);
+  assert.ok(!salida().includes(token));
+});
+
 test("revisar con el wiki_claims.py real: encuentra las citas rotas y la nueva", (t) => {
   const { buscar, correr } = crearContexto();
   const informe = revisarPagina(pagina("[a](../src/main.py#L1)\n[b](../src/main.py#L99)\n[c](../no.py#L1)"), { buscar, correr });
@@ -328,7 +390,7 @@ const ramasRemotas = (remoto) => git(remoto, "for-each-ref", "--format=%(refname
 
 test("PR: Enter es «No» y no crea rama ni commit, no sube nada y no llama a gh", async () => {
   const { dir, remoto } = clon();
-  const { ctx, registro, salida } = contexto(dir, { respuestas: [...DATOS, ""] });
+  const { ctx, registro, salida } = contexto(dir, { respuestas: [...DATOS, ESCRITA, ""] });
   assert.equal(await main(["crear"], ctx), 0);
   assert.match(registro.preguntas.at(-1), /PR.*\[s\/N\]/);
   assert.match(salida(), /No se abrió ningún PR/);
@@ -341,7 +403,7 @@ test("PR: con «s» sube una rama nueva solo con la wiki y el kit, sin tocar mai
   const { dir, remoto } = clon();
   escribir(dir, { "src/main.py": "cambio mío\n", "notas.txt": "mías\n" });
   const mainAntes = git(remoto, "rev-parse", "main");
-  const { ctx, registro, salida } = contexto(dir, { respuestas: [...DATOS, "s"] });
+  const { ctx, registro, salida } = contexto(dir, { respuestas: [...DATOS, ESCRITA, "s"] });
   assert.equal(await main(["crear"], ctx), 0);
   assert.ok(salida().includes(URL_PR));
 
@@ -365,7 +427,7 @@ test("PR: con cambios ajenos en el índice se detiene, lo explica y deja el índ
   const { dir, remoto } = clon();
   escribir(dir, { "src/main.py": "preparado\n" });
   git(dir, "add", "src/main.py");
-  const { ctx, registro, salida } = contexto(dir, { respuestas: [...DATOS] });
+  const { ctx, registro, salida } = contexto(dir, { respuestas: [...DATOS, ESCRITA] });
   assert.equal(await main(["crear"], ctx), 0);
   assert.match(salida(), /git add[\s\S]*src\/main\.py/);
   assert.deepEqual(registro.gh, []);
@@ -378,14 +440,35 @@ test("PR: no se ofrece con commits sin publicar ni si la revisión dio errores",
   escribir(dir, { "otro.txt": "x" });
   git(dir, "add", ".");
   git(dir, "commit", "-q", "-m", "sin publicar");
-  const a = contexto(dir, { respuestas: [...DATOS] });
+  const a = contexto(dir, { respuestas: [...DATOS, ESCRITA] });
   assert.equal(await main(["crear"], a.ctx), 0);
   assert.match(a.salida(), /1 commit\(s\) que no están en origin\/main/);
 
   escribir(dir, { "openwiki/mala.md": "sin frontmatter" });
-  const b = contexto(dir);
+  const b = contexto(dir, { respuestas: [ESCRITA] });
   assert.equal(await main(["actualizar"], b.ctx), 1);
-  assert.deepEqual(b.registro.preguntas, []);
+  assert.ok(!b.registro.preguntas.some((p) => p.includes("PR")));
+});
+
+test("PR: si origin sube también a otro destino no se ofrece, y dice cómo verlo sin enseñar las URL", async () => {
+  const propia = `https://github.com/${REPO}.git`;
+  for (const otra of ["https://github.com/otra/copia.git", "https://ana:clave@ejemplo.com/x.git"]) {
+    const { dir, remoto } = clon();
+    const { ctx, registro, salida } = contexto(dir, { respuestas: [...DATOS, ESCRITA], urls: [propia, otra] });
+    assert.equal(await main(["crear"], ctx), 0);
+    assert.match(salida(), /también sube a otros destinos[\s\S]*get-url --push --all origin/);
+    assert.ok(!salida().includes("clave"));
+    assert.deepEqual(registro.gh, []);
+    assert.deepEqual(ramasRemotas(remoto), ["main"]);
+  }
+});
+
+test("PR: con git de verdad se leen todas las URL a las que sube origin", () => {
+  const { dir } = clon();
+  const ctx = crearContexto({ cwd: dir });
+  assert.deepEqual(destinosDeOrigin(ctx, dir), [null], "un remoto que no es de GitHub");
+  for (const url of [`git@github.com:${REPO}.git`, "https://github.com/otra/copia"]) git(dir, "remote", "set-url", "--add", "--push", "origin", url);
+  assert.deepEqual(destinosDeOrigin(ctx, dir), [REPO, "otra/copia"]);
 });
 
 // ---------- Cancelar ----------
@@ -400,7 +483,39 @@ test("Ctrl+C: sale con 130 y dice qué quedó hecho", async () => {
   assert.match(despues.salida(), /Quedó hecho:[\s\S]*kit copiado/);
 });
 
+test("Ctrl+C con la IA abierta: sale con 130, dice qué quedó y no revisa ni ofrece el PR", async () => {
+  const abrir = async () => {
+    throw new Cancelado();
+  };
+  const { ctx, registro, salida } = contexto(clon().dir, { respuestas: [...DATOS, "1"], programas: { claude: "/bin/claude" }, abrir });
+  assert.equal(await main(["crear"], ctx), 130);
+  assert.match(salida(), /Quedó hecho:[\s\S]*kit copiado[\s\S]*Claude Code se abrió y se canceló/);
+  assert.doesNotMatch(salida(), /Revisión de la wiki/);
+  assert.ok(!registro.preguntas.some((p) => p.includes("PR")));
+});
+
+test("abrir un programa: distingue terminar, fallar y cancelar con Ctrl+C", async () => {
+  const ctx = crearContexto();
+  const abrir = (codigo) => ctx.abrir(process.execPath, ["-e", codigo], { cwd: tmpdir() });
+  assert.equal(await abrir("0"), 0);
+  assert.equal(await abrir("process.exit(3)"), 3);
+  for (const codigo of process.platform === "win32" ? [130, 0xc000013a] : [130]) await assert.rejects(abrir(`process.exit(${codigo})`), Cancelado);
+  // El programa recibe el mismo Ctrl+C y se cierra con código 0.
+  const abierto = abrir("setTimeout(() => {}, 200)");
+  ctx.alCancelar("SIGINT");
+  await assert.rejects(abierto, Cancelado);
+  assert.equal(ctx.alCancelar, null);
+});
+
 // ---------- ver ----------
+
+test("ver: aísla diagramas, imágenes y rutas internas de Astro y Vite como el sitio publicado; las páginas y el service worker, no", () => {
+  const csp = (ruta) => cabecerasDeVistaPrevia(ruta)["Content-Security-Policy"];
+  const internas = ["/_image/", "/%5Fimage/", "/@fs/C:/x/public/demo/img/a.svg/", "/public/demo/img/a.svg", "/.content/img/demo/a.svg", "/demo/sw.js", "//demo/", "/%zz/"];
+  for (const ruta of ["/demo/arch/d.html", "/demo/IMG/a.svg", "/demo/%61rch/d.html", "/demo/arch/", ...internas]) assert.match(csp(ruta), /^sandbox (?!.*allow-same-origin)/, ruta);
+  for (const ruta of ["/", "/sw.js", "/demo/software/", "/demo/software/arch/uno/"]) assert.doesNotMatch(csp(ruta), /sandbox/, ruta);
+  assert.equal(cabecerasDeVistaPrevia("/demo/arch/d.html")["X-Content-Type-Options"], "nosniff");
+});
 
 const conDependencias = existsSync(join(PORTAL, "node_modules/astro/package.json"));
 
@@ -419,6 +534,14 @@ test("ver: enseña lo que no tiene commit desde una copia temporal; ni el repo n
     assert.ok(existsSync(join(temporal, ".content/docs/demo/nueva.md")));
     assert.ok(existsSync(join(temporal, "public/demo/arch/d.html")));
     assert.ok(existsSync(join(temporal, "node_modules/astro")));
+    // La configuración de la copia pone las cabeceras de aislamiento en cada respuesta.
+    const { default: configuracion } = await import(pathToFileURL(join(temporal, "astro.ver.mjs")));
+    for (const url of ["/demo/arch/d.html?x=1", "//_image/?href=/demo/img/a.svg"]) {
+      const cabeceras = {};
+      const middlewares = { use: (atender) => atender({ url }, { setHeader: (k, v) => (cabeceras[k] = v) }, () => {}) };
+      configuracion.vite.plugins[0].configureServer({ middlewares });
+      assert.match(cabeceras["Content-Security-Policy"], /^sandbox /, url);
+    }
   };
   assert.equal(await ver(ctx, { servir }), 0);
   assert.ok(copia && !existsSync(copia), "la copia temporal se borra");

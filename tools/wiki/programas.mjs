@@ -14,15 +14,14 @@ const esArchivo = (ruta) => {
 };
 
 // Ruta completa de `nombre` en el PATH, o null. Se saltan las carpetas relativas del PATH (como «.»): así un
-// archivo del repositorio no puede hacerse pasar por el programa.
-export function buscarEnPath(nombre, { env, plataforma, existe = esArchivo }) {
+// archivo del repositorio no puede hacerse pasar por el programa. `extensiones` son las que se prueban en Windows.
+export function buscarEnPath(nombre, { env, plataforma, existe = esArchivo, extensiones = [".exe", ".cmd", ".bat"] }) {
   const enWindows = plataforma === "win32";
   const path = enWindows ? win32 : posix;
-  const extensiones = enWindows ? [".exe", ".cmd", ".bat"] : [""];
   for (const entrada of variable(env, "PATH").split(path.delimiter)) {
     const carpeta = entrada.replace(/^"(.*)"$/, "$1");
     if (!path.isAbsolute(carpeta)) continue;
-    for (const extension of extensiones) {
+    for (const extension of enWindows ? extensiones : [""]) {
       const ruta = path.join(carpeta, nombre + extension);
       if (existe(ruta)) return ruta;
     }

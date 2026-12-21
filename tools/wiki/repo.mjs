@@ -34,9 +34,8 @@ export function raizDelClon(ctx) {
 export const archivosDelRepo = (ctx, raiz) =>
   listaZ(git(ctx, raiz, "ls-files", "-z", "--cached", "--others", "--exclude-standard")).filter((ruta) => existsSync(join(raiz, ruta)));
 
-// «dueño/nombre» del remoto origin en GitHub, o null.
-export function repoDeOrigin(ctx, raiz) {
-  const url = intentarGit(ctx, raiz, "remote", "get-url", "--push", "origin") ?? "";
+// «dueño/nombre» de una URL de GitHub, o null.
+function repoDeUrl(url) {
   const m = url.match(/^(?:git@github\.com:|ssh:\/\/git@github\.com\/|https:\/\/(?:[^/@]+@)?github\.com\/)([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/i);
   try {
     return m ? validarRepo(m[1]) : null;
@@ -44,6 +43,13 @@ export function repoDeOrigin(ctx, raiz) {
     return null;
   }
 }
+
+// Todos los destinos a los que sube el remoto origin (puede tener varias URL): «dueño/nombre», o null si no es de GitHub.
+export const destinosDeOrigin = (ctx, raiz) =>
+  (intentarGit(ctx, raiz, "remote", "get-url", "--push", "--all", "origin") ?? "").split(/\r?\n/).filter(Boolean).map(repoDeUrl);
+
+// «dueño/nombre» del remoto origin en GitHub, o null.
+export const repoDeOrigin = (ctx, raiz) => destinosDeOrigin(ctx, raiz)[0] ?? null;
 
 const leer = (raiz, ruta) => (existsSync(join(raiz, ruta)) ? readFileSync(join(raiz, ruta), "utf8") : "");
 

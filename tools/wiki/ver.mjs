@@ -11,15 +11,21 @@ import { quitarEntrada } from "../cache-contenido.mjs";
 import { datosDelProyecto, intentarGit, raizDelClon, repoDeOrigin } from "./repo.mjs";
 
 const PORTAL = resolve(fileURLToPath(new URL("../..", import.meta.url)));
-const COPIAR = ["src", "lib", "tools", "public", "plantillas", "astro.config.mjs", "access.config.js", "package.json", "tsconfig.json"];
+const COPIAR = ["src", "lib", "tools", "worker", "public", "plantillas", "astro.config.mjs", "access.config.js", "package.json", "tsconfig.json"];
 const ESPERA_MAXIMA = 90_000;
 
-// La configuración del portal, con las cachés dentro de la copia y permiso para leer las dependencias reales.
+// La configuración del portal, con las cachés dentro de la copia, permiso para leer las dependencias reales y los
+// diagramas e imágenes aislados como en el sitio publicado.
 const configuracion = (dependencias) => `import base from "./astro.config.mjs";
+import { aislarArchivos } from "./tools/wiki/aislamiento.mjs";
 export default {
   ...base,
   cacheDir: "./.cache/astro",
-  vite: { cacheDir: "./.cache/vite", server: { fs: { allow: [".", ${JSON.stringify(dependencias)}] } } },
+  vite: {
+    cacheDir: "./.cache/vite",
+    plugins: [aislarArchivos()],
+    server: { fs: { allow: [".", ${JSON.stringify(dependencias)}] } },
+  },
 };
 `;
 

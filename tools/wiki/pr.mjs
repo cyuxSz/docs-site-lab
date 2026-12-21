@@ -1,7 +1,7 @@
 // Ofrece abrir un PR con la wiki. Sube solo archivos del kit y openwiki/, siempre en una rama nueva.
 import { archivosDelKit } from "../kit-proyecto.mjs";
 import { confirmar } from "./consola.mjs";
-import { git, intentarGit, listaZ } from "./repo.mjs";
+import { destinosDeOrigin, git, intentarGit, listaZ } from "./repo.mjs";
 
 const DEL_KIT = new Set(archivosDelKit({ ros: true }));
 const esDeLaWiki = (ruta) => ruta.startsWith("openwiki/") || DEL_KIT.has(ruta);
@@ -18,6 +18,10 @@ const cambiados = (ctx, raiz) =>
 // Por qué no se puede abrir un PR limpio desde aquí, o null si se puede.
 function impedimento(ctx, raiz, { repo, rama }) {
   if (!repo) return "el remoto origin no es un repositorio de GitHub.";
+  // La rama se sube a todas las URL de origin, no solo a la que se le muestra a la persona.
+  if (!destinosDeOrigin(ctx, raiz).every((destino) => destino?.toLowerCase() === repo.toLowerCase())) {
+    return `el remoto origin también sube a otros destinos además de ${repo}. Míralos con «git remote get-url --push --all origin» y deja solo ese.`;
+  }
   if (intentarGit(ctx, raiz, "rev-parse", "--verify", "HEAD") === null) return "el repositorio todavía no tiene ningún commit.";
   const ajenos = preparados(ctx, raiz).filter((ruta) => !esDeLaWiki(ruta));
   if (ajenos.length) {

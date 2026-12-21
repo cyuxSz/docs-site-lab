@@ -30,12 +30,17 @@ const SANDBOX = "sandbox allow-scripts allow-downloads allow-popups; frame-ances
 // /:project/arch/* y /:project/img/* (sin distinguir mayúsculas, ruta decodificada). Si no se puede decodificar, falla
 // cerrado: sandbox.
 const CARPETAS_SANDBOX = new Set(["arch", "img"]);
-function esSandbox(pathname) {
+export function esSandbox(pathname) {
   const ruta = decodificar(pathname);
   if (ruta === null) return true;
   // Misma segmentación que canAccess: separa por / y \, descarta vacíos y ".".
   const segs = ruta.split(/[/\\]/).filter((s) => s !== "" && s !== ".");
   return CARPETAS_SANDBOX.has((segs[1] ?? "").toLowerCase());
+}
+
+// Las mismas cabeceras para la vista previa de vanttec-wiki (tools/wiki/aislamiento.mjs), que no pasa por este Worker.
+export function cabecerasFijas(aislada) {
+  return aislada ? { ...GLOBALES, "Content-Security-Policy": SANDBOX } : { ...GLOBALES };
 }
 
 // Copia la respuesta (las de ASSETS tienen cabeceras inmutables) y fija las cabeceras. Si falta Date, la pone: el edge

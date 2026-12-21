@@ -37,7 +37,10 @@ function anotarResponsable(raiz, responsable) {
 }
 
 async function terminar(ctx, raiz, tarea, datos) {
-  await trabajarConIa(ctx, raiz, tarea);
+  if (!(await trabajarConIa(ctx, raiz, tarea))) {
+    ctx.decir("\nLa wiki queda pendiente y sin revisar. Cuando esté escrita, corre «vanttec-wiki actualizar»: la revisa y ofrece abrir el PR. Para ver solo el informe, corre «vanttec-wiki revisar».");
+    return 0;
+  }
   const sinErrores = revisarYMostrar(ctx, raiz);
   if (!sinErrores) {
     ctx.decir("\nCorrige los errores y vuelve a correr «vanttec-wiki revisar».");

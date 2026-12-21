@@ -2,6 +2,7 @@
 import { join, posix, relative, sep } from "node:path";
 import { leerDentro, walk } from "../archivos.mjs";
 import { limpiarControl } from "../estado.mjs";
+import { redactarSecretos } from "../kit-proyecto.mjs";
 import { revisarCitas } from "./citas.mjs";
 import { lineasSinCodigo } from "./markdown.mjs";
 import { revisarEnlaces, revisarFrontmatter, revisarIdeas } from "./paginas.mjs";
@@ -44,14 +45,17 @@ export function analizar(ctx, raiz) {
   };
 }
 
+// Los hallazgos citan texto de las páginas: puede traer caracteres de control o un token pegado por error.
+const seguro = (texto) => redactarSecretos(limpiarControl(texto));
+
 function mostrar(ctx, { paginas, citasComprobadas, errores, avisos }) {
   ctx.decir(`\nRevisión de la wiki: ${paginas} página(s)`);
   for (const [titulo, lista] of [["ERRORES, hay que corregirlos", errores], ["AVISOS, conviene corregirlos", avisos]]) {
     if (!lista.length) continue;
     ctx.decir(`\n${titulo} (${lista.length})`);
     for (const h of lista) {
-      ctx.decir(`  ${limpiarControl(h.archivo)}:${h.linea}  ${limpiarControl(h.que)}`);
-      ctx.decir(`      Qué hacer: ${limpiarControl(h.hacer)}`);
+      ctx.decir(`  ${seguro(h.archivo)}:${h.linea}  ${seguro(h.que)}`);
+      ctx.decir(`      Qué hacer: ${seguro(h.hacer)}`);
     }
   }
   const hayRotas = errores.some((h) => h.que.startsWith("Cita "));
