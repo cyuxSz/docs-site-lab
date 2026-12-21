@@ -7,6 +7,15 @@ import Base from "../../layouts/Base.astro";
       <h1>Agregar un proyecto</h1>
       <p class="lead">Esta guía sigue el orden de la lista de pasos que muestra <a href="/admin/proyectos/">/admin/proyectos/</a>. En los comandos, <code>&lt;owner/repo&gt;</code>, <code>&lt;id&gt;</code> y <code>&lt;url&gt;</code> son datos que reemplazas por los tuyos.</p>
 
+      <p><strong>El camino corto.</strong> Con un clon de tu proyecto y el portal en tu equipo, un solo comando prepara la wiki:</p>
+      <ol>
+        <li>En la carpeta del portal corre <code>npm ci</code> y después <code>npm link</code>. Solo se hace una vez.</li>
+        <li>En la carpeta de tu proyecto corre <code>vanttec-wiki crear</code>. Contesta las preguntas y elige tu IA.</li>
+        <li>Corrige lo que indique <code>vanttec-wiki revisar</code> y mira el resultado con <code>vanttec-wiki ver</code>.</li>
+      </ol>
+      <pre><code>vanttec-wiki crear</code></pre>
+      <p>Al final puede abrir el PR por ti, si le dices que sí. Reemplaza los pasos 2 y 3; el resto de la lista sigue igual.</p>
+
       <h2 id="alta">1. Dar de alta el proyecto</h2>
       <p>El alta la hace un administrador en <a href="/admin/proyectos/">/admin/proyectos/</a>. Ahí se escribe el nombre, el id y el repositorio de GitHub.</p>
       <p>El id usa minúsculas, números y guiones, y empieza por una letra o un número. Algunos ids están reservados porque el portal ya los usa como ruta: <code>admin</code>, <code>api</code>, <code>auth</code>, <code>acerca</code> y <code>guia</code>, entre otros.</p>
