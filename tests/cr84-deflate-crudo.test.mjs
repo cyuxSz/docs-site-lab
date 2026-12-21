@@ -95,8 +95,9 @@ function espiarDescompresores(t) {
 
 /** Servidor de imágenes en 127.0.0.1; `rutas[ruta](req, res)` contesta. */
 async function conServidor(rutas, cuerpo) {
+  const respuestas = new Map(Object.entries(rutas));
   const servidor = http.createServer((req, res) => {
-    const atender = rutas[req.url];
+    const atender = respuestas.get(req.url);
     if (atender) atender(req, res);
     else res.writeHead(404).end();
   });
