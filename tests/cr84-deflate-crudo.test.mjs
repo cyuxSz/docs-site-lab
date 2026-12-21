@@ -98,7 +98,7 @@ async function conServidor(rutas, cuerpo) {
   const respuestas = new Map(Object.entries(rutas));
   const servidor = http.createServer((req, res) => {
     const atender = respuestas.get(req.url);
-    if (atender) atender(req, res);
+    if (typeof atender === "function") atender(req, res);
     else res.writeHead(404).end();
   });
   await new Promise((listo) => servidor.listen(0, "127.0.0.1", listo));
