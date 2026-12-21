@@ -252,6 +252,25 @@ test("u1b 4 · aceptar sin trabajador al que mandarlo recarga directamente", asy
   assert.equal(recargar.llamadas.length, 1);
 });
 
+test("u1b 4 · si otra pestaña ya activó la versión, aceptar recarga aunque el trabajador siga aceptando mensajes", async () => {
+  const { vigilarVersionNueva } = await pwa();
+  for (const estado of ["activating", "activated"]) {
+    const espera = trabajador("installed");
+    const reg = registro({ waiting: espera });
+    const sw = contenedor();
+    const mostrar = espia();
+    const recargar = espia();
+    vigilarVersionNueva(reg, sw, { mostrar, recargar });
+    reg.waiting = null;
+    espera.pasarA(estado);
+    sw.cambiarControlador();
+    assert.equal(recargar.llamadas.length, 0, "sin aceptar no recarga");
+    mostrar.llamadas[0][0]();
+    assert.equal(recargar.llamadas.length, 1, estado);
+    assert.deepEqual(espera.mensajes, []);
+  }
+});
+
 test("u1b 5 · vigilarVersionNueva no lanza con registro o contenedor ausentes o con getters que lanzan", async () => {
   const { vigilarVersionNueva } = await pwa();
   const deps = { mostrar: espia(), recargar: espia() };
@@ -544,7 +563,14 @@ test("u1b 11 · ui-prueba.css: importado, todo depende de data-ui-*, nunca data-
   assert.match(avatar, /width:\s*60px/);
   assert.match(avatar, /height:\s*60px/);
   assert.match(avatar, /border-radius:\s*50%/);
-  assert.match(css, /\[data-ui-vista="tablero"\][^{]*\.vcards[^{]*\{[^}]*\}/, "tablero: la rejilla de proyectos");
+  assert.match(css, /\[data-ui-vista="tablero"\][^{]*\.tb-proy[^{]*\{[^}]*\}/, "tablero: la rejilla de proyectos");
+  // Las dos vistas actúan sobre clases que la portada pinta de verdad.
+  const portada = leer("src/pages/index.astro");
+  for (const vista of ["tablero", "lamina"]) {
+    const clases = new Set(reglas(css).flatMap(selectores).filter((s) => s.includes(`[data-ui-vista="${vista}"]`)).flatMap((s) => [...s.matchAll(/\.([\w-]+)/g)].map((m) => m[1])));
+    assert.ok(clases.size > 0, vista);
+    for (const c of clases) assert.match(portada, new RegExp(`["\\s]${c}["\\s]`), `${vista}: .${c} no está en la portada`);
+  }
   assert.match(css, /\[data-ui-vista="tablero"\][^{]*\{[^}]*span 2/, "tablero: la primera tarjeta ocupa 2×2");
   assert.match(css, /\[data-ui-vista="lamina"\][^{]*\{[^}]*24px 24px/, "lámina: cuadrícula de 24 px");
 });

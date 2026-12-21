@@ -50,6 +50,8 @@ import { conectarImportar } from "./hardware-importar";
 import { pintarPanelHardware } from "./hardware-panel";
 import { abrirAlmacen, borradoresDe, crearAutoguardado, descartarBorrador, MENSAJE_EN_COLA, MENSAJE_SESION, pintarTexto, type Almacen, type Borrador } from "../lib/borradores";
 import { esperarUsuarioComprobado } from "../lib/pwa";
+import { marcarLeida, rutaParaMarcar } from "../lib/progreso-lectura";
+import { almacenSeguro } from "../lib/rutas";
 import { abrirTrasComprobar, type ResultadoApertura } from "../lib/abrir-borradores";
 import { conectarCola, conReintento, crearCola, esperarSesion, resolverConflicto, type ResultadoConflicto } from "../lib/borradores-cola";
 import {
@@ -654,13 +656,16 @@ async function iniciar(root: HTMLElement) {
     mostrarEstado("Estado guardado");
   });
 
-  async function pintarPagina(p: PaginaHw) {
+  // Devuelve si el documento quedó pintado (false si no cargó el renderizador).
+  async function pintarPagina(p: PaginaHw): Promise<boolean> {
     pagina = p;
-    if (await pintarMd(lectura, p.md, p.titulo)) await anadirBotonesDiagrama(p.md);
+    const pintada = await pintarMd(lectura, p.md, p.titulo);
+    if (pintada) await anadirBotonesDiagrama(p.md);
     vigilarImagenesDiagrama();
     pintarMetadatos(p);
     document.title = `${p.titulo} · ${etiqueta}`;
     pintarIndice();
+    return pintada;
   }
 
   // ---------- diagramas (C1) ----------
@@ -1342,7 +1347,8 @@ async function iniciar(root: HTMLElement) {
     vista("pagina");
     mostrarEstado("");
     pintarAuditoria(r.json.auditoria?.estado);
-    await pintarPagina(r.json.pagina);
+    const abierta = rutaParaMarcar(location.pathname, location.search);
+    if ((await pintarPagina(r.json.pagina)) && abierta) marcarLeida(almacenSeguro(() => localStorage), abierta.proyecto, abierta.ruta);
     pintarUsadoPor(r.json.pagina.slug);
     historial.hidden = false;
     const url = new URL(location.href);

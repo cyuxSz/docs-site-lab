@@ -361,3 +361,70 @@ test("f1c #30 · dispositivos-paginas: el formulario de crear token etiqueta el 
   assert.ok(!campo.hasAttribute("placeholder"), "sin placeholder");
   assert.ok(!campo.hasAttribute("autofocus"), "sin autofocus");
 });
+
+// Deja docs/kit-portal con un merge de main sin confirmar, lo termina `resolver` y vuelve a main.
+function mergeEnKit(dir, resolver) {
+  gitLocal(["-C", dir, "checkout", "-b", RAMA_KIT]);
+  commitEn(dir, "openwiki/index.md", "# Wiki\n", "docs: kit");
+  gitLocal(["-C", dir, "checkout", "main"]);
+  commitEn(dir, "src/base.txt", "cambio de la base\n", "feat: base");
+  gitLocal(["-C", dir, "push", "origin", "main"]);
+  gitLocal(["-C", dir, "checkout", RAMA_KIT]);
+  gitLocal(["-C", dir, "merge", "--no-ff", "--no-commit", "main"]);
+  resolver();
+  gitLocal(["-C", dir, "commit", "-m", "merge main"]);
+}
+
+for (const [caso, ajeno, resolver] of [
+  ["añadido solo en el merge", "secreto.txt", (dir) => {
+    writeFileSync(join(dir, "secreto.txt"), "privado\n", "utf8");
+    gitLocal(["-C", dir, "add", "--", "secreto.txt"]);
+  }],
+  ["añadido en un merge y borrado en otro", "secreto.txt", (dir) => {
+    writeFileSync(join(dir, "secreto.txt"), "privado\n", "utf8");
+    gitLocal(["-C", dir, "add", "--", "secreto.txt"]);
+  }],
+  ["de la base descartado en el merge", "src/base.txt", (dir) => gitLocal(["-C", dir, "rm", "-f", "--", "src/base.txt"])],
+]) {
+  test(`kit-proyecto: un archivo ${caso} se rechaza sin publicar`, async () => {
+    const { instalarKitProyecto } = await moduloKit();
+    const repo = crearRepo();
+    try {
+      mergeEnKit(repo.semilla, () => resolver(repo.semilla));
+      if (caso.includes("borrado")) {
+        // El diff neto queda limpio y ningún commit normal menciona el archivo.
+        gitLocal(["-C", repo.semilla, "checkout", "main"]);
+        commitEn(repo.semilla, "src/otro.txt", "otro cambio\n", "feat: otro");
+        gitLocal(["-C", repo.semilla, "push", "origin", "main"]);
+        gitLocal(["-C", repo.semilla, "checkout", RAMA_KIT]);
+        gitLocal(["-C", repo.semilla, "merge", "--no-ff", "--no-commit", "main"]);
+        gitLocal(["-C", repo.semilla, "rm", "-f", "--", ajeno]);
+        gitLocal(["-C", repo.semilla, "commit", "-m", "segundo merge"]);
+      }
+      gitLocal(["-C", repo.semilla, "checkout", "main"]);
+      const { ejecutar, estado } = crearEjecutor();
+      await assert.rejects(
+        () => instalarKitProyecto({ ...OPC, dir: repo.semilla }, { ejecutar }),
+        (err) => /no son del kit/i.test(err.message) && err.message.includes(ajeno)
+      );
+      assert.equal(estado.pushes, 0);
+      assert.equal(estado.creates, 0);
+    } finally {
+      rmSync(repo.base, { recursive: true, force: true });
+    }
+  });
+}
+
+test("kit-proyecto: un merge limpio de la base en docs/kit-portal no se confunde con cambios ajenos", async () => {
+  const { instalarKitProyecto } = await moduloKit();
+  const repo = crearRepo();
+  try {
+    mergeEnKit(repo.semilla, () => {});
+    gitLocal(["-C", repo.semilla, "checkout", "main"]);
+    const { ejecutar, estado } = crearEjecutor();
+    await instalarKitProyecto({ ...OPC, dir: repo.semilla }, { ejecutar });
+    assert.ok(estado.pushes > 0);
+  } finally {
+    rmSync(repo.base, { recursive: true, force: true });
+  }
+});

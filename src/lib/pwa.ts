@@ -573,6 +573,8 @@ export function vigilarVersionNueva(reg: any, sw: any, { mostrar, recargar }: De
       let destino: any = null;
       try {
         destino = reg.waiting ?? ultimoTrabajador;
+        // Otra pestaña ya lo activó: no habrá otro controllerchange, así que se recarga directamente.
+        if (!reg.waiting && ultimoTrabajador?.state !== "installed") destino = null;
       } catch {
         destino = ultimoTrabajador;
       }

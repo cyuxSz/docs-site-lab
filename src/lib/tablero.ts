@@ -23,6 +23,7 @@ export interface ProyectoTablero {
   theme?: { accent: string; deep: string; warm: string };
   disciplinas?: Record<string, unknown>;
   pages?: number;
+  soloHardware?: boolean;
   claims?: number;
   error?: boolean;
   empty?: boolean;
@@ -115,7 +116,8 @@ export const CLAVE_GRANDE = "vt:tablero-grande";
 function estadoDe(p: ProyectoTablero | null, restringido: (id: string) => boolean): EstadoPieza {
   if (!p) return "sin-docs";
   if (p.error) return "error";
-  if (p.empty || (p.pages ?? 0) <= 0) return "vacio";
+  // Solo hardware: el build siempre deja pages a 0 porque sus documentos viven en la base de datos.
+  if (p.empty || (!p.soloHardware && (p.pages ?? 0) <= 0)) return "vacio";
   if (restringido(p.id)) return "restringido";
   return "ok";
 }

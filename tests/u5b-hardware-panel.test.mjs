@@ -34,7 +34,7 @@ function cliente() {
 
 async function entorno(t, {
   disciplina = "electronica", paginas = catalogo, indexStatus = 200, admin = false,
-  editable = false, paginaEditable = editable, query = "", postStatus = 403, proyecto = "uuv",
+  editable = false, paginaEditable = editable, query = "", postStatus = 403, proyecto = "uuv", paginaStatus = 200,
 } = {}) {
   const etiqueta = disciplina === "electronica" ? "Electrónica" : "Mecánica";
   const html = fuente("src/pages/[project]/[disciplina].astro")
@@ -69,7 +69,7 @@ async function entorno(t, {
     if (method !== "GET") return respuesta(postStatus, {});
     const slug = req.searchParams.get("pagina");
     return slug
-      ? respuesta(200, { editable: paginaEditable, pagina: datos(slug) })
+      ? respuesta(paginaStatus, paginaStatus === 200 ? { editable: paginaEditable, pagina: datos(slug) } : {})
       : respuesta(indexStatus, indexStatus === 200 ? { editable, paginas } : {});
   };
   t.after(() => { w.close(); assert.deepEqual(errores, []); });
@@ -162,4 +162,21 @@ test("enlace profundo intacto; volver abre tablero y el editor de creación pide
   const otroProyecto = await entorno(t, { proyecto: "otro" });
   assert.equal(otroProyecto.visible("[data-hw-panel]"), false);
   assert.equal(otroProyecto.visible("[data-hw-pagina]"), true);
+});
+
+test("una página de hardware cuenta como leída solo cuando el documento se pinta", async (t) => {
+  const leidas = (f) => JSON.parse(f.w.localStorage.getItem("lectura:uuv:leidas") ?? "[]");
+  assert.deepEqual(leidas(await entorno(t, { query: "?p=pcb" })), ["/uuv/electronica/?p=pcb"]);
+  assert.deepEqual(leidas(await entorno(t, { query: "?p=pcb", paginaStatus: 401 })), [], "sesión caducada o sin copia");
+  assert.deepEqual(leidas(await entorno(t, { query: "?p=no-existe" })), []);
+  assert.deepEqual(leidas(await entorno(t)), [], "el tablero no es una página");
+
+  // El script común no se adelanta: solo marca páginas de la wiki.
+  const { outputFiles } = await build({ entryPoints: [ruta("src/scripts/marcar-leida.ts")], bundle: true, write: false, format: "iife" });
+  for (const [url, esperado] of [["/uuv/electronica/?p=pcb", []], ["/uuv/quickstart/", ["/uuv/quickstart/"]]]) {
+    const w = new JSDOM("", { url: "https://docs.example" + url, runScripts: "outside-only" }).window;
+    w.eval(outputFiles[0].text);
+    assert.deepEqual(leidas({ w }), esperado, url);
+    w.close();
+  }
 });

@@ -1,6 +1,6 @@
 // Rutas por rol en el navegador: página /<id>/rutas/ (checklist) y bloque "Ruta X · paso N de M" al pie de cada paso.
 // El texto de la wiki llega por atributos de datos y se pinta con textContent; nunca con HTML.
-import { activarRuta, almacenSeguro, claveRol, desactivarRuta, leidos, marcar, pasoActivo, progreso, reiniciar, rolGuardado, textoContinuar, type Ruta } from "../lib/rutas.ts";
+import { activarRuta, almacenSeguro, claveRol, desactivarRuta, leidos, marcar, pasoActivo, progreso, reiniciar, rolDeHash, rolGuardado, textoContinuar, type Ruta } from "../lib/rutas.ts";
 
 import { claveRolOmitidoSoftware } from "../lib/progreso-lectura.ts";
 
@@ -48,13 +48,19 @@ if (root) {
     document.dispatchEvent(new CustomEvent("rutas:rol", { detail: { rol: id } }));
   };
 
-  const inicial = rolGuardado(alm, proyecto, rutas) ?? rutas[0]?.id;
-  if (inicial) mostrar(inicial);
-
   const elegirRol = (rol: string) => {
     alm.remove(claveRolOmitidoSoftware(proyecto));
     if (alm.get(claveRol(proyecto)) !== rol) alm.set(claveRol(proyecto), rol);
   };
+  // Ruta elegida en la portada: se guarda como elección y se quita el hash para que no gane a un cambio posterior al recargar.
+  const pedido = rolDeHash(location.hash, rutas);
+  if (pedido) {
+    elegirRol(pedido);
+    history.replaceState(history.state, "", location.pathname + location.search);
+  }
+  const inicial = pedido ?? rolGuardado(alm, proyecto, rutas) ?? rutas[0]?.id;
+  if (inicial) mostrar(inicial);
+
   for (const r of radios) {
     // Un clic sobre el radio ya marcado es una elección explícita, sin evento change.
     r.addEventListener("click", () => {

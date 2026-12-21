@@ -90,10 +90,10 @@ test("cada tarjeta de hardware consulta la API y muestra progreso y fecha sin un
     calls.push([url, opts.credentials]);
     return url.endsWith("electronica") ? {
       status: 200,
-      json: async () => ({ paginas: [{}, {}, {}], actualizado: "2026-12-15T00:00:00Z" }),
+      json: async () => ({ paginas: [{ slug: "bom" }, { slug: "pcb" }, { slug: "cables" }], actualizado: "2026-12-15T00:00:00Z" }),
     } : { status: 401 };
   };
-  dom.window.localStorage.setItem("lectura:uuv:leidas", JSON.stringify(["/uuv/electronica/?p=bom"]));
+  dom.window.localStorage.setItem("lectura:uuv:leidas", JSON.stringify(["/uuv/electronica/?p=bom", "/uuv/electronica/?p=borrada"]));
   dom.window.eval(outputFiles[0].text);
   await new Promise((resolve) => setImmediate(resolve));
   const [elec, mec] = dom.window.document.querySelectorAll(".tb-area");

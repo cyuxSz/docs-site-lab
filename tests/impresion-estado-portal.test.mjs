@@ -201,3 +201,13 @@ test("impresión: las citas de código no imprimen su URL", () => {
   const css = readFileSync(new URL("../src/styles/global.css", import.meta.url), "utf8");
   assert.match(css, /a\[href\^="http"\]:not\(\[href\*="\/blob\/"\]\[href\*="#L"\]\)::after/);
 });
+
+test("@media print: la paleta de la Wiki también pasa a negro sobre blanco en los dos temas", () => {
+  const src = readFileSync(new URL("../src/styles/pagina.css", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const regla = src.match(/@media print \{(?:(?!\n\})[^])*?html\[data-enfoque-wiki="1"\],\s*html\[data-enfoque-wiki="1"\]\[data-theme="light"\] \{([^}]*)\}/);
+  assert.ok(regla, "falta la paleta de impresión de la Wiki");
+  const valor = (n) => regla[1].match(new RegExp(`--wiki-${n}:\\s*([^;]+);`))?.[1];
+  for (const n of ["fondo", "capa", "superficie"]) assert.equal(valor(n), "#fff", n);
+  for (const [n, v] of [["texto", "#000"], ["tenue", "#222"], ["linea", "#888"], ["via", "#000"]]) assert.equal(valor(n), v, n);
+  assert.ok(regla.index > src.lastIndexOf("--wiki-fondo: #f6f8fc"), "va después de las paletas de pantalla");
+});

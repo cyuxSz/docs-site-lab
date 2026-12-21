@@ -100,7 +100,7 @@ function paginasProyecto(id: string) {
                       </>
                     )}
                   </div>
-                  {av && (
+                  {av && av.total > 0 && (
                     <div class="tb-anillo" title={etiquetaAnillo(av.hechas, av.total)}>
                       <svg width="72" height="72" viewBox="0 0 72 72" role="img" aria-label={etiquetaAnillo(av.hechas, av.total)}>
                         <circle class="tb-anillo-disco" cx="36" cy="36" r={RADIO_ANILLO} stroke="var(--line)" stroke-width="5" />

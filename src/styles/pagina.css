@@ -1025,5 +1025,16 @@ html[data-enfoque-wiki="1"][data-enfoque] .doc-wiki .wiki-herramientas-grupo .ba
 }
 
 @media print {
+  /* Negro sobre blanco también con la paleta de la Wiki, en cualquiera de los dos temas. */
+  html[data-enfoque-wiki="1"],
+  html[data-enfoque-wiki="1"][data-theme="light"] {
+    --wiki-fondo: #fff;
+    --wiki-capa: #fff;
+    --wiki-superficie: #fff;
+    --wiki-linea: #888;
+    --wiki-texto: #000;
+    --wiki-tenue: #222;
+    --wiki-via: #000;
+  }
   html[data-enfoque-wiki="1"] :is(.topbar, .ptabs[popover], .barra-caja, .barras-velo) { display: none !important; }
 }

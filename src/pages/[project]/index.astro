@@ -87,7 +87,7 @@ const nov = p.repo && !sinConstruir ? novedadDestacada(p.pageList ?? []) : null;
                         <ul class="tb-rt-lista">
                           {lista.map((r) => (
                             <li>
-                              <a class="tb-rt" href={rutaGuiada} data-astro-prefetch data-ruta-id={r.id}>
+                              <a class="tb-rt" href={`${rutaGuiada}#rol-${r.id}`} data-astro-prefetch data-ruta-id={r.id}>
                                 <span class="tb-rt-n">{r.nombre}</span>
                                 <span class="tb-rt-pasos" aria-label={`0 de ${r.pasos.length} pasos`}>
                                   {r.pasos.map((_, pi) => (

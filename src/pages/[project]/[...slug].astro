@@ -14,7 +14,7 @@ import FlujoPaquete from "../../components/FlujoPaquete.astro";
 import { flujoPaquete } from "../../lib/flujo-paquete.ts";
 import { rosDeRama } from "../../lib/ramas.ts";
 import "../../styles/pagina.css";
-import { builtProjects, project as load, fmtDate, projectNav, sections, slugReservado, STATUS_LABEL } from "../../lib/data";
+import { builtProjects, project as load, fmtDate, projectNav, recursosSoftware, sections, slugReservado, STATUS_LABEL } from "../../lib/data";
 import { conteoNodos } from "../../lib/conteos";
 import { chipsEstado, nodosPaqueteRamas, opcionesRama } from "../../lib/rama-elegida";
 import { isRestricted } from "../../../access.config.js";
@@ -30,10 +30,11 @@ export async function getStaticPaths() {
   const ok = new Set(builtProjects().map((p) => p.id));
   const docs = await getCollection("docs", (d) => ok.has(d.data.project) && d.data.path !== "index.md");
   const disciplinas = new Map(builtProjects().map((p) => [p.id, Object.keys(p.disciplinas ?? {})]));
+  const recursos = new Map(builtProjects().map((p) => [p.id, recursosSoftware(load(p.id))]));
   return docs.flatMap((entry) => {
     const slug = entry.data.path.replace(/\.md$/, "").replace(/(^|\/)index$/, "");
-    // Una página de la wiki no puede ocupar una ruta fija ni una disciplina: se avisa y no se genera.
-    if (slugReservado(slug, disciplinas.get(entry.data.project))) {
+    // Una página de la wiki no puede ocupar una ruta fija, un recurso de Software generado ni una disciplina: se avisa y no se genera.
+    if (slugReservado(slug, disciplinas.get(entry.data.project), recursos.get(entry.data.project))) {
       console.warn(`[${entry.data.project}] la página «${entry.data.path}» choca con una ruta del portal (/${slug}/) y no se genera.`);
       return [];
     }

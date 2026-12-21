@@ -530,20 +530,14 @@ async function verificarRamaSoloKit(ejecutar, workDir, rama, dirPlantillas) {
       `No se encontró la referencia de la rama base '${rama}' (ni origin/${rama} ni ${rama}). No se publica nada para no arriesgar cambios ajenos en ${RAMA_KIT}.`
     );
   }
-  const cambiadas = String(
-    await ejecutar("git", [
-      "-C",
-      workDir,
-      "log",
-      "--name-only",
-      "--format=",
-      "--no-renames",
-      "-z",
-      `${refBase}..refs/heads/${RAMA_KIT}`,
-    ])
-  )
-    .split("\0")
-    .filter(Boolean);
+  const rutasDe = async (...args) =>
+    String(await ejecutar("git", ["-C", workDir, ...args, "--name-only", "--no-renames", "-z"])).split("\0").filter(Boolean);
+  // Historial: cada commit y, con -c, lo que un merge cambia respecto a todos sus padres (git log solo no lo lista).
+  // Diff neto: lo que un merge resuelve quedándose con uno de sus padres (p. ej. descartar cambios de la base).
+  const cambiadas = [
+    ...(await rutasDe("log", "-c", "--format=", `${refBase}..refs/heads/${RAMA_KIT}`)),
+    ...(await rutasDe("diff", `${refBase}...refs/heads/${RAMA_KIT}`)),
+  ];
   const permitidas = new Set(archivosDelKit({ ros: true, dirPlantillas }));
   const ajenas = [...new Set(cambiadas.filter((r) => !permitidas.has(r)))];
   if (ajenas.length === 0) return;

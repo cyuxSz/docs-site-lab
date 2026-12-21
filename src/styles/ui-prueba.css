@@ -176,43 +176,41 @@ html[data-ui-barra="avatar"] .riel-logo {
 }
 
 /* ---------- Vista: Tablero ---------- */
-html[data-ui-vista="tablero"] .vcards {
+html[data-ui-vista="tablero"] .tb-proy {
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
 }
 
-html[data-ui-vista="tablero"] .vcards > .vcard:first-child:not(:only-child) {
+html[data-ui-vista="tablero"] .tb-proy > .tb-grande {
   grid-column: span 2;
   grid-row: span 2;
 }
 
-html[data-ui-vista="tablero"] .vcard {
-  border-radius: 20px;
+html[data-ui-vista="tablero"] .tb-proy > .tb-pr {
   border-color: color-mix(in srgb, var(--line) 75%, transparent);
 }
 
 @media (max-width: 760px) {
-  html[data-ui-vista="tablero"] .vcards {
+  html[data-ui-vista="tablero"] .tb-proy {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  html[data-ui-vista="tablero"] .vcards > .vcard:first-child:not(:only-child) {
+  html[data-ui-vista="tablero"] .tb-proy > .tb-grande {
     grid-column: auto;
     grid-row: auto;
   }
 }
 
 /* ---------- Vista: Lámina ---------- */
-html[data-ui-vista="lamina"] .vcard {
+/* La cuadrícula va en la base de la pieza: su fondo opaco taparía la de .tb-pr. */
+html[data-ui-vista="lamina"] .tb-pr .tb-base {
   --cuadro: rgb(159 224 255 / .06);
-  border-radius: 18px;
-  background-color: var(--glass);
+  background-color: var(--surface);
   background-image:
     linear-gradient(var(--cuadro) 1px, transparent 1px),
     linear-gradient(90deg, var(--cuadro) 1px, transparent 1px);
   background-size: 24px 24px;
 }
 
-html[data-theme="light"][data-ui-vista="lamina"] .vcard {
+html[data-theme="light"][data-ui-vista="lamina"] .tb-pr .tb-base {
   --cuadro: rgb(1 22 92 / .06);
 }

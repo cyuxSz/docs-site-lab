@@ -225,3 +225,8 @@ test("scripts/caratula.ts: valida el id antes de cualquier location.replace", ()
   assert.ok(js.includes(String.raw`/^[\w-]+$/.test(id)`), "valida el id");
   assert.match(js, /const destino = idValido \? redirigirAncla/);
 });
+
+test("software/<recurso>: la wiki y la página del recurso usan la misma lista", () => {
+  assert.match(read("src/pages/[project]/[...slug].astro"), /slugReservado\(slug, [^\n]*recursos\.get\(entry\.data\.project\)\)/);
+  assert.match(read("src/pages/[project]/software/[recurso].astro"), /recursosSoftware\(load\(p\.id\)\)/);
+});

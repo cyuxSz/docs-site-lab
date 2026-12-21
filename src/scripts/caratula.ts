@@ -1,8 +1,8 @@
 // Carátula del proyecto: redirige anclas viejas, gestiona pestañas de rutas, rellena anillos/puntos de lectura y cifras de hardware.
-import { redirigirAncla, datosTarjeta } from "../lib/caratula";
+import { redirigirAncla, datosTarjeta, rutasIndice } from "../lib/caratula";
 import { siguientePestana } from "../lib/portada-proyecto";
 import { almacenSeguro, leidos, type Ruta } from "../lib/rutas";
-import { leidas, contarLeidas, contarConPrefijo, etiquetaLectura } from "../lib/progreso-lectura";
+import { leidas, contarLeidas, etiquetaLectura } from "../lib/progreso-lectura";
 
 const id = location.pathname.split("/")[1] ?? "";
 
@@ -122,7 +122,8 @@ document.querySelectorAll<HTMLElement>("[data-caratula-hw]").forEach(async (tarj
     const q = new URLSearchParams({ proyecto, disciplina });
     const r = await fetch(`/api/hardware/?${q}`, { credentials: "same-origin" });
     if (r.status !== 200) return;
-    const d = datosTarjeta(await r.json());
+    const indice = await r.json();
+    const d = datosTarjeta(indice);
     // Sin sesión, con error o con otra forma: el hueco queda vacío y la tarjeta sigue siendo un enlace.
     if (!d) return;
     if (fecha && d.actualizado) {
@@ -131,8 +132,8 @@ document.querySelectorAll<HTMLElement>("[data-caratula-hw]").forEach(async (tarj
       fecha.hidden = false;
     }
     if (tablero?.contains(tarjeta) && proyecto === proyectoId && /^[\w-]+$/.test(proyecto) && /^[\w-]+$/.test(disciplina)) {
-      const leidasHw = contarConPrefijo(paginasLeidas, `/${proyecto}/${disciplina}/?p=`);
-      actualizarAnillo(tarjeta, Math.min(leidasHw, d.paginas), d.paginas);
+      // Solo cuentan las páginas del índice actual: las borradas siguen en la lista de leídas.
+      actualizarAnillo(tarjeta, contarLeidas(paginasLeidas, rutasIndice(indice, proyecto, disciplina)), d.paginas);
     }
   } catch {}
 });

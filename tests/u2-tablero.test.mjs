@@ -547,3 +547,15 @@ test("14 · CSS de revisión: grande con base abajo sobre --surface", () => {
   assert.match(cuerpoDe(css, /^\.tb-grande \.tb-base$/), /position:\s*static/);
   assert.match(cuerpoDe(css, /^\.tb-grande \.tb-base$/), /background:\s*var\(--surface\)/);
 });
+
+test("3 · piezasTablero: un proyecto solo de hardware (pages 0 en el build) conserva su enlace y no sale vacío", async () => {
+  const { piezasTablero } = await tablero();
+  const hw = { id: "brazo", name: "Brazo", summary: "", pages: 0, soloHardware: true };
+  const pieza = piezasTablero([hw], opciones()).at(-1);
+  assert.equal(pieza.estado, "ok");
+  assert.equal(pieza.href, "/brazo/");
+  assert.equal(piezasTablero([hw], opciones({ restringido: () => true })).at(-1).estado, "restringido");
+  assert.equal(piezasTablero([{ ...hw, error: true }], opciones()).at(-1).estado, "error");
+  assert.equal(piezasTablero([{ ...hw, empty: true }], opciones()).at(-1).estado, "vacio");
+  assert.match(INDEX(), /\{av && av\.total > 0 && \(/, "sin páginas de wiki no se pinta un anillo 0/0");
+});

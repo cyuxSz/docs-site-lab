@@ -149,6 +149,9 @@ export function rolGuardado(alm: Almacen, p: string, rutas: Ruta[]): string | nu
   return id && rutas.some((r) => r.id === id) ? id : null;
 }
 
+// Rol pedido en el enlace (/<id>/rutas/#rol-<id>); null si el hash no nombra una ruta del proyecto.
+export const rolDeHash = (hash: string, rutas: Ruta[]): string | null => rutas.find((r) => hash === `#rol-${r.id}`)?.id ?? null;
+
 // --- Ruta activa (lote 9a): la barra de ruta al pie solo sale si el usuario la activó con "Empezar" ---
 export const claveRutaActiva = (p: string) => `rutas:${p}:activa`;
 

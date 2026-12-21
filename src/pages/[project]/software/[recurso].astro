@@ -1,23 +1,13 @@
 ---
 import Base from "../../../layouts/Base.astro";
 import SoftwarePagina from "../../../components/SoftwarePagina.astro";
-import { builtProjects, project as load, projectNav, sections, STATUS_LABEL, type PageInfo } from "../../../lib/data";
+import { builtProjects, project as load, projectNav, recursosSoftware, sections, STATUS_LABEL, type PageInfo } from "../../../lib/data";
 import { isRestricted } from "../../../../access.config.js";
 import "../../../styles/tablero.css";
 import "../../../styles/software-tablero.css";
 
 export function getStaticPaths() {
-  return builtProjects().filter((p) => p.id === "uuv" && Boolean(p.repo)).flatMap((p) => {
-    const datos = load(p.id);
-    const grupos = sections(datos.pageList);
-    const recursos = [
-      "acerca",
-      ...(datos.diagramList.length ? ["diagramas"] : []),
-      ...(grupos.some((g) => g.id === "packages") ? ["paquetes"] : []),
-      ...(grupos.some((g) => g.id === "discrepancias" && g.pages.length > 1) ? ["discrepancias"] : []),
-    ];
-    return recursos.map((recurso) => ({ params: { project: p.id, recurso } }));
-  });
+  return builtProjects().flatMap((p) => recursosSoftware(load(p.id)).map((recurso) => ({ params: { project: p.id, recurso } })));
 }
 
 const p = load(Astro.params.project!);

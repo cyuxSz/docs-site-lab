@@ -289,3 +289,33 @@ test("8 · dist/uuv/: pestañas reales y Novedades de acento", async (t) => {
   assert.deepEqual(anillos, ["software", "electronica", "mecanica"]);
   assert.match(d.querySelector('.tb-areas [data-lectura-area="software"] [aria-label]')?.getAttribute("aria-label") ?? "", /^Has leído 0 de \d+ páginas$/);
 });
+
+test("Rutas: cada enlace abre la ruta elegida, no la guardada", async () => {
+  assert.match(PORTADA(), /class="tb-rt" href=\{`\$\{rutaGuiada\}#rol-\$\{r\.id\}`\}/);
+  const { build } = await import("esbuild");
+  const { JSDOM } = await import("jsdom");
+  const { fileURLToPath } = await import("node:url");
+  const { outputFiles } = await build({
+    entryPoints: [fileURLToPath(new URL("../src/scripts/rutas.ts", import.meta.url))],
+    bundle: true, write: false, format: "iife",
+  });
+  const rutas = ["software", "vision", "electronica"].map((id) => ({ id, nombre: id, pasos: [] }));
+  const abrir = (hash) => {
+    const w = new JSDOM(`<div class="rutas" data-proyecto="uuv">${rutas.map((r) => `<input type="radio" name="rol" value="${r.id}"><section class="rutas-panel" data-rol="${r.id}"></section>`).join("")}</div>`,
+      { url: "https://docs.example/uuv/rutas/" + hash, runScripts: "outside-only" }).window;
+    w.document.querySelector(".rutas").dataset.rutas = JSON.stringify(rutas);
+    w.localStorage.setItem("rutas:uuv:rol", "vision");
+    w.eval(outputFiles[0].text);
+    const visto = {
+      paneles: [...w.document.querySelectorAll(".rutas-panel:not([hidden])")].map((x) => x.dataset.rol),
+      radio: w.document.querySelector("input:checked").value,
+      guardado: w.localStorage.getItem("rutas:uuv:rol"),
+      hash: w.location.hash,
+    };
+    w.close();
+    return visto;
+  };
+  assert.deepEqual(abrir("#rol-electronica"), { paneles: ["electronica"], radio: "electronica", guardado: "electronica", hash: "" });
+  assert.deepEqual(abrir("#rol-inventado"), { paneles: ["vision"], radio: "vision", guardado: "vision", hash: "#rol-inventado" });
+  assert.deepEqual(abrir(""), { paneles: ["vision"], radio: "vision", guardado: "vision", hash: "" });
+});
