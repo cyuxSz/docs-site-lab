@@ -10,7 +10,7 @@ import http from "node:http";
 import { syncBuiltinESMExports } from "node:module";
 import net from "node:net";
 import { Transform } from "node:stream";
-import zlib, { deflateRawSync, deflateSync, gzipSync } from "node:zlib";
+import zlib, { deflateRawSync, deflateSync, gzipSync, inflateSync } from "node:zlib";
 
 let mod = null;
 let loadError = null;
@@ -279,6 +279,61 @@ test("CR102 v4: cadena cruda estándar y zlib ambiguo conserva todos los bytes p
       assert.deepEqual(bytes, svg);
     });
   });
+});
+
+test("vt141 h1: un DEFLATE crudo ambiguo que leído como zlib pide diccionario se decodifica entero", async () => {
+  const svg = Buffer.from("<svg>" + " ".repeat(21) + "</svg>");
+  // Bloque almacenado de 32 bytes y bloque final vacío; 0x7820 también es una cabecera zlib con FDICT.
+  const crudo = Buffer.concat([Buffer.from("782000dfff", "hex"), svg, Buffer.from("0300", "hex")]);
+  assert.ok(pareceZlib(crudo));
+  assert.throws(() => inflateSync(crudo), { code: "Z_NEED_DICT" });
+  await conServidor({ "/diccionario.svg": responder("image/svg+xml", "deflate", crudo) }, async ({ base }) => {
+    const { error, bytes } = await pedirYLeerConPlazo(base + "/diccionario.svg");
+    assert.ifError(error);
+    assert.deepEqual(bytes, svg);
+  });
+});
+
+test("vt141 h2: un zlib ambiguo que pasa de 10 MB descomprimidos se rechaza con IMAGEN_GRANDE", { timeout: 30_000 }, async () => {
+  const datos = Buffer.alloc(TOPE + 1);
+  const primero = 0xfffe; // longitud del primer bloque almacenado que hace ambiguos los cinco primeros bytes
+  const bomba = Buffer.concat([
+    Buffer.from("780100feff0100", "hex"),
+    datos.subarray(0, primero),
+    deflateRawSync(datos.subarray(primero)),
+    deflateSync(datos).subarray(-4), // Adler-32 de todos los datos
+  ]);
+  assert.ok(pareceZlib(bomba));
+  assert.equal(bomba.readUInt16LE(1) ^ bomba.readUInt16LE(3), 0xffff);
+  assert.equal(inflateSync(bomba).length, TOPE + 1);
+  await conServidor({ "/grande.svg": responder("image/svg+xml", "deflate", bomba) }, async ({ base }) => {
+    const { error, bytes } = await pedirYLeerConPlazo(base + "/grande.svg");
+    assert.equal(bytes, undefined);
+    assert.equal(error?.code, "IMAGEN_GRANDE", error?.message);
+  });
+});
+
+test("vt141 h3: un DEFLATE crudo truncado sin error de transporte se rechaza", async () => {
+  const svg = Buffer.from("<svg>" + " ".repeat(1000) + "</svg>");
+  const almacenado = deflateRawSync(svg, { level: 0 });
+  assert.equal(pareceZlib(almacenado), false);
+  await conServidor(
+    {
+      "/a-medias.svg": responder("image/svg+xml", "deflate", almacenado.subarray(0, 500)),
+      "/sin-final.svg": responder("image/svg+xml", "deflate", Buffer.concat([Buffer.from([0]), almacenado.subarray(1)])),
+      "/completo.svg": responder("image/svg+xml", "deflate", almacenado),
+    },
+    async ({ base }) => {
+      for (const ruta of ["/a-medias.svg", "/sin-final.svg"]) {
+        const { error, bytes } = await pedirYLeerConPlazo(base + ruta);
+        assert.equal(bytes, undefined, `${ruta}: no debe entregar una imagen incompleta`);
+        assert.equal(error?.code, "Z_BUF_ERROR", ruta);
+      }
+      const { error, bytes } = await pedirYLeerConPlazo(base + "/completo.svg");
+      assert.ifError(error);
+      assert.deepEqual(bytes, svg);
+    },
+  );
 });
 
 // ---------- Criterio 2 · La cabecera puede llegar partida ----------

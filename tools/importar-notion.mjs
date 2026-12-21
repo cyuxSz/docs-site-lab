@@ -887,11 +887,12 @@ async function candidatoDeflate(validar, comprimido) {
     const { buffer, engine } = await validar(comprimido, { info: true, maxOutputLength: LIMITES.imagen });
     return engine.bytesWritten === comprimido.length ? buffer : null;
   } catch (error) {
-    if (error.code === "Z_DATA_ERROR" || error.code === "Z_BUF_ERROR") return null;
+    // Z_NEED_DICT: Content-Encoding no admite diccionario, así que el cuerpo tampoco es un zlib válido.
+    if (["Z_DATA_ERROR", "Z_BUF_ERROR", "Z_NEED_DICT"].includes(error.code)) return null;
     // Rebasar el tope no invalida el formato: rechazar la representación ambigua
     // sin intentar otro candidato ni publicar parte de la salida.
     if (error.code === "ERR_BUFFER_TOO_LARGE") {
-      throw new Error("La salida del DEFLATE ambiguo supera el límite de 10 MiB.", { cause: error });
+      throw Object.assign(new Error("La salida del DEFLATE ambiguo supera el límite de 10 MiB.", { cause: error }), { code: "IMAGEN_GRANDE" });
     }
     throw error;
   }
@@ -941,7 +942,10 @@ function pasoDeflate() {
       yield salida; // No se emite salida de ningún candidato antes de validarlo entero.
       return;
     }
-    const descompresor = formato === "zlib" ? createInflate(opciones) : createInflateRaw(opciones);
+    // El crudo cierra con Z_FINISH: si falta el bloque final, falla en vez de entregar una imagen incompleta.
+    const descompresor = formato === "zlib"
+      ? createInflate(opciones)
+      : createInflateRaw({ ...opciones, finishFlush: zlibConstantes.Z_FINISH });
     const entrada = (async function* () {
       yield cabecera;
       if (resto?.length) yield resto;
