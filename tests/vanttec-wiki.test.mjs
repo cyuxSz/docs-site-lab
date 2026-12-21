@@ -2,6 +2,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -517,7 +518,55 @@ test("ver: aísla diagramas, imágenes y rutas internas de Astro y Vite como el 
   assert.equal(cabecerasDeVistaPrevia("/demo/arch/d.html")["X-Content-Type-Options"], "nosniff");
 });
 
+test("ver: una carpeta de diagramas escrita de otra forma (con «..» o como la acepta Windows) también queda aislada", () => {
+  const disfraces = ["/demo/x/%2e%2e/arch/", "/demo/x/../arch/", "/demo/%2e%2e/_image/", "/demo/x/%252e%252e/arch/", "/demo/./arch/", "/demo/arch./", "/demo/arch%20/", "/demo/arch::$INDEX_ALLOCATION/"];
+  for (const ruta of disfraces) assert.match(cabecerasDeVistaPrevia(ruta)["Content-Security-Policy"], /^sandbox /, ruta);
+  for (const ruta of ["/demo/v1.2/", "/demo/dos%20palabras/"]) assert.doesNotMatch(cabecerasDeVistaPrevia(ruta)["Content-Security-Policy"], /sandbox/, ruta);
+});
+
 const conDependencias = existsSync(join(PORTAL, "node_modules/astro/package.json"));
+
+test("ver de verdad: las páginas llevan la CSP del sitio publicado y ningún archivo del repositorio sale como script", { skip: !conDependencias }, async () => {
+  const { dir } = clon({ "openwiki/p.md": pagina("hola"), "docs/arch/d.html": "window.ajeno = 1;" });
+  const temporalesDeVite = () => existsSync(join(PORTAL, "node_modules/.vite-temp"));
+  const antes = temporalesDeVite();
+  const comprobar = async (direccion) => {
+    const pedir = (ruta, headers) => fetch(new URL(ruta, direccion), { headers });
+    const comoScript = { "Sec-Fetch-Dest": "script" };
+    for (const ruta of ["/", "/demo/p/"]) {
+      const r = await pedir(ruta);
+      const html = await r.text();
+      assert.equal(r.status, 200, ruta);
+      assert.doesNotMatch(r.headers.get("content-security-policy"), /sandbox/, ruta);
+      const [antesDeLaCsp, csp] = html.split(/<meta http-equiv="content-security-policy" content="/i);
+      assert.doesNotMatch(antesDeLaCsp, /<body/, ruta);
+      const permisos = /script-src ([^;]*)/.exec(csp)[1].trim().split(" ");
+      for (const permiso of permisos) assert.match(permiso, /^'(self|wasm-unsafe-eval|sha256-.+)'$/, ruta);
+      // Los scripts en línea del portal sí corren: el navegador compara su hash con saltos de línea \n.
+      for (const [, texto] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
+        const hash = createHash("sha256").update(texto.replaceAll("\r\n", "\n")).digest("base64");
+        assert.ok(permisos.includes(`'sha256-${hash}'`), ruta);
+      }
+    }
+    const diagrama = await pedir("/demo/arch/d.html", comoScript);
+    assert.equal(diagrama.status, 200);
+    assert.match(diagrama.headers.get("content-type"), /^text\/html/);
+    assert.match(diagrama.headers.get("content-security-policy"), /^sandbox /);
+    for (const ruta of ["/.content/arch/demo/d.html?x", "/public/demo/arch/d.html?x", "/projects.json"]) assert.equal((await pedir(ruta, comoScript)).status, 404, ruta);
+  };
+  let resultado;
+  const { ctx } = contexto(dir, {
+    correr: crearContexto().correr,
+    decir: (texto = "") => {
+      const direccion = /http:\/\/127\S+/.exec(texto)?.[0];
+      if (direccion) resultado = comprobar(direccion).then(() => "bien", (err) => err).finally(() => ctx.alCancelar("SIGINT"));
+    },
+  });
+  assert.equal(await ver(ctx), 0);
+  assert.ok(resultado, "imprime la dirección");
+  assert.equal(await resultado, "bien");
+  assert.equal(temporalesDeVite(), antes, "no escribe en node_modules del portal");
+});
 
 test("ver: enseña lo que no tiene commit desde una copia temporal; ni el repo ni el portal cambian", { skip: !conDependencias }, async () => {
   const { dir } = clon({ "openwiki/p.md": pagina("viejo") });

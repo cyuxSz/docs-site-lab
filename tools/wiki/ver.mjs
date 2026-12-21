@@ -14,19 +14,20 @@ const PORTAL = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const COPIAR = ["src", "lib", "tools", "worker", "public", "plantillas", "astro.config.mjs", "access.config.js", "package.json", "tsconfig.json"];
 const ESPERA_MAXIMA = 90_000;
 
-// La configuración del portal, con las cachés dentro de la copia, permiso para leer las dependencias reales y los
-// diagramas e imágenes aislados como en el sitio publicado.
-const configuracion = (dependencias) => `import base from "./astro.config.mjs";
+// La configuración del portal, con las cachés dentro de la copia y los diagramas e imágenes aislados como en el sitio
+// publicado.
+const CONFIGURACION_ASTRO = `import base from "./astro.config.mjs";
 import { aislarArchivos } from "./tools/wiki/aislamiento.mjs";
 export default {
   ...base,
   cacheDir: "./.cache/astro",
-  vite: {
-    cacheDir: "./.cache/vite",
-    plugins: [aislarArchivos()],
-    server: { fs: { allow: [".", ${JSON.stringify(dependencias)}] } },
-  },
+  vite: { cacheDir: "./.cache/vite", plugins: [aislarArchivos()] },
 };
+`;
+
+// El sitio construido lo sirve Vite, porque «astro preview» no usa los complementos (ahí van las cabeceras).
+const CONFIGURACION_VITE = `import astro from "./astro.ver.mjs";
+export default { ...astro.vite, appType: "mpa" };
 `;
 
 // El proyecto tal como está en projects.json o, si no está, uno mínimo con los datos del repositorio.
@@ -42,11 +43,17 @@ function entradaDelProyecto(ctx, raiz) {
 // Llena la copia `dir` del portal con el proyecto de `raiz`. Devuelve la entrada del proyecto.
 export function prepararPortal(ctx, raiz, dir) {
   for (const nombre of COPIAR) cpSync(join(PORTAL, nombre), join(dir, nombre), { recursive: true });
-  const dependencias = realpathSync(join(PORTAL, "node_modules"));
-  symlinkSync(dependencias, join(dir, "node_modules"), "junction");
+  // La CSP autoriza estos dos scripts por su hash, y el navegador lo compara con saltos de línea \n. Un clon del portal en
+  // Windows puede traer \r\n.
+  for (const nombre of ["tema-inline.js", "tablero-inline.js"]) {
+    const script = join(dir, "src", "scripts", nombre);
+    writeFileSync(script, readFileSync(script, "utf8").replaceAll("\r\n", "\n"));
+  }
+  symlinkSync(realpathSync(join(PORTAL, "node_modules")), join(dir, "node_modules"), "junction");
   const proyecto = entradaDelProyecto(ctx, raiz);
   writeFileSync(join(dir, "projects.json"), JSON.stringify([proyecto]));
-  writeFileSync(join(dir, "astro.ver.mjs"), configuracion(dependencias));
+  writeFileSync(join(dir, "astro.ver.mjs"), CONFIGURACION_ASTRO);
+  writeFileSync(join(dir, "vite.ver.mjs"), CONFIGURACION_VITE);
 
   // fetch.mjs lee la carpeta de trabajo, no el último commit. Sin token no se conecta a GitHub.
   const env = { ...ctx.env, DOCS_LOCAL_REPOS: `${proyecto.id}=.`, DOCS_GITHUB_TOKEN: "", DOCS_SOLO_PROYECTO: "", DOCS_STRICT: "", GIT_OPTIONAL_LOCKS: "0" };
@@ -55,7 +62,7 @@ export function prepararPortal(ctx, raiz, dir) {
   if (r.status !== 0) throw new Error(`El portal no pudo leer la wiki: ${avisos}`);
   if (avisos) ctx.decir(avisos);
 
-  // En el sitio publicado los copia postbuild.mjs; el servidor local los toma de public/.
+  // En el sitio publicado los copia postbuild.mjs; aquí llegan al sitio desde public/.
   for (const tipo of ["arch", "img"]) {
     const origen = join(dir, ".content", tipo, proyecto.id);
     if (existsSync(origen)) cpSync(origen, join(dir, "public", proyecto.id, tipo), { recursive: true });
@@ -80,22 +87,35 @@ const puertoLibre = () =>
 
 const responde = (direccion) => fetch(direccion).then((r) => r.ok, () => false);
 
-// Arranca el portal, imprime la dirección y espera a que `cancelar` (Ctrl+C) lo cierre.
-async function servirConAstro(ctx, dir, ruta, cancelar) {
-  const puerto = await puertoLibre();
-  const direccion = `http://127.0.0.1:${puerto}${ruta}`;
-  const astro = join(dir, "node_modules", "astro", "bin", "astro.mjs");
-  const args = [astro, "dev", "--root", dir, "--config", "astro.ver.mjs", "--host", "127.0.0.1", "--port", String(puerto), "--ignore-lock"];
+// Abre un programa de las dependencias del portal. `cierre` se cumple con su código de salida; `salida()` es lo último
+// que escribió.
+function abrirDependencia(ctx, dir, programa, args, cancelar) {
   const env = { ...ctx.env, ASTRO_TELEMETRY_DISABLED: "1" };
-  const hijo = spawn(process.execPath, args, { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"], signal: cancelar });
-
+  const hijo = spawn(process.execPath, [join(dir, "node_modules", programa), ...args], { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"], signal: cancelar });
   let salida = "";
   const guardar = (texto) => (salida = (salida + texto).slice(-4000));
   hijo.stdout.on("data", guardar);
   hijo.stderr.on("data", guardar);
   hijo.on("error", (err) => guardar(err.message));
+  return { hijo, cierre: new Promise((resolver) => hijo.once("close", resolver)), salida: () => salida.trim() };
+}
+
+// Construye el sitio, lo sirve, imprime la dirección y espera a que `cancelar` (Ctrl+C) lo cierre.
+// No usa «astro dev»: ahí las páginas salen sin la CSP que impide correr scripts metidos en el Markdown, y el servidor
+// entrega como script cualquier archivo de la copia.
+async function servirConstruido(ctx, dir, ruta, cancelar) {
+  const construccion = abrirDependencia(ctx, dir, "astro/bin/astro.mjs", ["build", "--config", "astro.ver.mjs"], cancelar);
+  const codigo = await construccion.cierre;
+  if (cancelar.aborted) return;
+  if (codigo !== 0) throw new Error(`El portal no pudo construir las páginas:\n${construccion.salida()}`);
+
+  const puerto = await puertoLibre();
+  const direccion = `http://127.0.0.1:${puerto}${ruta}`;
+  // Con el cargador «native», Vite no escribe archivos temporales en node_modules, que es el del portal.
+  const args = ["preview", "--config", "vite.ver.mjs", "--configLoader", "native", "--host", "127.0.0.1", "--port", String(puerto), "--strictPort"];
+  const { hijo, cierre, salida } = abrirDependencia(ctx, dir, "vite/bin/vite.js", args, cancelar);
   let cerrado = false;
-  const cierre = new Promise((resolver) => hijo.once("close", () => resolver((cerrado = true))));
+  cierre.then(() => (cerrado = true));
 
   try {
     const limite = Date.now() + ESPERA_MAXIMA;
@@ -109,14 +129,14 @@ async function servirConAstro(ctx, dir, ruta, cancelar) {
       ctx.decir("Si cambias algo, cierra y vuelve a correr «vanttec-wiki ver». Ctrl+C para cerrar.");
       await cierre;
     }
-    if (!cancelar.aborted) throw new Error(`El portal local ${listo ? "se cerró solo" : "no arrancó"}:\n${salida.trim()}`);
+    if (!cancelar.aborted) throw new Error(`El portal local ${listo ? "se cerró solo" : "no arrancó"}:\n${salida()}`);
   } finally {
     hijo.kill();
     await cierre;
   }
 }
 
-export async function ver(ctx, { portal = PORTAL, servir = servirConAstro } = {}) {
+export async function ver(ctx, { portal = PORTAL, servir = servirConstruido } = {}) {
   const raiz = raizDelClon(ctx);
   if (!existsSync(join(raiz, "openwiki")) && !existsSync(join(raiz, "docs", "arch"))) {
     throw new Error("No hay openwiki/ ni docs/arch/ para mostrar. Corre «vanttec-wiki crear».");
