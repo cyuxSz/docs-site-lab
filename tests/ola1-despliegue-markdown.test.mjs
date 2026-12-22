@@ -107,8 +107,10 @@ test("importar: comentarios y blancos al principio del YAML, y comentarios tras 
   });
   assert.equal(separarFrontmatter("---\n\ntitle: 'L''eau # 1' # nota\n---\nx").titulo, "L'eau # 1");
   // Texto entre dos rayas: no se pierde aunque una línea parezca «clave: valor».
-  const texto = "---\n\n# Aviso\n\nNota: revisar\n\n---\n\nMás\n";
-  assert.deepEqual(separarFrontmatter(texto), { titulo: "", md: texto });
+  for (const dentro of ["Nota: revisar", "origen: taller", "origen: taller\n- Desconectar la batería", "title: Aviso\n- Desconectar la batería"]) {
+    const texto = `---\n\n# Aviso\n\n${dentro}\n\n---\n\nMás\n`;
+    assert.deepEqual(separarFrontmatter(texto), { titulo: "", md: texto }, dentro);
+  }
 });
 
 test("importar: un origen que no es http(s) no se convierte en enlace", () => {

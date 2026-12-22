@@ -144,9 +144,12 @@ export function separarFrontmatter(md: string): { titulo: string; md: string } {
   const fin = lineas.findIndex((l, i) => i > 0 && /^---[ \t]*$/.test(l));
   const cabecera = lineas.slice(1, fin);
   const inicio = cabecera.findIndex((l) => l.trim() && !l.startsWith("#"));
-  // Con blancos o comentarios delante podría ser contenido entre dos rayas: se exige una clave conocida.
+  // Un elemento «- x» solo es YAML si cuelga de una clave sin valor.
+  const listasBien = cabecera.every((l, i) => !l.startsWith("- ")
+    || /^[\w-]+:\s*(#.*)?$/.test(cabecera.slice(0, i).findLast((a) => /^[\w-]+:/.test(a)) ?? ""));
+  // Con blancos o comentarios delante podría ser contenido entre dos rayas: se exige un título o una dirección de origen.
   const esYaml = /^[\w-]+:(\s|$)/.test(cabecera[inicio] ?? "") && cabecera.every((l) => /^([\w-]+:(\s|$)|\s|#|- |$)/.test(l))
-    && (inicio === 0 || cabecera.some((l) => /^(title|origen):(\s|$)/.test(l)));
+    && listasBien && (inicio === 0 || cabecera.some((l) => /^(title:\s+\S|origen:\s+["']?https?:\/\/)/i.test(l)));
   if (!/^---[ \t]*$/.test(lineas[0]) || fin < 0 || !esYaml) return { titulo: "", md };
   const campo = (clave: string) => valorYaml(cabecera.find((l) => l.startsWith(`${clave}:`))?.slice(clave.length + 1) ?? "");
   const cuerpo = lineas.slice(fin + 1).join("\n").replace(/^\n+/, "");
