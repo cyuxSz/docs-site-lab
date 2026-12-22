@@ -320,6 +320,8 @@ test("una copia con las tablas de siempre pero sin una columna o una restricció
   const pegada = bueno.replace(/(CREATE TABLE (?:IF NOT EXISTS )?"?hash"?[^;]*?)\bv TEXT/, "$1vTEXT");
   assert.notEqual(pegada, bueno);
   assert.throws(() => abrirCopia(pegada), /no son como en las migraciones: hash/);
+  const entreComillas = bueno.replace(/(CREATE TABLE (?:IF NOT EXISTS )?"?hash"?[^;]*?)\bv TEXT/, '$1"v TEXT"');
+  assert.throws(() => abrirCopia(entreComillas), /no son como en las migraciones: hash/);
   assert.throws(() => abrirCopia(sinColumna), /no son como en las migraciones: hash/);
   assert.throws(() => abrirCopia(sinCheck), /no son como en las migraciones: proyectos_registro/);
 });

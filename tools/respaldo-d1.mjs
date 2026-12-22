@@ -44,7 +44,7 @@ const esquemaDe = (db) => db.prepare("SELECT type, name, sql FROM sqlite_schema 
 
 // La definición sin comentarios, espacios ni comillas de nombres: lo que puede variar sin que cambie el esquema.
 // Entre dos palabras queda siempre un espacio: «vTEXT» no es «v TEXT».
-const definicion = (sql) => sql.replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ").replace(/[\s"`]+/g, " ").replace(/ ?([^\w ]) ?/g, "$1").trim();
+const definicion = (sql) => sql.replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ").replace(/(["`])(\w+)\1/g, " $2 ").replace(/\s+/g, " ").replace(/ ?([^\w ]) ?/g, "$1").trim();
 
 // Lo que debe tener la copia sale de las migraciones que ella misma dice tener aplicadas (Wrangler las apunta en
 // d1_migrations): así también vale una copia anterior a la última migración.
