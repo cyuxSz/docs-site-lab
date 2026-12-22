@@ -112,16 +112,26 @@ function limpiarTitulo(texto: string): string {
     .trim();
 }
 
+const ESCAPES_YAML: Record<string, string> = {
+  "0": "\0", a: "\x07", b: "\b", t: "\t", "\t": "\t", n: "\n", v: "\v", f: "\f", r: "\r", e: "\x1b",
+  " ": " ", '"': '"', "/": "/", "\\": "\\", N: "\x85", _: "\xa0", L: "\u2028", P: "\u2029",
+};
+
+// Texto entre comillas dobles: YAML admite los escapes de JSON y otros, como \xF3. Uno desconocido se deja como está.
+function sinEscapesYaml(texto: string): string {
+  return texto.replace(/\\(?:x([\da-fA-F]{2})|u([\da-fA-F]{4})|U([\da-fA-F]{8})|([^]))/g, (todo, x, u, U, letra) => {
+    if (letra !== undefined) return ESCAPES_YAML[letra] ?? todo;
+    const codigo = parseInt(x ?? u ?? U, 16);
+    return codigo <= 0x10ffff ? String.fromCodePoint(codigo) : todo;
+  });
+}
+
 // Valor YAML de una línea: entre comillas dobles o simples, o sin ellas. Los textos de varias líneas (| y >) no se leen.
 function valorYaml(crudo: string): string {
   // Tras un valor entre comillas puede venir un comentario: solo cuenta lo que va entre ellas.
   const v = crudo.trim().replace(/^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*')\s+#.*$/, "$1");
   if (v.startsWith('"')) {
-    try {
-      return String(JSON.parse(v));
-    } catch {
-      return v.replace(/^"|"$/g, "");
-    }
+    return sinEscapesYaml(v.replace(/^"|"$/g, ""));
   }
   if (v.startsWith("'")) return v.replace(/^'|'$/g, "").replace(/''/g, "'");
   // «title: # nota» no tiene valor: solo un comentario.
@@ -145,6 +155,8 @@ function esCabeceraYaml(lineas: string[]): boolean {
   let clave = ""; // última línea «clave: valor»
   for (const l of lineas) {
     if (!l.trim() || l.startsWith("#")) continue;
+    // «Nota: [enlace](a.md)» es Markdown: en YAML no puede haber texto tras cerrar la lista.
+    if (/^[\w-]+:\s+\[[^\]]*\]\s*[^\s#,\]]/.test(l)) return false;
     if (/^[\w-]+:(\s|$)/.test(l)) clave = l;
     else if (!clave) return false;
     else if (/^[\w-]+:\s*[|>][-+\d]*\s*(#.*)?$/.test(clave)) {
@@ -164,8 +176,8 @@ export function separarFrontmatter(md: string): { titulo: string; md: string } {
   const campo = (clave: string) => valorYaml(cabecera.find((l) => l.startsWith(`${clave}:`))?.slice(clave.length + 1) ?? "");
   const titulo = limpiarTitulo(campo("title"));
   const enlace = enlaceOrigen(campo("origen"));
-  // Si empieza por un blanco o un «#», también puede ser contenido: solo se quita si trae un título o un origen válidos.
-  if (/^(\s*$|#)/.test(cabecera[0]) && !titulo && !enlace) return { titulo: "", md };
+  // Sin un título o un origen válidos puede ser contenido, como «Nota: desconectar la batería»: no se quita nada.
+  if (!titulo && !enlace) return { titulo: "", md };
   const cuerpo = lineas.slice(fin + 1).join("\n").replace(/^\n+/, "");
   const conEnlace = () => `${[cuerpo.trimEnd(), enlace].filter(Boolean).join("\n\n")}\n`;
   return { titulo, md: enlace ? conEnlace() : cuerpo };

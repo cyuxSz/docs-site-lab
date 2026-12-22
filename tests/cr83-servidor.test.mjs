@@ -426,8 +426,8 @@ test("bs1 · deploy-cloudflare: las dos exportaciones hacen la misma consulta y 
   const ps = pasosWf();
   const exps = indicesExportar(ps);
   assert.equal(exps.length, 2, "una exportación para validar y otra para el build");
-  const run = (p) => p.match(/run:\s*(npx wrangler d1 execute[^\n]*)/)?.[1]?.trim();
-  assert.ok(run(ps[exps[0]]), "la primera exportación es un run: de wrangler");
+  const run = (p) => p.match(/(npx wrangler d1 execute[^\n]*"SELECT id,[^\n]*)/)?.[1]?.trim();
+  assert.ok(run(ps[exps[0]]), "la primera exportación lee el registro con wrangler");
   assert.equal(run(ps[exps[0]]), run(ps[exps[1]]), "misma consulta, mismo destino");
   assert.match(ps[exps[0]], /github\.event_name\s*!=\s*'push'/, "la exportación previa solo corre en despachos");
   for (const i of exps) {

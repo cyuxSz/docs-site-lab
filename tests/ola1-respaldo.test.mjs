@@ -288,8 +288,9 @@ test("docs/respaldo.md: preparación, comprobación, base de prueba antes que pr
 
 test("docs/respaldo.md: los tokens se borran y los permisos se revisan antes de conectar la base restaurada", () => {
   const d = leer("docs/respaldo.md");
-  const quitar = d.indexOf("4. Antes de conectarla, quita los accesos");
-  assert.ok(quitar > 0 && quitar < d.indexOf("5. En `wrangler.jsonc`, cambia solo `database_id`"));
+  // El portal se cierra antes de comparar permisos y no reabre hasta que la base nueva está conectada.
+  const pasos = ["No lo fusiones todavía", "5. Cierra el portal", "6. Con el portal cerrado, quita de la base nueva los accesos", "7. Fusiona el PR", "Vuelve a activar lo que desactivaste solo cuando termine bien"].map((t) => d.indexOf(t));
+  assert.ok(pasos.every((p, i) => p > (pasos[i - 1] ?? 0)), pasos.join());
   // Los comandos de la guía, sobre el esquema real: al final no queda ningún token ni permiso de la copia.
   const { sqlite: db } = crearD1();
   db.exec("INSERT INTO tokens VALUES ('h','i','a','n','p','subida','x',1,NULL,2); INSERT INTO codigos_app VALUES ('h','a','c','n','p',2)");
