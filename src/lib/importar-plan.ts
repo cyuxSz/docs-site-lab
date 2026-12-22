@@ -124,7 +124,8 @@ function valorYaml(crudo: string): string {
     }
   }
   if (v.startsWith("'")) return v.replace(/^'|'$/g, "").replace(/''/g, "'");
-  return /^[|>]/.test(v) ? "" : v.replace(/\s+#.*$/, "");
+  // «title: # nota» no tiene valor: solo un comentario.
+  return /^[|>#]/.test(v) ? "" : v.replace(/\s+#.*$/, "");
 }
 
 // Enlace a la página de origen, solo si es http(s). Los paréntesis se codifican para no cerrar el enlace antes de tiempo.
@@ -137,21 +138,18 @@ function enlaceOrigen(origen: string): string {
   }
 }
 
-// Solo una clave sin valor admite una lista sin sangría. Bajo «|» o «>» el guion es parte del texto sangrado.
+// ¿Es una cabecera YAML sencilla? Claves «clave: valor», con sus líneas sangradas debajo, y listas solo bajo una clave sin
+// valor. Bajo un texto largo («|» o «>») todo va sangrado con espacios, también las listas. «origen: taller» seguido de
+// «- Desconectar» no es YAML: es texto entre dos rayas.
 function esCabeceraYaml(lineas: string[]): boolean {
   let clave = ""; // última línea «clave: valor»
   for (const l of lineas) {
     if (!l.trim() || l.startsWith("#")) continue;
-    if (/^[\w-]+:(\s|$)/.test(l)) {
-      clave = l;
-      continue;
-    }
-    if (!clave) return false;
-    if (/^\s*-(\s|$)/.test(l)) {
-      if (/^[\w-]+:\s*(#.*)?$/.test(clave)) continue;
-      if (!/^[\w-]+:\s*[|>][-+\d]*\s*(#.*)?$/.test(clave)) return false;
-    }
-    if (!/^\s/.test(l)) return false;
+    if (/^[\w-]+:(\s|$)/.test(l)) clave = l;
+    else if (!clave) return false;
+    else if (/^[\w-]+:\s*[|>][-+\d]*\s*(#.*)?$/.test(clave)) {
+      if (!l.startsWith(" ")) return false;
+    } else if (/^\s*-(\s|$)/.test(l) ? !/^[\w-]+:\s*(#.*)?$/.test(clave) : !/^\s/.test(l)) return false;
   }
   return clave !== "";
 }

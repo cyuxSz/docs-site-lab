@@ -131,6 +131,23 @@ test("importar: una advertencia o una lista entre dos rayas no se confunde con Y
   assert.deepEqual(separarFrontmatter("---\n# exportado\ntags: # temas\n- a\ntitle: Placa\n---\nTexto\n"), { titulo: "Placa", md: "Texto\n" });
 });
 
+test("importar: una lista sin sangrar bajo | o >, o un title que solo es un comentario, no hacen perder la advertencia", () => {
+  for (const dentro of [
+    "# Advertencia\ntitle: Placa\nnota: |\n-\tDesconectar la batería",
+    "# Advertencia\ntitle: Placa\nnota: >- # aviso\n\n- Desconectar la batería",
+    "title: Placa\nnota: |\n\t- Desconectar la batería",
+    "# Advertencia\ntitle: # sin titulo\n- Desconectar la batería",
+    "\ntitle:   # sin titulo\n  - Desconectar la batería\n",
+  ]) {
+    const md = `---\n${dentro}\n---\n\nMontaje\n`;
+    assert.deepEqual(separarFrontmatter(md), { titulo: "", md }, dentro);
+    assert.equal(plan(md).paginas[0].md, md, dentro);
+  }
+  // Con sangría, el texto largo sí es YAML; un title vacío deja el título al encabezado y no estorba al origen.
+  assert.deepEqual(separarFrontmatter("---\nnota: >- # aviso\n  - a\n  b\ntitle: Placa\n---\nTexto\n"), { titulo: "Placa", md: "Texto\n" });
+  assert.deepEqual(separarFrontmatter("---\ntitle: # sin titulo\norigen: https://a.b/\n---\nTexto\n"), { titulo: "", md: "Texto\n\n[Página original](https://a.b/)\n" });
+});
+
 test("importar: un origen que no es http(s) no se convierte en enlace", () => {
   for (const o of ["javascript:alert(1)", '"data:text/html,x"', "no es url", "https://", ""]) {
     assert.equal(separarFrontmatter(`---\ntitle: T\norigen: ${o}\n---\nTexto\n`).md, "Texto\n", o);
