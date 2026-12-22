@@ -42,10 +42,13 @@ function sinNul(sql) {
 // Tablas e índices de una base, primero las tablas y sin los internos de SQLite.
 const esquemaDe = (db) => db.prepare("SELECT type, name, sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY type DESC, rowid").all();
 
+// La definición sin comentarios, espacios ni comillas de nombres: lo que puede variar sin que cambie el esquema.
+const definicion = (sql) => sql.replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, "").replace(/[\s"`]/g, "");
+
 // Lo que debe tener la copia sale de las migraciones que ella misma dice tener aplicadas (Wrangler las apunta en
 // d1_migrations): así también vale una copia anterior a la última migración.
 function comprobarEsquema(db) {
-  const hay = new Set(esquemaDe(db).map((e) => e.name));
+  const hay = new Map(esquemaDe(db).map((e) => [e.name, definicion(e.sql)]));
   if (!hay.has("d1_migrations")) throw new Fallo("A la exportación le falta la tabla d1_migrations.");
   const aplicadas = db.prepare("SELECT name FROM d1_migrations ORDER BY name").all().map((m) => m.name);
   const enRepo = readdirSync(MIGRACIONES).filter((m) => m.endsWith(".sql")).sort();
@@ -54,9 +57,12 @@ function comprobarEsquema(db) {
   }
   const modelo = new DatabaseSync(":memory:");
   for (const m of aplicadas) modelo.exec(readFileSync(new URL(m, MIGRACIONES), "utf8"));
-  const falta = esquemaDe(modelo).map((e) => e.name).filter((n) => !hay.has(n));
+  const debe = esquemaDe(modelo);
   modelo.close();
+  const falta = debe.filter((e) => !hay.has(e.name)).map((e) => e.name);
   if (falta.length) throw new Fallo(`A la exportación le faltan tablas o índices: ${falta.join(", ")}.`);
+  const distintas = debe.filter((e) => hay.get(e.name) !== definicion(e.sql)).map((e) => e.name);
+  if (distintas.length) throw new Fallo(`Estas tablas o índices no son como en las migraciones: ${distintas.join(", ")}.`);
 }
 
 // Carga la exportación en una base en memoria: si no es SQL completo o le falta algo del esquema, no es un respaldo.

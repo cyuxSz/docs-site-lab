@@ -294,10 +294,29 @@ test("docs/respaldo.md: los tokens se borran y los permisos se revisan antes de 
   const { sqlite: db } = crearD1();
   db.exec("INSERT INTO tokens VALUES ('h','i','a','n','p','subida','x',1,NULL,2); INSERT INTO codigos_app VALUES ('h','a','c','n','p',2)");
   db.exec("INSERT INTO roles(login,rol,otorgado_por,creado) VALUES ('a','admin','x',1)");
-  db.exec("INSERT INTO proyectos_registro(id,nombre,resumen,editores_docs,creado_por,creado,actualizado) VALUES ('p','n','r','[\"a\"]','x',1,1)");
+  db.exec("INSERT INTO proyectos_registro(id,nombre,resumen,editores_docs,disciplinas,creado_por,creado,actualizado) VALUES ('p','n','r','[\"a\"]','{\"electronica\":{\"plantilla\":\"electronica\",\"editores\":[\"a\"]},\"mecanica\":{\"plantilla\":\"mecanica\",\"editores\":[\"a\"]}}','x',1,1), ('q','n','r','[]','{}','x',1,1)");
   const comandos = [...d.matchAll(/docs-site-restaurada --remote --command "((?:\\"|[^"])+)"/g)].map((m) => m[1].replaceAll('\\"', '"'));
-  assert.equal(comandos.length, 6);
+  assert.equal(comandos.length, 7);
   for (const sql of comandos) db.exec(sql);
   for (const t of ["tokens", "codigos_app", "roles"]) assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n, 0, t);
-  assert.equal(db.prepare("SELECT editores_docs FROM proyectos_registro").get().editores_docs, "[]");
+  const [p, q] = db.prepare("SELECT editores_docs, disciplinas FROM proyectos_registro ORDER BY id").all();
+  assert.equal(p.editores_docs, "[]");
+  assert.deepEqual(JSON.parse(p.disciplinas), { electronica: { plantilla: "electronica", editores: [] }, mecanica: { plantilla: "mecanica", editores: [] } });
+  assert.equal(q.disciplinas, "{}");
+});
+
+test("docs/respaldo.md: Time Travel corta el acceso antes de restaurar y lo reabre después de quitar permisos", () => {
+  const d = leer("docs/respaldo.md");
+  const pasos = ["desactiva `workers.dev`", "ninguna de sus direcciones responde", "time-travel restore docs-site", "Haz en `docs-site` todo lo de «Quitar los accesos»", "Solo entonces vuelve a activar"].map((t) => d.indexOf(t));
+  assert.ok(pasos.every((p, i) => p > (pasos[i - 1] ?? 0)), pasos.join());
+});
+
+test("una copia con las tablas de siempre pero sin una columna o una restricción no es un respaldo", () => {
+  const bueno = exportacion();
+  abrirCopia(bueno).close();
+  const sinColumna = exportacion({ cambio: "ALTER TABLE hash DROP COLUMN v" });
+  const sinCheck = bueno.replace(" CHECK (estado IN ('borrador', 'activo'))", "");
+  assert.notEqual(sinCheck, bueno);
+  assert.throws(() => abrirCopia(sinColumna), /no son como en las migraciones: hash/);
+  assert.throws(() => abrirCopia(sinCheck), /no son como en las migraciones: proyectos_registro/);
 });

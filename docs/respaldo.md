@@ -37,7 +37,7 @@ npx wrangler r2 object get "docs-respaldos/$COPIA.sha256" --remote --file "$DEST
 node tools/respaldo-d1.mjs preparar "$DESTINO/$COPIA" "$DESTINO/restaurar.sql"
 ```
 
-`sha256sum` tiene que decir `OK`. `preparar` carga la copia en una base en memoria, comprueba que tenga todas las tablas e índices de sus migraciones, la restaura de prueba en otra y escribe `restaurar.sql`. Usa un `main` al día: rechaza una copia con migraciones que el repositorio no conoce. Importa ese archivo, no el `.sql` original: D1 rechaza sentencias de más de 100 KB y una página larga las supera, así que `preparar` las parte.
+`sha256sum` tiene que decir `OK`. `preparar` carga la copia en una base en memoria, comprueba que sus tablas e índices sean iguales a los de sus migraciones (columnas y restricciones incluidas), la restaura de prueba en otra y escribe `restaurar.sql`. Usa un `main` al día: rechaza una copia con migraciones que el repositorio no conoce. Importa ese archivo, no el `.sql` original: D1 rechaza sentencias de más de 100 KB y una página larga las supera, así que `preparar` las parte.
 
 ## Restaurar en una base de prueba
 
@@ -54,20 +54,27 @@ La base tiene que estar vacía. Si la importación falla a medias, bórrala y em
 
 ## Restaurar en producción
 
-Si el daño es reciente, mira antes Time Travel de D1, que vuelve a un minuto concreto (7 días atrás en el plan gratuito, 30 en el de pago): `npx wrangler d1 time-travel info docs-site`. También deshace todo lo escrito después de ese minuto, incluidos los roles retirados y los tokens revocados: como actúa sobre la propia `docs-site`, guarda antes la lista de permisos y haz en ella el paso 4 nada más terminar.
+Si el daño es reciente, mira antes Time Travel de D1, que vuelve a un minuto concreto (7 días atrás en el plan gratuito, 30 en el de pago): `npx wrangler d1 time-travel info docs-site`. También deshace todo lo escrito después de ese minuto, incluidos los roles retirados y los tokens revocados. Como actúa sobre la propia `docs-site`, corta el acceso antes de restaurar:
+
+1. Avisa al equipo y guarda la lista de permisos actual con las dos consultas de «Quitar los accesos», sobre `docs-site`.
+2. En el panel, *Workers → docs → Settings → Domains & Routes*, desactiva `workers.dev`, las URL de vista previa y cualquier dominio o ruta. No lances despliegues hasta el final: podrían volver a activarlos.
+3. Abre el portal en una ventana privada y confirma que ninguna de sus direcciones responde. Si alguna responde, no sigas.
+4. Restaura con `npx wrangler d1 time-travel restore docs-site --timestamp <fecha>`.
+5. Haz en `docs-site` todo lo de «Quitar los accesos» y compara con la lista guardada.
+6. Solo entonces vuelve a activar lo que desactivaste.
 
 Para volver a una copia de R2, restaura en una base nueva y cambia el Worker a ella. La base dañada queda intacta por si hay que volver atrás.
 
 1. Avisa al equipo: se pierde lo escrito después de la copia.
 2. Haz la prueba de la sección anterior con la misma copia.
 3. Crea otra base, por ejemplo `docs-site-restaurada`, e importa el mismo `restaurar.sql`.
-4. Antes de conectarla, quita los accesos que ya no valen, como se explica abajo. Si te lo saltas, vuelven a funcionar los tokens revocados y los permisos retirados después de la copia.
+4. Antes de conectarla, quita los accesos que ya no valen, como se explica en la sección siguiente. Si te lo saltas, vuelven a funcionar los tokens revocados y los permisos retirados después de la copia.
 5. En `wrangler.jsonc`, cambia solo `database_id` por el de la base nueva. Deja `database_name` en `docs-site`: es el nombre que usan los workflows.
 6. Lleva ese cambio a `main` con un PR. El despliegue aplica las migraciones que falten.
 7. Entra al portal y revisa una página de hardware, los comentarios y `/admin/`. Lanza un respaldo a mano.
 8. Conserva la base vieja hasta estar seguro.
 
-### Quitar los accesos que ya no valen (paso 4)
+### Quitar los accesos que ya no valen
 
 Borra todos los tokens. Cada persona crea después uno nuevo en `/auth/dispositivos`:
 
@@ -75,24 +82,25 @@ Borra todos los tokens. Cada persona crea después uno nuevo en `/auth/dispositi
 npx wrangler d1 execute docs-site-restaurada --remote --command "DELETE FROM tokens; DELETE FROM codigos_app"
 ```
 
-Los permisos están en dos sitios: la tabla `roles` y la columna `editores_docs` de cada proyecto. Lista los de la copia, repite las dos consultas en `docs-site` (la base actual) y compara:
+Los permisos están en tres sitios: la tabla `roles` y, en cada proyecto, la columna `editores_docs` y los `editores` de cada disciplina dentro de `disciplinas`. Lista los de la copia, repite las dos consultas en `docs-site` (la base actual) y compara:
 
 ```sh
 npx wrangler d1 execute docs-site-restaurada --remote --command "SELECT id, login, rol, proyecto, disciplina FROM roles ORDER BY login"
-npx wrangler d1 execute docs-site-restaurada --remote --command "SELECT id, editores_docs FROM proyectos_registro"
+npx wrangler d1 execute docs-site-restaurada --remote --command "SELECT id, editores_docs, disciplinas FROM proyectos_registro"
 ```
 
-Quita de la copia lo que ya no esté en la base actual, con el `id` de cada fila y la lista vigente de cada proyecto:
+Quita de la copia lo que ya no esté en la base actual, con el `id` de cada fila y la lista vigente de cada proyecto y de cada disciplina:
 
 ```sh
 npx wrangler d1 execute docs-site-restaurada --remote --command "DELETE FROM roles WHERE id IN (3, 7)"
 npx wrangler d1 execute docs-site-restaurada --remote --command "UPDATE proyectos_registro SET editores_docs = '[\"login\"]' WHERE id = 'proyecto'"
+npx wrangler d1 execute docs-site-restaurada --remote --command "UPDATE proyectos_registro SET disciplinas = json_set(disciplinas, '$.electronica.editores', json('[\"login\"]')) WHERE id = 'proyecto'"
 ```
 
 Si la base actual no responde o no te fías de ella, quítalos todos. Quien esté en el secret `ADMIN_USERS` sigue entrando a `/admin/` y los vuelve a dar; confirma antes que el secret exista (`npx wrangler secret list`):
 
 ```sh
-npx wrangler d1 execute docs-site-restaurada --remote --command "DELETE FROM roles; UPDATE proyectos_registro SET editores_docs = '[]'"
+npx wrangler d1 execute docs-site-restaurada --remote --command "DELETE FROM roles; UPDATE proyectos_registro SET editores_docs = '[]', disciplinas = (SELECT json_group_object(key, json_set(value, '$.editores', json('[]'))) FROM json_each(disciplinas))"
 ```
 
 Repite las consultas y sigue con el paso 5 solo cuando la lista sea la correcta.
