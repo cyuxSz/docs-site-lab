@@ -114,7 +114,8 @@ function limpiarTitulo(texto: string): string {
 
 // Valor YAML de una línea: entre comillas dobles o simples, o sin ellas. Los textos de varias líneas (| y >) no se leen.
 function valorYaml(crudo: string): string {
-  const v = crudo.trim();
+  // Tras un valor entre comillas puede venir un comentario: solo cuenta lo que va entre ellas.
+  const v = crudo.trim().replace(/^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*')\s+#.*$/, "$1");
   if (v.startsWith('"')) {
     try {
       return String(JSON.parse(v));
@@ -142,7 +143,10 @@ export function separarFrontmatter(md: string): { titulo: string; md: string } {
   const lineas = md.split("\n");
   const fin = lineas.findIndex((l, i) => i > 0 && /^---[ \t]*$/.test(l));
   const cabecera = lineas.slice(1, fin);
-  const esYaml = /^[\w-]+:(\s|$)/.test(cabecera[0] ?? "") && cabecera.every((l) => /^([\w-]+:(\s|$)|\s|#|- |$)/.test(l));
+  const inicio = cabecera.findIndex((l) => l.trim() && !l.startsWith("#"));
+  // Con blancos o comentarios delante podría ser contenido entre dos rayas: se exige una clave conocida.
+  const esYaml = /^[\w-]+:(\s|$)/.test(cabecera[inicio] ?? "") && cabecera.every((l) => /^([\w-]+:(\s|$)|\s|#|- |$)/.test(l))
+    && (inicio === 0 || cabecera.some((l) => /^(title|origen):(\s|$)/.test(l)));
   if (!/^---[ \t]*$/.test(lineas[0]) || fin < 0 || !esYaml) return { titulo: "", md };
   const campo = (clave: string) => valorYaml(cabecera.find((l) => l.startsWith(`${clave}:`))?.slice(clave.length + 1) ?? "");
   const cuerpo = lineas.slice(fin + 1).join("\n").replace(/^\n+/, "");
