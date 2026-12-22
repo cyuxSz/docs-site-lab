@@ -1,11 +1,71 @@
 // Visores de hardware (D1a): lógica pura de los bloques ```pdf, ```kicad, ```modelo y ```bom, sin dependencias (la usan el navegador, el renderizador y los tests).
 //   ```pdf                            ```bom
-//   archivo: <uuid>                   referencia,descripcion,cantidad,costo_unitario[,proveedor][,enlace]
+//   archivo: <uuid>                   referencia,descripcion,cantidad[,costo_unitario][,proveedor][,enlace][,otras…]
 //   titulo: Manual (opcional)         R1,Resistencia 10k,10,0.0032
 //   ```                               ```
+// ```kicad y ```modelo admiten además `revision` y `estado` (en uso, rota, repuesto, obsoleta).
 import { limpiarTitulo, MAX_TITULO } from "./diagramas.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+// Líneas «clave: valor» de un bloque, o null si hay una clave desconocida, repetida o una línea sin clave.
+function leerClaves(cuerpo: string, claves: Set<string>): Map<string, string> | null {
+  const vistas = new Map<string, string>();
+  for (const cruda of String(cuerpo ?? "").split(/\r\n|\r|\n/)) {
+    const linea = cruda.trim();
+    if (!linea) continue;
+    const i = linea.indexOf(":");
+    if (i < 1) return null;
+    const clave = linea.slice(0, i).trim();
+    if (!claves.has(clave) || vistas.has(clave)) return null;
+    vistas.set(clave, linea.slice(i + 1).trim());
+  }
+  return vistas;
+}
+
+// ---------- Estado de una pieza (KiCad y modelo 3D) ----------
+export const ESTADOS_PIEZA = ["en uso", "rota", "repuesto", "obsoleta"] as const;
+export type EstadoPieza = (typeof ESTADOS_PIEZA)[number];
+export const ETIQUETAS_PIEZA: Record<EstadoPieza, string> = { "en uso": "En uso", rota: "Rota", repuesto: "Repuesto", obsoleta: "Obsoleta" };
+export const MAX_REVISION = 40;
+// Las dos claves son opcionales: solo aparecen en los datos si el bloque las trae con valor.
+export interface DatosPieza {
+  revision?: string;
+  estado?: EstadoPieza;
+}
+
+const estadoPieza = (v: string): EstadoPieza | null => ESTADOS_PIEZA.find((e) => e === v.toLowerCase().replace(/[\s_-]+/g, " ").trim()) ?? null;
+
+// null: el bloque trae un estado desconocido o una revisión demasiado larga (se muestra como código, sin perder nada).
+function leerPieza(vistas: Map<string, string>): DatosPieza | null {
+  const datos: DatosPieza = {};
+  const revision = vistas.get("revision") ?? "";
+  if (revision.length > MAX_REVISION) return null;
+  if (revision) datos.revision = revision;
+  const texto = vistas.get("estado") ?? "";
+  if (texto) {
+    const estado = estadoPieza(texto);
+    if (!estado) return null;
+    datos.estado = estado;
+  }
+  return datos;
+}
+
+const limpiarRevision = (v: unknown): string => limpiarTitulo(String(v ?? "")).slice(0, MAX_REVISION).trim();
+function lineasPieza(d: { revision?: string; estado?: string }): string {
+  const revision = limpiarRevision(d.revision);
+  const estado = d.estado ? estadoPieza(String(d.estado)) : null;
+  if (d.estado && !estado) throw new Error("Estado de pieza no válido");
+  return `${revision ? `revision: ${revision}\n` : ""}${estado ? `estado: ${estado}\n` : ""}`;
+}
+
+// Cambia solo las líneas `revision` y `estado` del cuerpo de un bloque; las demás quedan como estaban. Vacío quita la línea.
+export function cambiarPieza(cuerpo: string, d: { revision: string; estado: string }): string {
+  const nuevas = lineasPieza(d).split("\n").filter(Boolean);
+  const otras = String(cuerpo ?? "").split("\n").filter((l) => !/^\s*(revision|estado)\s*:/.test(l));
+  while (otras.length && !otras[otras.length - 1].trim()) otras.pop();
+  return [...otras, ...nuevas].join("\n");
+}
 
 // ---------- PDF ----------
 export interface DatosPdf {
@@ -17,16 +77,10 @@ const CLAVES_PDF = new Set(["archivo", "titulo"]);
 
 // Cuerpo del bloque -> datos, o null si algo no cuadra (el bloque se muestra entonces como código normal).
 export function parsearPdf(cuerpo: string): DatosPdf | null {
-  const vistas = new Map<string, string>();
-  for (const cruda of String(cuerpo ?? "").split(/\r\n|\r|\n/)) {
-    const linea = cruda.trim();
-    if (!linea) continue;
-    const i = linea.indexOf(":");
-    if (i < 1) return null;
-    const clave = linea.slice(0, i).trim();
-    if (!CLAVES_PDF.has(clave) || vistas.has(clave)) return null;
-    vistas.set(clave, linea.slice(i + 1).trim());
-  }
+  const vistas = leerClaves(cuerpo, CLAVES_PDF);
+  return vistas && archivoYTitulo(vistas);
+}
+function archivoYTitulo(vistas: Map<string, string>): DatosPdf | null {
   const archivo = vistas.get("archivo")?.toLowerCase();
   const titulo = vistas.get("titulo") ?? "";
   if (!archivo || !UUID.test(archivo) || titulo.length > MAX_TITULO) return null;
@@ -41,41 +95,34 @@ export function bloquePdf(d: { archivo: string; titulo?: string }): string {
 }
 
 // ---------- KiCad ----------
-export interface DatosKicad {
+export interface DatosKicad extends DatosPieza {
   archivo: string;
   respaldo: string;
   titulo: string;
 }
 
 export const MAX_KICAD_VISOR = 20 * 1024 * 1024;
-const CLAVES_KICAD = new Set(["archivo", "respaldo", "titulo"]);
+const CLAVES_KICAD = new Set(["archivo", "respaldo", "titulo", "revision", "estado"]);
 
 export function parsearKicad(cuerpo: string): DatosKicad | null {
-  const vistas = new Map<string, string>();
-  for (const cruda of String(cuerpo ?? "").split(/\r\n|\r|\n/)) {
-    const linea = cruda.trim();
-    if (!linea) continue;
-    const i = linea.indexOf(":");
-    if (i < 1) return null;
-    const clave = linea.slice(0, i).trim();
-    if (!CLAVES_KICAD.has(clave) || vistas.has(clave)) return null;
-    vistas.set(clave, linea.slice(i + 1).trim());
-  }
+  const vistas = leerClaves(cuerpo, CLAVES_KICAD);
+  const pieza = vistas && leerPieza(vistas);
+  if (!vistas || !pieza) return null;
   const archivo = vistas.get("archivo")?.toLowerCase();
   const respaldo = vistas.get("respaldo")?.toLowerCase() ?? "";
   const titulo = vistas.get("titulo") ?? "";
   if (!archivo || !UUID.test(archivo) || titulo.length > MAX_TITULO) return null;
   if (vistas.has("respaldo") && (!UUID.test(respaldo) || respaldo === archivo)) return null;
-  return { archivo, respaldo, titulo };
+  return { archivo, respaldo, titulo, ...pieza };
 }
 
-export function bloqueKicad(d: { archivo: string; respaldo?: string; titulo?: string }): string {
+export function bloqueKicad(d: { archivo: string; respaldo?: string; titulo?: string; revision?: string; estado?: string }): string {
   const archivo = String(d?.archivo ?? "").toLowerCase();
   const respaldo = String(d?.respaldo ?? "").toLowerCase();
   if (!UUID.test(archivo)) throw new Error("Identificador de archivo de KiCad no válido");
   if (respaldo && !UUID.test(respaldo)) throw new Error("Identificador de respaldo no válido");
   const titulo = limpiarTitulo(d.titulo ?? "");
-  return `\`\`\`kicad\narchivo: ${archivo}\n${respaldo ? `respaldo: ${respaldo}\n` : ""}${titulo ? `titulo: ${titulo}\n` : ""}\`\`\`\n`;
+  return `\`\`\`kicad\narchivo: ${archivo}\n${respaldo ? `respaldo: ${respaldo}\n` : ""}${titulo ? `titulo: ${titulo}\n` : ""}${lineasPieza(d)}\`\`\`\n`;
 }
 
 // Esquemático o PCB por el prefijo S-expression, tras quitar BOM y espacios iniciales.
@@ -100,8 +147,8 @@ export function archivosKicad(
 }
 
 // ---------- Modelo 3D ----------
-// Bloque ```modelo: mismas claves que ```pdf (archivo, titulo). El archivo es un STL o un GLB ya subido como adjunto.
-export interface DatosModelo {
+// Bloque ```modelo: las claves de ```pdf (archivo, titulo) más revision y estado. El archivo es un STL o un GLB ya subido como adjunto.
+export interface DatosModelo extends DatosPieza {
   archivo: string;
   titulo: string;
 }
@@ -117,13 +164,19 @@ export const MAX_PIXELES_TEXTURAS_MODELO = 4 * 4096 * 4096;
 // Presupuesto de memoria de un GLB: suma de los bytes que declaran todos sus accessors (count × componentes × bytes).
 export const MAX_BYTES_ACCESSORS_GLB = 64 * 1024 * 1024;
 
-export const parsearModelo = (cuerpo: string): DatosModelo | null => parsearPdf(cuerpo);
+const CLAVES_MODELO = new Set([...CLAVES_PDF, "revision", "estado"]);
+export function parsearModelo(cuerpo: string): DatosModelo | null {
+  const vistas = leerClaves(cuerpo, CLAVES_MODELO);
+  const base = vistas && archivoYTitulo(vistas);
+  const pieza = vistas && leerPieza(vistas);
+  return base && pieza ? { ...base, ...pieza } : null;
+}
 
-export function bloqueModelo(d: { archivo: string; titulo?: string }): string {
+export function bloqueModelo(d: { archivo: string; titulo?: string; revision?: string; estado?: string }): string {
   const archivo = String(d?.archivo ?? "").toLowerCase();
   if (!UUID.test(archivo)) throw new Error("Identificador de modelo no válido");
   const titulo = limpiarTitulo(d.titulo ?? "");
-  return `\`\`\`modelo\narchivo: ${archivo}\n${titulo ? `titulo: ${titulo}\n` : ""}\`\`\`\n`;
+  return `\`\`\`modelo\narchivo: ${archivo}\n${titulo ? `titulo: ${titulo}\n` : ""}${lineasPieza(d)}\`\`\`\n`;
 }
 
 // Validación previa a la subida desde el menú «Insertar»: un solo .stl o .glb que el visor pueda cargar.
@@ -213,6 +266,12 @@ export function inspeccionarGlb(bytes: ArrayBuffer): InspeccionGlb {
 // ---------- BOM ----------
 export const MAX_FILAS_BOM = 500;
 export const MAX_CELDA_BOM = 200;
+// La tabla es rectangular: unas pocas comas en una fila ensanchan todas las demás. Estos topes evitan que un CSV pequeño
+// se convierta en millones de celdas en el navegador o en el Worker.
+export const MAX_COLUMNAS_BOM = 100;
+export const MAX_CELDAS_BOM = 20_000;
+// Tope de todas las listas de una página juntas, en celdas ya dibujadas (celdasTablaBom): siempre cabe una lista en el límite.
+export const MAX_CELDAS_BOM_PAGINA = 40_000;
 export const MAX_BOM_BYTES = 64 * 1024;
 const MAX_CANTIDAD = 1_000_000;
 
@@ -220,21 +279,40 @@ export interface FilaBom {
   referencia: string;
   descripcion: string;
   cantidad: number;
-  costoUnitario: number;
-  subtotal: number;
+  // null: la fila no trae costo.
+  costoUnitario: number | null;
+  subtotal: number | null;
   proveedor?: string;
   enlace?: string;
+  // Celdas de las columnas adicionales, en el orden de Bom.extras.
+  extras?: string[];
 }
 export interface Bom {
   filas: FilaBom[];
+  // costo: suma de lo que se conoce; si sinCosto > 0 el total está incompleto.
   totales: { cantidad: number; costo: number };
   opcionales: { proveedor: boolean; enlace: boolean };
+  sinCosto: number;
+  // Cabeceras de las columnas adicionales (fabricante, número de parte, huella…), tal como venían.
+  extras: string[];
 }
 export type ResultadoBom = { ok: true; bom: Bom } | { ok: false; error: string };
 
 const sinAcentos = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "");
 const normalizarCabecera = (s: string) => sinAcentos(s).toLowerCase().replace(/[_\s]+/g, " ").trim();
 const limpiarCelda = (s: string) => s.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").trim();
+
+// Otros nombres de cada columna: los que exporta KiCad y sus traducciones. El nombre propio del portal gana siempre, y
+// dentro de cada lista gana el primero; las columnas que sobran se conservan como adicionales. Un «Price» o «Cost» a secas no
+// dice si es por unidad: se muestra, pero no se suma.
+const ALIAS_BOM: Record<string, string[]> = {
+  referencia: ["referencias", "reference", "references", "reference(s)", "ref", "refs", "designator", "designators"],
+  descripcion: ["description", "designation", "value", "valor"],
+  cantidad: ["qty", "quantity", "quantity per pcb", "cant", "cant."],
+  "costo unitario": ["precio unitario", "unit cost", "unit price"],
+  proveedor: [],
+  enlace: [],
+};
 
 // CSV (RFC 4180) -> registros. null si una comilla queda sin cerrar.
 function leerCsv(texto: string, sep: string): string[][] | null {
@@ -335,24 +413,46 @@ export function parsearBom(csv: string): ResultadoBom {
     const n = normalizarCabecera(h);
     if (!idx.has(n)) idx.set(n, i);
   });
-  for (const n of ["referencia", "descripcion", "cantidad", "costo unitario"]) {
-    if (!idx.has(n)) return fallo(`Falta la columna obligatoria: ${n}`);
+  const columna = (n: string) => [n, ...ALIAS_BOM[n]].map((x) => idx.get(x)).find((i) => i !== undefined);
+  for (const n of ["referencia", "descripcion", "cantidad"]) {
+    if (columna(n) === undefined) return fallo(`Falta la columna obligatoria: ${n}`);
   }
-  const iRef = idx.get("referencia")!;
-  const iDes = idx.get("descripcion")!;
-  const iCan = idx.get("cantidad")!;
-  const iCos = idx.get("costo unitario")!;
-  const iPro = idx.get("proveedor");
-  const iEnl = idx.get("enlace");
+  const iRef = columna("referencia")!;
+  const iDes = columna("descripcion")!;
+  const iCan = columna("cantidad")!;
+  const iCos = columna("costo unitario");
+  const iPro = columna("proveedor");
+  const iEnl = columna("enlace");
   const usadas = [iRef, iDes, iCan, iCos, iPro, iEnl].filter((i): i is number => i !== undefined);
+  // Lo demás se conserva: columnas con otro nombre y celdas sin cabecera. Solo se omite una columna sin nombre y sin datos.
+  // Se recorren solo las celdas escritas (nunca columnas × registros), y los topes se comprueban antes de crear la tabla.
+  const conTexto = new Set<number>();
+  let conDatos = 0;
+  registros.forEach((r, n) => {
+    let vacia = true;
+    r.forEach((c, i) => {
+      if (!limpiarCelda(c)) return;
+      vacia = false;
+      conTexto.add(i);
+    });
+    if (n > 0 && !vacia) conDatos++;
+  });
+  if (conDatos > MAX_FILAS_BOM) return fallo(`El BOM admite como máximo ${MAX_FILAS_BOM} filas`);
+  for (const i of usadas) conTexto.delete(i);
+  const iExtras = [...conTexto].sort((a, b) => a - b);
+  // El bloque guardado siempre lleva la columna de costo: se cuenta aunque no venga, para que lo importado se pueda volver a leer.
+  const columnas = 4 + (iPro === undefined ? 0 : 1) + (iEnl === undefined ? 0 : 1) + iExtras.length;
+  if (columnas > MAX_COLUMNAS_BOM) return fallo(`El BOM admite como máximo ${MAX_COLUMNAS_BOM} columnas (tiene ${columnas})`);
+  if (columnas * conDatos > MAX_CELDAS_BOM) return fallo(`El BOM es demasiado grande: ${conDatos} filas por ${columnas} columnas (máximo ${MAX_CELDAS_BOM} celdas). Quita columnas o divídelo en varias listas`);
+  const extras = iExtras.map((i) => limpiarCelda(registros[0][i] ?? "") || `Columna ${i + 1}`);
 
   const filas: FilaBom[] = [];
   let totalCantidad = 0;
   let totalCosto = 0n;
+  let sinCosto = 0;
   for (let n = 1; n < registros.length; n++) {
     const reg = registros[n];
     if (reg.every((c) => !limpiarCelda(c))) continue; // línea en blanco
-    if (filas.length >= MAX_FILAS_BOM) return fallo(`El BOM admite como máximo ${MAX_FILAS_BOM} filas`);
     const num = n + 1; // la cabecera es la fila 1
     const celda = (i: number | undefined) => limpiarCelda(i === undefined ? "" : (reg[i] ?? ""));
     for (const i of usadas) if (celda(i).length > MAX_CELDA_BOM) return fallo(`Fila ${num}: una celda supera ${MAX_CELDA_BOM} caracteres`);
@@ -361,36 +461,44 @@ export function parsearBom(csv: string): ResultadoBom {
     const cantTexto = celda(iCan);
     const cantidad = /^\d{1,7}$/.test(cantTexto) ? Number(cantTexto) : -1;
     if (cantidad < 0 || cantidad > MAX_CANTIDAD) return fallo(`Fila ${num}: cantidad no válida`);
-    const costo = costoEntero(celda(iCos));
-    if (costo === null) return fallo(`Fila ${num}: costo unitario no válido`);
+    const costoTexto = celda(iCos);
+    const costo = costoTexto ? costoEntero(costoTexto) : null;
+    if (costoTexto && costo === null) return fallo(`Fila ${num}: costo unitario no válido`);
     const enlace = celda(iEnl);
     if (enlace && !enlaceValido(enlace)) return fallo(`Fila ${num}: enlace no válido (solo http o https)`);
-    const sub = BigInt(cantidad) * costo;
-    const fila: FilaBom = { referencia, descripcion: celda(iDes), cantidad, costoUnitario: Number(costo) / 10000, subtotal: Number(sub) / 10000 };
+    const sub = costo === null ? null : BigInt(cantidad) * costo;
+    const fila: FilaBom = { referencia, descripcion: celda(iDes), cantidad, costoUnitario: costo === null ? null : Number(costo) / 10000, subtotal: sub === null ? null : Number(sub) / 10000 };
     if (iPro !== undefined) fila.proveedor = celda(iPro);
     if (iEnl !== undefined) fila.enlace = enlace;
+    if (extras.length) fila.extras = iExtras.map((i) => celda(i));
     filas.push(fila);
     totalCantidad += cantidad;
-    totalCosto += sub;
+    if (sub === null) sinCosto++;
+    else totalCosto += sub;
   }
   if (!filas.length) return fallo(`El BOM necesita entre 1 y ${MAX_FILAS_BOM} filas de datos`);
   return {
     ok: true,
-    bom: { filas, totales: { cantidad: totalCantidad, costo: centavos(totalCosto) }, opcionales: { proveedor: iPro !== undefined, enlace: iEnl !== undefined } },
+    bom: { filas, totales: { cantidad: totalCantidad, costo: centavos(totalCosto) }, opcionales: { proveedor: iPro !== undefined, enlace: iEnl !== undefined }, sinCosto, extras },
   };
 }
+
+// Celdas de la tabla que dibuja hardware-md.ts: las columnas del bloque más Subtotal, y las filas más la cabecera y el total.
+export const celdasTablaBom = (bom: Bom): number =>
+  (5 + (bom.opcionales.proveedor ? 1 : 0) + (bom.opcionales.enlace ? 1 : 0) + bom.extras.length) * (bom.filas.length + 2);
 
 // Celda del CSV canónico del bloque: entre comillas si hace falta; una celda que empiece por ` o ~ nunca puede cerrar el bloque.
 const celdaBloque = (v: string) => (/[",;]|^[`~]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
 
 export function bloqueBom(bom: Bom): string {
   const { proveedor, enlace } = bom.opcionales;
-  const cab = ["referencia", "descripcion", "cantidad", "costo_unitario", ...(proveedor ? ["proveedor"] : []), ...(enlace ? ["enlace"] : [])];
+  const cab = ["referencia", "descripcion", "cantidad", "costo_unitario", ...(proveedor ? ["proveedor"] : []), ...(enlace ? ["enlace"] : []), ...bom.extras.map(celdaBloque)];
   const lineas = [cab.join(",")];
   for (const f of bom.filas) {
-    const c = [celdaBloque(f.referencia), celdaBloque(f.descripcion), String(f.cantidad), String(f.costoUnitario)];
+    const c = [celdaBloque(f.referencia), celdaBloque(f.descripcion), String(f.cantidad), f.costoUnitario === null ? "" : String(f.costoUnitario)];
     if (proveedor) c.push(celdaBloque(f.proveedor ?? ""));
     if (enlace) c.push(celdaBloque(f.enlace ?? ""));
+    bom.extras.forEach((_, i) => c.push(celdaBloque(f.extras?.[i] ?? "")));
     lineas.push(c.join(","));
   }
   return `\`\`\`bom\n${lineas.join("\n")}\n\`\`\`\n`;
@@ -404,11 +512,13 @@ export function csvBom(bom: Bom): string {
   const q = (v: string) => `"${v.replace(/"/g, '""')}"`;
   const texto = (v: string | undefined) => q(celdaSegura(v ?? ""));
   const cab = ["Referencia", "Descripción", "Cantidad", "Costo unitario", ...(proveedor ? ["Proveedor"] : []), ...(enlace ? ["Enlace"] : [])];
-  const lineas = [cab.map(q).join(",")];
+  // Las cabeceras adicionales también vienen del archivo: llevan la misma protección contra fórmulas que las celdas.
+  const lineas = [[...cab.map(q), ...bom.extras.map(texto)].join(",")];
   for (const f of bom.filas) {
-    const c = [texto(f.referencia), texto(f.descripcion), q(String(f.cantidad)), q(String(f.costoUnitario))];
+    const c = [texto(f.referencia), texto(f.descripcion), q(String(f.cantidad)), q(f.costoUnitario === null ? "" : String(f.costoUnitario))];
     if (proveedor) c.push(texto(f.proveedor));
     if (enlace) c.push(texto(f.enlace));
+    bom.extras.forEach((_, i) => c.push(texto(f.extras?.[i])));
     lineas.push(c.join(","));
   }
   return "﻿" + lineas.map((l) => l + "\r\n").join("");

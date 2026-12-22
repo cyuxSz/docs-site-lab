@@ -2,51 +2,51 @@
   {
     "slug": "arquitectura",
     "titulo": "Arquitectura",
-    "md": "# Arquitectura\n\n## Resumen del sistema\n\nPendiente de documentar.\n\n## Diagrama de bloques\n\nPendiente de documentar.\n\n## Interfaces entre módulos\n\nPendiente de documentar.\n"
+    "md": "# Arquitectura\n\n## Resumen del sistema\n\n- ¿Qué hace el sistema electrónico?\n- ¿Qué placas lo forman?\n- ¿Qué revisión describe esta página?\n\n## Diagrama de bloques\n\n¿Cómo se conectan las placas entre sí? Dibújalo con «Insertar» → «Diagrama».\n\n## Interfaces entre módulos\n\n| De | A | Señal o bus | Conector | Notas |\n| -- | - | ----------- | -------- | ----- |\n|    |   |             |          |       |\n|    |   |             |          |       |\n|    |   |             |          |       |\n"
   },
   {
     "slug": "potencia",
     "titulo": "Potencia",
-    "md": "# Potencia\n\n## Fuentes y baterías\n\nPendiente de documentar.\n\n## Distribución y protecciones\n\nPendiente de documentar.\n\n## Consumo estimado\n\nPendiente de documentar.\n"
+    "md": "# Potencia\n\n## Fuentes y baterías\n\n| Fuente | Voltaje | Capacidad | Alimenta a | Notas |\n| ------ | ------- | --------- | ---------- | ----- |\n|        |         |           |            |       |\n|        |         |           |            |       |\n|        |         |           |            |       |\n\n## Distribución y protecciones\n\n| Salida | Protección | Límite | Qué protege |\n| ------ | ---------- | ------ | ----------- |\n|        |            |        |             |\n|        |            |        |             |\n|        |            |        |             |\n\n- ¿Cómo se corta la energía en una emergencia?\n\n## Consumo estimado\n\n| Componente | Voltaje | Corriente | Cómo se midió o calculó |\n| ---------- | ------- | --------- | ----------------------- |\n|            |         |           |                         |\n|            |         |           |                         |\n|            |         |           |                         |\n"
   },
   {
     "slug": "esquematicos",
     "titulo": "Esquemáticos",
-    "md": "# Esquemáticos\n\n## Hojas y versiones\n\nPendiente de documentar.\n\n## Notas de diseño\n\nPendiente de documentar.\n\n## Archivos fuente\n\nPendiente de documentar.\n"
+    "md": "# Esquemáticos\n\n## Hojas y versiones\n\n| Hoja | Revisión | Estado | Fecha | Qué cambió |\n| ---- | -------- | ------ | ----- | ---------- |\n|      |          |        |       |            |\n|      |          |        |       |            |\n|      |          |        |       |            |\n\n## Notas de diseño\n\n- ¿Qué decisiones conviene explicar y por qué se tomaron?\n- ¿Qué falta por revisar?\n\n## Archivos fuente\n\n¿Dónde está el archivo vigente? Agrégalo con «Insertar» → «Esquemático o PCB de KiCad» y marca su revisión y estado.\n"
   },
   {
     "slug": "pcb",
     "titulo": "PCB",
-    "md": "# PCB\n\n## Placas y revisiones\n\nPendiente de documentar.\n\n## Capas y stackup\n\nPendiente de documentar.\n\n## Fabricación y ensamblaje\n\nPendiente de documentar.\n"
+    "md": "# PCB\n\n## Placas y revisiones\n\n| Placa | Revisión | Estado | Dónde se usa |\n| ----- | -------- | ------ | ------------ |\n|       |          |        |              |\n|       |          |        |              |\n|       |          |        |              |\n\n## Capas y stackup\n\n| Capa | Uso | Espesor de cobre | Notas |\n| ---- | --- | ---------------- | ----- |\n|      |     |                  |       |\n|      |     |                  |       |\n|      |     |                  |       |\n\n## Fabricación y ensamblaje\n\n- ¿Quién la fabrica y con qué opciones?\n- ¿Qué hay que soldar a mano?\n- ¿Cómo se revisa antes de energizarla?\n"
   },
   {
     "slug": "cableado",
     "titulo": "Cableado",
-    "md": "# Cableado\n\n## Arneses\n\nPendiente de documentar.\n\n## Conectores y cables\n\nPendiente de documentar.\n\n## Rutas y sellado\n\nPendiente de documentar.\n"
+    "md": "# Cableado\n\n## Arneses\n\n| Arnés | Desde | Hasta | Largo | Revisión |\n| ----- | ----- | ----- | ----- | -------- |\n|       |       |       |       |          |\n|       |       |       |       |          |\n|       |       |       |       |          |\n\n## Conectores y cables\n\n| Conector | Modelo | Calibre del cable | Pines | Notas |\n| -------- | ------ | ----------------- | ----- | ----- |\n|          |        |                   |       |       |\n|          |        |                   |       |       |\n|          |        |                   |       |       |\n\n## Rutas y sellado\n\n- ¿Por dónde pasa cada arnés?\n- ¿Cómo se sella cada paso de cable?\n- ¿Cómo se comprueba que no entra agua?\n"
   },
   {
     "slug": "pinout",
     "titulo": "Pinout",
-    "md": "# Pinout\n\n## Controlador principal\n\nPendiente de documentar.\n\n## Conectores externos\n\nPendiente de documentar.\n\n## Tabla de señales\n\nPendiente de documentar.\n"
+    "md": "# Pinout\n\n## Controlador principal\n\n- ¿Qué placa es y qué revisión?\n- ¿Cómo se identifica el pin 1?\n\n## Conectores externos\n\n| Conector | Dónde está | Para qué sirve | Se conecta a |\n| -------- | ---------- | -------------- | ------------ |\n|          |            |                |              |\n|          |            |                |              |\n|          |            |                |              |\n\n## Tabla de señales\n\n| Pin | Señal | Entrada o salida | Voltaje | Se conecta a | Notas |\n| --- | ----- | ---------------- | ------- | ------------ | ----- |\n|     |       |                  |         |              |       |\n|     |       |                  |         |              |       |\n|     |       |                  |         |              |       |\n"
   },
   {
     "slug": "sensores-actuadores",
     "titulo": "Sensores y actuadores",
-    "md": "# Sensores y actuadores\n\n## Sensores\n\nPendiente de documentar.\n\n## Actuadores\n\nPendiente de documentar.\n\n## Calibración\n\nPendiente de documentar.\n"
+    "md": "# Sensores y actuadores\n\n## Sensores\n\n| Sensor | Qué mide | Interfaz | Alimentación | Dónde está |\n| ------ | -------- | -------- | ------------ | ---------- |\n|        |          |          |              |            |\n|        |          |          |              |            |\n|        |          |          |              |            |\n\n## Actuadores\n\n| Actuador | Qué mueve | Control | Alimentación | Dónde está |\n| -------- | --------- | ------- | ------------ | ---------- |\n|          |           |         |              |            |\n|          |           |         |              |            |\n|          |           |         |              |            |\n\n## Calibración\n\n| Componente | Fecha | Quién la hizo | Resultado | Evidencia |\n| ---------- | ----- | ------------- | --------- | --------- |\n|            |       |               |           |           |\n|            |       |               |           |           |\n|            |       |               |           |           |\n"
   },
   {
     "slug": "bom",
     "titulo": "BOM",
-    "md": "# BOM\n\n## Lista de materiales\n\nPendiente de documentar.\n\n## Proveedores\n\nPendiente de documentar.\n\n## Alternativas\n\nPendiente de documentar.\n"
+    "md": "# BOM\n\n## Lista de materiales\n\n¿Tienes la lista en CSV? Agrégala con «Insertar» → «Lista de materiales (CSV)»; acepta la que exporta KiCad. El costo es opcional.\n\n## Proveedores\n\n| Proveedor | Qué se compra ahí | Tiempo de entrega | Contacto o enlace |\n| --------- | ----------------- | ----------------- | ----------------- |\n|           |                   |                   |                   |\n|           |                   |                   |                   |\n|           |                   |                   |                   |\n\n## Alternativas\n\n| Pieza | Alternativa | Qué cambia | ¿Ya se probó? |\n| ----- | ----------- | ---------- | ------------- |\n|       |             |            |               |\n|       |             |            |               |\n|       |             |            |               |\n"
   },
   {
     "slug": "pruebas",
     "titulo": "Pruebas",
-    "md": "# Pruebas\n\n## Plan de pruebas\n\nPendiente de documentar.\n\n## Resultados\n\nPendiente de documentar.\n\n## Pendientes\n\nPendiente de documentar.\n"
+    "md": "# Pruebas\n\n## Plan de pruebas\n\n| Prueba | Qué se comprueba | Resultado esperado | Equipo necesario |\n| ------ | ---------------- | ------------------ | ---------------- |\n|        |                  |                    |                  |\n|        |                  |                    |                  |\n|        |                  |                    |                  |\n\n## Resultados\n\n| Fecha | Revisión | Resultado | Evidencia | Quién la hizo |\n| ----- | -------- | --------- | --------- | ------------- |\n|       |          |           |           |               |\n|       |          |           |           |               |\n|       |          |           |           |               |\n\n## Pendientes\n\n- ¿Qué falta probar?\n- ¿Qué prueba hay que repetir y por qué?\n"
   },
   {
     "slug": "problemas",
     "titulo": "Problemas",
-    "md": "# Problemas\n\n## Problemas conocidos\n\nPendiente de documentar.\n\n## Causas y soluciones\n\nPendiente de documentar.\n\n## Lecciones aprendidas\n\nPendiente de documentar.\n"
+    "md": "# Problemas\n\n## Problemas conocidos\n\n| Problema | Desde cuándo | Revisión afectada | Estado |\n| -------- | ------------ | ----------------- | ------ |\n|          |              |                   |        |\n|          |              |                   |        |\n|          |              |                   |        |\n\n## Causas y soluciones\n\n| Problema | Causa | Solución | Cómo se comprobó |\n| -------- | ----- | -------- | ---------------- |\n|          |       |          |                  |\n|          |       |          |                  |\n|          |       |          |                  |\n\n## Lecciones aprendidas\n\n- ¿Qué haríamos distinto la próxima vez?\n- ¿Qué conviene revisar siempre antes de salir al agua?\n"
   }
 ]

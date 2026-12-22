@@ -442,7 +442,7 @@
   {
     "id": "editor-borradores",
     "nombre": "Editor de hardware: borradores locales y cola sin conexión",
-    "ubicacion": "src/lib/borradores-ui.ts:253",
+    "ubicacion": "src/lib/borradores-ui.ts:254",
     "codigo": [
       {
         "archivo": "src/lib/borradores-ui.ts",

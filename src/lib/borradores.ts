@@ -28,6 +28,8 @@ export interface Borrador {
   disciplina: string;
   pagina: string;
   md: string;
+  // Título pendiente de guardar, tal como se escribió. Sin él, el borrador no cambia el título de la página.
+  titulo?: string;
   versionOrigen: number;
   creado: number;
   actualizado: number;
@@ -41,11 +43,17 @@ export interface Borrador {
   motivo?: string;
 }
 
+// Decide qué hacer con el borrador guardado (null si no está): devolver un borrador lo guarda, null lo borra y undefined no
+// toca nada. Es síncrona: corre dentro de la transacción.
+export type CambioBorrador = (actual: Borrador | null) => Borrador | null | undefined;
+
 export interface Almacen {
   leer(id: string): Promise<Borrador | null>;
   guardar(b: Borrador): Promise<void>;
   borrar(id: string): Promise<void>;
   listar(): Promise<Borrador[]>;
+  // Lee y escribe en una sola transacción; devuelve lo que decidió `fn`. Se usa con cambiarBorrador.
+  cambiar?(id: string, fn: CambioBorrador): Promise<Borrador | null | undefined>;
 }
 
 // Pinta un aviso como texto llano: textContent y nada más (nunca HTML ni nodos nuevos). Lo que no es una cadena se
@@ -78,8 +86,17 @@ function mdValido(md: unknown): md is string {
   return new TextEncoder().encode(md).length <= MAX_MD_BYTES;
 }
 
+// Título listo para enviar, con las reglas del servidor (1 a 120 caracteres, sin controles), o null.
+export const MAX_TITULO_PAGINA = 120;
+export function tituloValido(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const t = v.trim();
+  return t.length >= 1 && t.length <= MAX_TITULO_PAGINA && !/[\u0000-\u001f\u007f-\u009f]/.test(t) ? t : null;
+}
+
 // Campos de la página con las mismas reglas que lib/hardware-core.mjs, o null si alguno no vale.
-export function camposValidos(d: any): { usuario: string; proyecto: string; disciplina: string; pagina: string; md: string; versionOrigen: number } | null {
+// El título se devuelve tal cual (a medio escribir no puede hacer perder el texto); al enviar lo valida tituloValido.
+export function camposValidos(d: any): { usuario: string; proyecto: string; disciplina: string; pagina: string; md: string; versionOrigen: number; titulo?: string } | null {
   if (!d || typeof d !== "object") return null;
   const usuario = normalizarUsuario(d.usuario);
   if (!usuario) return null;
@@ -88,7 +105,7 @@ export function camposValidos(d: any): { usuario: string; proyecto: string; disc
   if (typeof d.pagina !== "string" || !RE_PAGINA.test(d.pagina)) return null;
   if (!esEntero(d.versionOrigen, 1)) return null;
   if (!mdValido(d.md)) return null;
-  return { usuario, proyecto: d.proyecto, disciplina: d.disciplina, pagina: d.pagina, md: d.md, versionOrigen: d.versionOrigen };
+  return { usuario, proyecto: d.proyecto, disciplina: d.disciplina, pagina: d.pagina, md: d.md, versionOrigen: d.versionOrigen, ...(typeof d.titulo === "string" ? { titulo: d.titulo } : {}) };
 }
 
 export function nuevoBorrador(datos: any, ahora: number): Borrador | null {
@@ -103,6 +120,7 @@ export function nuevoBorrador(datos: any, ahora: number): Borrador | null {
     disciplina: c.disciplina,
     pagina: c.pagina,
     md: c.md,
+    ...(c.titulo !== undefined ? { titulo: c.titulo } : {}),
     versionOrigen: c.versionOrigen,
     creado: t,
     actualizado: t,
@@ -137,6 +155,35 @@ function operacion<T>(db: any, modo: "readonly" | "readwrite", fn: (st: any) => 
       };
       tx.onerror = fallo;
       tx.onabort = fallo;
+    } catch (e) {
+      rechazar(e);
+    }
+  });
+}
+
+// Lee el borrador y lo guarda o borra según `fn`, todo en la misma transacción «readwrite»: IndexedDB no deja que otra
+// pestaña escriba entre la lectura y la escritura. Si `fn` o la escritura fallan, se aborta y no cambia nada.
+function cambiarEnTransaccion(db: any, id: string, fn: CambioBorrador): Promise<Borrador | null | undefined> {
+  return new Promise((resolver, rechazar) => {
+    try {
+      const tx = db.transaction(ALMACEN_BORRADORES, "readwrite");
+      const st = tx.objectStore(ALMACEN_BORRADORES);
+      let resultado: Borrador | null | undefined;
+      const fallo = (e?: unknown) => rechazar(e ?? tx.error ?? new Error("IndexedDB"));
+      tx.oncomplete = () => resolver(resultado);
+      tx.onerror = () => fallo();
+      tx.onabort = () => fallo();
+      const req = st.get(id);
+      req.onsuccess = () => {
+        try {
+          resultado = fn(req.result ?? null);
+          if (resultado === null) st.delete(id);
+          else if (resultado !== undefined) st.put(resultado);
+        } catch (e) {
+          fallo(e);
+          tx.abort();
+        }
+      };
     } catch (e) {
       rechazar(e);
     }
@@ -210,9 +257,20 @@ export function abrirAlmacen(idb: any, opciones?: { alCerrar?: (info: { borrada:
           const r = await operacion<Borrador[]>(db, "readonly", (st) => st.getAll());
           return Array.isArray(r) ? r : [];
         },
+        cambiar: (id, fn) => cambiarEnTransaccion(db, id, fn),
       });
     };
   });
+}
+
+// Todo lo que lee un borrador para decidir cómo escribirlo o borrarlo pasa por aquí. abrirAlmacen siempre da `cambiar`; un
+// almacén sin él (en memoria, de una sola pestaña) lo hace en dos pasos. Lanza si el almacén falla.
+export async function cambiarBorrador(almacen: Almacen, id: string, fn: CambioBorrador): Promise<Borrador | null | undefined> {
+  if (typeof almacen.cambiar === "function") return almacen.cambiar(id, fn);
+  const r = fn((await almacen.leer(id)) ?? null);
+  if (r === null) await almacen.borrar(id);
+  else if (r !== undefined) await almacen.guardar(r);
+  return r;
 }
 
 // Borradores del usuario (sin distinguir mayúsculas). Sin usuario o sin almacén, ninguno. Nunca lanza.
@@ -233,10 +291,7 @@ export async function descartarBorrador(almacen: Almacen | null | undefined, id:
   const login = normalizarUsuario(usuario);
   if (!almacen || !login || typeof id !== "string" || !id) return false;
   try {
-    const b = await almacen.leer(id);
-    if (!b || normalizarUsuario(b.usuario) !== login) return false;
-    await almacen.borrar(id);
-    return true;
+    return (await cambiarBorrador(almacen, id, (b) => (b && normalizarUsuario(b.usuario) === login ? null : undefined))) === null;
   } catch {
     return false;
   }
@@ -257,8 +312,10 @@ interface Sesion {
   version: number;
   base: string;
   leer: () => string;
+  leerTitulo?: () => string | undefined; // título pendiente, o undefined si es el de la página
   h: unknown;
   ultimo: string | null; // último md escrito en el almacén
+  ultimoTitulo?: string; // y su título pendiente
   retomado: boolean; // retoma un borrador guardado: la primera escritura lo vuelve «local» y limpia su estado
 }
 
@@ -310,27 +367,42 @@ export function crearAutoguardado({
     }
   }
 
+  function leerTitulo(s: Sesion): string | undefined {
+    try {
+      const t = s.leerTitulo?.();
+      return typeof t === "string" ? t : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   // Escribe el md de la sesión (conservando creado, versionOrigen y estado si ya existía) y aplica `cambios`.
   async function escribir(s: Sesion, md: string, cambios: Partial<Borrador> = {}): Promise<boolean> {
     if (!usable || !almacen) return false;
+    const titulo = leerTitulo(s);
     try {
       const t = ahora();
-      const previo = await almacen.leer(s.id);
-      let b: Borrador | null;
-      if (previo && normalizarUsuario(previo.usuario) === login) {
-        b = { ...previo, md, actualizado: t };
-        if (!mdValido(md)) return false;
-      } else {
-        b = nuevoBorrador({ id: s.id, usuario: login, proyecto, disciplina, pagina: s.pagina, md, versionOrigen: s.version }, t);
-      }
-      if (!b) return false;
-      const base: Borrador = s.retomado ? { ...b, estado: "local", intentos: 0, intentosServidor: 0, proximoIntento: 0 } : b;
-      if (s.retomado) {
-        delete base.motivo;
-        delete base.versionServidor;
-      }
-      await almacen.guardar({ ...base, ...cambios });
+      const escrito = await cambiarBorrador(almacen, s.id, (previo) => {
+        let b: Borrador | null;
+        if (previo && normalizarUsuario(previo.usuario) === login) {
+          b = { ...previo, md, actualizado: t };
+          if (titulo === undefined) delete b.titulo;
+          else b.titulo = titulo;
+          if (!mdValido(md)) return undefined;
+        } else {
+          b = nuevoBorrador({ id: s.id, usuario: login, proyecto, disciplina, pagina: s.pagina, md, titulo, versionOrigen: s.version }, t);
+        }
+        if (!b) return undefined;
+        const base: Borrador = s.retomado ? { ...b, estado: "local", intentos: 0, intentosServidor: 0, proximoIntento: 0 } : b;
+        if (s.retomado) {
+          delete base.motivo;
+          delete base.versionServidor;
+        }
+        return { ...base, ...cambios };
+      });
+      if (!escrito) return false;
       s.ultimo = md;
+      s.ultimoTitulo = titulo;
       s.retomado = false;
       return true;
     } catch {
@@ -345,18 +417,20 @@ export function crearAutoguardado({
       if (s.rota) return false;
       const md = leerTexto(s);
       if (md === null) return false;
-      if (md === s.base) {
+      const titulo = leerTitulo(s);
+      if (md === s.base && titulo === undefined) {
         if (s.ultimo !== null) {
           try {
             await almacen!.borrar(s.id);
             s.ultimo = null;
+            s.ultimoTitulo = undefined;
           } catch {
             // se reintenta en el siguiente tick
           }
         }
         return false;
       }
-      if (md === s.ultimo) return false;
+      if (md === s.ultimo && titulo === s.ultimoTitulo) return false;
       return escribir(s, md);
     });
   }
@@ -401,9 +475,9 @@ export function crearAutoguardado({
         continue;
       }
       try {
-        const b = await almacen!.leer(c.id);
-        if (b && b.estado === "pendiente") await almacen!.borrar(c.id);
-        else if (b) quedan.push(c); // la cola ya lo pasó a otro estado: se conserva
+        // Si la cola ya lo pasó a otro estado, se conserva.
+        const r = await cambiarBorrador(almacen!, c.id, (b) => (!b || b.estado === "pendiente" ? null : undefined));
+        if (r === undefined) quedan.push(c);
       } catch {
         quedan.push(c);
       }
@@ -454,7 +528,8 @@ export function crearAutoguardado({
   return {
     // `desde`: un borrador guardado que se retoma («Recuperar») en su mismo id. Solo si es de este usuario, proyecto,
     // disciplina y página, de esta misma versión y está «local» o «no-enviable»; si no, se ignora.
-    iniciar({ pagina, version, base, leer, desde }: { pagina: string; version: number; base: string; leer: () => string; desde?: unknown }) {
+    // `leerTitulo` da el título pendiente (undefined si no se cambió).
+    iniciar({ pagina, version, base, leer, leerTitulo, desde }: { pagina: string; version: number; base: string; leer: () => string; leerTitulo?: () => string | undefined; desde?: unknown }) {
       if (ses) {
         try {
           intervalo.parar(ses.h);
@@ -477,10 +552,10 @@ export function crearAutoguardado({
           return;
         }
         // Sin un id libre la sesión no escribe, pero conserva los congelados heredados (fuera de la cola).
-        ses = { id: heredados[0].id, congelados: heredados, rota: true, pagina, version, base, leer, h: undefined, ultimo: null, retomado: false };
+        ses = { id: heredados[0].id, congelados: heredados, rota: true, pagina, version, base, leer, leerTitulo, h: undefined, ultimo: null, retomado: false };
         return;
       }
-      const s: Sesion = { id, congelados: heredados, rota: false, pagina, version, base, leer, h: undefined, ultimo: null, retomado: false };
+      const s: Sesion = { id, congelados: heredados, rota: false, pagina, version, base, leer, leerTitulo, h: undefined, ultimo: null, retomado: false };
       try {
         const d = desde as Borrador | null | undefined;
         if (
@@ -500,6 +575,7 @@ export function crearAutoguardado({
         ) {
           s.id = d.id;
           s.ultimo = d.md;
+          s.ultimoTitulo = typeof d.titulo === "string" ? d.titulo : undefined;
           s.retomado = true;
         }
       } catch {

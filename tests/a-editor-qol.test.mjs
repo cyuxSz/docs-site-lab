@@ -160,32 +160,40 @@ test("C2a página: .hw-subida tiene un solo botón visible «Insertar» (aria-ha
   assert.deepEqual(sueltos.map((e) => e.outerHTML), [], "las acciones sueltas pasan al menú");
 });
 
-test("C2b página: el menú tiene las 6 acciones en orden, como menuitem, y conservan sus data-hw-*", () => {
+// Ola 4: el botón comparte catálogo con el menú «/» y suma texto, título, lista, tabla, imagen y los dos diagramas de texto.
+test("C2b página: el menú tiene las 13 acciones del catálogo en orden, como menuitem, y conservan sus data-hw-*", () => {
   const d = formulario();
   const menu = d.querySelector(".hw-subida [role=menu]");
   assert.ok(menu, "falta [role=menu] en .hw-subida");
   const items = [...menu.querySelectorAll("[role=menuitem]")];
   const esperado = [
-    ["data-hw-adjuntar", "Adjuntar archivo"],
-    ["data-hw-insertar-diagrama", "Diagrama"],
+    ["data-hw-insertar-texto", "Párrafo"],
+    ["data-hw-insertar-titulo", "Título"],
+    ["data-hw-insertar-lista", "Lista"],
+    ["data-hw-insertar-tabla", "Tabla"],
+    ["data-hw-insertar-imagen", "Imagen"],
     ["data-hw-insertar-pdf", "PDF"],
-    ["data-hw-insertar-bom", "BOM (CSV)"],
     // Texto y atributos iniciales fijados por tests/d1b-kicanvas.test.mjs (lote b-kicanvas-claro en paralelo).
     ["data-hw-insertar-kicad", "Esquemático o PCB de KiCad"],
     // Lote d-modelo-3d: sexto ítem (su marcado lo fija tests/d-modelo-portal.test.mjs).
     ["data-hw-insertar-modelo", "Modelo 3D (STL o GLB)"],
+    ["data-hw-insertar-bom", "Lista de materiales (CSV)"],
+    ["data-hw-adjuntar", "Adjuntar archivo"],
+    ["data-hw-insertar-diagrama", "Diagrama"],
+    ["data-hw-insertar-flujo", "Diagrama de flujo"],
+    ["data-hw-insertar-mermaid", "Diagrama Mermaid"],
   ];
-  assert.equal(items.length, 6, "6 acciones");
+  assert.equal(items.length, 13, "13 acciones");
   esperado.forEach(([attr, texto], i) => {
     const it = items[i];
     assert.equal(it.tagName, "BUTTON", `${texto}: es <button>`);
     assert.equal(it.getAttribute("type"), "button");
-    assert.ok(it.classList.contains("btn"), `${texto}: conserva class="btn" (las 6 acciones, igual marcado)`);
+    assert.ok(it.classList.contains("btn"), `${texto}: conserva class="btn" (todas las acciones, igual marcado)`);
     assert.ok(it.hasAttribute(attr), `${texto}: conserva ${attr}`);
     assert.equal(it.textContent.trim(), texto);
     assert.equal(it.getAttribute("tabindex"), "-1", `${texto}: fuera del orden de tabulación (roving)`);
   });
-  assert.equal(items[1].getAttribute("aria-haspopup"), "dialog", "Diagrama sigue anunciando que abre un diálogo");
+  assert.equal(items[10].getAttribute("aria-haspopup"), "dialog", "Diagrama sigue anunciando que abre un diálogo");
 });
 
 test("C2c página: los input file siguen igual (ocultos, sin foco, con sus accept) y #hw-archivo ya no tiene <label> propio", () => {

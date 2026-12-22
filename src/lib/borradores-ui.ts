@@ -5,6 +5,7 @@ import { MENSAJE_EN_COLA, MENSAJE_SESION, normalizarUsuario, pintarTexto, type B
 import { cerrarFrase } from "./frases.ts";
 
 export const MENSAJE_OTRA_CUENTA = "Hay otra cuenta abierta en este navegador. No se guardó; tu texto sigue en este dispositivo.";
+export const MENSAJE_BORRADOR_CAMBIO = "Tu borrador cambió en otra pestaña. Compara de nuevo y elige cuál se queda.";
 export const MENSAJE_CONFLICTO = "La página cambió en el servidor. Compara las dos versiones y elige cuál se queda.";
 export const MENSAJE_NO_ENVIABLE = "Un cambio no se pudo enviar y sigue en este dispositivo. Ábrelo en el editor para revisarlo.";
 export const MENSAJE_ENVIADOS = "Se enviaron los cambios que estaban en cola.";
@@ -116,7 +117,7 @@ const PRIORIDAD: Record<string, number> = { conflicto: 0, "no-enviable": 1, loca
 // El borrador de esta página que se ofrece al abrir el editor, o null. Nunca uno en cola (lo sube la cola).
 export function borradorParaOfrecer(
   lista: unknown,
-  filtro: { usuario?: unknown; proyecto?: unknown; disciplina?: unknown; pagina?: unknown; excluir?: unknown; mdActual?: unknown } | null | undefined,
+  filtro: { usuario?: unknown; proyecto?: unknown; disciplina?: unknown; pagina?: unknown; excluir?: unknown; mdActual?: unknown; tituloActual?: unknown } | null | undefined,
 ): Borrador | null {
   try {
     if (!Array.isArray(lista) || !esObjeto(filtro)) return null;
@@ -131,7 +132,7 @@ export function borradorParaOfrecer(
       if (normalizarUsuario(b.usuario) !== login) continue;
       if (b.proyecto !== filtro.proyecto || b.disciplina !== filtro.disciplina || b.pagina !== filtro.pagina) continue;
       if (b.estado !== "conflicto" && b.estado !== "no-enviable" && b.estado !== "local") continue;
-      if (b.estado === "local" && b.md === filtro.mdActual) continue;
+      if (b.estado === "local" && b.md === filtro.mdActual && (typeof b.titulo !== "string" || b.titulo === filtro.tituloActual)) continue;
       const p = PRIORIDAD[b.estado];
       const t = typeof b.actualizado === "number" && Number.isFinite(b.actualizado) ? b.actualizado : -Infinity;
       if (p < mejorP || (p === mejorP && t > mejorT)) {
@@ -284,11 +285,13 @@ export function avisoAlReconectar(args: unknown): string {
 
 // ---------- cuerpo del PUT manual de guardar ----------
 
-export function cuerpoGuardar({ pagina, md, version, usuario }: { pagina: unknown; md: unknown; version: unknown; usuario?: unknown }): {
+// `titulo` solo va si se cambió: así guardar el texto no deshace un cambio de nombre hecho por otra persona.
+export function cuerpoGuardar({ pagina, md, version, usuario, titulo }: { pagina: unknown; md: unknown; version: unknown; usuario?: unknown; titulo?: unknown }): {
   pagina: unknown;
   md: unknown;
   version: unknown;
   usuario?: string;
+  titulo?: string;
 } {
-  return { pagina, md, version, ...(typeof usuario === "string" && usuario ? { usuario } : {}) };
+  return { pagina, md, version, ...(typeof usuario === "string" && usuario ? { usuario } : {}), ...(typeof titulo === "string" && titulo ? { titulo } : {}) };
 }
