@@ -107,13 +107,16 @@ const DIA = 86_400_000;
 const semanaDe = (ms) => Math.floor((ms / DIA + 3) / 7);
 
 // Objetos que sobran: se conserva la última copia de cada una de las 8 semanas y de los 6 meses más recientes con copia.
+// Solo cuentan las verificadas (con su .sha256): una subida a medias no puede ocupar el sitio de una buena.
+// La copia más reciente nunca sobra, esté verificada o no.
 // Solo devuelve nombres que genera este script; cualquier otro objeto del bucket se ignora.
 export function sobrantes(nombres) {
   const copias = nombres.filter((n) => RE_COPIA.test(n)).sort().reverse();
+  const verificadas = copias.filter((n) => nombres.includes(n + SUMA));
   const conservar = new Set(copias.slice(0, 1));
   const ultimaDeCada = (grupo, cuantos) => {
     const vistos = new Set();
-    for (const n of copias) {
+    for (const n of verificadas) {
       const g = grupo(n.match(RE_COPIA)[1]);
       if (vistos.has(g)) continue;
       if (vistos.size === cuantos) return;

@@ -104,12 +104,12 @@ test("guardar: si lo subido no coincide al releerlo, falla sin escribir la suma 
 
 test("guardar: la limpieza recorre todas las páginas y nunca borra objetos ajenos ni la copia recién subida", async () => {
   // Copias con fecha futura (reloj mal puesto): aun así no se borra la que se acaba de subir.
-  const futuras = Array.from({ length: 9 }, (_, i) => copiaDe(`2030-0${i + 1}-15`));
+  const futuras = Array.from({ length: 9 }, (_, i) => copiaDe(`2030-0${i + 1}-15`)).flatMap((n) => [n, `${n}.sha256`]);
   const vieja = copiaDe("2020-01-05");
   const ajenos = ["respaldo-d1-notas.txt", "otro.sql.gz", `${vieja}.bak`];
   const { objetos, r2 } = r2Falso({ previos: [...futuras, ...ajenos, vieja, `${vieja}.sha256`] });
   await guardar({ r2, sql: Buffer.from(exportacion()), ahora: AHORA, decir() {} });
-  for (const n of [...ajenos, futuras.at(-1), nombreCopia(AHORA), `${nombreCopia(AHORA)}.sha256`]) assert.ok(objetos.has(n), `se conserva ${n}`);
+  for (const n of [...ajenos, ...futuras.slice(-2), nombreCopia(AHORA), `${nombreCopia(AHORA)}.sha256`]) assert.ok(objetos.has(n), `se conserva ${n}`);
   assert.ok(!objetos.has(vieja) && !objetos.has(`${vieja}.sha256`), "se borra la vieja y su suma");
 });
 
@@ -127,6 +127,23 @@ test("sobrantes: varias copias en una semana cuentan como una; la más reciente 
   assert.deepEqual(sobrantes([copiaDe("2026-12-14"), copiaDe("2026-12-20"), copiaDe("2026-12-16")]), [copiaDe("2026-12-14"), copiaDe("2026-12-16")]);
   assert.deepEqual(sobrantes([copiaDe("2020-01-01")]), [], "la única copia nunca sobra");
   assert.deepEqual(sobrantes([copiaDe("2026-12-20"), "foto.png", "respaldo-d1-.sql.gz", `x/${copiaDe("2020-01-01")}`]), []);
+});
+
+test("sobrantes: una copia sin su .sha256 no ocupa el sitio de una verificada, y se limpia si no es la más reciente", () => {
+  const conSuma = (dia) => [copiaDe(dia), `${copiaDe(dia)}.sha256`];
+  const verificadas = Array.from({ length: 8 }, (_, i) => new Date(Date.parse("2026-12-13") - i * 7 * 864e5).toISOString().slice(0, 10)).flatMap(conSuma);
+  // Misma semana y mes que una verificada, y una semana que solo tiene la copia sin verificar.
+  const huerfanas = [copiaDe("2026-10-31"), copiaDe("2026-12-15")];
+  assert.deepEqual(sobrantes([...verificadas, ...huerfanas, copiaDe("2026-12-20")]), huerfanas);
+  assert.deepEqual(sobrantes([...conSuma("2026-11-29"), copiaDe("2026-11-30")]), [], "la más reciente se conserva, pero no borra la verificada del mes");
+});
+
+test("guardar: tras un intento que dejó una copia sin verificar, la siguiente limpieza conserva las verificadas", async () => {
+  const buena = copiaDe("2026-11-22");
+  const mala = copiaDe("2026-11-29");
+  const { objetos, r2 } = r2Falso({ previos: [buena, `${buena}.sha256`, mala] });
+  await guardar({ r2, sql: Buffer.from(exportacion()), ahora: AHORA, decir() {} });
+  assert.deepEqual([...objetos.keys()], [buena, `${buena}.sha256`, nombreCopia(AHORA), `${nombreCopia(AHORA)}.sha256`]);
 });
 
 test("R2: sin bucket o sin permiso lo dice, sin volcar la respuesta", async () => {

@@ -18,7 +18,8 @@ Si falta un secret o el bucket, el workflow termina en rojo y dice cuál. GitHub
 ## Qué guarda y qué borra
 
 - Cada copia son dos objetos: `respaldo-d1-AAAA-MM-DDTHHMMSSZ.sql.gz` y el mismo nombre con `.sha256`. La suma se sube al final, cuando la copia ya se releyó y coincide: una copia sin `.sha256` no está verificada.
-- Se conserva la última copia de cada una de las 8 semanas más recientes y de cada uno de los 6 meses más recientes. Si lanzas varias en una semana, queda la última.
+- Se conserva la última copia verificada de cada una de las 8 semanas más recientes y de cada uno de los 6 meses más recientes. Si lanzas varias en una semana, queda la última.
+- Una copia sin verificar no cuenta para esas 8 y 6: la borra la limpieza del siguiente respaldo correcto.
 - La limpieza solo borra objetos con ese formato de nombre, y nunca la copia más reciente.
 
 La base puede no atender consultas mientras se exporta. Por eso corre de madrugada.
