@@ -866,7 +866,7 @@ const validarCrudo = promisify(inflateRaw);
 /** Comprueba el espacio restante antes de incorporar un trozo al cuerpo ambiguo. */
 export function sumarEntradaDeflateAmbigua(total, bytes) {
   if (bytes > TOPE_ENTRADA_DEFLATE_AMBIGUO - total) {
-    throw new Error("La entrada del DEFLATE ambiguo supera el límite de 10 MiB + 64 KiB.");
+    throw Object.assign(new Error("La entrada del DEFLATE ambiguo supera el límite de 10 MiB + 64 KiB."), { code: "IMAGEN_GRANDE" });
   }
   return total + bytes;
 }

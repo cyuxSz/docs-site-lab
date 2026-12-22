@@ -232,7 +232,7 @@ test("CR102 v4: la cuota de entrada rechaza un byte extra antes de guardar el tr
   const sumar = fn("sumarEntradaDeflateAmbigua");
   const limite = TOPE + 64 * 1024;
   for (const [total, trozo] of [[5, limite - 4], [limite - 7, 8], [limite, 1]]) {
-    assert.throws(() => sumar(total, trozo), /entrada del DEFLATE ambiguo supera el límite/);
+    assert.throws(() => sumar(total, trozo), { code: "IMAGEN_GRANDE", message: /entrada del DEFLATE ambiguo supera el límite/ });
   }
 });
 
