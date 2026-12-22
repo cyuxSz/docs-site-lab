@@ -11,20 +11,26 @@ const MAX_IDEA = 160;
 // Lo que se admite en una línea «clave: valor». Es una parte de YAML: lo que no está aquí se marca como error, para que
 // nada inválido pase por bueno.
 const COMENTARIO = /(?:^|\s+)#.*$/;
-const COMILLAS_DOBLES = /^"((?:[^"\\]|\\(?:[0abtnvfreNLP_ "\/\\]|x[\da-f]{2}|u[\da-f]{4}|U[\da-f]{8}))*)"(?:\s+#.*)?$/i;
+const COMILLAS_DOBLES = /^"((?:[^"\\]|\\(?:[0abtnvfreNLP_ "\/\\]|x[\da-fA-F]{2}|u[\da-fA-F]{4}|U00(?:0[\da-fA-F]|10)[\da-fA-F]{4}))*)"(?:\s+#.*)?$/;
 const COMILLAS_SIMPLES = /^'((?:[^']|'')*)'(?:\s+#.*)?$/;
-const LISTA = /^\[[^[\]{}"']*\](?:\s+#.*)?$/;
+const LISTA = /^\[([^[\]{}"']*)\](?:\s+#.*)?$/;
+// Sin comillas no puede empezar por un signo de YAML ni llevar «: », que YAML lee como otro campo.
+const SIN_COMILLAS_INVALIDO = /^[\][{}&*!|>'"%@`,#]|^[-?:](?:\s|$)|:(?:\s|$)/;
 const ENTRE_COMILLAS = "Pon todo el valor entre comillas dobles y escribe \\\" y \\\\ si lleva comillas o barras invertidas.";
 
 // Devuelve { valor } (null si está vacío) o { hacer } si la línea no es válida.
 function leerValor(escrito) {
   const citado = escrito.match(COMILLAS_DOBLES) ?? escrito.match(COMILLAS_SIMPLES);
   if (citado) return { valor: citado[1] };
-  if (LISTA.test(escrito)) return { valor: [] };
+  const lista = escrito.match(LISTA);
+  if (lista) {
+    const partes = lista[1].split(",").map((parte) => parte.trim());
+    if (!partes.at(-1)) partes.pop(); // [] o una coma final
+    const mala = partes.some((parte) => !parte || SIN_COMILLAS_INVALIDO.test(parte) || /\s#/.test(parte));
+    return mala ? { hacer: "Separa los elementos con una sola coma: [uno, dos]." } : { valor: partes };
+  }
   const valor = escrito.replace(COMENTARIO, "");
-  // Sin comillas no puede empezar por un signo de YAML ni llevar «: », que YAML lee como otro campo.
-  const invalido = /^[\][{}&*!|>'"%@`,]|^[-?:](?:\s|$)|:(?:\s|$)/.test(valor);
-  return invalido ? { hacer: ENTRE_COMILLAS } : { valor: valor || null };
+  return SIN_COMILLAS_INVALIDO.test(valor) ? { hacer: ENTRE_COMILLAS } : { valor: valor || null };
 }
 
 export function revisarFrontmatter(texto) {
@@ -42,8 +48,11 @@ export function revisarFrontmatter(texto) {
     const invalida = (hacer) => hallazgos.push(error(linea, `Línea de frontmatter no válida: ${texto}`, hacer));
     if (!texto.trim() || /^\s*#/.test(texto)) return;
     if (/^(\s|- )/.test(texto)) {
-      // Continúa el campo anterior, que debe estar vacío (una lista debajo). El portal lee los obligatorios en una línea.
-      if (anterior?.valor !== null || CAMPOS.includes(anterior.clave)) invalida("Escribe cada campo completo en una sola línea «clave: valor».");
+      // Solo se admite una lista debajo de un campo vacío, con un valor por línea y la misma sangría.
+      if (anterior?.valor !== null || CAMPOS.includes(anterior.clave)) return void invalida("Escribe cada campo completo en una sola línea «clave: valor».");
+      const [, sangria, escrito] = texto.match(/^( *)- +(\S.*)$/) ?? [];
+      const elemento = escrito && leerValor(escrito.trim());
+      if (!elemento?.valor || sangria !== (anterior.sangria ??= sangria)) invalida(elemento?.hacer ?? "Escribe la lista con un valor por línea y la misma sangría: «  - valor».");
       return;
     }
     const campo = texto.match(/^([\w-]+):(?:\s+(.*))?$/);
