@@ -301,11 +301,11 @@ test("revisar: frontmatter ausente, incompleto o inválido es error con su líne
   assert.deepEqual(errores.map((e) => e.linea), [4, 5, 6, 7]);
   assert.match(revisarPagina(pagina("x", "title: P\ntype: page\nestado: sin-auditar")).errores[0].que, /«description»/);
   const resto = "type: page\ndescription: d\nestado: sin-auditar";
-  for (const [titulo, linea] of [["title: [sin cerrar", 2], ["title: {sin: cerrar", 2], ["title: # pendiente", 2], ["title: P\ntitle: Q", 3], ['title: "Motor" extra', 2], ["title: 'a' b", 2]]) {
+  for (const [titulo, linea] of [["title: [sin cerrar", 2], ["title: {sin: cerrar", 2], ["title: # pendiente", 2], ["title: P\ntitle: Q", 3], ['title: "Motor" extra', 2], ["title: 'a' b", 2], ['title: "a\\q"', 2], ["title:   # nada", 2], ["title: *x", 2], ["title: [a, b]", 2], ["title: |\n  P", 2], ["title: P\n  sigue", 3], ["title: P\ntags: [a] b", 3], ["title: P\nrol: x: y", 3]]) {
     const caso = revisarPagina(pagina("x", `${titulo}\n${resto}`));
     assert.ok(caso.errores.some((e) => e.linea === linea && e.hacer), titulo);
   }
-  for (const titulo of ['"[P] # 1"', '"a \\"b\\" c"', "'d''e' # nota"]) assert.deepEqual(revisarPagina(pagina("x", `title: ${titulo}\n${resto}`)).errores, [], titulo);
+  for (const titulo of ['"[P] # 1"', '"a \\"b\\" c"', "'d''e' # nota", "C# y a#b", "P\ntags:\n  - a\n  - b", "P\ntags: [a, b] # nota", "P\n# comentario\nfecha: 2026-12-21 10:30"]) assert.deepEqual(revisarPagina(pagina("x", `title: ${titulo}\n${resto}`)).errores, [], titulo);
 });
 
 test("revisar: enlaces rotos con archivo y línea, también por mayúsculas, carpeta sin índice, salida del repo e imagen", () => {

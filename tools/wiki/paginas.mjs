@@ -2,28 +2,29 @@
 // Cada una devuelve hallazgos { nivel, linea, que, hacer }.
 import { posix } from "node:path";
 import { leerEstado } from "../auditoria.mjs";
-import { splitFrontmatter } from "../frontmatter.mjs";
 import { resolverImagen } from "../imagenes-sitio.mjs";
 import { enlacesInternos } from "./markdown.mjs";
 
 const CAMPOS = ["title", "type", "description", "estado"];
 const MAX_IDEA = 160;
 
-// Problema de sintaxis de una línea del frontmatter, o null.
-function problemaDeYaml(linea) {
-  const campo = linea.match(/^[\w-]+:(?:\s+(.*))?$/);
-  // Comentarios, listas y texto con sangría también son YAML válido.
-  if (!campo) return !linea.trim() || /^(\s|#|- )/.test(linea) ? null : "Escríbela como «clave: valor».";
-  const valor = (campo[1] ?? "").trim();
-  const comilla = valor.match(/^["']/)?.[0];
-  // Sin comillas, YAML lee «# …» como comentario (campo vacío) y «[» o «{» como una lista u objeto que hay que cerrar.
-  if (valor.startsWith("#")) return "Pon todo el valor entre comillas dobles.";
-  const cierre = { "[": "]", "{": "}" }[valor[0]];
-  if (cierre && !valor.endsWith(cierre)) return `Cierra el valor con «${cierre}» o ponlo entre comillas dobles.`;
-  // Entre comillas solo puede seguir un comentario; dentro, la comilla se escribe \" o ''.
-  const citado = comilla === '"' ? /^"(?:[^"\\]|\\.)*"(?:\s+#.*)?$/ : /^'(?:[^']|'')*'(?:\s+#.*)?$/;
-  const malCitado = comilla ? !citado.test(valor) : /^[@`]|:\s/.test(valor);
-  return malCitado ? "Pon todo el valor entre comillas dobles." : null;
+// Lo que se admite en una línea «clave: valor». Es una parte de YAML: lo que no está aquí se marca como error, para que
+// nada inválido pase por bueno.
+const COMENTARIO = /(?:^|\s+)#.*$/;
+const COMILLAS_DOBLES = /^"((?:[^"\\]|\\(?:[0abtnvfreNLP_ "\/\\]|x[\da-f]{2}|u[\da-f]{4}|U[\da-f]{8}))*)"(?:\s+#.*)?$/i;
+const COMILLAS_SIMPLES = /^'((?:[^']|'')*)'(?:\s+#.*)?$/;
+const LISTA = /^\[[^[\]{}"']*\](?:\s+#.*)?$/;
+const ENTRE_COMILLAS = "Pon todo el valor entre comillas dobles y escribe \\\" y \\\\ si lleva comillas o barras invertidas.";
+
+// Devuelve { valor } (null si está vacío) o { hacer } si la línea no es válida.
+function leerValor(escrito) {
+  const citado = escrito.match(COMILLAS_DOBLES) ?? escrito.match(COMILLAS_SIMPLES);
+  if (citado) return { valor: citado[1] };
+  if (LISTA.test(escrito)) return { valor: [] };
+  const valor = escrito.replace(COMENTARIO, "");
+  // Sin comillas no puede empezar por un signo de YAML ni llevar «: », que YAML lee como otro campo.
+  const invalido = /^[\][{}&*!|>'"%@`,]|^[-?:](?:\s|$)|:(?:\s|$)/.test(valor);
+  return invalido ? { hacer: ENTRE_COMILLAS } : { valor: valor || null };
 }
 
 export function revisarFrontmatter(texto) {
@@ -33,23 +34,42 @@ export function revisarFrontmatter(texto) {
   if (fin < 0) {
     return [error(1, "Falta el frontmatter o no está cerrado.", `Empieza la página con un bloque entre dos líneas «---» que tenga ${CAMPOS.join(", ")}.`)];
   }
-  const hallazgos = lineas.slice(1, fin).flatMap((linea, i) => {
-    const hacer = problemaDeYaml(linea);
-    return hacer ? [error(i + 2, `Línea de frontmatter no válida: ${linea}`, hacer)] : [];
+  const hallazgos = [];
+  const vistos = new Map();
+  let anterior = null;
+  lineas.slice(1, fin).forEach((texto, i) => {
+    const linea = i + 2;
+    const invalida = (hacer) => hallazgos.push(error(linea, `Línea de frontmatter no válida: ${texto}`, hacer));
+    if (!texto.trim() || /^\s*#/.test(texto)) return;
+    if (/^(\s|- )/.test(texto)) {
+      // Continúa el campo anterior, que debe estar vacío (una lista debajo). El portal lee los obligatorios en una línea.
+      if (anterior?.valor !== null || CAMPOS.includes(anterior.clave)) invalida("Escribe cada campo completo en una sola línea «clave: valor».");
+      return;
+    }
+    const campo = texto.match(/^([\w-]+):(?:\s+(.*))?$/);
+    anterior = null;
+    if (!campo) return void invalida("Escríbela como «clave: valor».");
+    const clave = campo[1];
+    if (vistos.has(clave)) return void hallazgos.push(error(linea, `«${clave}» está repetido en el frontmatter.`, `Deja una sola línea «${clave}: …».`));
+    const { valor, hacer } = leerValor((campo[2] ?? "").trim());
+    anterior = { clave, linea, valor };
+    vistos.set(clave, { linea, valor, fallo: hacer });
+    if (hacer) invalida(hacer);
   });
-  const vistos = new Set();
-  lineas.slice(1, fin).forEach((linea, i) => {
-    const clave = linea.match(/^([\w-]+):/)?.[1];
-    if (!clave) return;
-    if (vistos.has(clave)) hallazgos.push(error(i + 2, `«${clave}» está repetido en el frontmatter.`, `Deja una sola línea «${clave}: …».`));
-    vistos.add(clave);
-  });
-  const { fields } = splitFrontmatter(texto);
-  for (const campo of CAMPOS) {
-    if (!fields[campo]?.trim()) hallazgos.push(error(1, `Falta «${campo}» en el frontmatter.`, `Agrega una línea «${campo}: …». openwiki/INSTRUCTIONS.md explica cada campo.`));
+  for (const nombre of CAMPOS) {
+    const campo = vistos.get(nombre);
+    if (campo?.fallo) continue;
+    if (campo && Array.isArray(campo.valor)) {
+      hallazgos.push(error(campo.linea, `«${nombre}» debe ser un texto, no una lista.`, "Pon todo el valor entre comillas dobles."));
+    } else if (!campo?.valor?.trim()) {
+      hallazgos.push(error(campo?.linea ?? 1, `Falta «${nombre}» en el frontmatter.`, `Agrega una línea «${nombre}: …». openwiki/INSTRUCTIONS.md explica cada campo.`));
+    }
   }
-  const { aviso } = leerEstado(fields.estado);
-  if (aviso) hallazgos.push(error(lineas.findIndex((l) => l.startsWith("estado:")) + 1, `El ${aviso}.`, "Usa sin-auditar, en-revision o auditada."));
+  const estado = vistos.get("estado");
+  if (typeof estado?.valor === "string") {
+    const { aviso } = leerEstado(estado.valor);
+    if (aviso) hallazgos.push(error(estado.linea, `El ${aviso}.`, "Usa sin-auditar, en-revision o auditada."));
+  }
   return hallazgos;
 }
 
