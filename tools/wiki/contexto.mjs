@@ -19,7 +19,7 @@ export function crearContexto(cambios = {}) {
     decir: (texto = "") => console.log(texto),
     preguntar: preguntarEnTerminal,
     // git y gh, siempre por su ruta completa: devuelve la salida y lanza un error si el programa falla.
-    ejecutar: (programa, args, opciones) => ejecutarComandoPorDefecto(rutaCompleta(ctx, programa), args, opciones),
+    ejecutar: (programa, args, opciones) => ejecutarComandoPorDefecto(rutaCompleta(ctx, programa), args, { ...opciones, env: ctx.env }),
     // Ruta completa de un programa del PATH, o null.
     buscar: (nombre) => buscarEnPath(nombre, ctx),
     // Corre un programa y devuelve { status, stdout, stderr } aunque falle.

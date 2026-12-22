@@ -300,6 +300,12 @@ test("revisar: frontmatter ausente, incompleto o inválido es error con su líne
   const { errores } = revisarPagina(pagina("x", "title: P\ntype: page\ndescription: uno: dos\nowner: @ana\nesto no\nestado: aprobada"));
   assert.deepEqual(errores.map((e) => e.linea), [4, 5, 6, 7]);
   assert.match(revisarPagina(pagina("x", "title: P\ntype: page\nestado: sin-auditar")).errores[0].que, /«description»/);
+  const resto = "type: page\ndescription: d\nestado: sin-auditar";
+  for (const [titulo, linea] of [["title: [sin cerrar", 2], ["title: {sin: cerrar", 2], ["title: # pendiente", 2], ["title: P\ntitle: Q", 3]]) {
+    const caso = revisarPagina(pagina("x", `${titulo}\n${resto}`));
+    assert.ok(caso.errores.some((e) => e.linea === linea && e.hacer), titulo);
+  }
+  assert.deepEqual(revisarPagina(pagina("x", `title: "[P] # 1"\n${resto}`)).errores, []);
 });
 
 test("revisar: enlaces rotos con archivo y línea, también por mayúsculas, carpeta sin índice, salida del repo e imagen", () => {

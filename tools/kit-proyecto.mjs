@@ -424,7 +424,7 @@ export function ejecutarComandoPorDefecto(cmd, args, opts = {}) {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
       maxBuffer: 64 * 1024 * 1024,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+      env: { ...(opts.env ?? process.env), GIT_TERMINAL_PROMPT: "0" },
     });
   } catch (err) {
     if (err && err.code === "ENOENT") {

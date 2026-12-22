@@ -16,6 +16,10 @@ function problemaDeYaml(linea) {
   if (!campo) return !linea.trim() || /^(\s|#|- )/.test(linea) ? null : "Escríbela como «clave: valor».";
   const valor = (campo[1] ?? "").trim();
   const comilla = valor.match(/^["']/)?.[0];
+  // Sin comillas, YAML lee «# …» como comentario (campo vacío) y «[» o «{» como una lista u objeto que hay que cerrar.
+  if (valor.startsWith("#")) return "Pon todo el valor entre comillas dobles.";
+  const cierre = { "[": "]", "{": "}" }[valor[0]];
+  if (cierre && !valor.endsWith(cierre)) return `Cierra el valor con «${cierre}» o ponlo entre comillas dobles.`;
   const malCitado = comilla ? !valor.slice(1).includes(comilla) : /^[@`]|:\s/.test(valor);
   return malCitado ? "Pon todo el valor entre comillas dobles." : null;
 }
@@ -30,6 +34,13 @@ export function revisarFrontmatter(texto) {
   const hallazgos = lineas.slice(1, fin).flatMap((linea, i) => {
     const hacer = problemaDeYaml(linea);
     return hacer ? [error(i + 2, `Línea de frontmatter no válida: ${linea}`, hacer)] : [];
+  });
+  const vistos = new Set();
+  lineas.slice(1, fin).forEach((linea, i) => {
+    const clave = linea.match(/^([\w-]+):/)?.[1];
+    if (!clave) return;
+    if (vistos.has(clave)) hallazgos.push(error(i + 2, `«${clave}» está repetido en el frontmatter.`, `Deja una sola línea «${clave}: …».`));
+    vistos.add(clave);
   });
   const { fields } = splitFrontmatter(texto);
   for (const campo of CAMPOS) {
