@@ -68,11 +68,12 @@ Para volver a una copia de R2, restaura en una base nueva y cambia el Worker a e
 1. Avisa al equipo: se pierde lo escrito después de la copia.
 2. Haz la prueba de la sección anterior con la misma copia.
 3. Crea otra base, por ejemplo `docs-site-restaurada`, e importa el mismo `restaurar.sql`.
-4. Antes de conectarla, quita los accesos que ya no valen, como se explica en la sección siguiente. Si te lo saltas, vuelven a funcionar los tokens revocados y los permisos retirados después de la copia.
-5. En `wrangler.jsonc`, cambia solo `database_id` por el de la base nueva. Deja `database_name` en `docs-site`: es el nombre que usan los workflows.
-6. Lleva ese cambio a `main` con un PR. El despliegue aplica las migraciones que falten.
-7. Entra al portal y revisa una página de hardware, los comentarios y `/admin/`. Lanza un respaldo a mano.
-8. Conserva la base vieja hasta estar seguro.
+4. Prepara un PR a `main` que en `wrangler.jsonc` cambie solo `database_id` por el de la base nueva. Deja `database_name` en `docs-site`: es el nombre que usan los workflows. No lo fusiones todavía.
+5. Cierra el portal con los pasos 1 y 2 de Time Travel y déjalo cerrado hasta el paso 7. Si sigue abierto, alguien puede retirar un permiso en la base actual después de que compares, y volvería con la nueva. Tampoco lances ningún otro despliegue: podría reabrirlo con la base anterior.
+6. Con el portal cerrado, quita de la base nueva los accesos que ya no valen, como se explica en la sección siguiente. Si te lo saltas, vuelven a funcionar los tokens revocados y los permisos retirados después de la copia.
+7. Fusiona el PR. El despliegue conecta la base nueva y aplica las migraciones que falten. Vuelve a activar lo que desactivaste solo cuando termine bien.
+8. Entra al portal y revisa una página de hardware, los comentarios y `/admin/`. Lanza un respaldo a mano.
+9. Conserva la base vieja hasta estar seguro.
 
 ### Quitar los accesos que ya no valen
 
@@ -103,4 +104,4 @@ Si la base actual no responde o no te fías de ella, quítalos todos. Quien est�
 npx wrangler d1 execute docs-site-restaurada --remote --command "DELETE FROM roles; UPDATE proyectos_registro SET editores_docs = '[]', disciplinas = (SELECT json_group_object(key, json_set(value, '$.editores', json('[]'))) FROM json_each(disciplinas))"
 ```
 
-Repite las consultas y sigue con el paso 5 solo cuando la lista sea la correcta.
+Repite las consultas y fusiona el PR (paso 7) solo cuando la lista sea la correcta.

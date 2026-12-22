@@ -111,6 +111,24 @@ test("importar: comentarios y blancos al principio del YAML, y comentarios tras 
   assert.deepEqual(separarFrontmatter(texto), { titulo: "", md: texto });
 });
 
+test("vt142 importar: los escapes de YAML entre comillas dobles se interpretan, también los que JSON no admite", () => {
+  const titulo = (v) => separarFrontmatter(`---\ntitle: "${v}"\n---\nx`).titulo;
+  assert.equal(titulo("Electr\\xF3nica"), "Electrónica");
+  assert.equal(titulo("Electr\\u00f3nica"), "Electrónica");
+  assert.equal(titulo("Robot \\U0001F916"), "Robot 🤖");
+  assert.equal(titulo('Placa \\"v2\\" C:\\\\x41'), 'Placa "v2" C:\\x41');
+  assert.equal(titulo("Raro \\q"), "Raro \\q");
+  assert.equal(plan('---\ntitle: "Electr\\xF3nica"\n---\nx').paginas[0].slug, "electronica");
+});
+
+test("vt142 importar: una nota entre dos rayas se conserva aunque parezca «clave: valor»", () => {
+  for (const nota of ["Nota: [Desconectar la batería](seguridad.md)", "Nota: desconectar la batería", "Nota: [Antes](a.md)\ntitle: Placa"]) {
+    const md = `---\n${nota}\n---\nMontaje\n`;
+    assert.deepEqual(separarFrontmatter(md), { titulo: "", md }, nota);
+  }
+  assert.equal(separarFrontmatter("---\ntags: [a, [b], c] # x\ntitle: Placa\n---\nx").titulo, "Placa");
+});
+
 test("importar: una advertencia o una lista entre dos rayas no se confunde con YAML y se conserva entera", () => {
   for (const dentro of [
     "\n# Advertencia\n\norigen: taller\n- Desconectar la batería\n",
