@@ -161,7 +161,7 @@ function flowEdges(nodes: GraphNode[], edges: GraphEdge[]): GraphEdge[] {
   const pairs = new Map<string, GraphEdge>();
   const add = (source: string, target: string, label: string | null | undefined, from: GraphEdge) => {
     if (source === target) return;
-    const key = `${source}→${target}`;
+    const key = JSON.stringify([source, target]);
     const prev = pairs.get(key);
     if (prev) {
       if (label && !prev.label?.split(", ").includes(label)) prev.label = prev.label ? `${prev.label}, ${label}` : label;

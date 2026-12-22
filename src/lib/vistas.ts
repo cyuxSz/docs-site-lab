@@ -1,5 +1,6 @@
 // Vistas guardadas del grafo (por proyecto, en localStorage). Todo lo leído se valida: lo corrupto se descarta y solo
 // se copian campos conocidos. Al aplicar se descarta lo que ya no existe en los datos.
+import type { Almacen } from "./rutas.ts";
 export const MAX_VISTAS = 20;
 const MAX_NOMBRE = 60;
 
@@ -11,6 +12,7 @@ export interface CamaraVista {
 
 export interface EstadoVista {
   vista: string;
+  rama?: string;
   config: string;
   seccion: string | null;
   legado: boolean;
@@ -28,14 +30,24 @@ export interface VistaGuardada {
   estado: EstadoVista;
 }
 
-export type ResultadoAgregar = { ok: true; lista: VistaGuardada[] } | { ok: false; motivo: "nombre" | "lleno" };
+export type ResultadoAgregar = { ok: true; lista: VistaGuardada[] } | { ok: false; motivo: "nombre" | "lleno" | "otra-rama" };
 
 export const claveVistas = (projectId: string) => `grafo-vistas-${projectId}`;
+export const claveRamasVistas = (projectId: string) => `grafo-vistas-rama-${projectId}`;
+export const claveVistasAlternativas = (projectId: string) => `grafo-ramas-vistas:${projectId}`;
+
+export function esClaveVistasProyecto(projectId: string, key: string | null): boolean {
+  return key === null
+    || key === claveVistas(projectId)
+    || key === claveRamasVistas(projectId)
+    || key === claveVistasAlternativas(projectId);
+}
 
 const nombreLimpio = (n: unknown) => (typeof n === "string" ? n.trim().slice(0, MAX_NOMBRE) : "");
 const clave = (n: string) => n.toLowerCase();
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const texto = (v: unknown): v is string => typeof v === "string";
+const ramaValida = (v: unknown): v is string => texto(v) && /^[a-z][a-z0-9_-]{0,39}$/i.test(v) && !/\s/.test(v);
 
 function estadoValido(raw: unknown): EstadoVista | null {
   if (!raw || typeof raw !== "object") return null;
@@ -57,6 +69,7 @@ function estadoValido(raw: unknown): EstadoVista | null {
     ocultos: [...(e.ocultos as string[])],
     nodo: e.nodo as string | null,
   };
+  if (e.vista === "ros" && ramaValida(e.rama)) out.rama = e.rama;
   if (e.camara !== undefined && e.camara !== null) {
     const c = e.camara as Record<string, unknown>;
     if (typeof c !== "object" || !num(c.x) || !num(c.y) || !num(c.ratio) || c.ratio <= 0) return null;
@@ -65,7 +78,18 @@ function estadoValido(raw: unknown): EstadoVista | null {
   return out;
 }
 
-export function leerVistas(raw: string | null): VistaGuardada[] {
+type MetaRama = [id: string, creada: number, rama: string];
+
+function leerRamas(raw: string | null): MetaRama[] {
+  if (!raw) return [];
+  try {
+    const datos: unknown = JSON.parse(raw);
+    return Array.isArray(datos) ? datos.slice(0, MAX_VISTAS).filter((m): m is MetaRama =>
+      Array.isArray(m) && m.length === 3 && texto(m[0]) && num(m[1]) && ramaValida(m[2])) : [];
+  } catch { return []; } // Una copia auxiliar ilegible no invalida las vistas.
+}
+
+export function leerVistas(raw: string | null, ramasRaw: string | null = null): VistaGuardada[] {
   if (!raw) return [];
   let datos: unknown;
   try {
@@ -86,16 +110,137 @@ export function leerVistas(raw: string | null): VistaGuardada[] {
     ids.add(v.id);
     out.push({ id: v.id, nombre, creada: v.creada, estado });
   }
+  // Una versión anterior puede reserializar la lista sin los campos que no conoce.
+  // La revisión (id + fecha) distingue un cambio de nombre de una vista reemplazada.
+  for (const [id, creada, rama] of leerRamas(ramasRaw)) {
+    const vista = out.find(v => v.id === id && v.creada === creada);
+    if (vista?.estado.vista === "ros" && !vista.estado.rama) vista.estado.rama = rama;
+  }
   return out;
 }
 
 export const serializarVistas = (lista: VistaGuardada[]): string => JSON.stringify(lista);
+export const serializarRamasVistas = (lista: VistaGuardada[]): string => JSON.stringify(lista.flatMap(({ id, creada, estado }) =>
+  estado.vista === "ros" && ramaValida(estado.rama) ? [[id, creada, estado.rama]] : [],
+));
 
-export function agregarVista(lista: VistaGuardada[], nombre: string, estado: EstadoVista, id: string, ahora: number): ResultadoAgregar {
+const ramaEfectiva = (estado: EstadoVista, principal: string | null) =>
+  estado.vista === "ros" ? estado.rama ?? principal : principal;
+const esVistaAlternativa = (v: VistaGuardada, principal: string | null) => ramaEfectiva(v.estado, principal) !== principal;
+
+const porId = (lista: readonly VistaGuardada[]) => new Map(lista.map(v => [v.id, v]));
+const misma = (a: VistaGuardada | undefined, b: VistaGuardada) =>
+  a?.id === b.id && a.nombre === b.nombre && a.creada === b.creada &&
+  JSON.stringify(estadoValido(a.estado)) === JSON.stringify(estadoValido(b.estado));
+const mismaLista = (porID: Map<string, VistaGuardada>, lista: readonly VistaGuardada[]) =>
+  porID.size === lista.length && lista.every(v => misma(porID.get(v.id), v));
+
+function almacenamiento(alm: Almacen, proyecto: string) {
+  const copia = (clave: string) => ({ clave, raw: alm.get(clave) });
+  const canon = copia(claveVistas(proyecto)), alt = copia(claveVistasAlternativas(proyecto)), meta = copia(claveRamasVistas(proyecto));
+  const enCanon = porId(leerVistas(canon.raw, meta.raw)), enAlt = porId(leerVistas(alt.raw));
+  const vistas = [...enCanon.values(), ...[...enAlt.values()].filter(v => !enCanon.has(v.id))];
+  return { canon, alt, meta, enCanon, enAlt, vistas };
+}
+
+export function leerVistasProyecto(alm: Almacen, proyecto: string, _principal?: string | null): VistaGuardada[] {
+  // Incluso para la preview A2, leer nunca duplica ni mueve una vista entre claves.
+  return almacenamiento(alm, proyecto).vistas;
+}
+
+type Escritura = { clave: string; raw: string | null; nuevo: string };
+
+// localStorage no ofrece transacciones entre pestañas. Contrastamos la base y
+// deshacemos solo nuestras escrituras aún intactas si falla una clave posterior.
+function escribirCambios(alm: Almacen, cambios: Escritura[]): boolean {
+  const hechos: Escritura[] = [];
+  for (const c of cambios) {
+    if (alm.get(c.clave) === c.raw) {
+      if (c.nuevo === c.raw) continue;
+      alm.set(c.clave, c.nuevo);
+      if (alm.get(c.clave) === c.nuevo) { hechos.push(c); continue; }
+    }
+    for (const h of hechos.reverse()) {
+      if (alm.get(h.clave) !== h.nuevo) continue;
+      if (h.raw === null) alm.remove(h.clave);
+      else alm.set(h.clave, h.raw);
+    }
+    return false;
+  }
+  return true;
+}
+
+export function guardarVistasProyecto(alm: Almacen, proyecto: string, principal: string | null, lista: VistaGuardada[], base: readonly VistaGuardada[]): boolean {
+  const { canon, alt, meta, enCanon, enAlt, vistas } = almacenamiento(alm, proyecto);
+  if (!mismaLista(porId(base), vistas)) return false;
+  const alternativas: VistaGuardada[] = [], compatibles: VistaGuardada[] = [];
+  const ids = new Set<string>();
+  for (const v of lista) {
+    const anterior = enCanon.get(v.id) ?? enAlt.get(v.id);
+    if (ids.has(v.id) || (anterior && ramaEfectiva(anterior.estado, principal) !== ramaEfectiva(v.estado, principal))) return false;
+    ids.add(v.id);
+    // Vistas nuevas de otra rama se aíslan de v1. Un ID existente conserva su clave,
+    // incluso al cambiar la rama principal o al editar una vista del formato A2.
+    const lateral = !enCanon.has(v.id) && (enAlt.has(v.id) || esVistaAlternativa(v, principal));
+    (lateral ? alternativas : compatibles).push(v);
+  }
+  if (compatibles.length > MAX_VISTAS || alternativas.length > MAX_VISTAS) return false;
+  const cambios: Escritura[] = [];
+  if (!mismaLista(enAlt, alternativas)) cambios.push({ ...alt, nuevo: serializarVistas(alternativas) });
+  const cambioCanon = !mismaLista(enCanon, compatibles);
+  const editadasConRama = compatibles.filter(v => v.estado.rama && !misma(enCanon.get(v.id), v));
+  const previa = leerRamas(meta.raw);
+  const requiereMeta = editadasConRama.some(v => previa.find(([id, creada]) => id === v.id && creada === v.creada)?.[2] !== v.estado.rama);
+  const ramas = serializarRamasVistas(compatibles);
+  // v1 elimina la rama al reserializar: confirma la metadata antes de reemplazar la revisión.
+  if (editadasConRama.length) cambios.push({ ...meta, nuevo: requiereMeta ? ramas : meta.raw ?? ramas });
+  if (cambioCanon) cambios.push({ ...canon, nuevo: serializarVistas(compatibles) });
+  if (!escribirCambios(alm, cambios)) return false;
+  // Los metadatos sobrantes no restauran una vista borrada (requieren id + fecha).
+  // Su limpieza es opcional: eliminar debe liberar cuota sin crear nuevas claves.
+  if (cambioCanon && !requiereMeta && meta.raw !== null && meta.raw !== ramas &&
+      alm.get(meta.clave) === meta.raw && alm.get(canon.clave) === serializarVistas(compatibles)) {
+    alm.set(meta.clave, ramas);
+  }
+  return true;
+}
+
+export interface LockManagerLike {
+  request<T>(name: string, callback: () => Promise<T> | T): Promise<T>;
+}
+
+export interface ResultadoGuardarSerializado {
+  ok: boolean;
+  actuales: VistaGuardada[];
+}
+
+export async function guardarVistasProyectoSerializado(
+  alm: Almacen,
+  proyecto: string,
+  principal: string | null,
+  lista: VistaGuardada[],
+  base: readonly VistaGuardada[],
+  locks: LockManagerLike | undefined = (globalThis as { navigator?: { locks?: LockManagerLike } }).navigator?.locks,
+): Promise<ResultadoGuardarSerializado> {
+  const ejecutar = (): ResultadoGuardarSerializado => {
+    const ok = guardarVistasProyecto(alm, proyecto, principal, lista, base);
+    const actuales = ok ? lista : leerVistasProyecto(alm, proyecto, principal);
+    return { ok, actuales };
+  };
+  if (locks && typeof locks.request === "function") {
+    return locks.request(`vanttec-vistas:${proyecto}`, ejecutar);
+  }
+  return ejecutar();
+}
+
+export function agregarVista(lista: VistaGuardada[], nombre: string, estado: EstadoVista, id: string, ahora: number, principal: string | null = null): ResultadoAgregar {
   const n = nombreLimpio(nombre);
   const limpio = estadoValido(estado);
   if (!n || !limpio) return { ok: false, motivo: "nombre" };
-  const i = lista.findIndex((v) => clave(v.nombre) === clave(n));
+  const homonimas = lista.filter((v) => clave(v.nombre) === clave(n));
+  const propia = homonimas.find(v => ramaEfectiva(v.estado, principal) === ramaEfectiva(limpio, principal));
+  if (!propia && homonimas.length) return { ok: false, motivo: "otra-rama" };
+  const i = propia ? lista.indexOf(propia) : -1;
   if (i >= 0) {
     const copia = [...lista];
     copia[i] = { ...lista[i], nombre: n, creada: ahora, estado: limpio };
@@ -112,6 +257,23 @@ export function renombrarVista(lista: VistaGuardada[], id: string, nombre: strin
 }
 
 export const borrarVista = (lista: VistaGuardada[], id: string): VistaGuardada[] => lista.filter((v) => v.id !== id);
+
+type FuenteVista = { id: string; url: string };
+
+export function urlVistaGrafo(vistas: readonly FuenteVista[], ramas: readonly FuenteVista[], vista: string, rama: string | null): string {
+  return (vista === "ros" ? ramas.find((r) => r.id === rama)?.url : undefined)
+    ?? (vistas.find((v) => v.id === vista) ?? vistas[0]).url;
+}
+
+export function destinoVistaGuardada(estado: EstadoVista, actual: { vista: string; rama: string | null }, vistas: readonly FuenteVista[], ramas: readonly (FuenteVista & { principal?: boolean })[], principalId = ramas.find((r) => r.principal)?.id ?? null) {
+  const vista = vistas.some((v) => v.id === estado.vista) ? estado.vista : actual.vista;
+  if (estado.vista === "ros" && estado.rama && (!vistas.some((v) => v.id === "ros") ||
+    (estado.rama !== principalId && !ramas.some((r) => r.id === estado.rama)))) return null;
+  const rama = vista === "ros"
+    ? estado.rama ?? principalId ?? ramas[0]?.id ?? null
+    : actual.rama;
+  return { vista, rama, url: urlVistaGrafo(vistas, ramas, vista, rama) };
+}
 
 export function vistaAplicable(estado: EstadoVista, ctx: { configs: string[]; secciones: string[]; nodos: Set<string>; grupos: string[] }): EstadoVista {
   return {

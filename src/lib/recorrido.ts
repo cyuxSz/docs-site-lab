@@ -1,8 +1,12 @@
 // Retomar el recorrido guiado y teclas del modo presentación del grafo.
 import type { Almacen } from "./rutas";
 
-export const claveRecorrido = (proyecto: string, vista: string, seccion: string | null) =>
-  `recorrido-paso:${proyecto}:${vista}:${seccion ?? "-"}`;
+export const claveRecorrido = (proyecto: string, vista: string, seccion: string | null, alternativa?: string) =>
+  alternativa ? `recorrido-paso-rama:${proyecto}:${alternativa}:${vista}:${seccion ?? "-"}`
+    : `recorrido-paso:${proyecto}:${vista}:${seccion ?? "-"}`;
+
+export const claveRecorridoVisto = (proyecto: string, alternativa?: string) =>
+  alternativa ? `recorrido-visto-rama:${proyecto}:${alternativa}` : "recorrido-visto";
 
 export function guardarPaso(alm: Almacen, k: string, paso: number, total: number) {
   try {

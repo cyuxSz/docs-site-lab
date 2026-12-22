@@ -1,6 +1,6 @@
 // Estado de la rama del código elegida en el navegador: localStorage seguro, URL con replaceState, bloques y aviso.
 import { almacenSeguro, type Almacen } from "../lib/rutas.ts";
-import { avisoRama, buscarConRama, claveRama, ramaElegida, type OpcionRama } from "../lib/rama-elegida.ts";
+import { avisoRama, AVISO_RAMA_NO_DISPONIBLE, buscarConRama, buscarConRamaExplicita, claveRama, ramaElegida, ramaExplicitaNoDisponible, sinContextoRama, type OpcionRama } from "../lib/rama-elegida.ts";
 
 type OpcionMin = Pick<OpcionRama, "id" | "etiqueta" | "principal">;
 
@@ -62,17 +62,22 @@ function aplicarDom(proyecto: string, id: string, opciones: readonly OpcionMin[]
     }
   }
 
+  const retirada = ramaExplicitaNoDisponible(opciones, loc.search);
   const aviso = avisoRama(opciones, id);
   for (const el of doc.querySelectorAll<HTMLElement>("[data-rama-aviso]")) {
     if (el.dataset.proyecto && el.dataset.proyecto !== proyecto) continue;
     // La región role="status" queda siempre visible tras iniciar JS; vacía no ocupa sitio (:empty).
     el.hidden = false;
+    if (retirada) {
+      el.textContent = AVISO_RAMA_NO_DISPONIBLE;
+      continue;
+    }
     if (!aviso) {
       el.replaceChildren();
       continue;
     }
     const enlace = doc.createElement("a");
-    enlace.href = `${loc.pathname}${buscarConRama(loc.search, opciones, aviso.principal)}`;
+    enlace.href = `${loc.pathname}${buscarConRamaExplicita(loc.search, opciones, aviso.principal)}${loc.hash}`;
     enlace.textContent = aviso.enlace;
     enlace.addEventListener("click", (e) => {
       e.preventDefault();
@@ -90,12 +95,10 @@ function aplicarDom(proyecto: string, id: string, opciones: readonly OpcionMin[]
 }
 
 function actualizarUrl(
-  opciones: readonly OpcionMin[],
-  id: string,
   loc: Pick<Location, "pathname" | "search" | "hash">,
   history: Pick<History, "replaceState">,
+  query: string,
 ): void {
-  const query = buscarConRama(loc.search, opciones, id);
   const destino = `${loc.pathname}${query}${loc.hash}`;
   if (`${loc.pathname}${loc.search}${loc.hash}` !== destino) {
     history.replaceState(null, "", destino);
@@ -118,8 +121,13 @@ export function elegirRama(
 
   const opts = opciones?.length ? opciones : opcionesParaProyecto(proyecto, doc);
   if (!opts.length || !opts.some((o) => o.id === id)) return;
-  almacen.set(claveRama(proyecto), id);
-  actualizarUrl(opts, id, loc, hist);
+  const clave = claveRama(proyecto);
+  almacen.set(clave, id);
+  // El almacén seguro absorbe errores de cuota. Sin confirmar la escritura, la URL
+  // debe ganar a cualquier preferencia antigua, incluso al elegir la principal.
+  const buscar = almacen.get(clave) === id ? buscarConRama : buscarConRamaExplicita;
+  const search = ramaExplicitaNoDisponible(opts, loc.search) ? sinContextoRama(loc.search) : loc.search;
+  actualizarUrl(loc, hist, buscar(search, opts, id));
   aplicarDom(proyecto, id, opts, env);
   doc.dispatchEvent(new CE("rama-codigo", { detail: { proyecto, id } }));
 }
@@ -131,6 +139,22 @@ export function iniciar(env?: EntornoRama): void {
   const hist = env?.history ?? history;
   const almacen = env?.almacen ?? alm;
   const iniciados = new Set<string>();
+  const query = new URLSearchParams(loc.search);
+  const vistaPaginas = query.get("vista") === "paginas";
+  if (vistaPaginas && query.has("rama")) {
+    // Un enlace de wiki no identifica una rama ROS. Rechaza el pin antiguo
+    // antes de resolver los bloques para que el HTML y React coincidan.
+    query.delete("rama");
+    actualizarUrl(loc, hist, "?" + query.toString());
+  }
+  const pintarInicial = (proyecto: string, opts: readonly OpcionMin[]) => {
+    const retirada = ramaExplicitaNoDisponible(opts, loc.search);
+    const id = ramaElegida(opts, loc.search, retirada ? null : almacen.get(claveRama(proyecto)));
+    if (!id) return;
+    // Un enlace explícito a la principal también debe ganar al hidratar React.
+    if (!vistaPaginas && !retirada && new URLSearchParams(loc.search).get("rama") !== id) actualizarUrl(loc, hist, buscarConRama(loc.search, opts, id));
+    aplicarDom(proyecto, id, opts, env);
+  };
 
   for (const el of doc.querySelectorAll<HTMLElement>("[data-rama-aviso]")) {
     el.hidden = false;
@@ -142,12 +166,14 @@ export function iniciar(env?: EntornoRama): void {
     iniciados.add(proyecto);
     sel.hidden = false;
     const opts = opcionesDeSelector(sel);
-    const id = ramaElegida(opts, loc.search, almacen.get(claveRama(proyecto)));
-    if (id) {
-      // Un enlace explícito a la principal también debe ganar a la preferencia al hidratar React.
-      if (new URLSearchParams(loc.search).get("rama") !== id) actualizarUrl(opts, id, loc, hist);
-      aplicarDom(proyecto, id, opts, env);
-    }
+    pintarInicial(proyecto, opts);
+    // La principal ya marcada provisionalmente no dispara change al confirmarla.
+    sel.addEventListener("click", (e) => {
+      const t = e.target as HTMLInputElement | null;
+      if (t?.type === "radio" && t.checked && opts.some((o) => o.principal && o.id === t.value) && ramaExplicitaNoDisponible(opts, loc.search)) {
+        elegirRama(proyecto, t.value, opts, env);
+      }
+    });
     sel.addEventListener("change", (e) => {
       const t = e.target as HTMLInputElement | null;
       if (t?.type === "radio" && t.checked) elegirRama(proyecto, t.value, opts, env);
@@ -160,13 +186,7 @@ export function iniciar(env?: EntornoRama): void {
     if (p && !iniciados.has(p)) proyectosBloques.add(p);
   }
   for (const proyecto of proyectosBloques) {
-    const opts = opcionesDeBloques(proyecto, doc);
-    const id = ramaElegida(opts, loc.search, almacen.get(claveRama(proyecto)));
-    if (id) {
-      // Un enlace explícito a la principal también debe ganar a la preferencia al hidratar React.
-      if (new URLSearchParams(loc.search).get("rama") !== id) actualizarUrl(opts, id, loc, hist);
-      aplicarDom(proyecto, id, opts, env);
-    }
+    pintarInicial(proyecto, opcionesDeBloques(proyecto, doc));
   }
 
   doc.addEventListener("rama-codigo", (e) => {

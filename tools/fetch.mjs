@@ -176,32 +176,104 @@ const publico = ({ editoresDocs, ...resto }) => {
   return sinRamas;
 };
 
+// Solo alternativas: un layout por filtro y dos vistas generales, con recorridos
+// recursivos y enlaces derivados productor × consumidor por canal.
+const ROS_ALTERNATIVO = Object.freeze({
+  bytes: 256 * 1024,
+  nodos: 256,
+  aristas: 768,
+  configuraciones: 12,
+  trabajoLayouts: 500_000,
+  paresPorCanal: 512,
+  paresTotales: 2_048,
+  profundidad: 16,
+});
+
+function presupuestoRosAlternativo(g) {
+  const limite = ROS_ALTERNATIVO;
+  if (g.nodes.length > limite.nodos || g.edges.length > limite.aristas ||
+    g.configs.length > limite.configuraciones ||
+    (g.configs.length + 2) * g.nodes.length ** 2 > limite.trabajoLayouts) return false;
+
+  const duenos = new Set();
+  const canales = new Map();
+  for (const n of g.nodes) {
+    if (n.category === "ros2_node" || n.category === "hardware") duenos.add(n.id);
+    else canales.set(n.id, [0, 0]);
+  }
+  for (const { source, target } of g.edges) {
+    // Se cuentan también aristas paralelas y plan: ambas se expanden en el build.
+    if (duenos.has(source) && canales.has(target)) canales.get(target)[0]++;
+    if (canales.has(source) && duenos.has(target)) canales.get(source)[1]++;
+  }
+  let total = 0;
+  for (const [entradas, salidas] of canales.values()) {
+    const pares = entradas * salidas;
+    total += pares;
+    if (pares > limite.paresPorCanal || total > limite.paresTotales) return false;
+  }
+
+  // JSON.parse admite extras anidados que después se copian al serializar.
+  const profundidadValida = (v, restante) =>
+    v === null || typeof v !== "object" ||
+    (restante > 0 && Object.values(v).every((hijo) => profundidadValida(hijo, restante - 1)));
+  return profundidadValida(g, limite.profundidad);
+}
+
+// Contrato estructural de las tablas y del grafo interactivo; no impone referencias entre artefactos.
+function grafoRosValido(g) {
+  const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+  const texto = (v) => typeof v === "string";
+  const booleano = (v) => typeof v === "boolean";
+  const clave = (v) => texto(v) && v.trim() !== "";
+  const lista = (v, valida) => Array.isArray(v) && v.every(valida);
+  const textos = (v) => lista(v, texto);
+  const opcional = (v, valida) => v === undefined || valida(v);
+  const nullable = (v, valida) => v === null || valida(v);
+  const categorias = new Set(["ros2_node", "ros2_topic", "ros2_service", "ros2_action", "hardware"]);
+  const nodo = (n) => objeto(n) && clave(n.id) && texto(n.label) && categorias.has(n.category) &&
+    textos(n.configs) && opcional(n.plan, booleano) && opcional(n.launches, textos) && opcional(n.types, textos) &&
+    [n.package, n.layer, n.status, n.file, n.ros_name].every((v) => opcional(v, texto)) &&
+    opcional(n.line, (v) => nullable(v, Number.isFinite));
+  const arista = (e) => objeto(e) && clave(e.source) && clave(e.target) && clave(e.kind) &&
+    opcional(e.label, (v) => nullable(v, texto)) && opcional(e.file, texto) &&
+    opcional(e.line, (v) => nullable(v, Number.isFinite));
+  // Las vistas agregadas y los espacios de posiciones del layout no son ids de configuración.
+  const idConfig = (id) => clave(id) && id !== "all" && id !== "old" &&
+    !/^(?:capas|plan|seccion):/.test(id) && !Object.hasOwn(Object.prototype, id);
+  const config = (c) => objeto(c) && idConfig(c.id) && texto(c.label) && clave(c.launch) &&
+    opcional(c.legado, booleano);
+  const idsUnicos = (items) => new Set(items.map((item) => item.id)).size === items.length;
+  const launch = (l) => objeto(l) && clave(l.path) && nullable(l.config, clave) && textos(l.nodes) &&
+    lista(l.broken, (b) => objeto(b) && clave(b.node) && Number.isFinite(b.line));
+  // Graphology exige claves de nodo únicas incluso en un multigrafo.
+  return objeto(g) && lista(g.nodes, nodo) && idsUnicos(g.nodes) &&
+    lista(g.edges, arista) &&
+    lista(g.configs, config) && idsUnicos(g.configs) && lista(g.launches, launch);
+}
+
 function leerGrafosPorRama(dir, wikiRoot, project) {
   const rosPorRama = {};
   if (!project.ramasCodigo) return rosPorRama;
   for (const rama of project.ramasCodigo) {
     if (rama.principal) continue;
-    const txt = leerDentro(dir, join(wikiRoot, ".graph", rama.archivo));
-    if (txt === null) {
-      console.warn(`⚠ ${project.id}: falta openwiki/.graph/${rama.archivo} para la rama ${rama.id}`);
+    const bytes = leerBytesDentro(dir, join(wikiRoot, ".graph", rama.archivo), ROS_ALTERNATIVO.bytes);
+    if (bytes === null) {
+      console.warn(`⚠ ${project.id}: falta openwiki/.graph/${rama.archivo} para la rama ${rama.id} o no es un archivo legible de hasta ${ROS_ALTERNATIVO.bytes / 1024} KiB`);
       continue;
     }
     let g = null;
     try {
-      g = JSON.parse(txt);
+      g = JSON.parse(bytes.toString("utf8"));
     } catch {
       g = null;
     }
-    const valido =
-      g &&
-      typeof g === "object" &&
-      !Array.isArray(g) &&
-      Array.isArray(g.nodes) &&
-      Array.isArray(g.edges) &&
-      Array.isArray(g.configs) &&
-      Array.isArray(g.launches);
-    if (!valido) {
+    if (!grafoRosValido(g)) {
       console.warn(`⚠ ${project.id}: openwiki/.graph/${rama.archivo} inválido (no es un grafo ROS válido)`);
+      continue;
+    }
+    if (!presupuestoRosAlternativo(g)) {
+      console.warn(`⚠ ${project.id}: openwiki/.graph/${rama.archivo} excede el presupuesto de un grafo ROS alternativo`);
       continue;
     }
     rosPorRama[rama.id] = g;
@@ -423,6 +495,11 @@ const conservable = (p) => {
     const dataTxt = leerDentro(OUT, join(OUT, "data", `${p.id}.json`));
     if (dataTxt === null) return null;
     const data = JSON.parse(dataTxt);
+    // Una caché de un despliegue anterior puede contener alternativas que el build ya no acepta.
+    const alternativos = data.rosPorRama;
+    if (alternativos !== undefined && (!alternativos || typeof alternativos !== "object" || Array.isArray(alternativos) ||
+      !Object.values(alternativos).every((g) => grafoRosValido(g) && presupuestoRosAlternativo(g) &&
+        Buffer.byteLength(JSON.stringify(g)) <= ROS_ALTERNATIVO.bytes))) return null;
     if (!Array.isArray(data.pageList) || !Array.isArray(data.diagramList) || !Array.isArray(data.imagenes)) return null;
     for (const pg of data.pageList) if (typeof pg?.path !== "string" || !existsSync(join(OUT, "docs", p.id, pg.path))) return null;
     for (const d of data.diagramList) {

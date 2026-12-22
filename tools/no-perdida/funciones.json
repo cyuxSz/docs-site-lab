@@ -417,7 +417,7 @@
   {
     "id": "editor-usar-la-mia",
     "nombre": "Editor de hardware: resolución de conflictos con Usar la mía",
-    "ubicacion": "src/pages/[project]/[disciplina].astro:226",
+    "ubicacion": "src/pages/[project]/[disciplina].astro:227",
     "codigo": [
       {
         "archivo": "src/pages/[project]/[disciplina].astro",
@@ -496,7 +496,7 @@
   {
     "id": "grafo-todo-el-sistema",
     "nombre": "Grafo: selector de sección Todo el sistema",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1258",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1358",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -507,7 +507,7 @@
   {
     "id": "grafo-panorama",
     "nombre": "Grafo: botón Panorama",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1258",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1358",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -518,7 +518,7 @@
   {
     "id": "grafo-mostrar",
     "nombre": "Grafo: menú Mostrar",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1335",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1437",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -529,7 +529,7 @@
   {
     "id": "grafo-guardadas",
     "nombre": "Grafo: menú Guardadas (vistas guardadas)",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1342",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1443",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -540,7 +540,7 @@
   {
     "id": "grafo-mas",
     "nombre": "Grafo: menú Más (presentación, pantalla completa, PNG, enlace, limpieza)",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1412",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1513",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -551,7 +551,7 @@
   {
     "id": "grafo-leyenda",
     "nombre": "Grafo: botón Leyenda",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1434",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1535",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -562,7 +562,7 @@
   {
     "id": "grafo-recorrido-pasos",
     "nombre": "Grafo: recorrido guiado Paso N de M",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1667",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1776",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -573,7 +573,7 @@
   {
     "id": "buscador-global",
     "nombre": "Buscador global con Ctrl+K y /",
-    "ubicacion": "src/scripts/busqueda.ts:126",
+    "ubicacion": "src/scripts/busqueda.ts:127",
     "codigo": [
       {
         "archivo": "src/scripts/busqueda.ts",
@@ -741,7 +741,7 @@
   {
     "id": "citas-codigo",
     "nombre": "Citas de código con vista previa enlazada al repositorio",
-    "ubicacion": "src/pages/[project]/[...slug].astro:199",
+    "ubicacion": "src/pages/[project]/[...slug].astro:200",
     "codigo": [
       {
         "archivo": "src/pages/[project]/[...slug].astro",
@@ -752,7 +752,7 @@
   {
     "id": "menu-pagina",
     "nombre": "Menú de acciones de página (editar en GitHub, reportar error, historial)",
-    "ubicacion": "src/pages/[project]/[...slug].astro:146",
+    "ubicacion": "src/pages/[project]/[...slug].astro:147",
     "codigo": [
       {
         "archivo": "src/pages/[project]/[...slug].astro",
@@ -819,7 +819,7 @@
   {
     "id": "editor-hw-insertar",
     "nombre": "Editor de hardware: menú Insertar (archivo, diagrama, PDF, BOM, KiCad, 3D)",
-    "ubicacion": "src/pages/[project]/[disciplina].astro:126",
+    "ubicacion": "src/pages/[project]/[disciplina].astro:127",
     "codigo": [
       {
         "archivo": "src/pages/[project]/[disciplina].astro",
@@ -848,7 +848,7 @@
   {
     "id": "editor-hw-vista-lector",
     "nombre": "Editor de hardware: vista de lector y barra de edición",
-    "ubicacion": "src/pages/[project]/[disciplina].astro:69",
+    "ubicacion": "src/pages/[project]/[disciplina].astro:70",
     "codigo": [
       {
         "archivo": "src/pages/[project]/[disciplina].astro",

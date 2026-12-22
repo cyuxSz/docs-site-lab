@@ -68,6 +68,11 @@ test("slugReservado: software y las páginas fijas no se generan desde la wiki; 
   assert.equal(slugReservado("electronica"), false, "sin esa disciplina, el slug es de la wiki");
 });
 
+test("el editor de bloques reserva su ruta frente a la wiki", async () => {
+  const { slugReservado } = await data();
+  assert.equal(slugReservado("editor-bloques"), true);
+});
+
 test("pageRoute: el index.md raíz de la wiki es el resumen de Software; las demás rutas no cambian", async () => {
   const { pageRoute } = await import("../tools/rutas.mjs");
   assert.equal(pageRoute("uuv", "index.md"), "/uuv/software/");
