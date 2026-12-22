@@ -43,7 +43,8 @@ function sinNul(sql) {
 const esquemaDe = (db) => db.prepare("SELECT type, name, sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY type DESC, rowid").all();
 
 // La definición sin comentarios, espacios ni comillas de nombres: lo que puede variar sin que cambie el esquema.
-const definicion = (sql) => sql.replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, "").replace(/[\s"`]/g, "");
+// Entre dos palabras queda siempre un espacio: «vTEXT» no es «v TEXT».
+const definicion = (sql) => sql.replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ").replace(/[\s"`]+/g, " ").replace(/ ?([^\w ]) ?/g, "$1").trim();
 
 // Lo que debe tener la copia sale de las migraciones que ella misma dice tener aplicadas (Wrangler las apunta en
 // d1_migrations): así también vale una copia anterior a la última migración.

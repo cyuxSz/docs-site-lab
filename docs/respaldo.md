@@ -56,9 +56,9 @@ La base tiene que estar vacía. Si la importación falla a medias, bórrala y em
 
 Si el daño es reciente, mira antes Time Travel de D1, que vuelve a un minuto concreto (7 días atrás en el plan gratuito, 30 en el de pago): `npx wrangler d1 time-travel info docs-site`. También deshace todo lo escrito después de ese minuto, incluidos los roles retirados y los tokens revocados. Como actúa sobre la propia `docs-site`, corta el acceso antes de restaurar:
 
-1. Avisa al equipo y guarda la lista de permisos actual con las dos consultas de «Quitar los accesos», sobre `docs-site`.
-2. En el panel, *Workers → docs → Settings → Domains & Routes*, desactiva `workers.dev`, las URL de vista previa y cualquier dominio o ruta. No lances despliegues hasta el final: podrían volver a activarlos.
-3. Abre el portal en una ventana privada y confirma que ninguna de sus direcciones responde. Si alguna responde, no sigas.
+1. Avisa al equipo. En el panel, *Workers → docs → Settings → Domains & Routes*, desactiva `workers.dev`, las URL de vista previa y cualquier dominio o ruta. No lances despliegues hasta el final: podrían volver a activarlos.
+2. Abre el portal en una ventana privada y confirma que ninguna de sus direcciones responde. Si alguna responde, no sigas. Espera un par de minutos a que terminen los cambios en curso.
+3. Con el portal ya cerrado, guarda la lista de permisos actual con las dos consultas de «Quitar los accesos», sobre `docs-site`. Si la guardas antes, un permiso retirado entre medias volvería.
 4. Restaura con `npx wrangler d1 time-travel restore docs-site --timestamp <fecha>`.
 5. Haz en `docs-site` todo lo de «Quitar los accesos» y compara con la lista guardada.
 6. Solo entonces vuelve a activar lo que desactivaste.

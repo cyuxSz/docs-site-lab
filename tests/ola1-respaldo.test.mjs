@@ -307,7 +307,7 @@ test("docs/respaldo.md: los tokens se borran y los permisos se revisan antes de 
 
 test("docs/respaldo.md: Time Travel corta el acceso antes de restaurar y lo reabre después de quitar permisos", () => {
   const d = leer("docs/respaldo.md");
-  const pasos = ["desactiva `workers.dev`", "ninguna de sus direcciones responde", "time-travel restore docs-site", "Haz en `docs-site` todo lo de «Quitar los accesos»", "Solo entonces vuelve a activar"].map((t) => d.indexOf(t));
+  const pasos = ["desactiva `workers.dev`", "ninguna de sus direcciones responde", "guarda la lista de permisos actual", "time-travel restore docs-site", "Haz en `docs-site` todo lo de «Quitar los accesos»", "Solo entonces vuelve a activar"].map((t) => d.indexOf(t));
   assert.ok(pasos.every((p, i) => p > (pasos[i - 1] ?? 0)), pasos.join());
 });
 
@@ -317,6 +317,9 @@ test("una copia con las tablas de siempre pero sin una columna o una restricció
   const sinColumna = exportacion({ cambio: "ALTER TABLE hash DROP COLUMN v" });
   const sinCheck = bueno.replace(" CHECK (estado IN ('borrador', 'activo'))", "");
   assert.notEqual(sinCheck, bueno);
+  const pegada = bueno.replace(/(CREATE TABLE (?:IF NOT EXISTS )?"?hash"?[^;]*?)\bv TEXT/, "$1vTEXT");
+  assert.notEqual(pegada, bueno);
+  assert.throws(() => abrirCopia(pegada), /no son como en las migraciones: hash/);
   assert.throws(() => abrirCopia(sinColumna), /no son como en las migraciones: hash/);
   assert.throws(() => abrirCopia(sinCheck), /no son como en las migraciones: proyectos_registro/);
 });
