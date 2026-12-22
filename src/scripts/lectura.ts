@@ -1,7 +1,8 @@
 // Lectura en la página de la wiki: resalta el término de ?q= (lo pone Pagefind) y ajusta letra y ancho.
 // Todo el texto (de la wiki y de la URL) se pinta con nodos DOM y textContent; nunca con HTML.
-import { CLAVE_ANCHO, CLAVE_LETRA, coincidencias, decodificarAncla, normalizarAncho, normalizarLetra, PARAM_RESALTADO, revelarSeccion, terminosResaltado } from "../lib/lectura.ts";
+import { CLAVE_ANCHO, CLAVE_LETRA, coincidencias, decodificarAncla, normalizarAncho, normalizarLetra, PARAM_RESALTADO, terminosResaltado } from "../lib/lectura.ts";
 import { almacenSeguro } from "../lib/rutas.ts";
+import { mostrarDestino } from "./bloques.ts";
 
 const alm = almacenSeguro(() => localStorage);
 const MAX_MARCAS = 200;
@@ -33,13 +34,12 @@ const params = new URLSearchParams(location.search);
 const q = params.getAll(PARAM_RESALTADO).join(" ");
 const terminos = terminosResaltado(q);
 
-// --- Enlaces directos a las tarjetas plegadas ---
-const mapaLectura = document.querySelector(".wiki-mapa");
-if (mapaLectura) {
+// --- Enlaces directos a los bloques plegados ---
+if (document.querySelector(".wiki-mapa")) {
   const revelarAncla = () => {
     const id = decodificarAncla(location.hash);
     const destino = id ? document.getElementById(id) : null;
-    if (destino && revelarSeccion(destino) && !terminos.length) {
+    if (destino && mostrarDestino(destino) && !terminos.length) {
       requestAnimationFrame(() => destino.scrollIntoView({ block: "start" }));
     }
   };
@@ -51,20 +51,9 @@ if (mapaLectura) {
     const enlace = e.target.closest<HTMLAnchorElement>("a[href]");
     if (!enlace?.hash || enlace.download || (enlace.target && enlace.target !== "_self")
       || enlace.origin !== location.origin || enlace.pathname !== location.pathname || enlace.search !== location.search) return;
-    revelarSeccion(document.getElementById(decodificarAncla(enlace.hash)));
+    mostrarDestino(document.getElementById(decodificarAncla(enlace.hash)));
   }, true);
-
-  let cerrados: HTMLDetailsElement[] = [];
-  addEventListener("beforeprint", () => {
-    cerrados = [...document.querySelectorAll<HTMLDetailsElement>(".wiki-estacion > details:not([open])")];
-    for (const panel of cerrados) panel.open = true;
-  });
-  addEventListener("afterprint", () => {
-    for (const panel of cerrados) panel.open = false;
-    cerrados = [];
-  });
 }
-
 
 if (barra && prose && terminos.length) {
   const saltar = "pre, svg, .mermaid, .anchor, button, mark, script, style, .lectura-meta";
@@ -102,12 +91,12 @@ if (barra && prose && terminos.length) {
   addEventListener("resize", () => !barra.hidden && fijarAlto());
 
   if (marcas.length) {
-    for (const marca of marcas) revelarSeccion(marca);
     const reducido = matchMedia("(prefers-reduced-motion: reduce)").matches;
     let destino = marcas[0];
     const ancla = decodificarAncla(location.hash);
     const el = ancla ? document.getElementById(ancla) : null;
     if (el) destino = marcas.find((m) => el.compareDocumentPosition(m) & Node.DOCUMENT_POSITION_FOLLOWING) ?? marcas[0];
+    mostrarDestino(destino); // Solo se abre un bloque a la vez: el de la coincidencia a la que se salta.
     destino.scrollIntoView({ block: "center", behavior: reducido ? "auto" : "smooth" });
   }
 

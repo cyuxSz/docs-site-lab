@@ -1,5 +1,6 @@
 ---
 import { STATUS_LABEL, type PageInfo } from "../lib/data";
+import { partesNombre, textoCitas } from "../lib/frases.ts";
 
 interface Props {
   pag: PageInfo;
@@ -10,14 +11,14 @@ interface Props {
 const { pag, grupo, mostrarDescripcion = false, estados } = Astro.props;
 const esPaquete = estados !== undefined;
 const descripcion = mostrarDescripcion || esPaquete ? pag.description : "";
-const tieneAfirmacionesOResponsable = esPaquete && (pag.claims > 0 || Boolean(pag.owner));
+const tieneCitasOResponsable = esPaquete && (pag.claims > 0 || Boolean(pag.owner));
 ---
 <li>
   <a href={pag.route} data-astro-prefetch>
-    <span>{pag.type === "index" ? `Resumen de ${grupo.toLowerCase()}` : pag.title}</span>
+    <span>{pag.type === "index" ? `Resumen de ${grupo.toLowerCase()}` : partesNombre(pag.title).map((parte, i) => <>{i > 0 && <wbr />}{parte}</>)}</span>
     <svg class="tb-pag-ir" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
   </a>
-  {(descripcion || estados?.length || tieneAfirmacionesOResponsable) ? (
+  {(descripcion || estados?.length || tieneCitasOResponsable) ? (
     <div class="tb-pag-info">
       {descripcion && <p class="muted">{descripcion}</p>}
       {estados && estados.length > 0 && (
@@ -25,8 +26,8 @@ const tieneAfirmacionesOResponsable = esPaquete && (pag.claims > 0 || Boolean(pa
           {estados.map(([s, c]) => <span class={`badge badge-${s}`}>{c} {STATUS_LABEL[s].toLowerCase()}</span>)}
         </p>
       )}
-      {tieneAfirmacionesOResponsable && (
-        <p class="muted">{pag.claims > 0 && <>{pag.claims} afirmaciones{pag.owner ? " · " : ""}</>}{pag.owner}</p>
+      {tieneCitasOResponsable && (
+        <p class="muted">{pag.claims > 0 && <>{textoCitas(pag.claims)}{pag.owner ? " · " : ""}</>}{pag.owner}</p>
       )}
     </div>
   ) : null}

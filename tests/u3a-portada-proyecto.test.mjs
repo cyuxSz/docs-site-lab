@@ -244,7 +244,7 @@ test("7 · dist/uuv/index.html: tablero U3a y conserva sus destinos", async (t) 
   const texto = new JSDOM(leer("dist/uuv/software/acerca/index.html")).window.document.querySelector("main").textContent;
   const cfg = JSON.parse(leer("projects.json")).find((p) => p.id === "uuv");
   for (const esperado of [cfg.note, cfg.name, cfg.summary]) assert.ok(texto.includes(esperado));
-  for (const campo of ["Páginas", "Afirmaciones", "Elementos ROS", "Actualizado"]) {
+  for (const campo of ["Páginas", "Citas", "Elementos ROS", "Actualizado"]) {
     assert.ok([...seccion.querySelectorAll(".stats-proyecto dt")].some((n) => n.textContent.includes(campo)), campo);
   }
   assert.ok(seccion.querySelector("#diagramas"));

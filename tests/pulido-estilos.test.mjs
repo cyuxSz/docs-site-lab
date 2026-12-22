@@ -51,19 +51,21 @@ test("detalle de paquetes: las insignias conservan .card-badges (flex, wrap y ga
 });
 
 // ---------- 4. Ceros ocultos ----------
-test("línea de metadatos: 'afirmaciones verificadas' solo con claims > 0 y 'contra el código' solo para lector de pantalla", () => {
-  const i = PAGINA.indexOf("afirmaciones verificadas");
+test("línea de metadatos: «N citas al código» solo con claims > 0", async () => {
+  const { textoCitas } = await import("../src/lib/frases.ts");
+  assert.equal(textoCitas(53), "53 citas al código");
+  assert.equal(textoCitas(1), "1 cita al código");
+  const i = PAGINA.indexOf("textoCitas(entry.data.claims)");
   assert.ok(i > 0);
   assert.match(PAGINA.slice(Math.max(0, i - 160), i), /entry\.data\.claims\s*>\s*0\s*&&/);
-  // Texto visible corto; la frase completa sigue disponible en sr-only (no solo en title, que no siempre se anuncia).
-  assert.match(PAGINA.slice(i, i + 200), /afirmaciones verificadas<span class="sr-only"> contra el código<\/span>/);
-  assert.doesNotMatch(PAGINA, /afirmaciones verificadas contra el código/, "'contra el código' ya no es texto visible");
+  assert.doesNotMatch(PAGINA, /afirmaciones verificadas/);
 });
 
-test("tarjetas de paquetes: 'N afirmaciones' solo con claims > 0", () => {
-  const i = INDICE.indexOf("afirmaciones{");
-  assert.ok(i > 0, "sigue el texto de afirmaciones en la tarjeta");
+test("tarjetas de paquetes: las citas solo con claims > 0", () => {
+  const i = INDICE.indexOf("textoCitas(x.claims)");
+  assert.ok(i > 0, "sigue el conteo de citas en la tarjeta");
   assert.match(INDICE.slice(Math.max(0, i - 160), i), /x\.claims\s*>\s*0/);
+  assert.doesNotMatch(INDICE, /afirmaciones\{/);
 });
 
 // ---------- 6. Contraste ----------

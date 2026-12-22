@@ -15,6 +15,7 @@ Tu objetivo es inspeccionar el repositorio completo en local y generar la wiki i
 3. Todo lo que no pueda comprobarse en el código actual de `{{RAMA}}` debe quedar registrado explícitamente como **Pregunta abierta**, nunca como un hecho confirmado.
 4. Todas las páginas generadas o importadas deben incluir frontmatter YAML válido con `title`, `type`, `description`, `estado: sin-auditar` (y `owner` cuando corresponda en `packages/`). Nunca marques `estado: auditada`.
 5. No hagas `git commit`, `git push` ni modifiques archivos de código fuente del proyecto; trabaja solo sobre `openwiki/` (y `openwiki/.claims/claims.json`, `openwiki/.last-update.json` y `openwiki/.graph/ros.json` si aplica).
+6. Debajo de cada `##` escribe `> **Idea:** …` con una sola frase (ver «Bloques» en `openwiki/INSTRUCTIONS.md`).
 
 ## Paso 1 · Respaldar documentación previa en `openwiki/importado/`
 Antes de redactar las páginas nuevas, busca documentación existente en el repositorio (`README.md`, `docs/`, archivos Markdown en el árbol o en `openwiki/` distintos de `index.md` e `INSTRUCTIONS.md` del kit):

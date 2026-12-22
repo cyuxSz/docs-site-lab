@@ -13,7 +13,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, rm
 import { dirname, join, posix, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { walk, leerBytesDentro, leerDentro } from "./archivos.mjs";
-import { leerEstado } from "./auditoria.mjs";
+import { bloquesSinIdea, leerEstado } from "./auditoria.mjs";
 import { idsAPodar, mismosDatosPublicos, quitarEntrada } from "./cache-contenido.mjs";
 import { citasDe, extraerConContexto } from "./citas.mjs";
 import { codigoSalida } from "./salida.mjs";
@@ -283,6 +283,9 @@ function buildProject(project) {
     delete fields.estado;
     if (auditoria.estado) fields.estado = auditoria.estado;
     if (auditoria.aviso) console.warn(`⚠ ${project.id}: openwiki/${limpiarControl(rel)}: ${auditoria.aviso}`);
+    // Las rutas y los tutoriales no se dividen en bloques; index.md y las páginas meta no se leen por bloques.
+    const sinIdea = /^(index|INSTRUCTIONS|rutas)\.md$|^rutas\//.test(rel) ? 0 : bloquesSinIdea(body).length;
+    if (sinIdea) console.warn(`⚠ ${project.id}: openwiki/${limpiarControl(rel)}: ${sinIdea} ${sinIdea === 1 ? "bloque" : "bloques"} sin idea (solo se verá el título)`);
     const links = new Set();
     const title = tituloPagina(fields, body, rel);
     const linked = rewriteLinks(statusBadges(neutralizeHtml(corregirH1(body, title, rel))), project.id, rel, repoUrl, sha, links, imagenDe(rel));

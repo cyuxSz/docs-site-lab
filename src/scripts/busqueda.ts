@@ -1,8 +1,10 @@
-// Buscador (Ctrl/Cmd+K y "/"): Pagefind UI con carga diferida, búsquedas recientes y ?q= en los resultados.
+// Buscador (Ctrl/Cmd+K y "/"): Pagefind UI con carga diferida, búsquedas recientes y ?q= en los resultados. Electrónica y
+// Mecánica viven en D1: las busca la API, que solo devuelve lo que esta persona puede leer.
 // El texto de localStorage se pinta solo con textContent; nunca con HTML.
 import { agregarReciente, borrarRecientes, PARAM_RESALTADO, recientes } from "../lib/lectura.ts";
 import { almacenSeguro } from "../lib/rutas.ts";
 import { enComponente, escribiendoEn } from "../lib/atajos";
+import { filasHardware, MIN_LETRAS, textoEstado } from "../lib/busqueda-hardware.ts";
 
 const alm = almacenSeguro(() => localStorage);
 const dialog = document.getElementById("search") as HTMLDialogElement;
@@ -18,7 +20,71 @@ interface PagefindUIInstancia {
 let ui: PagefindUIInstancia | null = null;
 let loaded = false;
 
-const campo = () => dialog.querySelector<HTMLInputElement>("input.pagefind-ui__search-input") ?? dialog.querySelector<HTMLInputElement>("input[type='text'], input:not([type])");
+// Recibe las teclas desde que se abre el diálogo hasta que Pagefind termina de cargar.
+const provisional = dialog.querySelector<HTMLInputElement>("[data-busqueda-provisional]");
+let componiendo = false; // acento o texto a medio componer
+provisional?.addEventListener("compositionstart", () => (componiendo = true));
+provisional?.addEventListener("compositionend", () => (componiendo = false));
+
+const campo = () => dialog.querySelector<HTMLInputElement>("input.pagefind-ui__search-input") ?? (provisional?.isConnected ? provisional : null);
+
+// Pasa lo escrito al campo de Pagefind en el mismo turno en que aparece: no hay hueco donde se pierda una tecla.
+function relevarProvisional() {
+  const nuevo = campo();
+  if (!provisional || !nuevo || nuevo === provisional) return;
+  const { value, selectionStart, selectionEnd } = provisional;
+  provisional.remove();
+  if (value) {
+    nuevo.value = value;
+    ui?.triggerSearch(value);
+  }
+  nuevo.focus();
+  nuevo.setSelectionRange(selectionStart, selectionEnd);
+}
+
+// --- Electrónica y Mecánica (D1) ---
+const cajaHw = dialog.querySelector<HTMLElement>("[data-busqueda-hw]");
+const estadoHw = dialog.querySelector<HTMLElement>("[data-busqueda-hw-estado]");
+const listaHw = dialog.querySelector<HTMLElement>("[data-busqueda-hw-lista]");
+let esperaHw = 0;
+let peticionHw: AbortController | null = null;
+let ultimaHw = "";
+
+function buscarHw() {
+  const texto = (campo()?.value ?? "").trim();
+  if (!cajaHw || !estadoHw || !listaHw || texto === ultimaHw) return;
+  ultimaHw = texto;
+  clearTimeout(esperaHw);
+  peticionHw?.abort();
+  listaHw.replaceChildren();
+  estadoHw.textContent = "";
+  cajaHw.hidden = texto.length < MIN_LETRAS;
+  if (cajaHw.hidden) return;
+  esperaHw = window.setTimeout(async () => {
+    const peticion = (peticionHw = new AbortController());
+    try {
+      const r = await fetch(`/api/hardware/?${new URLSearchParams({ buscar: texto.slice(0, 80) })}`, { credentials: "same-origin", signal: peticion.signal });
+      const datos = r.ok ? await r.json() : null;
+      if (peticion.signal.aborted) return;
+      const filas = filasHardware(datos);
+      estadoHw.textContent = textoEstado(filas?.length ?? null, datos?.hayMas === true);
+      listaHw.replaceChildren(...(filas ?? []).map(filaHw));
+    } catch {
+      if (!peticion.signal.aborted) estadoHw.textContent = textoEstado(null, false);
+    }
+  }, 300);
+}
+
+function filaHw(fila: { titulo: string; href: string; origen: string; extracto: string }) {
+  const li = document.createElement("li");
+  const enlace = document.createElement("a");
+  enlace.href = fila.href;
+  enlace.textContent = fila.titulo;
+  const detalle = document.createElement("p");
+  detalle.textContent = `${fila.origen}${fila.extracto ? ` · ${fila.extracto}` : ""}`;
+  li.append(enlace, detalle);
+  return li;
+}
 
 // Recientes: botones con textContent; el bloque (y su botón de borrar) se oculta si no hay ninguno.
 function pintarRecientes() {
@@ -47,6 +113,7 @@ function pintarRecientes() {
 
 // El panel solo se ve con el campo vacío.
 function actualizarPanel() {
+  buscarHw();
   if (!extra) return;
   const vacio = !(campo()?.value ?? "").trim();
   const hayRecientes = lista ? lista.children.length > 0 : false;
@@ -58,6 +125,7 @@ function actualizarPanel() {
 async function openSearch() {
   pintarRecientes();
   dialog.showModal();
+  campo()?.focus();
   actualizarPanel();
   if (!loaded) {
     loaded = true;
@@ -73,15 +141,17 @@ async function openSearch() {
         s.onerror = reject;
         document.head.append(s);
       });
+      // Cambiar de campo a mitad de una composición la cortaría.
+      if (componiendo) await new Promise((r) => provisional?.addEventListener("compositionend", r, { once: true }));
       // highlightParam: la UI lo reenvía al núcleo (pagefind_options) y los resultados enlazan a …/?q=término.
       // @ts-expect-error global que define pagefind-ui.js
       ui = new window.PagefindUI({ element: "#pagefind", showSubResults: true, resetStyles: false, autofocus: true, highlightParam: PARAM_RESALTADO, openFilters: ["proyecto", "tipo", "paquete"] }) as PagefindUIInstancia;
+      relevarProvisional();
     } catch {
       document.getElementById("pagefind")!.textContent = "La búsqueda solo existe en el sitio construido (npm run build).";
     }
+    actualizarPanel();
   }
-  campo()?.focus();
-  actualizarPanel();
 }
 
 document.querySelectorAll("[data-search-open]").forEach((b) => b.addEventListener("click", openSearch));
@@ -91,7 +161,7 @@ dialog.addEventListener("input", actualizarPanel);
 // El botón de limpiar de Pagefind cambia el valor sin evento "input".
 dialog.addEventListener("click", (e) => {
   const el = e.target as Element | null;
-  const enlace = el?.closest?.(".pagefind-ui__result-link");
+  const enlace = el?.closest?.(".pagefind-ui__result-link, [data-busqueda-hw-lista] a");
   if (enlace) {
     const t = campo()?.value;
     if (t) agregarReciente(alm, t);
@@ -106,6 +176,9 @@ borrar?.addEventListener("click", () => {
   campo()?.focus();
 });
 dialog.addEventListener("close", () => {
+  clearTimeout(esperaHw);
+  peticionHw?.abort();
+  ultimaHw = "";
   // Al reabrir se vuelve a pintar; aquí solo se evita mostrar datos viejos.
   pintarRecientes();
 });

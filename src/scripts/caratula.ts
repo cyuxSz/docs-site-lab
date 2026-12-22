@@ -1,8 +1,9 @@
 // Carátula del proyecto: redirige anclas viejas, gestiona pestañas de rutas, rellena anillos/puntos de lectura y cifras de hardware.
+import { actualizarAnillo } from "../lib/anillo.ts";
 import { redirigirAncla, datosTarjeta, rutasIndice } from "../lib/caratula";
 import { siguientePestana } from "../lib/portada-proyecto";
 import { almacenSeguro, leidos, type Ruta } from "../lib/rutas";
-import { leidas, contarLeidas, etiquetaLectura } from "../lib/progreso-lectura";
+import { leidas, contarLeidas } from "../lib/progreso-lectura";
 
 const id = location.pathname.split("/")[1] ?? "";
 
@@ -19,30 +20,6 @@ function parseJsonArray<T>(raw: string | null | undefined): T[] {
     return Array.isArray(parsed) ? (parsed as T[]) : [];
   } catch {
     return [];
-  }
-}
-
-function actualizarAnillo(areaEl: Element, hechas: number, total: number): void {
-  const svg = areaEl.querySelector("svg");
-  const anillo = areaEl.querySelector(".tb-anillo");
-  const progreso = areaEl.querySelector("[data-anillo-progreso]");
-  const texto = areaEl.querySelector("[data-anillo-texto]");
-  const etiqueta = etiquetaLectura(hechas, total);
-  if (svg) svg.setAttribute("aria-label", etiqueta);
-  if (anillo) anillo.setAttribute("title", etiqueta);
-  if (progreso) {
-    const circ = Number(progreso.getAttribute("stroke-dasharray")) || 2 * Math.PI * 30;
-    const ratio = total > 0 ? Math.min(hechas, total) / total : 0;
-    progreso.setAttribute("stroke-dashoffset", String(circ * (1 - ratio)));
-  }
-  if (texto) {
-    const tspan = document.createElementNS("http://www.w3.org/2000/svg", "tspan");
-    tspan.setAttribute("class", "tb-anillo-total");
-    tspan.setAttribute("fill", "var(--muted)");
-    tspan.setAttribute("font-size", "12");
-    tspan.setAttribute("font-weight", "600");
-    tspan.textContent = `/${total}`;
-    texto.replaceChildren(document.createTextNode(String(hechas)), tspan);
   }
 }
 

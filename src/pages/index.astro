@@ -5,14 +5,18 @@ import EstadoProyecto from "../components/EstadoProyecto.astro";
 import { isRestricted } from "../../access.config.js";
 import { portal, project, themeStyle, entradaProyecto, nombreCorto } from "../lib/data";
 import { cerrarFrase } from "../lib/frases";
-import { avance, etiquetaAnillo, grandeDe, ordenPiezas, piezasTablero } from "../lib/tablero.ts";
+import { avance, grandeDe, ordenPiezas, piezasTablero, textoAuditoria } from "../lib/tablero.ts";
+import { etiquetaLectura } from "../lib/progreso-lectura.ts";
 import tableroInline from "../scripts/tablero-inline.js?raw";
 import "../styles/tablero.css";
 
 const { builtAt, alerts, projects } = portal();
 const built = new Date(builtAt).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Monterrey" });
 
-const piezas = piezasTablero(projects, { entrada: entradaProyecto, restringido: isRestricted });
+const todas = piezasTablero(projects, { entrada: entradaProyecto, restringido: isRestricted });
+// Los vehículos sin documentar no ocupan una pieza: van en una línea desplegable bajo la rejilla.
+const piezas = todas.filter((x) => x.estado !== "sin-docs");
+const sinDocs = todas.filter((x) => x.estado === "sin-docs");
 const ids = piezas.map((x) => x.id);
 const grandeInicial = grandeDe(null, ids);
 const ordenInicial = ordenPiezas(ids, grandeInicial);
@@ -54,8 +58,10 @@ function paginasProyecto(id: string) {
           }
           const esGrande = pieza.id === grandeInicial;
           const Tag = pieza.href ? "a" : "div";
-          const av = pieza.conDocs ? avance(paginasProyecto(pieza.id)) : null;
-          const offset = av && av.total > 0 ? CIRC_ANILLO * (1 - av.hechas / av.total) : CIRC_ANILLO;
+          const paginas = pieza.conDocs ? paginasProyecto(pieza.id) : [];
+          const av = pieza.conDocs ? avance(paginas) : null;
+          // El anillo cuenta lo que ha leído esta persona: lo rellena scripts/tablero.ts desde su dispositivo.
+          const rutas = JSON.stringify(paginas.filter((x) => x.type !== "meta").map((x) => x.route));
           return (
             <li
               class:list={[
@@ -91,6 +97,7 @@ function paginasProyecto(id: string) {
                   <div class="tb-base-texto">
                     <strong class="tb-nombre">{nombrePieza}</strong>
                     <span class={pieza.conDocs ? "tb-lema" : "tb-por-documentar"}>{piePieza}</span>
+                    {av && av.total > 0 && <span class="tb-auditoria">{textoAuditoria(av.hechas, av.total)}</span>}
                     {notaPieza && <span class="card-note">{notaPieza}</span>}
                     {pieza.estado === "restringido" && <span class="badge-restricted">Acceso restringido</span>}
                     {p && (pieza.estado === "error" || pieza.estado === "vacio") && (
@@ -101,10 +108,11 @@ function paginasProyecto(id: string) {
                     )}
                   </div>
                   {av && av.total > 0 && (
-                    <div class="tb-anillo" title={etiquetaAnillo(av.hechas, av.total)}>
-                      <svg width="72" height="72" viewBox="0 0 72 72" role="img" aria-label={etiquetaAnillo(av.hechas, av.total)}>
+                    <div class="tb-anillo" title={etiquetaLectura(0, av.total)} data-lectura-rutas={rutas}>
+                      <svg width="72" height="72" viewBox="0 0 72 72" role="img" aria-label={etiquetaLectura(0, av.total)}>
                         <circle class="tb-anillo-disco" cx="36" cy="36" r={RADIO_ANILLO} stroke="var(--line)" stroke-width="5" />
                         <circle
+                          data-anillo-progreso
                           cx="36"
                           cy="36"
                           r={RADIO_ANILLO}
@@ -113,11 +121,11 @@ function paginasProyecto(id: string) {
                           stroke-width="5"
                           stroke-linecap="round"
                           stroke-dasharray={CIRC_ANILLO}
-                          stroke-dashoffset={offset}
+                          stroke-dashoffset={CIRC_ANILLO}
                           transform="rotate(-90 36 36)"
                         />
-                        <text x="36" y="42" text-anchor="middle" fill="var(--text)" font-size="18" font-weight="700">
-                          {av.hechas}<tspan class="tb-anillo-total" fill="var(--muted)" font-size="12" font-weight="600">{`/${av.total}`}</tspan>
+                        <text x="36" y="42" text-anchor="middle" fill="var(--text)" font-size="18" font-weight="700" data-anillo-texto>
+                          0<tspan class="tb-anillo-total" fill="var(--muted)" font-size="12" font-weight="600">{`/${av.total}`}</tspan>
                         </text>
                       </svg>
                     </div>
@@ -148,6 +156,12 @@ function paginasProyecto(id: string) {
         </li>
       </ul>
       <script is:inline set:html={tableroInline} />
+      {sinDocs.length > 0 && (
+        <details class="tb-sin-docs">
+          <summary>{sinDocs.length === 1 ? "1 vehículo por documentar" : `${sinDocs.length} vehículos por documentar`}</summary>
+          <ul>{sinDocs.map((x) => <li><strong>{x.nombre}</strong> · {x.lema}</li>)}</ul>
+        </details>
+      )}
     </section>
   </main>
   <p slot="footer">{cerrarFrase(`Portal construido el ${built}`)}</p>

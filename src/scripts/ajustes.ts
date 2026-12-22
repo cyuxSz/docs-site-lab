@@ -1,9 +1,4 @@
-// Panel de Ajustes (filtro visual) y devolución de foco al cerrar los popovers (#ajustes y #proy-menu).
-import { conectarFiltro, conectarOpcionesPrueba } from "../lib/riel.ts";
-
-conectarFiltro(document, () => localStorage);
-conectarOpcionesPrueba(document, () => localStorage);
-
+// Devolución de foco al cerrar los popovers (#ajustes y #proy-menu).
 const invocadores = new Map<string, HTMLElement>();
 
 const esVisible = (el: HTMLElement) => el.isConnected && el.getClientRects().length > 0;

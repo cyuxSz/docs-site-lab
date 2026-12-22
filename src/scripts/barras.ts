@@ -83,7 +83,11 @@ function iniciar() {
     const vivo = document.querySelector<HTMLElement>("[data-anuncio-lectura]");
     if (anuncio !== null && vivo) vivo.textContent = anuncio;
     if (!movil && ev.tipo !== "enfoque") guardarBarras(alm, estado);
-    if (persistirEnfoque && antes.enfoque !== estado.enfoque) guardarEnfoque(alm, estado.enfoque);
+    if (persistirEnfoque && antes.enfoque !== estado.enfoque) {
+      guardarEnfoque(alm, estado.enfoque);
+      // El paso a paso de los bloques (scripts/bloques.ts) entra y sale con el enfoque.
+      document.dispatchEvent(new CustomEvent("wiki:paso-a-paso", { detail: estado.enfoque }));
+    }
     if (movil && foco && antes.cajon !== estado.cajon) {
       if (estado.cajon) {
         if (!antes.cajon) origen = activoAntes;

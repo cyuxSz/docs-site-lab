@@ -9,6 +9,7 @@ import { novedades } from "../../lib/novedades.ts";
 import { conteoNodos } from "../../lib/conteos.ts";
 import { gruposTablero, textoAmbito, textoMasN } from "../../lib/seccion-tablero.ts";
 import { etiquetaLectura } from "../../lib/progreso-lectura.ts";
+import { textoCitas } from "../../lib/frases.ts";
 import "../../styles/tablero.css";
 import "../../styles/software-tablero.css";
 
@@ -104,7 +105,7 @@ const statusOf = (pkg: string) => {
             <h2>Datos de Software</h2>
             <dl class="stats stats-proyecto tb-software-cifras">
               <div><dt>Páginas</dt><dd>{p.pages}</dd></div>
-              <div><dt>Afirmaciones<span class="sr-only"> verificadas</span></dt><dd>{p.claims}</dd></div>
+              <div><dt>Citas<span class="sr-only"> al código</span></dt><dd>{p.claims}</dd></div>
               {p.ros && <div><dt>Nodos <span class="sr-only">ROS </span>en uso</dt><dd>{conteo.enUso}<span aria-hidden="true">/{conteo.total}</span><span class="sr-only"> de {conteo.total} nodos del repo</span></dd></div>}
               {p.ros && <div><dt><span class="sr-only">Nodos </span>Rotos</dt><dd class={conteo.rotos ? "stats-danger" : undefined}>{conteo.rotos}</dd></div>}
               {p.rosNodes ? <div><dt>Elementos ROS</dt><dd>{p.rosNodes}</dd></div> : null}
@@ -261,7 +262,7 @@ const statusOf = (pkg: string) => {
           <section class="tb-sec-resumen">
             <dl class="stats stats-proyecto">
               <div><dt>Páginas</dt><dd>{p.pages}</dd></div>
-              <div><dt>Afirmaciones<span class="sr-only"> verificadas</span></dt><dd>{p.claims}</dd></div>
+              <div><dt>Citas<span class="sr-only"> al código</span></dt><dd>{p.claims}</dd></div>
               {p.ros && <div><dt>Nodos <span class="sr-only">ROS </span>en uso</dt><dd>{conteo.enUso}<span aria-hidden="true">/{conteo.total}</span><span class="sr-only"> de {conteo.total} nodos del repo</span></dd></div>}
               {p.ros && <div><dt><span class="sr-only">Nodos </span>Rotos</dt><dd class={conteo.rotos ? "stats-danger" : undefined}>{conteo.rotos}</dd></div>}
               {p.rosNodes ? <div><dt>Elementos ROS</dt><dd>{p.rosNodes}</dd></div> : null}
@@ -333,7 +334,7 @@ const statusOf = (pkg: string) => {
                               {estados.map(([s, c]) => <span class={`badge badge-${s}`}>{c} {STATUS_LABEL[s].toLowerCase()}</span>)}
                             </dd>
                           )}
-                          {(x.claims > 0 || x.owner) && <dd class="muted">{x.claims > 0 && <>{x.claims} afirmaciones{x.owner ? " · " : ""}</>}{x.owner}</dd>}
+                          {(x.claims > 0 || x.owner) && <dd class="muted">{x.claims > 0 && <>{textoCitas(x.claims)}{x.owner ? " · " : ""}</>}{x.owner}</dd>}
                         </div>
                       );
                     })}

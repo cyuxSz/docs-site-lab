@@ -662,18 +662,18 @@ html[data-enfoque-wiki="1"] .container > .doc.doc-wiki > main {
 .wiki-titular { margin-block: 0 14px; }
 
 .prose .wiki-titular h1 {
-  display: flex;
-  align-items: baseline;
-  gap: 13px;
+  position: relative;
   margin: 0;
+  padding-inline-start: 39px;
   font-size: clamp(2rem, 4vw, 3rem);
   letter-spacing: -.025em;
-  overflow-wrap: anywhere;
 }
 
 .prose .wiki-titular h1::before {
   content: "";
-  flex: none;
+  position: absolute;
+  inset-inline-start: 0;
+  top: calc(.55em - 13px);
   box-sizing: border-box;
   width: 26px;
   height: 26px;
@@ -709,8 +709,7 @@ html[data-enfoque-wiki="1"] .container > .doc.doc-wiki > main {
 .wiki-mapa {
   --estacion-gap: 14px;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--estacion-gap);
   margin-block: 16px 24px;
 }
@@ -723,33 +722,24 @@ html[data-enfoque-wiki="1"] .container > .doc.doc-wiki > main {
   background: var(--wiki-capa);
 }
 
-.wiki-estacion:has(details[open]) {
-  grid-column: 1 / -1;
-  border-color: var(--wiki-via);
-}
+.wiki-estacion:has(> details[open]) { border-color: var(--wiki-via); }
 
-@media (min-width: 731px) {
-  .wiki-mapa:not(:has([open])) > .wiki-estacion:not(:last-child)::after {
-    content: "";
-    position: absolute;
-    inset-inline-start: calc(100% + 1px);
-    top: 33px;
-    width: var(--estacion-gap);
-    border-top: 1px solid var(--wiki-via);
-  }
-  .wiki-mapa:not(:has([open])) > .wiki-estacion:nth-child(3n)::after { display: none; }
-}
-
-@media (min-width: 1120px) {
-  .wiki-mapa:has(> .wiki-estacion:nth-child(4):last-child) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .wiki-mapa:has(> .wiki-estacion:nth-child(4):last-child) > .wiki-estacion:nth-child(3)::after { display: block; }
+.wiki-mapa > .wiki-estacion:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: 25px;
+  top: calc(100% + 1px);
+  height: var(--estacion-gap);
+  border-inline-start: 1px solid var(--wiki-via);
 }
 
 .wiki-estacion > details > summary {
   position: relative;
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: 11px;
+  align-content: center;
+  gap: 3px 13px;
   min-height: 66px;
   padding: 9px 55px 9px 14px;
   cursor: pointer;
@@ -799,7 +789,78 @@ html[data-enfoque-wiki="1"] .container > .doc.doc-wiki > main {
   color: var(--wiki-texto);
   font-size: 1em;
   line-height: 1.28;
-  overflow-wrap: anywhere;
+}
+
+/* La idea y la marca van bajo el título, en su misma columna. */
+.wiki-idea,
+.wiki-revisado {
+  grid-column: 2;
+  min-width: 0;
+  color: var(--wiki-tenue);
+  font-size: .9375em;
+  line-height: 1.45;
+}
+
+.wiki-revisado { font-size: .8125em; }
+.wiki-revisado::before { content: "✓ "; content: "✓ " / ""; color: var(--wiki-via); }
+
+.wiki-evidencia {
+  margin-block-start: 18px;
+  padding-block-start: 10px;
+  border-top: 1px solid var(--wiki-linea);
+}
+
+.wiki-evidencia > summary {
+  width: fit-content;
+  min-height: 32px;
+  color: var(--wiki-via);
+  font-size: .9375em;
+  cursor: pointer;
+}
+
+.wiki-evidencia > summary:focus-visible { outline: 2px solid var(--wiki-via); outline-offset: 2px; }
+
+/* Paso a paso de Enfoque: un bloque y su barra. */
+.wiki-pasos {
+  position: sticky;
+  z-index: 12;
+  bottom: var(--resaltado-alto, 0px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0 max(10px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--wiki-linea);
+  background: var(--wiki-fondo);
+}
+
+.wiki-pasos[hidden] { display: none; }
+.wiki-pasos p { flex: 1 1 100%; margin: 0; color: var(--wiki-tenue); font-size: .875rem; }
+.wiki-pasos p strong { margin-inline-end: 8px; color: var(--wiki-texto); }
+
+.wiki-pasos button {
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--wiki-linea);
+  border-radius: 10px;
+  background: var(--wiki-capa);
+  color: var(--wiki-texto);
+  font: inherit;
+  cursor: pointer;
+}
+
+.wiki-pasos .wiki-paso-siguiente { flex-grow: 3; border-color: var(--wiki-via); font-weight: 700; }
+.wiki-pasos button:disabled { opacity: .5; cursor: default; }
+.wiki-pasos button:focus-visible { outline: 2px solid var(--wiki-via); outline-offset: 2px; }
+
+html[data-enfoque] .doc-wiki .wiki-estacion::after { display: none; }
+html[data-enfoque] .doc-wiki .wiki-mapa { display: block; margin-block: 0; }
+
+@media screen {
+  .wiki-cuerpo [data-fuera-de-paso]:not([hidden="until-found"]) { display: none !important; }
+  /* Oculto, pero Ctrl+F lo encuentra: no debe dejar hueco. */
+  .wiki-cuerpo [data-fuera-de-paso] { margin: 0 !important; padding: 0 !important; border: 0 !important; }
 }
 
 .prose .wiki-estacion > .anchor {
@@ -826,29 +887,21 @@ html[data-enfoque-wiki="1"] .container > .doc.doc-wiki > main {
 
 .wiki-estacion-contenido > :first-child { margin-block-start: 0; }
 .wiki-estacion-contenido > :last-child { margin-block-end: 0; }
-.wiki-cuerpo [id] { scroll-margin-block-start: 86px; }
-
-@media (max-width: 730px) {
-  .wiki-mapa { grid-template-columns: minmax(0, 1fr); }
-  .wiki-mapa > .wiki-estacion:not(:last-child)::after {
-    content: "";
-    position: absolute;
-    inset-inline-start: 25px;
-    top: calc(100% + 1px);
-    width: auto;
-    height: var(--estacion-gap);
-    border: 0;
-    border-inline-start: 1px solid var(--wiki-via);
-  }
-}
+.wiki-cuerpo :is([id], .wiki-estacion, .wiki-estacion > details),
+.wiki-cuerpo > * { scroll-margin-block-start: 86px; }
 
 @media print {
   .wiki-mapa { display: block; }
   .wiki-estacion { margin-block: 12px; }
-  .wiki-estacion > details::details-content { content-visibility: visible; }
+  .wiki-estacion > details > summary { display: block; }
+  .wiki-idea { display: block; }
+  :is(.wiki-estacion > details, .wiki-evidencia)::details-content { content-visibility: visible; }
   .wiki-estacion > details > summary::before,
   .wiki-estacion > details > summary::after,
   .wiki-estacion::after,
+  .wiki-evidencia > summary,
+  .wiki-revisado,
+  .wiki-pasos,
   .prose .wiki-estacion > .anchor { display: none !important; }
 }
 

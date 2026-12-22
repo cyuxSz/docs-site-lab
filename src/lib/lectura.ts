@@ -1,6 +1,6 @@
 // QoL de lectura, lógica pura (sin document, window ni localStorage): búsquedas recientes y sugerencias, términos a
 // resaltar, tiempo de lectura, nivel de la página y ajustes de letra y ancho. El almacén se inyecta (rutas.ts).
-import type { Almacen } from "./rutas";
+import type { Almacen } from "./rutas.ts";
 
 // --- Búsquedas recientes ---
 export const CLAVE_RECIENTES = "busqueda:recientes";
@@ -238,11 +238,14 @@ export function enlaceGlosario(raw: unknown): string | null {
   }
 }
 
-
-// Revela una estación según su contenido o su encabezado; no altera otros desplegables del portal.
+// Abre el bloque de la wiki que contiene el destino y, si está dentro, su «Ver evidencia»; no toca otros desplegables.
 export function revelarSeccion(destino: Element | null): boolean {
-  const estacion = destino?.closest<HTMLDetailsElement>(".wiki-estacion > details");
-  if (!estacion || estacion.open) return false;
-  estacion.open = true;
-  return true;
+  let abierto = false;
+  for (const selector of [".wiki-estacion > details", ".wiki-evidencia"]) {
+    const panel = destino?.closest<HTMLDetailsElement>(selector);
+    if (!panel || panel.open) continue;
+    panel.open = true;
+    abierto = true;
+  }
+  return abierto;
 }

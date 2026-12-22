@@ -7,7 +7,7 @@
 // 6. aplicarGrande en el DOM: clases, orden, Buscar al final, aria-pressed/aria-label y foco conservado.
 // 7. Script en línea que aplica la grande guardada antes de pintar.
 // 8. Marcado de src/pages/index.astro (rejilla, Fijar, Buscar, no-pérdida).
-// 9. Anillo de avance: páginas auditadas / páginas visibles, solo en la grande y solo con docs.
+// 9. Auditoría como texto (páginas auditadas / visibles) y anillo de lectura, solo en la grande y solo con docs.
 // 10-12. CSS: rejilla de escritorio, 375 px, movimiento, reduced-motion y foco.
 // 13. No-pérdida: ignorar.json y funciones.json.
 import { test } from "node:test";
@@ -202,8 +202,8 @@ test("3 · piezasTablero: una entrada del catálogo sin foto queda marcada sinFo
 });
 
 // ---------- 9. anillo ----------
-test("9 · avance y etiquetaAnillo: páginas auditadas de las visibles (sin meta)", async () => {
-  const { avance, etiquetaAnillo } = await tablero();
+test("9 · avance y textoAuditoria: páginas auditadas de las visibles (sin meta)", async () => {
+  const { avance, textoAuditoria } = await tablero();
   const lista = [
     { type: "index", estado: "auditada" },
     { type: "page", estado: "sin-auditar" },
@@ -214,8 +214,8 @@ test("9 · avance y etiquetaAnillo: páginas auditadas de las visibles (sin meta
   assert.deepEqual(avance(lista), { hechas: 1, total: 4 });
   assert.deepEqual(avance([]), { hechas: 0, total: 0 });
   assert.deepEqual(avance(undefined), { hechas: 0, total: 0 });
-  assert.equal(etiquetaAnillo(1, 4), "1 de 4 páginas auditadas");
-  assert.equal(etiquetaAnillo(1, 1), "1 de 1 página auditada");
+  assert.equal(textoAuditoria(1, 4), "1 de 4 páginas auditadas");
+  assert.equal(textoAuditoria(1, 1), "1 de 1 página auditada");
 });
 
 test("9 · llevaAnillo: solo la grande y solo si tiene docs con páginas", async () => {
@@ -325,7 +325,8 @@ test("8 · index.astro: la rejilla sale de src/lib/tablero y lleva Fijar, Buscar
   assert.match(s, /class="tb-foto"[^>]*width=\{[^}]+\}[^>]*height=\{[^}]+\}/s, "foto con ancho y alto declarados");
   assert.match(s, /Sin foto/);
   assert.match(s, /llevaAnillo\(|tb-anillo/);
-  assert.match(s, /etiquetaAnillo\(/);
+  assert.match(s, /aria-label=\{etiquetaLectura\(/);
+  assert.match(s, /textoAuditoria\(/);
   assert.doesNotMatch(s, /class="vcards"/, "la rejilla reemplaza a .vcards en la portada");
 });
 

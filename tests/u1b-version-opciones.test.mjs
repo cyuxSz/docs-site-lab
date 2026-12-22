@@ -1,11 +1,10 @@
-// Lote U1b · Aviso de versión nueva de la PWA y opciones de prueba en Ajustes.
+// Lote U1b · Aviso de versión nueva de la PWA.
 // 1-2. sw.js salta la espera solo con {type:"SKIP_WAITING"} exacto; su comentario ya no dice «siguiente navegación».
 // 3-5. src/lib/pwa.ts vigilarVersionNueva: avisa con un SW en espera (no en la primera instalación), manda SKIP_WAITING al
 //      aceptar y recarga una sola vez en controllerchange. Nunca lanza.
 // 6-7. Chip «Hay una versión nueva» / «Recargar» (role=status) en Base.astro, estilo con los tokens del riel.
-// 8-11. «Opciones de prueba» en Ajustes: Barra (riel/isla/avatar) y Vista (actual/tablero/lámina) en html[data-ui-*],
-//      guardadas en vt:ui-barra / vt:ui-vista y aplicadas antes de pintar. Nunca data-barra (choca con barras.ts).
-// 12. Las dos funciones nuevas entran en tools/no-perdida/funciones.json.
+// 8. Las «Opciones de prueba» de Ajustes se retiraron.
+// 12. El aviso entra en tools/no-perdida/funciones.json.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
@@ -402,187 +401,29 @@ test("u1b 7 · riel.css: chip del aviso con radio 12, 44 px, tokens del riel, si
 });
 
 // =====================================================================================================================
-// 8-11. Opciones de prueba
+// 8. Opciones de prueba (retiradas)
 // =====================================================================================================================
-const BARRA_ESPERADA = [["", "Riel"], ["isla", "Isla"], ["avatar", "Avatar"]];
-const VISTA_ESPERADA = [["", "Actual"], ["tablero", "Tablero"], ["lamina", "Lámina"]];
-
-test("u1b 8 · .topnav: <details> «Opciones de prueba» cerrado al final, con Barra y Vista", () => {
-  const nav = TOPNAV();
-  const i = nav.indexOf('<details class="aj-prueba"');
-  assert.ok(i >= 0, 'falta <details class="aj-prueba"> en la .topnav');
-  assert.ok(i > nav.indexOf("data-salir>"), "va después de «Cerrar sesión»");
-  const det = nav.slice(i, nav.indexOf("</details>", i) + 10);
-  assert.doesNotMatch(det.match(/<details[^>]*>/)[0], /\sopen\b/, "cerrado por defecto");
-  assert.match(det, /<summary[^>]*>Opciones de prueba<\/summary>/);
-  assert.match(nav.slice(nav.indexOf("</details>") + 10).trim(), /^<\/nav>$/, "es el último hijo del panel");
-  assert.match(det, /<label for="ui-barra-select">Barra<\/label>/);
-  assert.match(det, /<label for="ui-vista-select">Vista<\/label>/);
-  const opciones = (id) => {
-    const sel = det.match(new RegExp(`<select id="${id}"[^>]*>([\\s\\S]*?)</select>`));
-    assert.ok(sel, `falta <select id="${id}">`);
-    return [...sel[1].matchAll(/<option value="([^"]*)">([^<]*)<\/option>/g)].map((m) => [m[1], m[2]]);
-  };
-  assert.deepEqual(opciones("ui-barra-select"), BARRA_ESPERADA);
-  assert.deepEqual(opciones("ui-vista-select"), VISTA_ESPERADA);
-  assert.match(det, /<select id="ui-barra-select"[^>]*data-ui-barra-select/);
-  assert.match(det, /<select id="ui-vista-select"[^>]*data-ui-vista-select/);
-  assert.doesNotMatch(nav, /\{[^}]*\}/, "la .topnav sigue sin expresiones de Astro");
-  // Lo de u1a sigue ahí.
-  for (const gancho of ['id="tema"', "data-fx-select", "data-admin-enlace", "data-salir>", 'id="user"']) assert.ok(nav.includes(gancho), `se perdió ${gancho}`);
-});
-
-test("u1b 9 · riel.ts: claves y opciones de prueba", async () => {
-  const m = await riel();
-  assert.equal(m.CLAVE_UI_BARRA, "vt:ui-barra");
-  assert.equal(m.CLAVE_UI_VISTA, "vt:ui-vista");
-  assert.deepEqual(m.OPCIONES_BARRA, BARRA_ESPERADA);
-  assert.deepEqual(m.OPCIONES_VISTA, VISTA_ESPERADA);
-  assert.equal(typeof m.conectarOpcionesPrueba, "function");
-});
-
-function domPrueba() {
-  const nav = TOPNAV();
-  const i = nav.indexOf('<details class="aj-prueba"');
-  const det = i >= 0 ? nav.slice(i, nav.indexOf("</details>", i) + 10) : "";
-  return new JSDOM(`<!doctype html><html><body>${det}</body></html>`, { url: "https://docs.ejemplo/" });
-}
-
-test("u1b 9 · conectarOpcionesPrueba aplica html[data-ui-barra|vista], guarda y quita; nunca data-barra", async () => {
-  const { conectarOpcionesPrueba } = await riel();
-  const dom = domPrueba();
-  const doc = dom.window.document;
-  const html = doc.documentElement;
-  const alm = dom.window.localStorage;
-  conectarOpcionesPrueba(doc, () => alm);
-  const barra = doc.querySelector("select[data-ui-barra-select]");
-  const vista = doc.querySelector("select[data-ui-vista-select]");
-  assert.ok(barra && vista, "los selects vienen del marcado de Base.astro");
-  assert.equal(barra.value, "", "Riel por defecto");
-  assert.equal(vista.value, "", "vista actual por defecto");
-  const cambiar = (sel, v) => {
-    sel.value = v;
-    sel.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
-  };
-  cambiar(barra, "isla");
-  assert.equal(html.getAttribute("data-ui-barra"), "isla");
-  assert.equal(alm.getItem("vt:ui-barra"), "isla");
-  cambiar(barra, "avatar");
-  assert.equal(html.getAttribute("data-ui-barra"), "avatar");
-  cambiar(vista, "lamina");
-  assert.equal(html.getAttribute("data-ui-vista"), "lamina");
-  assert.equal(alm.getItem("vt:ui-vista"), "lamina");
-  cambiar(vista, "tablero");
-  assert.equal(html.getAttribute("data-ui-vista"), "tablero");
-  cambiar(barra, "");
-  cambiar(vista, "");
-  assert.equal(html.hasAttribute("data-ui-barra"), false);
-  assert.equal(html.hasAttribute("data-ui-vista"), false);
-  assert.equal(alm.getItem("vt:ui-barra"), null);
-  assert.equal(alm.getItem("vt:ui-vista"), null);
-  // Valor fuera de lista (opción inyectada): no se aplica.
-  const o = doc.createElement("option");
-  o.value = "<script>";
-  barra.append(o);
-  cambiar(barra, "<script>");
-  assert.equal(html.hasAttribute("data-ui-barra"), false);
-  assert.equal(html.hasAttribute("data-barra"), false, "nunca data-barra (choca con barras.ts)");
-  assert.equal(doc.querySelector("[data-barra]"), null);
-});
-
-test("u1b 9 · conectarOpcionesPrueba refleja lo ya aplicado y no lanza sin localStorage", async () => {
-  const { conectarOpcionesPrueba } = await riel();
-  const dom = domPrueba();
-  const doc = dom.window.document;
-  doc.documentElement.dataset.uiBarra = "avatar";
-  doc.documentElement.dataset.uiVista = "tablero";
-  assert.doesNotThrow(() =>
-    conectarOpcionesPrueba(doc, () => {
-      throw new Error("SecurityError");
-    }),
-  );
-  const barra = doc.querySelector("select[data-ui-barra-select]");
-  assert.equal(barra?.value, "avatar");
-  assert.equal(doc.querySelector("select[data-ui-vista-select]")?.value, "tablero");
-  barra.value = "isla";
-  barra.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
-  assert.equal(doc.documentElement.dataset.uiBarra, "isla", "sin almacén igual se aplica");
-  assert.doesNotThrow(() => conectarOpcionesPrueba(null));
-});
-
-test("u1b 9 · src/scripts/ajustes.ts llama a conectarOpcionesPrueba", () => {
-  const src = leer("src/scripts/ajustes.ts");
-  assert.match(src, /import\s*\{[^}]*\bconectarOpcionesPrueba\b[^}]*\}\s*from\s*"\.\.\/lib\/riel\.ts"/);
-  assert.match(src, /conectarOpcionesPrueba\s*\(\s*document\s*,/);
-});
-
-function correrTemaInline(guardado) {
-  const dom = new JSDOM(`<!doctype html><html><head><meta name="theme-color" content="#020830"></head><body></body></html>`, {
-    url: "https://docs.ejemplo/",
-    runScripts: "outside-only",
-  });
-  for (const [k, v] of Object.entries(guardado)) dom.window.localStorage.setItem(k, v);
+test("u1b 8 · las opciones de prueba se retiraron: ni panel, ni estilos, ni efecto de una preferencia guardada antes", async () => {
+  assert.doesNotMatch(BASE(), /Opciones de prueba|aj-prueba|data-ui-/);
+  assert.equal(existe("src/styles/ui-prueba.css"), false);
+  assert.equal("conectarOpcionesPrueba" in (await riel()), false);
+  const dom = new JSDOM("<!doctype html><html><head></head><body></body></html>", { url: "https://docs.ejemplo/", runScripts: "outside-only" });
+  dom.window.localStorage.setItem("vt:ui-barra", "isla");
+  dom.window.localStorage.setItem("vt:ui-vista", "lamina");
   dom.window.eval(leer("src/scripts/tema-inline.js"));
-  return dom.window.document.documentElement;
-}
-
-test("u1b 10 · tema-inline.js aplica vt:ui-barra y vt:ui-vista antes de pintar, con lista blanca", () => {
-  assert.equal(correrTemaInline({ "vt:ui-barra": "isla" }).getAttribute("data-ui-barra"), "isla");
-  assert.equal(correrTemaInline({ "vt:ui-barra": "avatar" }).getAttribute("data-ui-barra"), "avatar");
-  assert.equal(correrTemaInline({ "vt:ui-vista": "tablero" }).getAttribute("data-ui-vista"), "tablero");
-  assert.equal(correrTemaInline({ "vt:ui-vista": "lamina", "vt:fx": "crt" }).getAttribute("data-ui-vista"), "lamina");
-  for (const basura of ["riel", "<script>", "ISLA", "barra"]) {
-    const h = correrTemaInline({ "vt:ui-barra": basura, "vt:ui-vista": basura });
-    assert.equal(h.hasAttribute("data-ui-barra"), false, `vt:ui-barra=${basura}`);
-    assert.equal(h.hasAttribute("data-ui-vista"), false, `vt:ui-vista=${basura}`);
-  }
-  const h = correrTemaInline({ "vt:ui-barra": "isla" });
-  assert.equal(h.hasAttribute("data-barra"), false, "nunca data-barra");
-  const vacio = correrTemaInline({});
-  assert.equal(vacio.hasAttribute("data-ui-barra") || vacio.hasAttribute("data-ui-vista"), false, "apagadas por defecto");
-});
-
-test("u1b 11 · ui-prueba.css: importado, todo depende de data-ui-*, nunca data-barra; isla, avatar, tablero y lámina", () => {
-  assert.ok(existe("src/styles/ui-prueba.css"), "falta src/styles/ui-prueba.css");
-  assert.match(BASE(), /import\s+"\.\.\/styles\/ui-prueba\.css"/);
-  const css = leerSi("src/styles/ui-prueba.css");
-  assert.doesNotMatch(css, /\[data-barra/, "no usar [data-barra]: choca con barras.ts");
-  for (const r of reglas(css)) {
-    for (const s of selectores(r)) {
-      if (/^(from|to|\d+%)$/.test(s)) continue;
-      assert.match(s, /\[data-ui-(barra|vista)=/, `«${s}» se aplicaría sin la opción de prueba`);
-    }
-  }
-  const isla = reglasCon(css, /\[data-ui-barra="isla"\][^,]*\.riel$/).map((r) => r.cuerpo).join(";");
-  assert.match(isla, /position:\s*fixed/, "isla: el riel es una píldora fija");
-  const radio = Number((isla.match(/border-radius:\s*(\d+)px/) ?? [])[1] ?? 0);
-  assert.ok(radio >= 20, "isla: radio de píldora (≥ 20 px)");
-  assert.match(css, /\[data-ui-barra="isla"\][^{]*\{[^}]*--ancho-riel:\s*0(px)?/, "isla: el cuerpo deja de reservar la columna del riel");
-  // U2b: el selector del riel es el propio logo, así que el avatar se aplica a .riel-logo.
-  const avatar = reglasCon(css, /\[data-ui-barra="avatar"\][^,]*\.riel-logo$/).map((r) => r.cuerpo).join(";");
-  assert.match(avatar, /width:\s*60px/);
-  assert.match(avatar, /height:\s*60px/);
-  assert.match(avatar, /border-radius:\s*50%/);
-  assert.match(css, /\[data-ui-vista="tablero"\][^{]*\.tb-proy[^{]*\{[^}]*\}/, "tablero: la rejilla de proyectos");
-  // Las dos vistas actúan sobre clases que la portada pinta de verdad.
-  const portada = leer("src/pages/index.astro");
-  for (const vista of ["tablero", "lamina"]) {
-    const clases = new Set(reglas(css).flatMap(selectores).filter((s) => s.includes(`[data-ui-vista="${vista}"]`)).flatMap((s) => [...s.matchAll(/\.([\w-]+)/g)].map((m) => m[1])));
-    assert.ok(clases.size > 0, vista);
-    for (const c of clases) assert.match(portada, new RegExp(`["\\s]${c}["\\s]`), `${vista}: .${c} no está en la portada`);
-  }
-  assert.match(css, /\[data-ui-vista="tablero"\][^{]*\{[^}]*span 2/, "tablero: la primera tarjeta ocupa 2×2");
-  assert.match(css, /\[data-ui-vista="lamina"\][^{]*\{[^}]*24px 24px/, "lámina: cuadrícula de 24 px");
+  const html = dom.window.document.documentElement;
+  assert.equal(html.hasAttribute("data-ui-barra") || html.hasAttribute("data-ui-vista"), false);
+  // Lo demás de Ajustes sigue ahí.
+  for (const gancho of ['id="tema"', "data-admin-enlace", "data-salir>", 'id="user"']) assert.ok(TOPNAV().includes(gancho), `se perdió ${gancho}`);
 });
 
 // =====================================================================================================================
 // 12. Inventario de funciones
 // =====================================================================================================================
-test("u1b 12 · funciones.json registra el aviso de versión y las opciones de prueba, con patrones presentes", () => {
+test("u1b 12 · funciones.json registra el aviso de versión, con patrones presentes", () => {
   const inv = JSON.parse(leer("tools/no-perdida/funciones.json"));
   const esperadas = {
     "aviso-version-nueva": [["src/lib/pwa.ts", "export function vigilarVersionNueva("], ["src/layouts/Base.astro", "data-version-nueva"]],
-    "opciones-prueba": [["src/lib/riel.ts", "export function conectarOpcionesPrueba("], ["src/layouts/Base.astro", "data-ui-barra-select"]],
   };
   for (const [id, patrones] of Object.entries(esperadas)) {
     const item = inv.find((x) => x.id === id);

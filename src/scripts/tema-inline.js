@@ -23,13 +23,5 @@
     if (localStorage.getItem("wiki:barra-izq") === "plegada") d.barraIzq = "plegada";
     if (localStorage.getItem("wiki:barra-der") === "plegada") d.barraDer = "plegada";
     if (d.enfoqueWiki === "1" && localStorage.getItem("wiki:enfoque") === "1") d.enfoque = "1";
-    // Filtro visual (lote U1a), con lista blanca; apagado por defecto.
-    var fx = localStorage.getItem("vt:fx");
-    if (fx === "duotono" || fx === "lidar" || fx === "crt" || fx === "trama" || fx === "pixel" || fx === "aberracion") d.fx = fx;
-    // Opciones de prueba (lote U1b), con lista blanca; apagadas por defecto (nunca data-barra).
-    var uiBarra = localStorage.getItem("vt:ui-barra");
-    if (uiBarra === "isla" || uiBarra === "avatar") d.uiBarra = uiBarra;
-    var uiVista = localStorage.getItem("vt:ui-vista");
-    if (uiVista === "tablero" || uiVista === "lamina") d.uiVista = uiVista;
   } catch (e) {}
 })();
