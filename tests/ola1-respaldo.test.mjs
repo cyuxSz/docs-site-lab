@@ -6,23 +6,28 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
-import { crearD1, MAX_SQL } from "./fixtures/d1-sqlite.mjs";
+import { archivosMigracion, crearD1, MAX_SQL } from "./fixtures/d1-sqlite.mjs";
 import { abrirCopia, crearR2, Fallo, guardar, nombreCopia, sha256, sobrantes, sqlRestaurable } from "../tools/respaldo-d1.mjs";
 
 const leer = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const SECRETO = "contenido-privado";
 const LARGO = `${"ñ'🚤".repeat(60_000)}${SECRETO}`;
-const TABLAS = ["claves", "hash", "conjunto", "lista", "roles", "proyectos_registro"];
+const TABLAS = ["claves", "hash", "conjunto", "lista", "roles", "proyectos_registro", "d1_migrations"];
 
-// Exportación con el esquema real, como la de Wrangler: esquema y filas, en texto.
-function exportacion({ datos = true } = {}) {
-  const { sqlite: db } = crearD1();
+// Exportación con el esquema real, como la de Wrangler: esquema y filas, en texto. `apuntadas` son las migraciones que
+// figuran en d1_migrations y `cambio` es SQL que se ejecuta antes de exportar.
+function exportacion({ datos = true, migraciones = archivosMigracion(), apuntadas = migraciones, cambio = "" } = {}) {
+  const { sqlite: db } = crearD1({ migrar: false });
+  for (const m of migraciones) db.exec(leer(`migrations/${m}`));
+  db.exec("CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE)");
+  for (const m of apuntadas) db.prepare("INSERT INTO d1_migrations(name) VALUES (?)").run(m);
   if (datos) {
     db.exec("INSERT INTO claves(k,tipo,v) VALUES ('s','string','it''s'), ('h','hash',NULL), ('l','list',NULL)");
     db.prepare("INSERT INTO hash(k,campo,v) VALUES ('h','z',?), ('h','a','corto')").run(LARGO);
     db.exec("INSERT INTO lista(k,pos,v) VALUES ('l',-1,'uno'), ('l',0,'dos')");
     db.exec("INSERT INTO roles(login,rol,otorgado_por,creado) VALUES ('a','admin','x',1)");
   }
+  db.exec(cambio);
   const lit = (v) => (v === null ? "NULL" : typeof v === "string" ? `'${v.replaceAll("'", "''")}'` : v);
   const esquema = db.prepare("SELECT type, name, sql FROM sqlite_schema WHERE sql IS NOT NULL AND name <> 'sqlite_sequence'").all();
   const sql = ["PRAGMA defer_foreign_keys=TRUE"];
@@ -35,8 +40,10 @@ function exportacion({ datos = true } = {}) {
   return `${sql.join(";\n")};\n`;
 }
 
+// Acceso público del bucket: sin URL r2.dev ni dominios propios, salvo que la prueba diga otra cosa.
+const PRIVADO = { managed: { enabled: false }, custom: { domains: [] } };
 // API de R2 en memoria: páginas de 2 objetos, para ejercitar el cursor.
-function r2Falso({ previos = [], alterar = (x) => x, estado = 0 } = {}) {
+function r2Falso({ previos = [], alterar = (x) => x, estado = 0, acceso = {} } = {}) {
   const objetos = new Map(previos.map((n) => [n, Buffer.from("x")]));
   const pedidos = [];
   const fetch = async (url, init) => {
@@ -46,6 +53,8 @@ function r2Falso({ previos = [], alterar = (x) => x, estado = 0 } = {}) {
     assert.equal(init.headers.authorization, "Bearer tok");
     assert.match(u.pathname, /^\/client\/v4\/accounts\/cta\/r2\/buckets\/docs-respaldos(\/|$)/);
     if (estado) return new Response("detalle interno", { status: estado });
+    const dominios = u.pathname.split("/domains/")[1];
+    if (dominios) return Response.json({ success: true, result: { ...PRIVADO, ...acceso }[dominios] });
     const nombre = u.pathname.split("/objects/")[1];
     if (nombre === undefined) {
       if (!u.pathname.endsWith("/objects")) return Response.json({ success: true });
@@ -92,6 +101,42 @@ test("guardar: una exportación vacía, cortada, sin tablas o sin datos falla an
     await assert.rejects(guardar({ r2, sql: Buffer.from(sql), ahora: AHORA, decir() {} }), (e) => e instanceof Fallo && !e.message.includes(SECRETO), caso);
     assert.deepEqual(pedidos, [], `${caso}: no toca R2`);
   }
+});
+
+test("guardar: si falta cualquier tabla o índice de las migraciones aplicadas, dice cuál y no sube nada", async () => {
+  const objetos = crearD1().sqlite.prepare("SELECT type, name FROM sqlite_schema WHERE sql IS NOT NULL AND name <> 'sqlite_sequence'").all();
+  for (const t of ["tokens", "codigos_app", "auditoria_paginas", "borrado_solicitudes", "proyectos_papelera"]) assert.ok(objetos.some((o) => o.name === t), t);
+  for (const { type, name } of objetos) {
+    const { pedidos, r2 } = r2Falso();
+    const sql = Buffer.from(exportacion({ cambio: `DROP ${type} ${name}` }));
+    await assert.rejects(guardar({ r2, sql, ahora: AHORA, decir() {} }), (e) => e instanceof Fallo && /faltan tablas o índices/.test(e.message) && e.message.includes(name), name);
+    assert.deepEqual(pedidos, []);
+  }
+});
+
+test("abrirCopia: vale una copia anterior a las últimas migraciones, pero no una con migraciones sin apuntar o desconocidas", () => {
+  const todas = archivosMigracion();
+  abrirCopia(exportacion({ migraciones: todas.slice(0, 4) })).close();
+  assert.throws(() => abrirCopia(exportacion({ cambio: "DROP TABLE d1_migrations" })), /falta la tabla d1_migrations/);
+  for (const apuntadas of [[], todas.slice(1), [...todas, "9999_otra.sql"]]) {
+    assert.throws(() => abrirCopia(exportacion({ apuntadas })), (e) => e instanceof Fallo && /no coinciden con las de migrations/.test(e.message));
+  }
+});
+
+test("guardar: con el bucket público, o sin poder saberlo, falla sin subir nada", async () => {
+  const casos = {
+    "r2.dev activa": { managed: { enabled: true } },
+    "r2.dev sin respuesta clara": { managed: undefined },
+    "dominio propio": { custom: { domains: [{ domain: "x.example", enabled: true }] } },
+    "dominios sin respuesta clara": { custom: {} },
+  };
+  for (const [caso, acceso] of Object.entries(casos)) {
+    const { objetos, r2 } = r2Falso({ acceso });
+    await assert.rejects(r2.comprobar(), /No hay garantía de que el bucket «docs-respaldos» sea privado/, caso);
+    await assert.rejects(guardar({ r2, sql: Buffer.from(exportacion()), ahora: AHORA, decir() {} }), /sea privado/, caso);
+    assert.equal(objetos.size, 0, caso);
+  }
+  await r2Falso({ acceso: { custom: { domains: [{ domain: "x.example", enabled: false }] } } }).r2.comprobar();
 });
 
 test("guardar: si lo subido no coincide al releerlo, falla sin escribir la suma ni borrar nada", async () => {
@@ -186,6 +231,21 @@ test("sqlRestaurable: mismas filas, orden y contadores, con todas las sentencias
   assert.equal(b.prepare("SELECT v FROM hash WHERE campo='z'").get().v, LARGO);
 });
 
+test("sqlRestaurable: un texto con NUL, corto o largo, se restaura igual y sin NUL en el SQL", () => {
+  const textos = ["a\0b", "it''s\0'", "\0", `${"€'\0".repeat(20_000)}fin`];
+  const cambio = textos.map((t, i) => `INSERT INTO hash(k,campo,v) VALUES ('h','nul${i}',CAST(X'${Buffer.from(t).toString("hex")}' AS TEXT))`).join(";");
+  const sql = exportacion({ cambio });
+  assert.ok(sql.includes("\0"), "D1 exporta el NUL tal cual");
+  const restaurable = sqlRestaurable(sql);
+  assert.ok(!restaurable.includes("\0"));
+  assert.ok(restaurable.split(";\n").every((s) => Buffer.byteLength(s) <= MAX_SQL));
+  const b = new DatabaseSync(":memory:");
+  b.exec(`BEGIN;${restaurable}COMMIT;`);
+  assert.deepEqual(b.prepare("SELECT v FROM hash WHERE campo LIKE 'nul%' ORDER BY campo").all().map((f) => f.v), textos);
+  // Fuera de un texto, SQLite dejaría de leer ahí sin avisar.
+  assert.throws(() => abrirCopia(`${exportacion()}\0INSERT INTO claves(k,tipo) VALUES ('x','set');`), /NUL fuera de un texto/);
+});
+
 test("respaldo-d1.yml: programado y manual, permisos mínimos, acciones por SHA, sin artefactos y con otro bucket", () => {
   const s = leer(".github/workflows/respaldo-d1.yml").split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
   assert.match(s, /schedule:\n\s+- cron: "\d+ \d+ \* \* 0"/);
@@ -213,4 +273,20 @@ test("docs/respaldo.md: preparación, comprobación, base de prueba antes que pr
   for (const t of ["r2 bucket create docs-respaldos", "sha256sum -c", "respaldo-d1.mjs preparar", "d1 create docs-site-prueba"]) assert.ok(d.includes(t), t);
   assert.match(d, /archivos de R2[^\n]*aún no se respaldan/);
   assert.ok(d.indexOf("## Restaurar en una base de prueba") < d.indexOf("## Restaurar en producción"));
+});
+
+test("docs/respaldo.md: los tokens se borran y los permisos se revisan antes de conectar la base restaurada", () => {
+  const d = leer("docs/respaldo.md");
+  const quitar = d.indexOf("4. Antes de conectarla, quita los accesos");
+  assert.ok(quitar > 0 && quitar < d.indexOf("5. En `wrangler.jsonc`, cambia solo `database_id`"));
+  // Los comandos de la guía, sobre el esquema real: al final no queda ningún token ni permiso de la copia.
+  const { sqlite: db } = crearD1();
+  db.exec("INSERT INTO tokens VALUES ('h','i','a','n','p','subida','x',1,NULL,2); INSERT INTO codigos_app VALUES ('h','a','c','n','p',2)");
+  db.exec("INSERT INTO roles(login,rol,otorgado_por,creado) VALUES ('a','admin','x',1)");
+  db.exec("INSERT INTO proyectos_registro(id,nombre,resumen,editores_docs,creado_por,creado,actualizado) VALUES ('p','n','r','[\"a\"]','x',1,1)");
+  const comandos = [...d.matchAll(/docs-site-restaurada --remote --command "((?:\\"|[^"])+)"/g)].map((m) => m[1].replaceAll('\\"', '"'));
+  assert.equal(comandos.length, 6);
+  for (const sql of comandos) db.exec(sql);
+  for (const t of ["tokens", "codigos_app", "roles"]) assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n, 0, t);
+  assert.equal(db.prepare("SELECT editores_docs FROM proyectos_registro").get().editores_docs, "[]");
 });

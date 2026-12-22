@@ -1,24 +1,25 @@
 // Respaldo de la base D1 en un bucket R2 privado (docs/respaldo.md). Lo usa .github/workflows/respaldo-d1.yml:
-//   node tools/respaldo-d1.mjs comprobar                       ¿están los secretos y el bucket?
+//   node tools/respaldo-d1.mjs comprobar                       ¿están los secretos y el bucket, y es privado?
 //   node tools/respaldo-d1.mjs guardar <exportacion.sql>       verifica, comprime, sube, relee y limpia los viejos
 // y, a mano, para restaurar:
 //   node tools/respaldo-d1.mjs preparar <copia.sql.gz> <salida.sql>
 // El repositorio y sus logs son públicos: ningún mensaje lleva contenido de la base ni el detalle de un error de SQLite.
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
 
 export const PREFIJO = "respaldo-d1-";
 export const SEMANALES = 8;
 export const MENSUALES = 6;
 const BUCKET_ARCHIVOS = "docs-hardware";
-const TABLAS = ["claves", "hash", "conjunto", "lista", "roles", "proyectos_registro"];
+const MIGRACIONES = new URL("../migrations/", import.meta.url);
 const RE_COPIA = /^respaldo-d1-(\d{4}-\d{2}-\d{2})T(\d{2})(\d{2})(\d{2})Z\.sql\.gz$/;
 const SUMA = ".sha256";
 const MAX_SENTENCIA = 100_000; // bytes por sentencia que admite D1
-const TROZO = 20_000; // caracteres de texto por sentencia al preparar la restauración
+const TROZO = 15_000; // caracteres de texto por sentencia al preparar la restauración (en hexadecimal, hasta 6 bytes cada uno)
 
 // Error previsto: su mensaje se puede enseñar en el log.
 export class Fallo extends Error {}
@@ -28,15 +29,43 @@ export const nombreCopia = (fecha) => `${PREFIJO}${fecha.toISOString().slice(0, 
 
 // ---------- verificar y preparar ----------
 
-// Carga la exportación en una base en memoria: si no es SQL completo o falta algo esencial, no es un respaldo.
+// SQLite deja de leer el SQL en un carácter NUL: los textos que lo llevan se escriben en hexadecimal.
+const enHex = (texto) => `CAST(X'${Buffer.from(texto).toString("hex")}' AS TEXT)`;
+// D1 exporta el NUL tal cual, y una página de hardware puede llevarlo.
+function sinNul(sql) {
+  if (!sql.includes("\0")) return sql;
+  const limpio = sql.replace(/'[^']*(?:''[^']*)*'/g, (t) => (t.includes("\0") ? enHex(t.slice(1, -1).replaceAll("''", "'")) : t));
+  if (limpio.includes("\0")) throw new Fallo("La exportación está cortada o dañada: tiene un carácter NUL fuera de un texto.");
+  return limpio;
+}
+
+// Tablas e índices de una base, primero las tablas y sin los internos de SQLite.
+const esquemaDe = (db) => db.prepare("SELECT type, name, sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY type DESC, rowid").all();
+
+// Lo que debe tener la copia sale de las migraciones que ella misma dice tener aplicadas (Wrangler las apunta en
+// d1_migrations): así también vale una copia anterior a la última migración.
+function comprobarEsquema(db) {
+  const hay = new Set(esquemaDe(db).map((e) => e.name));
+  if (!hay.has("d1_migrations")) throw new Fallo("A la exportación le falta la tabla d1_migrations.");
+  const aplicadas = db.prepare("SELECT name FROM d1_migrations ORDER BY name").all().map((m) => m.name);
+  const enRepo = readdirSync(MIGRACIONES).filter((m) => m.endsWith(".sql")).sort();
+  if (!aplicadas.length || !isDeepStrictEqual(aplicadas, enRepo.slice(0, aplicadas.length))) {
+    throw new Fallo("Las migraciones de la exportación no coinciden con las de migrations/: actualiza el repositorio o revisa d1_migrations.");
+  }
+  const modelo = new DatabaseSync(":memory:");
+  for (const m of aplicadas) modelo.exec(readFileSync(new URL(m, MIGRACIONES), "utf8"));
+  const falta = esquemaDe(modelo).map((e) => e.name).filter((n) => !hay.has(n));
+  modelo.close();
+  if (falta.length) throw new Fallo(`A la exportación le faltan tablas o índices: ${falta.join(", ")}.`);
+}
+
+// Carga la exportación en una base en memoria: si no es SQL completo o le falta algo del esquema, no es un respaldo.
 export function abrirCopia(sql) {
   if (!sql.trim()) throw new Fallo("La exportación de D1 está vacía.");
   const db = new DatabaseSync(":memory:", { enableForeignKeyConstraints: false });
   try {
-    db.exec(sql);
-    const tablas = new Set(db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all().map((t) => t.name));
-    const falta = TABLAS.filter((t) => !tablas.has(t));
-    if (falta.length) throw new Fallo(`A la exportación le faltan tablas: ${falta.join(", ")}.`);
+    db.exec(sinNul(sql));
+    comprobarEsquema(db);
     if (!db.prepare("SELECT 1 FROM claves LIMIT 1").get()) throw new Fallo("La exportación no tiene datos (la tabla claves está vacía).");
     if (db.prepare("PRAGMA foreign_key_check").all().length) throw new Fallo("La exportación está incompleta: hay filas sin su clave.");
     return db;
@@ -51,7 +80,8 @@ const id = (nombre) => `"${nombre.replaceAll('"', '""')}"`;
 function literal(v) {
   if (v === null) return "NULL";
   if (v instanceof Uint8Array) return `X'${Buffer.from(v).toString("hex")}'`;
-  return typeof v === "string" ? `'${v.replaceAll("'", "''")}'` : String(v);
+  if (typeof v !== "string") return String(v);
+  return v.includes("\0") ? enHex(v) : `'${v.replaceAll("'", "''")}'`;
 }
 // Parte un texto sin separar los pares suplentes (emojis).
 function trozos(texto) {
@@ -65,13 +95,30 @@ function trozos(texto) {
   return partes;
 }
 
-// La copia como SQL que D1 puede importar: los textos largos se insertan por trozos, porque una página o una entrada de
-// la papelera puede pasar del máximo de una sentencia.
+// Restaura de prueba en otra base, con claves foráneas activas como D1, y compara el esquema y todas las filas.
+function comprobarRestauracion(original, sql) {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(`BEGIN;${sql}COMMIT;`);
+    const filas = (base, tabla) => base.prepare(`SELECT * FROM ${id(tabla)} ORDER BY rowid`).all();
+    const esquema = esquemaDe(original);
+    const tablas = esquema.filter((e) => e.type === "table").map((t) => t.name);
+    if (isDeepStrictEqual(esquemaDe(db), esquema) && tablas.every((t) => isDeepStrictEqual(filas(db, t), filas(original, t)))) return;
+  } catch {
+    // El detalle del error puede llevar contenido: basta con el mensaje de abajo.
+  } finally {
+    db.close();
+  }
+  throw new Fallo("La restauración de prueba no reproduce la exportación.");
+}
+
+// La copia como SQL que D1 puede importar, ya probado: los textos largos se insertan por trozos, porque una página o una
+// entrada de la papelera puede pasar del máximo de una sentencia.
 export function sqlRestaurable(sql) {
   const db = abrirCopia(sql);
   try {
     const salida = ["PRAGMA defer_foreign_keys=TRUE"];
-    const esquema = db.prepare("SELECT type, name, sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'").all();
+    const esquema = esquemaDe(db);
     const tablas = esquema.filter((e) => e.type === "table");
     salida.push(...tablas.map((t) => t.sql));
     for (const { name } of tablas) {
@@ -94,7 +141,9 @@ export function sqlRestaurable(sql) {
     }
     salida.push(...esquema.filter((e) => e.type !== "table").map((e) => e.sql));
     if (salida.some((s) => Buffer.byteLength(s) > MAX_SENTENCIA)) throw new Fallo("Una fila no cabe en una sentencia de D1.");
-    return `${salida.join(";\n")};\n`;
+    const restaurable = `${salida.join(";\n")};\n`;
+    comprobarRestauracion(db, restaurable);
+    return restaurable;
   } finally {
     db.close();
   }
@@ -150,7 +199,16 @@ export function crearR2({ cuenta, token, bucket, fetch = globalThis.fetch }) {
   }
   const objeto = (nombre) => `/objects/${encodeURIComponent(nombre)}`;
   return {
-    comprobar: () => pedir("leer el bucket", ""),
+    // El bucket existe y no se puede leer desde fuera: ni por su URL r2.dev ni por un dominio propio. Ante la duda, falla.
+    async comprobar() {
+      await pedir("leer el bucket", "");
+      const acceso = async (tipo) => (await (await pedir("comprobar que el bucket es privado", `/domains/${tipo}`)).json().catch(() => null))?.result;
+      const r2dev = await acceso("managed");
+      const propios = (await acceso("custom"))?.domains;
+      if (r2dev?.enabled !== false || !Array.isArray(propios) || propios.some((d) => d?.enabled !== false)) {
+        throw new Fallo(`No hay garantía de que el bucket «${bucket}» sea privado: desactiva su URL r2.dev y quita sus dominios propios (docs/respaldo.md).`);
+      }
+    },
     subir: (nombre, cuerpo) => pedir("subir el respaldo", objeto(nombre), { method: "PUT", body: cuerpo }),
     bajar: async (nombre) => Buffer.from(await (await pedir("releer el respaldo", objeto(nombre))).arrayBuffer()),
     borrar: (nombre) => pedir("borrar un respaldo viejo", objeto(nombre), { method: "DELETE" }),
@@ -172,11 +230,12 @@ export function crearR2({ cuenta, token, bucket, fetch = globalThis.fetch }) {
 
 // La suma se sube al final, cuando la copia ya se releyó: una copia sin su .sha256 no está verificada.
 export async function guardar({ r2, sql, ahora = new Date(), decir = console.log }) {
-  abrirCopia(sql.toString("utf8")).close();
+  sqlRestaurable(sql.toString("utf8")); // falla si está incompleta o si no se puede restaurar
   const copia = gzipSync(sql, { level: 9 });
   if (!gunzipSync(copia).equals(sql)) throw new Fallo("La copia comprimida no coincide con la exportación.");
   const suma = sha256(copia);
   const nombre = nombreCopia(ahora);
+  await r2.comprobar();
   await r2.subir(nombre, copia);
   if (sha256(await r2.bajar(nombre)) !== suma) throw new Fallo("El respaldo subido no coincide con el original (SHA-256 distinto).");
   await r2.subir(nombre + SUMA, `${suma}  ${nombre}\n`);
