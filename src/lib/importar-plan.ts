@@ -137,15 +137,21 @@ function enlaceOrigen(origen: string): string {
   }
 }
 
-// ¿Es una cabecera YAML sencilla? Claves «clave: valor», con sus líneas sangradas debajo, y listas solo bajo una clave sin
-// valor (o de texto largo, «|» o «>»). «origen: taller» seguido de «- Desconectar» no es YAML: es texto entre dos rayas.
+// Solo una clave sin valor admite una lista sin sangría. Bajo «|» o «>» el guion es parte del texto sangrado.
 function esCabeceraYaml(lineas: string[]): boolean {
   let clave = ""; // última línea «clave: valor»
   for (const l of lineas) {
     if (!l.trim() || l.startsWith("#")) continue;
-    if (/^[\w-]+:(\s|$)/.test(l)) clave = l;
-    else if (!clave) return false;
-    else if (/^\s*-(\s|$)/.test(l) ? !/^[\w-]+:\s*([|>][-+\d]*\s*)?(#.*)?$/.test(clave) : !/^\s/.test(l)) return false;
+    if (/^[\w-]+:(\s|$)/.test(l)) {
+      clave = l;
+      continue;
+    }
+    if (!clave) return false;
+    if (/^\s*-(\s|$)/.test(l)) {
+      if (/^[\w-]+:\s*(#.*)?$/.test(clave)) continue;
+      if (!/^[\w-]+:\s*[|>][-+\d]*\s*(#.*)?$/.test(clave)) return false;
+    }
+    if (!/^\s/.test(l)) return false;
   }
   return clave !== "";
 }
