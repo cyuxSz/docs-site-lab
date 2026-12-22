@@ -12,7 +12,7 @@ import SelectorRama from "../../components/SelectorRama.astro";
 import WikiLectura from "../../components/WikiLectura.astro";
 import FlujoPaquete from "../../components/FlujoPaquete.astro";
 import { flujoPaquete } from "../../lib/flujo-paquete.ts";
-import { rosDeRama } from "../../lib/ramas.ts";
+import { hrefDatoGrafo, principalPublicada, rosDeRama } from "../../lib/ramas.ts";
 import "../../styles/pagina.css";
 import { builtProjects, project as load, fmtDate, projectNav, recursosSoftware, sections, slugReservado, STATUS_LABEL } from "../../lib/data";
 import { conteoNodos } from "../../lib/conteos";
@@ -49,6 +49,7 @@ const { Content, headings } = await render(entry);
 const route = `/${p.id}/${Astro.params.slug}/`;
 // Proyecto restringido: la exclusión real del índice es data-pagefind-ignore="all" en el body (Base.astro); no se debe quitar (access.config.js).
 const restricted = isRestricted(p.id);
+const principalId = principalPublicada(p);
 // Índice "En esta página": h2 y, sangrados, h3.
 const pkg = entry.data.path.startsWith("packages/") ? entry.data.path.replace(/^packages\/|\.md$/g, "") : null;
 const historial = p.pageList.find((x) => x.path === entry.data.path)?.historial ?? [];
@@ -218,8 +219,8 @@ const estado = etiquetaEstado(entry.data.estado) ? entry.data.estado : null;
           <aside class="ruta-paso" hidden data-pagefind-ignore="all" aria-label="Ruta de lectura" data-proyecto={p.id} data-page={entry.data.path} data-rutas={JSON.stringify(rutasDePagina)}></aside>
         )}
         {citas.map((c) => (
-          <template data-cita={c.key} data-file={c.file} data-start={c.start} data-end={c.end} data-desde={c.desde ?? c.start} data-truncated={c.truncated ? "1" : undefined} data-pagefind-ignore="all">
-            <pre><code>{(c.contexto ?? c.lines).join("\n")}</code></pre>
+          <template data-cita={c.key} data-file={c.file} data-start={c.start} data-end={c.end} data-truncated={c.truncated ? "1" : undefined} data-pagefind-ignore="all">
+            <pre><code>{c.lines.join("\n")}</code></pre>
           </template>
         ))}
       </main>
@@ -243,7 +244,7 @@ const estado = etiquetaEstado(entry.data.estado) ? entry.data.estado : null;
                       {r.nodos.length > 0 ? (
                         <ul style="list-style:none;margin:4px 0 0;padding:0;display:grid;gap:4px">
                           {r.nodos.map((n) => (
-                            <li><a href={`/${p.id}/grafo/?node=${encodeURIComponent(n.id)}`}><code>{n.label}</code></a> <span class={`badge badge-${n.status}`}>{STATUS_LABEL[n.status ?? ""]}</span></li>
+                            <li><a href={hrefDatoGrafo(p.id, "node", n.id, r.id)}><code>{n.label}</code></a> <span class={`badge badge-${n.status}`}>{STATUS_LABEL[n.status ?? ""]}</span></li>
                           ))}
                         </ul>
                       ) : (
@@ -260,7 +261,7 @@ const estado = etiquetaEstado(entry.data.estado) ? entry.data.estado : null;
               <dd>
                 <ul style="list-style:none;margin:4px 0 0;padding:0;display:grid;gap:4px">
                   {rosNodes.map((n) => (
-                    <li><a href={`/${p.id}/grafo/?node=${encodeURIComponent(n.id)}`}><code>{n.label}</code></a> <span class={`badge badge-${n.status}`}>{STATUS_LABEL[n.status ?? ""]}</span></li>
+                    <li><a href={hrefDatoGrafo(p.id, "node", n.id, principalId)}><code>{n.label}</code></a> <span class={`badge badge-${n.status}`}>{STATUS_LABEL[n.status ?? ""]}</span></li>
                   ))}
                 </ul>
               </dd>

@@ -16,18 +16,18 @@ import Graph from "graphology";
 import type Sigma from "sigma";
 import type { GraphData, GraphNode } from "../lib/graph";
 import { almacenSeguro } from "../lib/rutas";
-import { FILTROS_INICIALES, ocultoPorEstado, leerFiltrosUrl, escribirFiltrosUrl, estiloEstado, insignias, GRIS_SIN_USO, type FiltrosEstado } from "../lib/estados";
 import { altoPocos, encuadrarPocos, LETRA_POCOS, POCOS_NODOS } from "../lib/encuadre-pocos";
+import { ocultoPorEstado, leerFiltrosUrl, escribirFiltrosUrl, estiloEstado, insignias, GRIS_SIN_USO, type FiltrosEstado } from "../lib/estados";
 import { encuadre, aMinimapa, aGrafo, rectVista, minimapaVisible, claveMinimapa, type Encuadre } from "../lib/minimapa";
-import { claveRecorrido, guardarPaso, pasoGuardado, borrarPaso, textoRetomar, accionTecla } from "../lib/recorrido";
+import { claveRecorrido, claveRecorridoVisto, guardarPaso, pasoGuardado, borrarPaso, textoRetomar, accionTecla } from "../lib/recorrido";
 import { idsConPlan, planDisponible, planInicialParaNodo, claveLayout, etiquetaPlan, notaPlan, LEYENDA_PLAN } from "../lib/plan";
 import { AVISO_LEGADO, configDelRecorrido, configInicial, recorridoActivo } from "../lib/legado";
 import { navegarLista, accionMenu } from "../lib/menu";
 import { compararConfigs, miembrosConfig, textoResumen, estiloComparar, leerCompararUrl, escribirCompararUrl } from "../lib/comparar";
 import { caminoMasCorto, aristasCamino, textoCamino, leerCaminoUrl, escribirCaminoUrl, modoInicialUrl } from "../lib/camino";
 import { candidatosBusqueda, filtrarBusqueda, destinoBusqueda, type ItemBusqueda } from "../lib/busqueda";
-import { MAX_VISTAS, claveVistas, leerVistas, serializarVistas, agregarVista, renombrarVista, borrarVista, vistaAplicable, type EstadoVista, type VistaGuardada } from "../lib/vistas";
-import { avisoRama, buscarConRama, claveRama, conteoDeGrafo, ramaElegida } from "../lib/rama-elegida";
+import { MAX_VISTAS, leerVistasProyecto, guardarVistasProyectoSerializado, esClaveVistasProyecto, agregarVista, renombrarVista, borrarVista, destinoVistaGuardada, urlVistaGrafo, vistaAplicable, type EstadoVista, type VistaGuardada } from "../lib/vistas";
+import { avisoRama, AVISO_RAMA_NO_DISPONIBLE, buscarConRamaExplicita, claveRama, conteoDeGrafo, ramaElegida, ramaExplicitaNoDisponible, sinContextoRama } from "../lib/rama-elegida";
 import { elegirRama } from "../scripts/rama";
 import { compartenConfiguracion } from "../lib/u5-dot";
 import { escapeDeselecciona } from "../lib/u6-escape";
@@ -46,11 +46,11 @@ interface Props {
   views: View[];
   mapasV02?: boolean;
   ramas?: { id: string; etiqueta: string; principal: boolean; url: string }[];
+  principalId?: string | null;
 }
 
 const BROKEN = "#EF4444";
 const OWNERS = new Set(["node", "hardware", "page"]);
-const TOUR_SEEN = "recorrido-visto";
 const TIPO_PASO: Record<string, string> = { node: "nodo", topic: "topic", service: "servicio", action: "acción", hardware: "hardware", page: "página" };
 
 const FLOW = { light: "#16a34a", dark: "#4ade80" };
@@ -95,25 +95,37 @@ function drawHover(dark: boolean, accent: string) {
   };
 }
 
-function readParams() {
-  const q = new URLSearchParams(location.search);
-  return { view: q.get("vista"), config: q.get("config"), node: q.get("node"), seccion: q.get("seccion"), filtros: leerFiltrosUrl(location.search), search: location.search };
+function readParams(search: string, retirada = false) {
+  const limpio = retirada ? sinContextoRama(search) : search;
+  const q = new URLSearchParams(limpio);
+  const ramaRetirada = retirada ? new URLSearchParams(search).get("rama") : null;
+  return { view: q.get("vista"), config: retirada ? "all" : q.get("config"), node: q.get("node"), seccion: q.get("seccion"), filtros: leerFiltrosUrl(limpio), search: limpio, retirada, ramaRetirada };
 }
 
 type ParConfigs = [string, string];
 interface CaminoSel { desde: string | null; hasta: string | null }
 
-function writeParams(view: string, config: string, node: string | null, seccion: string | null, filtros: FiltrosEstado, comparar: ParConfigs | null, camino: CaminoSel | null) {
+function writeParams(view: string, config: string, node: string | null, seccion: string | null, filtros: FiltrosEstado, comparar: ParConfigs | null, camino: CaminoSel | null, ramaEnUrl: string | null) {
   const q = new URLSearchParams(location.search);
   escribirFiltrosUrl(q, filtros);
   escribirCompararUrl(q, comparar && comparar[0] !== comparar[1] ? comparar : null);
   escribirCaminoUrl(q, camino?.desde && camino.hasta ? { desde: camino.desde, hasta: camino.hasta } : null);
-  view === "ros" ? q.delete("vista") : q.set("vista", view);
+  if (view === "ros") {
+    q.delete("vista");
+    if (ramaEnUrl) q.set("rama", ramaEnUrl);
+  } else {
+    q.set("vista", view);
+    q.delete("rama");
+  }
   // Distingue «Todo el repo» elegido de un enlace sin configuración, que abre el recorrido inicial.
   if (config === "all" && view !== "ros") q.delete("config");
   else q.set("config", config);
   node ? q.set("node", node) : q.delete("node");
   seccion ? q.set("seccion", seccion) : q.delete("seccion");
+  reemplazarParametros(q);
+}
+
+function reemplazarParametros(q: URLSearchParams) {
   const s = q.toString();
   history.replaceState(history.state, "", `${location.pathname}${s ? `?${s}` : ""}${location.hash}`);
 }
@@ -179,8 +191,20 @@ function ComboNodo({ id, etiqueta, items, etiquetaValor, onElegir }: { id: strin
   );
 }
 
-export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = false }: Props) {
-  const initial = useMemo(() => (typeof window === "undefined" ? { view: null, config: null, node: null, seccion: null, filtros: FILTROS_INICIALES, search: "" } : readParams()), []);
+export default function RoboticsGraph({ projectId, views, ramas, principalId = ramas?.find((r) => r.principal)?.id ?? null, mapasV02 = false }: Props) {
+  const initial = useMemo(() => {
+    if (typeof window === "undefined") return readParams("");
+    const q = new URLSearchParams(location.search);
+    const vistaInicial = views.find((v) => v.id === q.get("vista"))?.id ?? views[0].id;
+    if (vistaInicial !== "ros") {
+      q.delete("rama");
+      return readParams(q.toString());
+    }
+    return readParams(location.search, ramaExplicitaNoDisponible(ramas ?? [], location.search, principalId));
+  }, []);
+  // Páginas tiene su propia URL; al volver a ROS se conserva un enlace explícito sin escribir la preferencia.
+  const ramaEnUrl = useRef(new URLSearchParams(initial.search).get("rama"));
+  const [enlaceRamaRetirada, setEnlaceRamaRetirada] = useState(initial.retirada);
   const [view, setView] = useState(views.find((v) => v.id === initial.view)?.id ?? views[0].id);
   const [hidratado, setHidratado] = useState(false);
   const [mapaCircuito, setMapaCircuito] = useState(() => mapasV02 && new URLSearchParams(initial.search).get("mapa") === "circuito");
@@ -188,10 +212,12 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
   const [rama, setRama] = useState<string | null>(() =>
     typeof window === "undefined" || !ramas?.length
       ? null
-      : ramaElegida(ramas, location.search, storage.get(claveRama(projectId))),
+      : ramaElegida(ramas, initial.search, initial.retirada ? null : storage.get(claveRama(projectId))),
   );
-  const [data, setData] = useState<GraphData | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const urlVista = urlVistaGrafo(views, ramas ?? [], view, rama);
+  const [carga, setCarga] = useState<{ url: string; data: GraphData | null; error: string | null } | null>(null);
+  const data = carga?.url === urlVista ? carga.data : null;
+  const error = carga?.url === urlVista ? carga.error : null;
   const [config, setConfig] = useState(initial.config ?? "all");
   const [hiddenGroups, setHiddenGroups] = useState<Set<string>>(new Set());
   const [filtros, setFiltros] = useState<FiltrosEstado>(initial.filtros);
@@ -232,6 +258,7 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
   const [camino, setCamino] = useState<CaminoSel | null>(null);
   const modoAplicado = useRef(false);
   const inicioAplicado = useRef(false);
+  const planInicialAplicado = useRef(false);
   const enfocarModo = useRef(false);
   const resalteRef = useRef<{ nodos: Set<string>; aristas: Set<string> } | null>(null);
   const ladosRef = useRef<Map<string, "a" | "b" | "ambas"> | null>(null);
@@ -239,7 +266,8 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
   const menuFoco = useRef<"primero" | "ultimo" | null>(null);
   const camaraPend = useRef<EstadoVista["camara"]>(undefined);
   const saltarCentro = useRef(false);
-  const vistaPend = useRef<EstadoVista | null>(null);
+  const vistaPend = useRef<{ estado: EstadoVista; url: string } | null>(null);
+  const vistasPend = useRef(false);
   const mini = useRef<HTMLCanvasElement>(null);
   const miniT = useRef<Encuadre | null>(null);
   const miniDrag = useRef(false);
@@ -251,6 +279,7 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
   const exitPresentRef = useRef<() => void>(() => {});
 
   const root = useRef<HTMLDivElement>(null);
+  const barra = useRef<HTMLDivElement>(null);
   const container = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
   const sigma = useRef<Sigma | null>(null);
@@ -277,7 +306,9 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
   }, [rawIdx, steps.length]);
   const state = useRef({ selected, hovered, tourNode });
   state.current = { selected, hovered, tourNode };
-  const recKey = claveRecorrido(projectId, view, activo.claveSeccion);
+  const ramaRecorrido = view === "ros" ? ramas?.find((r) => r.id === rama && !r.principal)?.id : undefined;
+  const recKey = claveRecorrido(projectId, view, activo.claveSeccion, ramaRecorrido);
+  const tourSeen = claveRecorridoVisto(projectId, ramaRecorrido);
   const nav = useRef({ present, stepIdx, total: steps.length, setStepIdx });
   nav.current = { present, stepIdx, total: steps.length, setStepIdx };
 
@@ -302,7 +333,7 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
     document.addEventListener("fullscreenchange", onFs);
     setMiniOn(minimapaVisible(storage.get(claveMinimapa), innerWidth));
     // Leyenda plegada por defecto en todas las pantallas (sin persistir); las vistas guardadas se validan.
-    setVistas(leerVistas(storage.get(claveVistas(projectId))));
+    setVistas(leerVistasProyecto(storage, projectId, principalId));
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       const escribiendo = Boolean(t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)));
@@ -329,42 +360,41 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
 
   // Sincronización con el evento global de rama (wiki ↔ grafo y botón de volver a la principal).
   useEffect(() => {
-    if (!ramas?.length) return;
     const onRama = (e: Event) => {
       const detail = (e as CustomEvent<{ proyecto?: string; id?: string }>).detail;
-      if (!detail || detail.proyecto !== projectId || !detail.id) return;
-      if (ramas.some((r) => r.id === detail.id)) {
-        setRama((prev) => (prev === detail.id ? prev : detail.id!));
-      }
+      const id = detail?.id;
+      if (detail?.proyecto !== projectId || !id || (id !== principalId && !ramas?.some((r) => r.id === id))) return;
+      // Elegir una rama descarta la inicialización del plan del enlace anterior, aun si sigue cargando.
+      planInicialAplicado.current = true;
+      ramaEnUrl.current = new URLSearchParams(location.search).get("rama") === id ? id : null;
+      setEnlaceRamaRetirada(false);
+      if (ramas?.length) setRama(id);
     };
     document.addEventListener("rama-codigo", onRama);
     return () => document.removeEventListener("rama-codigo", onRama);
-  }, [projectId, ramas]);
+  }, [projectId, ramas, principalId]);
 
   const cambiarRama = (nuevaId: string) => {
-    if (!ramas?.length || nuevaId === rama) return;
+    const opciones = ramas?.length ? ramas : principalId ? [{ id: principalId, etiqueta: principalId, principal: true }] : [];
+    if (!opciones.some((r) => r.id === nuevaId) || (nuevaId === rama && !enlaceRamaRetirada)) return;
+    vistaPend.current = null;
     setTourStep(null);
     setSecStep(null);
-    elegirRama(projectId, nuevaId, ramas);
+    elegirRama(projectId, nuevaId, opciones);
   };
 
-  // Datos de la vista elegida (JSON estático generado en el build).
-  const urlVista =
-    view === "ros" && ramas?.length && rama
-      ? (ramas.find((r) => r.id === rama)?.url ?? views.find((v) => v.id === view)!.url)
-      : views.find((v) => v.id === view)!.url;
+  // Datos de la vista y rama elegidas (JSON estático generado en el build).
 
   useEffect(() => {
     let cancelled = false;
-    setData(null);
-    setError(null);
+    setCarga(null);
     fetch(urlVista)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then((d) => {
-        if (!cancelled) setData(d);
+        if (!cancelled) setCarga({ url: urlVista, data: d, error: null });
       })
       .catch((e) => {
-        if (!cancelled) setError(String(e.message || e));
+        if (!cancelled) setCarga({ url: urlVista, data: null, error: String(e.message || e) });
       });
     return () => {
       cancelled = true;
@@ -384,12 +414,13 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
 
   // Abre en la configuración del recorrido y lo muestra la primera vez.
   useEffect(() => {
-    if (!capas || !data || initial.seccion || inicioAplicado.current) return;
+    if (!capas || !data || initial.retirada || initial.seccion || inicioAplicado.current) return;
     inicioAplicado.current = true;
+    if (initial.config === "all") return;
     if (!initial.config && config === "all") setConfig(configInicial(data.configs, tour, data.nodes));
     const propio = data.configs.find((c) => c.id === initial.config)?.tour?.length;
-    if (tour.length && tourConfig && !propio && !initial.node && !storage.get(TOUR_SEEN)) setTourStep(0);
-  }, [capas, data]);
+    if (tour.length && tourConfig && !propio && !initial.node && !storage.get(tourSeen)) setTourStep(0);
+  }, [capas, data, tourSeen]);
 
   // Al cambiar de rama, conserva ?node=/?config= si existen en la nueva rama; si no, los limpia.
   useEffect(() => {
@@ -401,9 +432,10 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
     if (camino && ((camino.desde && !data.nodes.some((n) => n.id === camino.desde)) || (camino.hasta && !data.nodes.some((n) => n.id === camino.hasta)))) setCamino(null);
   }, [data]);
 
-  // ?node= hacia un nodo solo-plan: sin el plan activo el grafo no lo mostraría.
+  // ?node= hacia un nodo solo-plan: inicializa en la primera carga ROS, no en cambios posteriores.
   useEffect(() => {
-    if (!capas || !data || !initial.node) return;
+    if (!capas || !data || !initial.node || planInicialAplicado.current) return;
+    planInicialAplicado.current = true;
     const cfg = initial.config ?? configInicial(data.configs, tour, data.nodes);
     const r = planInicialParaNodo({ nodo: nodeById.get(initial.node), planFlow: planFlow.length, seccion: initial.seccion, config: data.configs.find((c) => c.id === cfg) });
     if (r.showPlan) setShowPlan(true);
@@ -459,15 +491,16 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
     if (!mapasV02 || !data) return null;
     const nodosU5 = data.nodes.filter((n) => visibleIds.has(n.id));
     const visibles = (e: { source: string; target: string }) => visibleIds.has(e.source) && visibleIds.has(e.target);
+    const comparten = (e: { source: string; target: string }) =>
+      !comparacion || compartenConfiguracion(comparacion.lado.get(e.source), comparacion.lado.get(e.target));
     const reales = (e: { source: string; target: string }) =>
-      visiblesReales.has(e.source) && visiblesReales.has(e.target) &&
-      (!comparacion || compartenConfiguracion(comparacion.lado.get(e.source), comparacion.lado.get(e.target)));
+      visiblesReales.has(e.source) && visiblesReales.has(e.target) && comparten(e);
     const flujo = data.flowEdges ?? data.edges;
     const principales = capas ? flujo : data.edges;
     const previstos = planOn ? (capas ? data.planFlowEdges : data.planEdges) ?? [] : [];
     return {
       nodes: nodosU5,
-      edgeDot: [...principales.filter(reales), ...previstos.filter(visibles)],
+      edgeDot: [...principales.filter(reales), ...previstos.filter((e) => visibles(e) && comparten(e))],
       edgeCircuito: flujo.filter(reales),
     };
   }, [mapasV02, data, visibleIds, visiblesReales, capas, planOn, comparacion]);
@@ -767,8 +800,20 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
   }, [selected, hovered, tourStep, secStep, planOn, resalte, comparacion]);
 
   useEffect(() => {
-    if (data) writeParams(view, config, selected, sec?.id ?? null, filtros, comparar, camino);
-  }, [view, config, selected, data, sec, filtros, comparar, camino]);
+    if (!data) return;
+    if (enlaceRamaRetirada && view === "ros") {
+      // Al volver de Páginas sigue pendiente confirmar la rama. Restaura el enlace ROS
+      // sin reusar ni el contexto retirado ni el nodo de la wiki.
+      if (new URLSearchParams(location.search).get("vista") === "paginas" && initial.ramaRetirada !== null) {
+        const q = new URLSearchParams(sinContextoRama(location.search));
+        q.delete("vista");
+        q.set("rama", initial.ramaRetirada);
+        reemplazarParametros(q);
+      }
+      return;
+    }
+    writeParams(view, config, selected, sec?.id ?? null, filtros, comparar, camino, ramaEnUrl.current);
+  }, [view, config, selected, data, sec, filtros, comparar, camino, enlaceRamaRetirada]);
 
   // Abre el modo que pida el enlace (comparar gana a camino); los ids se validan contra la configuración y los nodos.
   useEffect(() => {
@@ -798,14 +843,14 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
 
   // Guarda el paso en cada cambio; así se puede retomar tras recargar.
   useEffect(() => {
-    if (stepIdx !== null && steps.length) guardarPaso(storage, recKey, stepIdx, steps.length);
-  }, [stepIdx, steps.length, recKey]);
+    if (data && stepIdx !== null && steps.length) guardarPaso(storage, recKey, stepIdx, steps.length);
+  }, [data, stepIdx, steps.length, recKey]);
 
   // Paso a retomar del recorrido que ofrece la barra (global o de la sección); se lee tras hidratar.
   useEffect(() => {
     const total = activo.pasos.length;
-    setSaved(total ? pasoGuardado(storage, claveRecorrido(projectId, view, activo.claveSeccion), total) : null);
-  }, [data, view, sec, config, tourStep, secStep]);
+    setSaved(total ? pasoGuardado(storage, recKey, total) : null);
+  }, [recKey, activo.pasos.length, tourStep, secStep]);
 
   // Minimapa: canvas propio con las posiciones ya calculadas; un solo rAF pendiente.
   useEffect(() => {
@@ -987,7 +1032,7 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
   };
   const endTour = () => {
     // Solo el recorrido global se marca como visto; el de una sección se puede repetir sin efectos.
-    if (activo.tipo === "global") storage.set(TOUR_SEEN, "1");
+    if (activo.tipo === "global") storage.set(tourSeen, "1");
     borrarPaso(storage, recKey);
     setTourStep(null);
     setSecStep(null);
@@ -1047,8 +1092,17 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
 
   // Copia el enlace al nodo abierto (la URL ya lleva ?node= y, si hay, ?seccion=; la actualiza el efecto de writeParams).
   const copyLink = async () => {
+    if (view === "ros" && enlaceRamaRetirada) {
+      setAviso("Elige una rama disponible antes de copiar el enlace.");
+      return;
+    }
     try {
-      await navigator.clipboard.writeText(location.href);
+      const url = new URL(location.href);
+      if (view === "ros") {
+        const id = rama ?? principalId;
+        if (id) url.searchParams.set("rama", id);
+      } else url.searchParams.delete("rama");
+      await navigator.clipboard.writeText(url.href);
       setAviso("Enlace copiado");
     } catch {
       setAviso("No se pudo copiar el enlace");
@@ -1165,16 +1219,45 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
     if (panoramaOn) root.current?.querySelector<HTMLElement>(".rg-panorama-caja")?.focus();
   }, [panoramaOn]);
 
+  // Sincronización en vivo entre pestañas del mismo proyecto cuando cambia localStorage.
+  useEffect(() => {
+    const onStorage = (ev: StorageEvent) => {
+      if (esClaveVistasProyecto(projectId, ev.key)) {
+        setVistas(leerVistasProyecto(storage, projectId, principalId));
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [projectId, principalId]);
+
   // Vistas guardadas (localStorage vía almacenSeguro; lo leído ya viene validado).
-  const persistirVistas = (lista: VistaGuardada[]) => {
-    setVistas(lista);
-    storage.set(claveVistas(projectId), serializarVistas(lista));
+  // Mientras se espera el candado del proyecto se ignora otra orden: partiría de la misma base y se rechazaría.
+  const persistirVistas = async (lista: VistaGuardada[]) => {
+    if (vistasPend.current) return false;
+    vistasPend.current = true;
+    let ok = false;
+    try {
+      ({ ok } = await guardarVistasProyectoSerializado(storage, projectId, principalId ?? null, lista, vistas));
+    } catch {
+      // Sin candado no se escribe: se avisa igual que con una base obsoleta.
+    } finally {
+      vistasPend.current = false;
+    }
+    // Se relee: otra pestaña pudo escribir entre la liberación del candado y este punto.
+    setVistas(leerVistasProyecto(storage, projectId, principalId));
+    if (!ok) {
+      setAvisoVistas("No se pudo guardar el cambio. Revisa si la lista cambió en otra pestaña o si el almacenamiento está lleno e inténtalo de nuevo.");
+      return false;
+    }
+    return true;
   };
-  const guardarVista = () => {
+  const guardarVista = async () => {
     if (guardando === null) return;
     const cam = sigma.current?.getCamera().getState();
+    const ramaVista = view === "ros" ? rama ?? principalId : null;
     const estado: EstadoVista = {
       vista: view,
+      ...(ramaVista ? { rama: ramaVista } : {}),
       config,
       seccion: sec?.id ?? null,
       legado: filtros.legado,
@@ -1184,12 +1267,12 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
       nodo: selected,
       ...(cam ? { camara: { x: cam.x, y: cam.y, ratio: cam.ratio } } : {}),
     };
-    const r = agregarVista(vistas, guardando, estado, nuevoId(), Date.now());
+    const r = agregarVista(vistas, guardando, estado, nuevoId(), Date.now(), principalId);
     if (!r.ok) {
-      setAvisoVistas(r.motivo === "lleno" ? `Máximo ${MAX_VISTAS} vistas: borra una para guardar otra` : "Escribe un nombre para la vista");
+      setAvisoVistas(r.motivo === "otra-rama" ? "Ya existe una vista con ese nombre en otra rama. Elige otro nombre." : r.motivo === "lleno" ? `Máximo ${MAX_VISTAS} vistas: borra una para guardar otra` : "Escribe un nombre para la vista");
       return;
     }
-    persistirVistas(r.lista);
+    if (!(await persistirVistas(r.lista))) return;
     setGuardando(null);
     setAvisoVistas("Vista guardada");
     requestAnimationFrame(() => itemsMenu("vistas")[0]?.focus());
@@ -1204,6 +1287,8 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
     });
     setTourStep(null);
     setSecStep(null);
+    setComparar(null);
+    setCamino(null);
     setSeccionId(a.seccion);
     setConfig(a.config);
     setFiltros({ legado: a.legado, sinUso: a.sinUso });
@@ -1216,20 +1301,35 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
     }
   };
   const aplicarVista = (v: VistaGuardada) => {
-    if (v.estado.vista !== view && views.some((x) => x.id === v.estado.vista)) {
-      // Otra vista: se cambia primero y el estado se aplica cuando lleguen sus datos.
-      vistaPend.current = v.estado;
-      setSelected(null);
-      setView(v.estado.vista);
-    } else aplicarEstado(v.estado);
-  };
-  // Declarado después del efecto de apertura inicial para que lo aplicado gane sobre la configuración por defecto.
-  useEffect(() => {
-    const e = vistaPend.current;
-    if (!e || !data || e.vista !== view) return;
+    const destino = destinoVistaGuardada(v.estado, { vista: view, rama }, views, ramas ?? [], principalId);
+    if (!destino) {
+      setAvisoVistas("La rama de esta vista guardada ya no está disponible.");
+      return;
+    }
     vistaPend.current = null;
-    aplicarEstado(e);
-  }, [data]);
+    const mismaFuente = Boolean(data && destino.url === urlVista);
+    cerrarMenu(mismaFuente);
+    // Al cambiar de fuente se desmonta Guardadas. La barra sigue disponible mientras carga.
+    if (!mismaFuente) barra.current?.focus({ preventScroll: true });
+    if (destino.vista === "ros" && destino.rama && (enlaceRamaRetirada || (ramas?.length && destino.rama !== rama))) {
+      cambiarRama(destino.rama);
+    }
+    if (destino.vista !== view) setView(destino.vista);
+    if (mismaFuente) aplicarEstado(v.estado);
+    else {
+      setSelected(null);
+      vistaPend.current = { estado: v.estado, url: destino.url };
+    }
+  };
+  // Aplica después de la apertura inicial y solo con el JSON de la vista y rama de destino.
+  useEffect(() => {
+    const pendiente = vistaPend.current;
+    if (!pendiente || !data || pendiente.url !== urlVista) return;
+    vistaPend.current = null;
+    aplicarEstado(pendiente.estado);
+    // Si el usuario ya tabuló a otro control, no interrumpirlo al terminar la petición.
+    if (document.activeElement === barra.current) menuBtns.current.vistas?.focus({ preventScroll: true });
+  }, [data, urlVista]);
 
   const node = selected ? nodeById.get(selected) : undefined;
   const neighbors = useMemo(() => {
@@ -1264,11 +1364,15 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
     setSelected(id);
     requestAnimationFrame(() => root.current?.querySelector<HTMLButtonElement>(".rg-drawer header button")?.focus());
   };
-  const cerrarDetalleU5 = () => {
+  const cerrarDetalleU5 = (devolverAlGrafo: boolean) => {
     setSelected(null);
     const origen = volverDeDetalleU5.current;
     volverDeDetalleU5.current = null;
     if (origen?.isConnected) origen.focus();
+    else if (devolverAlGrafo) {
+      const destino = root.current?.querySelector<HTMLElement>("#grafo-interactivo") ?? container.current;
+      destino?.focus({ preventScroll: true });
+    }
   };
   const conteoRama = useMemo(() => (ramas?.length && data?.view === "ros" ? conteoDeGrafo(data) : null), [ramas, data]);
   const avisoDeRama = hidratado && view === "ros" && ramas?.length && rama ? avisoRama(ramas, rama) : null;
@@ -1282,10 +1386,7 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
     })) return;
     e.preventDefault();
     e.stopPropagation();
-    if (!volverDeDetalleU5.current?.isConnected && target?.closest(".rg-drawer")) {
-      root.current?.querySelector<HTMLElement>("#grafo-interactivo")?.focus();
-    }
-    cerrarDetalleU5();
+    cerrarDetalleU5(Boolean(target?.closest(".rg-drawer")));
   };
   const tarjetaRecorrido = step && stepIdx !== null ? (
     <div className="rg-tour" role="dialog" aria-label={secStep !== null ? "Recorrido de la sección" : activo.tipo === "config" ? (configObj?.legado ? "Recorrido del sistema anterior" : "Recorrido de la configuración") : "Recorrido guiado"} aria-live="polite">
@@ -1307,14 +1408,14 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
 
   return (
     <div className={present ? "rg rg-presenting" : "rg"} ref={root} data-pagefind-ignore="all" data-tablero-grafo={projectId === "uuv" ? "" : undefined} onKeyDown={escapeDelMapa}>
-      <div className="rg-toolbar">
+      <div className="rg-toolbar" ref={barra} role="group" aria-label="Controles del grafo" tabIndex={-1}>
         {(views.length > 1 || (hidratado && view === "ros" && ramas && ramas.length > 0)) && (
           <div className="rg-bloque" role="group" aria-label="Datos del mapa">
             <span className="rg-bloque-titulo" aria-hidden="true">Datos del mapa</span>
             {views.length > 1 && (
               <div className="rg-tabs" role="tablist" aria-label="Vista">
                 {views.map((v) => (
-                  <button key={v.id} role="tab" aria-selected={view === v.id} onClick={() => { setSelected(null); setTourStep(null); setSecStep(null); setSeccionId(null); setComparar(null); setCamino(null); setConfig("all"); setHiddenGroups(new Set()); setView(v.id); }}>
+                  <button key={v.id} role="tab" aria-selected={view === v.id} onClick={() => { vistaPend.current = null; setSelected(null); setTourStep(null); setSecStep(null); setSeccionId(null); setComparar(null); setCamino(null); setConfig("all"); setHiddenGroups(new Set()); setView(v.id); }}>
                     {v.label}
                   </button>
                 ))}
@@ -1331,10 +1432,10 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
                       value={r.id}
                       checked={rama === r.id}
                       onChange={() => cambiarRama(r.id)}
+                      onClick={() => { if (enlaceRamaRetirada && r.id === rama) cambiarRama(r.id); }}
                     />
                     <span className="rama-etiqueta">
                       <span>{r.etiqueta}</span>
-                      <span className="rama-fantasma" aria-hidden="true">{r.etiqueta}</span>
                     </span>
                   </label>
                 ))}
@@ -1457,7 +1558,7 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
                 <div className="rg-menu-panel" role="menu" id={menuPanelId("vistas")} aria-labelledby={menuBtnId("vistas")} data-menu="vistas" hidden={menu !== "vistas"}>
                   <button type="button" role="menuitem" className="rg-menu-item" {...rv("guardar")} onClick={() => { setGuardando(""); setAvisoVistas(vistas.length >= MAX_VISTAS ? `Máximo ${MAX_VISTAS} vistas: borra una para guardar otra` : ""); }}>Guardar vista…</button>
                   {guardando !== null && (
-                    <form className="rg-vistas-form" onSubmit={(e) => { e.preventDefault(); guardarVista(); }}>
+                    <form className="rg-vistas-form" onSubmit={(e) => { e.preventDefault(); void guardarVista(); }}>
                       <input
                         type="text"
                         maxLength={60}
@@ -1491,10 +1592,10 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
                             aria-label={`Nuevo nombre de ${v.nombre}`}
                             value={renombrando.texto}
                             onChange={(e) => setRenombrando({ id: v.id, texto: e.target.value })}
-                            onKeyDown={(e) => {
+                            onKeyDown={async (e) => {
                               if (e.key === "Enter") {
                                 e.preventDefault();
-                                persistirVistas(renombrarVista(vistas, v.id, renombrando.texto));
+                                if (!(await persistirVistas(renombrarVista(vistas, v.id, renombrando.texto)))) return;
                                 setRenombrando(null);
                                 requestAnimationFrame(() => itemsMenu("vistas")[0]?.focus());
                               } else if (e.key === "Escape") {
@@ -1507,9 +1608,9 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
                           />
                         ) : (
                           <>
-                            <button type="button" role="menuitem" className="rg-menu-item rg-vistas-nombre" {...rv(`aplicar-${v.id}`)} onClick={accion(() => aplicarVista(v))}>{v.nombre}</button>
+                            <button type="button" role="menuitem" className="rg-menu-item rg-vistas-nombre" {...rv(`aplicar-${v.id}`)} onClick={() => aplicarVista(v)}>{v.nombre}</button>
                             <button type="button" role="menuitem" className="rg-menu-item rg-vistas-op" aria-label={`Renombrar ${v.nombre}`} {...rv(`ren-${v.id}`)} onClick={() => setRenombrando({ id: v.id, texto: v.nombre })}>Renombrar</button>
-                            <button type="button" role="menuitem" className="rg-menu-item rg-vistas-op" aria-label={`Borrar ${v.nombre}`} {...rv(`del-${v.id}`)} onClick={() => { persistirVistas(borrarVista(vistas, v.id)); setAvisoVistas("Vista borrada"); requestAnimationFrame(() => itemsMenu("vistas")[0]?.focus()); }}>Borrar</button>
+                            <button type="button" role="menuitem" className="rg-menu-item rg-vistas-op" aria-label={`Borrar ${v.nombre}`} {...rv(`del-${v.id}`)} onClick={async () => { if (!(await persistirVistas(borrarVista(vistas, v.id)))) return; setAvisoVistas("Vista borrada"); requestAnimationFrame(() => itemsMenu("vistas")[0]?.focus()); }}>Borrar</button>
                           </>
                         )}
                       </li>
@@ -1526,7 +1627,7 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
                   {fsOk && <button type="button" role="menuitem" className="rg-menu-item" {...rv("fs")} onClick={accion(toggleFullscreen)}>{fs ? "Salir de pantalla completa" : "Pantalla completa"}</button>}
                   <button type="button" role="menuitem" className="rg-menu-item" aria-disabled={ready === 0} {...rv("png")} onClick={accion(() => { if (ready !== 0) exportPng(); })}>Exportar PNG</button>
                   <button type="button" role="menuitem" className="rg-menu-item" {...rv("enlace")} onClick={accion(() => { void copyLink(); })}>Copiar enlace</button>
-                  {data.view === "ros" && <a role="menuitem" className="rg-menu-item" href={`/${projectId}/limpieza/`} {...rv("limpieza")}>Limpieza del repo</a>}
+                  {data.view === "ros" && !ramaRecorrido && <a role="menuitem" className="rg-menu-item" href={`/${projectId}/limpieza/`} {...rv("limpieza")}>Limpieza del repo</a>}
                 </div>
               </div>
             )}
@@ -1537,13 +1638,21 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
         )}
       </div>
 
-      {view === "ros" && ramas && ramas.length > 0 && (
+      {hidratado && view === "ros" && enlaceRamaRetirada && (
+        <p className="rama-aviso" role="status">
+          {AVISO_RAMA_NO_DISPONIBLE}{" "}
+          <a href={location.pathname + (principalId
+            ? buscarConRamaExplicita(sinContextoRama(location.search), [{ id: principalId }], principalId)
+            : sinContextoRama(location.search)) + location.hash}>Abrir el grafo disponible</a>
+        </p>
+      )}
+      {!enlaceRamaRetirada && view === "ros" && ramas && ramas.length > 0 && (
         <p className="rama-aviso" role="status">
           {avisoDeRama && (
             <>
               {avisoDeRama.texto}{" "}
               <a
-                href={`${location.pathname}${buscarConRama(location.search, ramas, avisoDeRama.principal)}`}
+                href={`${location.pathname}${buscarConRamaExplicita(location.search, ramas, avisoDeRama.principal)}`}
                 onClick={(e) => {
                   e.preventDefault();
                   cambiarRama(avisoDeRama.principal);
@@ -1753,7 +1862,7 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
                   <span className="insignias">{insignias({ status: node.status, plan: node.plan, soloPlan: node.soloPlan }).map((b) => <span key={b.clase} className={`badge ${b.clase}`} title={b.titulo}>{b.texto}</span>)}</span>
                 </span>
               </div>
-              <button onClick={cerrarDetalleU5} aria-label="Cerrar">×</button>
+              <button onClick={() => cerrarDetalleU5(true)} aria-label="Cerrar">×</button>
             </header>
             {notaPlan(node) && <p className="rg-row rg-plan-nota">{notaPlan(node)}</p>}
             {node.rosName && <p className="rg-row">Nombre en ROS: <code>{node.rosName}</code></p>}

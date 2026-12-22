@@ -4,6 +4,7 @@ import VistaPreviaGrafo from "../../components/VistaPreviaGrafo.astro";
 import SoftwarePagina from "../../components/SoftwarePagina.astro";
 import VehicleArt from "../../components/VehicleArt.astro";
 import { builtProjects, project as load, fmtDate, projectNav, sections, STATUS_LABEL } from "../../lib/data";
+import { hrefDatoGrafo, principalPublicada } from "../../lib/ramas";
 import { isRestricted } from "../../../access.config.js";
 import { novedades } from "../../lib/novedades.ts";
 import { conteoNodos } from "../../lib/conteos.ts";
@@ -37,6 +38,7 @@ const rutasProyectoJson = JSON.stringify(p.rutas ?? []);
 const RADIO_ANILLO = 37;
 const CIRC_ANILLO = 2 * Math.PI * RADIO_ANILLO;
 
+const principalId = principalPublicada(p);
 const packages = p.pageList.filter((x) => x.path.startsWith("packages/") && x.type !== "index");
 const highlight = ["quickstart.md", "onboarding.md", "operations/estado.md", "architecture/overview.md"]
   .map((path) => p.pageList.find((x) => x.path === path))
@@ -306,7 +308,7 @@ const statusOf = (pkg: string) => {
                       const launch = p.ros!.launches.find((l) => l.path === c.launch);
                       return (
                         <li>
-                          <a href={`/${p.id}/grafo/?config=${c.id}`} data-astro-prefetch>{c.label}</a>
+                          <a href={hrefDatoGrafo(p.id, "config", c.id, principalId)} data-astro-prefetch>{c.label}</a>
                           <code>{c.launch.split("/").slice(-2).join("/")}</code>
                           <span class="muted">{launch?.nodes.length ?? 0} nodos{launch?.broken.length ? ` · ${launch.broken.length} roto(s)` : ""}</span>
                         </li>

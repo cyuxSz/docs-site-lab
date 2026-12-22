@@ -1,5 +1,5 @@
 // Lote U4a · Vista previa de código en la wiki (spec: .factory/spec.md).
-// 1. Build: cada cita guarda las líneas citadas ±3 de contexto (tools/citas.mjs → tools/fetch.mjs → plantilla).
+// 1. Build: cada cita guarda solo las líneas citadas (tools/citas.mjs → tools/fetch.mjs → plantilla).
 // 2. Lógica pura (src/lib/vista-codigo.ts): clave del enlace, filas con la citada marcada, etiqueta «L42», posición
 //    que nunca tapa el enlace, modo panel/hoja y mensaje sin copia.
 // 3. Navegador (src/scripts/prose.ts): panel en hover/foco, Esc cierra, hoja inferior al tocar en 375 px, sin red.
@@ -11,13 +11,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
 import { JSDOM } from "jsdom";
-import * as citas from "../tools/citas.mjs";
-
-const { extraerLineas } = citas;
-const extraerConContexto = (...a) => {
-  assert.equal(typeof citas.extraerConContexto, "function", "tools/citas.mjs debe exportar extraerConContexto");
-  return citas.extraerConContexto(...a);
-};
+import { extraerLineas } from "../tools/citas.mjs";
 
 const raiz = new URL("../", import.meta.url);
 const existe = (rel) => existsSync(new URL(rel, raiz));
@@ -34,49 +28,20 @@ const vc = async () => {
 const reglas = (css) => [...css.matchAll(/([^{}@]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim(), cuerpo: m[2] }));
 const cuerpoDe = (css, re) => reglas(css).filter((r) => r.sel.split(",").some((s) => re.test(s.trim()))).map((r) => r.cuerpo).join(";");
 
-const ARCHIVO = Array.from({ length: 20 }, (_, i) => `linea ${i + 1}`).join("\n") + "\n";
-
-// --- 1. Build: contexto ±3 ---
-test("u4a 1 · extraerLineas no cambia (las citas viejas siguen igual)", () => {
-  assert.deepEqual(extraerLineas("a\nb\nc\n", 2, 3), { start: 2, end: 3, lines: ["b", "c"], truncated: false });
+test("u4a 1 · el rango explícito no serializa líneas vecinas", () => {
+  const origen = "FICTICIO_ANTES\nint ejemplo = 1;\nint otra = 2;\nFICTICIO_DESPUES\n";
+  const vista = extraerLineas(origen, 2, 3);
+  assert.deepEqual(vista, { start: 2, end: 3, lines: ["int ejemplo = 1;", "int otra = 2;"], truncated: false });
+  assert.doesNotMatch(JSON.stringify(vista), /FICTICIO_(?:ANTES|DESPUES)/);
 });
 
-test("u4a 1 · extraerConContexto: líneas citadas más 3 antes y 3 después", () => {
-  const r = extraerConContexto(ARCHIVO, 10, 11);
-  assert.equal(r.start, 10);
-  assert.equal(r.end, 11);
-  assert.deepEqual(r.lines, ["linea 10", "linea 11"]);
-  assert.equal(r.desde, 7);
-  assert.deepEqual(r.contexto, ["linea 7", "linea 8", "linea 9", "linea 10", "linea 11", "linea 12", "linea 13", "linea 14"]);
-  assert.equal(r.truncated, false);
-});
-
-test("u4a 1 · extraerConContexto: el contexto se recorta al principio y al final del archivo", () => {
-  const ini = extraerConContexto(ARCHIVO, 2, 2);
-  assert.equal(ini.desde, 1);
-  assert.deepEqual(ini.contexto, ["linea 1", "linea 2", "linea 3", "linea 4", "linea 5"]);
-  const fin = extraerConContexto(ARCHIVO, 19, 25);
-  assert.equal(fin.end, 20);
-  assert.deepEqual(fin.contexto, ["linea 16", "linea 17", "linea 18", "linea 19", "linea 20"]);
-  assert.equal(extraerConContexto(ARCHIVO, 40, 41), null);
-  assert.equal(extraerConContexto(ARCHIVO, 0, 1), null);
-});
-
-test("u4a 1 · extraerConContexto: respeta el tope de líneas citadas y el margen configurable", () => {
-  const r = extraerConContexto(ARCHIVO, 1, 20, { max: 4, margen: 1 });
-  assert.equal(r.truncated, true);
-  assert.equal(r.end, 4);
-  assert.deepEqual(r.contexto, ["linea 1", "linea 2", "linea 3", "linea 4", "linea 5"]);
-});
-
-test("u4a 1 · fetch.mjs guarda el contexto y la página lo pasa a la plantilla de la cita", () => {
+test("u4a 1 · fetch y plantilla excluyen contexto aun si el manifiesto es antiguo", () => {
   const f = leer("tools/fetch.mjs");
-  assert.match(f, /import\s*\{[^}]*extraerConContexto[^}]*\}\s*from\s*"\.\/citas\.mjs"/);
-  assert.match(f.slice(f.indexOf("function leerCitas")), /extraerConContexto\(/, "leerCitas usa extraerConContexto");
+  assert.match(f.slice(f.indexOf("function leerCitas")), /extraerLineas\(/);
   const s = SLUG();
-  assert.match(s, /data-cita=\{c\.key\}/, "la plantilla de la cita se conserva (no-pérdida citas-codigo)");
-  assert.match(s, /data-desde=\{/, "la plantilla lleva data-desde (primera línea del contexto)");
-  assert.match(s, /c\.contexto/, "la plantilla usa el contexto cuando existe (con respaldo a c.lines para la caché vieja)");
+  assert.match(s, /data-cita=\{c\.key\}/);
+  assert.match(s, /<pre><code>\{c\.lines\.join/);
+  assert.doesNotMatch(s, /c\.contexto|data-desde=/);
 });
 
 // --- 2. Lógica pura ---
@@ -225,8 +190,7 @@ test("u4a 3 · DOM/jsdom: renderiza código con etiquetas HTML escapado, sin red
       <main><article class="prose">
         <a href="${href}">modulo_demo.cpp#L151-L152</a>
       </article></main>
-      <template data-cita="src/ctl/modulo_demo.cpp#L151-L152" data-file="src/ctl/modulo_demo.cpp" data-start="151" data-end="152" data-desde="150"><code>        // comentario
-        &lt;img src=x onerror="window.__xss=1"&gt;&lt;script&gt;window.__xss=2&lt;/script&gt;
+      <template data-cita="src/ctl/modulo_demo.cpp#L151-L152" data-file="src/ctl/modulo_demo.cpp" data-start="151" data-end="152"><code>        &lt;img src=x onerror="window.__xss=1"&gt;&lt;script&gt;window.__xss=2&lt;/script&gt;
           std::string s = "&lt;b&gt;ok&lt;/b&gt;";</code></template>
     </body></html>`,
     { url: "https://docs.example/uuv/packages/modulo_demo/", runScripts: "dangerously" },
@@ -273,9 +237,10 @@ test("u4a 3 · DOM/jsdom: renderiza código con etiquetas HTML escapado, sin red
   assert.equal(panel.querySelectorAll("img, script").length, 0, "no se crean nodos HTML desde el texto del repo");
   assert.ok(panel.querySelector(".vista-codigo-bloque"), "contenedor interno para desplazamiento horizontal conjunto");
   const textos = [...panel.querySelectorAll(".vista-codigo-texto")].map((el) => el.textContent);
-  assert.equal(textos[0], "// comentario");
-  assert.equal(textos[1], '<img src=x onerror="window.__xss=1"><script>window.__xss=2</script>');
-  assert.equal(textos[2], '  std::string s = "<b>ok</b>";');
+  assert.equal(textos[0], '<img src=x onerror="window.__xss=1"><script>window.__xss=2</script>');
+  assert.equal(textos[1], '  std::string s = "<b>ok</b>";');
+  assert.equal(textos.length, 2);
+  assert.equal(panel.querySelectorAll("[data-citada]").length, 2);
   assert.ok(parseInt(panel.style.left, 10) <= 1280 - 560 - 16, "panel mantiene >= 16 px de margen derecho");
 
   // 2) Hoja móvil en <dialog> con showModal y vuelta de foco al enlace.

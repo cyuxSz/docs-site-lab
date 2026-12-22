@@ -114,7 +114,7 @@ export interface ProjectSummary {
 export interface ProjectData extends ProjectSummary {
   lastUpdate: { date?: string; commit?: string } | null;
   // Vista previa de las citas al código: líneas ya extraídas en el build (tools/citas.mjs), por clave "archivo#La-Lb".
-  citas?: Record<string, { start: number; end: number; lines: string[]; truncated: boolean; desde?: number; contexto?: string[] }>;
+  citas?: Record<string, { start: number; end: number; lines: string[]; truncated: boolean }>;
   pageList: PageInfo[];
   diagramList: { file: string; title: string; kb: number }[];
   links: { source: string; target: string }[];
@@ -221,24 +221,25 @@ export function tarjetasCaratula(
 // Todos los proyectos abren la carátula común; dentro, cada área tiene su destino.
 export const entradaProyecto = (p: Pick<ProjectSummary, "id">) => `/${p.id}/`;
 
-// Slugs de la wiki que no se generan porque la ruta ya es de otra página (software.astro, grafo, etc.) o de una disciplina.
-const SLUGS_FIJOS = ["software", "editor-bloques", "grafo", "limpieza", "novedades", "comentarios", "auditoria", "img"];
-// img/ entero: /<id>/img/... es la carpeta de imágenes y el Worker le aplica la CSP sandbox sin distinguir mayúsculas.
-// recursos: los de recursosSoftware(p); /<id>/software/<recurso>/ solo se reserva si el portal genera esa página.
-export const slugReservado = (slug: string, disciplinas: string[] = [], recursos: string[] = []) =>
-  SLUGS_FIJOS.includes(slug) || disciplinas.includes(slug) || recursos.some((r) => slug === `software/${r}`) || /^img(\/|$)/i.test(slug);
+export type RecursoSoftware = "acerca" | "diagramas" | "paquetes" | "discrepancias";
 
-// Páginas /<id>/software/<recurso>/ que genera el portal para un proyecto (software/[recurso].astro).
-export function recursosSoftware(p: Pick<ProjectData, "id" | "repo" | "pageList" | "diagramList">): string[] {
+// Una sola decisión para generar los recursos y resolver sus posibles colisiones con la wiki.
+export function recursosSoftware(p: Pick<ProjectData, "id" | "repo" | "pageList" | "diagramList">): RecursoSoftware[] {
   if (p.id !== "uuv" || !p.repo) return [];
   const grupos = sections(p.pageList);
-  return [
-    "acerca",
-    ...(p.diagramList.length ? ["diagramas"] : []),
-    ...(grupos.some((g) => g.id === "packages") ? ["paquetes"] : []),
-    ...(grupos.some((g) => g.id === "discrepancias" && g.pages.length > 1) ? ["discrepancias"] : []),
-  ];
+  const recursos: RecursoSoftware[] = ["acerca"];
+  if (p.diagramList.length) recursos.push("diagramas");
+  if (grupos.some((g) => g.id === "packages")) recursos.push("paquetes");
+  if (grupos.some((g) => g.id === "discrepancias" && g.pages.length > 1)) recursos.push("discrepancias");
+  return recursos;
 }
+
+// Una ruta de la wiki solo cede a una página fija, un recurso que se genera o una disciplina.
+const SLUGS_FIJOS = ["software", "editor-bloques", "grafo", "limpieza", "novedades", "comentarios", "auditoria", "img"];
+// img/ entero: /<id>/img/... es la carpeta de imágenes y el Worker le aplica la CSP sandbox sin distinguir mayúsculas.
+export const slugReservado = (slug: string, disciplinas: string[] = [], recursos: RecursoSoftware[] = []) =>
+  SLUGS_FIJOS.includes(slug) || disciplinas.includes(slug) || /^img(\/|$)/i.test(slug) ||
+  recursos.some((recurso) => slug === `software/${recurso}`);
 
 // Nombre corto para el título de la carátula: «UUV · uuv_software» -> «UUV»; sin « · », el nombre entero.
 export const nombreCorto = (name: string) => name.split(" · ")[0];

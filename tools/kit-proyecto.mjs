@@ -530,14 +530,41 @@ async function verificarRamaSoloKit(ejecutar, workDir, rama, dirPlantillas) {
       `No se encontró la referencia de la rama base '${rama}' (ni origin/${rama} ni ${rama}). No se publica nada para no arriesgar cambios ajenos en ${RAMA_KIT}.`
     );
   }
-  const rutasDe = async (...args) =>
-    String(await ejecutar("git", ["-C", workDir, ...args, "--name-only", "--no-renames", "-z"])).split("\0").filter(Boolean);
-  // Historial: cada commit y, con -c, lo que un merge cambia respecto a todos sus padres (git log solo no lo lista).
-  // Diff neto: lo que un merge resuelve quedándose con uno de sus padres (p. ej. descartar cambios de la base).
-  const cambiadas = [
-    ...(await rutasDe("log", "-c", "--format=", `${refBase}..refs/heads/${RAMA_KIT}`)),
-    ...(await rutasDe("diff", `${refBase}...refs/heads/${RAMA_KIT}`)),
-  ];
+  const refKit = `refs/heads/${RAMA_KIT}`;
+  const rutas = (salida) => String(salida).split("\0").filter(Boolean);
+  // Se publica el historial además del árbol final. Incluye también cambios
+  // introducidos únicamente al construir una fusión, incluso si se revierte después.
+  const rango = `${refBase}..${refKit}`;
+  const historial = new Set(rutas(await ejecutar("git", [
+    "-C", workDir, "log", "--no-merges", "--name-only", "--format=",
+    "--no-renames", "--ignore-submodules=none", "-z", rango, "--",
+  ])));
+  // Compara cada fusión con la versión de la base que ya incorporó, incluso
+  // si llegó por otra rama. Así un README heredado no se atribuye al kit.
+  const fusiones = String(await ejecutar("git", [
+    "-C", workDir, "rev-list", "--no-abbrev-commit", "--merges", rango, "--",
+  ])).trim().split(/\s+/).filter(Boolean);
+  for (const sha of fusiones) {
+    const comunes = await intentarEjecutar(ejecutar, "git", ["-C", workDir, "merge-base", "--all", refBase, sha]);
+    const bases = comunes.ok ? comunes.salida.split(/\s+/).filter(Boolean) : [];
+    // -c conserva una resolución nueva frente a TODOS los padres. Las
+    // comparaciones con la base detectan además si se descartó un cambio
+    // suyo eligiendo otro padre, aunque una fusión posterior lo restaure.
+    // Con bases múltiples exigimos que coincidan todas; sin base demostrable
+    // examinamos todos los padres (-m) sin dar nada por heredado.
+    const comparaciones = bases.length ? [["-c", sha], ...bases.map((base) => [base, sha])] : [["-m", sha]];
+    for (const refs of comparaciones) {
+      for (const ruta of rutas(await ejecutar("git", [
+        "-C", workDir, "diff-tree", "-r", "--no-commit-id", "--name-only",
+        "--no-renames", "--ignore-submodules=none", "-z", ...refs, "--",
+      ]))) historial.add(ruta);
+    }
+  }
+
+  const diferencia = rutas(await ejecutar("git", [
+    "-C", workDir, "diff", "--name-only", "--no-renames", "--ignore-submodules=none", "-z", `${refBase}...${refKit}`, "--",
+  ]));
+  const cambiadas = [...historial, ...diferencia];
   const permitidas = new Set(archivosDelKit({ ros: true, dirPlantillas }));
   const ajenas = [...new Set(cambiadas.filter((r) => !permitidas.has(r)))];
   if (ajenas.length === 0) return;

@@ -231,3 +231,29 @@ test("DOCS_SOLO_PROYECTO: entradas vacías (sin sha) se reconstruyen", () => {
   assert.doesNotMatch(r.stdout, /b: desde caché/);
   assert.ok(entrada("b").empty);
 });
+
+test("el fetch real serializa solo las líneas explícitas y descarta caché anterior con margen", () => {
+  const a = repo("a", { "openwiki/index.md": "# A\n" });
+  const b = repo("b", {
+    "openwiki/index.md": "# B\n\n[Código](../src/demo.py#L2-L3)\n",
+    "src/demo.py": "FICTICIO_ANTES\ninicio = 1\nfin = 2\nFICTICIO_DESPUES\n",
+  });
+  const locales = { a, b };
+  const confirmar = () => {
+    const raw = readFileSync(join(OUT(), "data", "b.json"), "utf8");
+    assert.doesNotMatch(raw, /FICTICIO_(?:ANTES|DESPUES)/);
+    const data = JSON.parse(raw);
+    assert.deepEqual(data.citas["src/demo.py#L2-L3"], {
+      start: 2, end: 3, lines: ["inicio = 1", "fin = 2"], truncated: false,
+    });
+    return data;
+  };
+  const primero = fetch({ locales });
+  assert.equal(primero.status, 0, primero.stderr);
+  const viejo = confirmar();
+  Object.assign(viejo.citas["src/demo.py#L2-L3"], { desde: 1, contexto: ["FICTICIO_ANTES", "inicio = 1", "fin = 2", "FICTICIO_DESPUES"] });
+  escribir(OUT(), "data/b.json", JSON.stringify(viejo));
+  const segundo = fetch({ locales, solo: "a" });
+  assert.equal(segundo.status, 0, segundo.stderr);
+  confirmar();
+});

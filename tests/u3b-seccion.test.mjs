@@ -213,8 +213,10 @@ test("7 · dist/uuv/software/: auditoría del tablero y metadatos de paquetes co
   assert.ok(estadisticas.includes(String(p.rosNodes)));
   assert.ok(d.querySelector(`main a[href="${p.repoUrl}/tree/${p.sha}"]`));
   assert.ok(configPrincipal.textContent.includes(`${conteo.sinUso} sin uso y ${conteo.legado} legado`));
+  // El enlace fija la rama que produjo el dato: gana a la rama guardada de quien lo abre.
+  const principal = p.ramasCodigo?.find((r) => r.principal)?.id;
   for (const c of p.ros.configs) {
-    assert.equal(configPrincipal.querySelector(`a[href="/uuv/grafo/?config=${c.id}"]`)?.textContent, c.label);
+    assert.equal(configPrincipal.querySelector(`a[href="/uuv/grafo/?config=${c.id}${principal ? `&rama=${principal}` : ""}"]`)?.textContent, c.label);
   }
   for (const pag of p.pageList.filter((x) => x.path.startsWith("packages/") && x.type !== "index")) {
     const links = [...paquetesDoc.querySelectorAll(`main a[href="${pag.route}"]`)];

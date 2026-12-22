@@ -42,7 +42,7 @@ export function agruparInventario(rows: readonly FilaInventario[]) {
   });
 }
 
-export function hrefNodoInventario(n: Pick<RosNode, "id" | "status">, rama?: string): string {
+export function hrefNodoInventario(n: Pick<RosNode, "id"> & { status?: string }, rama?: string): string {
   // Sin una configuración concreta, el grafo muestra también los nodos que no se lanzan hoy.
   const q = new URLSearchParams({ node: n.id, config: "all" });
   if (rama) q.set("rama", rama);

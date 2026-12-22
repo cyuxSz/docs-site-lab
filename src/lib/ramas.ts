@@ -16,6 +16,12 @@ export interface ProyectoConRamas {
   rosPorRama?: Record<string, RosGraph> | null;
 }
 
+/** Enlaza al dato del grafo que lo produjo, sin depender de la rama guardada del lector. */
+export function hrefDatoGrafo(proyecto: string, tipo: "node" | "config", valor: string, rama?: string | null): string {
+  const sufijo = rama ? "&rama=" + encodeURIComponent(rama) : "";
+  return "/" + proyecto + "/grafo/?" + tipo + "=" + encodeURIComponent(valor) + sufijo;
+}
+
 export interface VistaGrafo {
   view: string;
   rama: string | null;
@@ -35,6 +41,12 @@ const esRamaObj = (r: unknown): r is RamaCodigo =>
   typeof (r as RamaCodigo).id === "string" &&
   typeof (r as RamaCodigo).etiqueta === "string" &&
   typeof (r as RamaCodigo).archivo === "string";
+
+/** Identidad del JSON principal aunque no haya alternativas para mostrar en el selector. */
+export function principalPublicada(p: ProyectoConRamas | null | undefined): string | null {
+  if (!p?.ros || !Array.isArray(p.ramasCodigo)) return null;
+  return p.ramasCodigo.find((r) => esRamaObj(r) && r.principal === true)?.id ?? null;
+}
 
 /** Ramas de `p.ramasCodigo` que tienen grafo; si quedan menos de dos o falta la principal, devuelve `[]`. */
 export function ramasDe(p: ProyectoConRamas | null | undefined): RamaCodigo[] {
