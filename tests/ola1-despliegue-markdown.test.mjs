@@ -111,6 +111,23 @@ test("importar: comentarios y blancos al principio del YAML, y comentarios tras 
   assert.deepEqual(separarFrontmatter(texto), { titulo: "", md: texto });
 });
 
+test("importar: una advertencia o una lista entre dos rayas no se confunde con YAML y se conserva entera", () => {
+  for (const dentro of [
+    "\n# Advertencia\n\norigen: taller\n- Desconectar la batería\n",
+    "\n# Advertencia\n\norigen: taller\n",
+    "\n# Advertencia\n\norigen:\n- Desconectar la batería\n",
+    "# Advertencia\ntitle: Placa\n- Desconectar la batería",
+    "\n- Desconectar la batería\ntitle: Placa\n",
+    "origen: taller\n- Desconectar la batería",
+  ]) {
+    const md = `---\n${dentro}\n---\n\nMontaje\n`;
+    assert.deepEqual(separarFrontmatter(md), { titulo: "", md }, dentro);
+    assert.equal(plan(md).paginas[0].md, md, dentro);
+  }
+  // Una lista bajo una clave sin valor sí es YAML, también con un comentario delante.
+  assert.deepEqual(separarFrontmatter("---\n# exportado\ntags: # temas\n- a\ntitle: Placa\n---\nTexto\n"), { titulo: "Placa", md: "Texto\n" });
+});
+
 test("importar: un origen que no es http(s) no se convierte en enlace", () => {
   for (const o of ["javascript:alert(1)", '"data:text/html,x"', "no es url", "https://", ""]) {
     assert.equal(separarFrontmatter(`---\ntitle: T\norigen: ${o}\n---\nTexto\n`).md, "Texto\n", o);
