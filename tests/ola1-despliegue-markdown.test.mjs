@@ -100,6 +100,17 @@ test("importar: valores YAML con comillas simples, sin comillas y con comentario
   assert.deepEqual(separarFrontmatter("---\norigen: https://a.b/\n---\n"), { titulo: "", md: "[Página original](https://a.b/)\n" });
 });
 
+test("importar: comentarios y blancos al principio del YAML, y comentarios tras valores entre comillas", () => {
+  assert.deepEqual(separarFrontmatter('---\n# exportado\n\ntitle: "Placa #2 \\"v2\\"" # nota\norigen: \'https://a.b/#x\' # fuente\n---\nTexto\n'), {
+    titulo: 'Placa #2 "v2"',
+    md: "Texto\n\n[Página original](https://a.b/#x)\n",
+  });
+  assert.equal(separarFrontmatter("---\n\ntitle: 'L''eau # 1' # nota\n---\nx").titulo, "L'eau # 1");
+  // Texto entre dos rayas: no se pierde aunque una línea parezca «clave: valor».
+  const texto = "---\n\n# Aviso\n\nNota: revisar\n\n---\n\nMás\n";
+  assert.deepEqual(separarFrontmatter(texto), { titulo: "", md: texto });
+});
+
 test("importar: un origen que no es http(s) no se convierte en enlace", () => {
   for (const o of ["javascript:alert(1)", '"data:text/html,x"', "no es url", "https://", ""]) {
     assert.equal(separarFrontmatter(`---\ntitle: T\norigen: ${o}\n---\nTexto\n`).md, "Texto\n", o);
