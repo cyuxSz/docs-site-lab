@@ -894,5 +894,8 @@ test("deploy-cloudflare.yml: comprueba cf antes de npm ci y exporta D1 antes de 
   assert.ok(idxExp > idxCi && idxVal > idxExp && idxCache > idxExp && idxBuild > idxExp, "exportación D1 tras npm ci y antes de validar/caché/build");
   assert.match(y, /wrangler d1 execute docs-site --remote --json --command/);
   assert.match(y, /\.registro-d1\.json/);
+  // Una base sin la tabla no corta el despliegue antes de las migraciones que la crean.
+  const idxTabla = y.indexOf("name = 'proyectos_registro'");
+  assert.ok(idxTabla > idxExp && idxTabla < idxCache && y.indexOf("d1 migrations apply") > idxBuild);
   assert.ok(PROYECTOS_REALES.length >= 1);
 });
