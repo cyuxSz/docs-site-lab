@@ -44,7 +44,9 @@ function exportacion({ datos = true, migraciones = archivosMigracion(), apuntada
 const PRIVADO = { managed: { enabled: false }, custom: { domains: [] } };
 // API de R2 en memoria: páginas de 2 objetos, para ejercitar el cursor.
 function r2Falso({ previos = [], alterar = (x) => x, estado = 0, acceso = {} } = {}) {
-  const objetos = new Map(previos.map((n) => [n, Buffer.from("x")]));
+  // Cada copia previa lleva su suma real; el resto, un contenido cualquiera.
+  const contenido = (k) => Buffer.from(k.endsWith(".sha256") ? `${sha256(contenido(k.slice(0, -7)))}  ${k.slice(0, -7)}\n` : "x");
+  const objetos = new Map(previos.map((k) => [k, contenido(k)]));
   const pedidos = [];
   const fetch = async (url, init) => {
     const u = new URL(url);
@@ -189,6 +191,15 @@ test("guardar: tras un intento que dejó una copia sin verificar, la siguiente l
   const { objetos, r2 } = r2Falso({ previos: [buena, `${buena}.sha256`, mala] });
   await guardar({ r2, sql: Buffer.from(exportacion()), ahora: AHORA, decir() {} });
   assert.deepEqual([...objetos.keys()], [buena, `${buena}.sha256`, nombreCopia(AHORA), `${nombreCopia(AHORA)}.sha256`]);
+});
+
+test("guardar: si una copia que se queda no coincide con su .sha256, guarda la nueva y no borra ninguna", async () => {
+  const buena = copiaDe("2026-12-01");
+  const danada = copiaDe("2026-12-03"); // misma semana y más reciente: sin comprobarla, desplazaría a la buena
+  const { objetos, r2 } = r2Falso({ previos: [buena, danada].flatMap((n) => [n, `${n}.sha256`]) });
+  objetos.set(danada, Buffer.from("dañada"));
+  await assert.rejects(guardar({ r2, sql: Buffer.from(exportacion()), ahora: AHORA, decir() {} }), (e) => e instanceof Fallo && e.message.includes(danada));
+  for (const n of [buena, `${buena}.sha256`, danada, nombreCopia(AHORA), `${nombreCopia(AHORA)}.sha256`]) assert.ok(objetos.has(n), n);
 });
 
 test("R2: sin bucket o sin permiso lo dice, sin volcar la respuesta", async () => {

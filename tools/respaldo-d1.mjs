@@ -244,6 +244,13 @@ export async function guardar({ r2, sql, ahora = new Date(), decir = console.log
   const nombres = await r2.listar();
   if (!nombres.includes(nombre)) throw new Fallo("El respaldo nuevo no aparece en el bucket: no se borra ninguno.");
   const viejos = sobrantes(nombres).filter((n) => !n.startsWith(nombre));
+  // Antes de borrar se releen las copias que se quedan: una dañada no puede desplazar a una buena.
+  const seQuedan = nombres.filter((n) => RE_COPIA.test(n) && n !== nombre && nombres.includes(n + SUMA) && !viejos.includes(n));
+  for (const n of viejos.length ? seQuedan : []) {
+    if ((await r2.bajar(n + SUMA)).toString("utf8").trim() !== `${sha256(await r2.bajar(n))}  ${n}`) {
+      throw new Fallo(`La copia ${n} no coincide con su SHA-256. El respaldo nuevo está guardado, pero no se borra ninguno viejo.`);
+    }
+  }
   for (const viejo of viejos) await r2.borrar(viejo);
   decir(`Objetos viejos borrados: ${viejos.length}`);
 }
