@@ -20,7 +20,9 @@ function problemaDeYaml(linea) {
   if (valor.startsWith("#")) return "Pon todo el valor entre comillas dobles.";
   const cierre = { "[": "]", "{": "}" }[valor[0]];
   if (cierre && !valor.endsWith(cierre)) return `Cierra el valor con «${cierre}» o ponlo entre comillas dobles.`;
-  const malCitado = comilla ? !valor.slice(1).includes(comilla) : /^[@`]|:\s/.test(valor);
+  // Entre comillas solo puede seguir un comentario; dentro, la comilla se escribe \" o ''.
+  const citado = comilla === '"' ? /^"(?:[^"\\]|\\.)*"(?:\s+#.*)?$/ : /^'(?:[^']|'')*'(?:\s+#.*)?$/;
+  const malCitado = comilla ? !citado.test(valor) : /^[@`]|:\s/.test(valor);
   return malCitado ? "Pon todo el valor entre comillas dobles." : null;
 }
 

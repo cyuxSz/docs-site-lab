@@ -79,7 +79,7 @@ vanttec-wiki revisar      # informe de citas, frontmatter, enlaces e ideas; cód
 vanttec-wiki ver          # muestra la wiki en local, con los cambios sin commit
 ```
 
-Sin `npm link` también funciona `node <portal>/tools/vanttec-wiki.mjs`. `revisar` necesita Python 3 para comprobar las citas. `crear` y `actualizar` no hacen commit; al final ofrecen abrir un PR, que solo lleva `openwiki/` y archivos del kit y necesita `gh` con sesión.
+Sin `npm link` también funciona `node <portal>/tools/vanttec-wiki.mjs`. `revisar` necesita Python 3 para comprobar las citas. `crear` y `actualizar` no hacen commit. Si la wiki está escrita y la revisión no tiene errores, ofrecen abrir un PR, que solo lleva `openwiki/` y archivos del kit y necesita `gh` con sesión. No lo ofrecen si entrarían cambios ajenos a la wiki, y explican por qué.
 
 ## Acceso
 Todo pasa por el login del Worker (`lib/login-core.mjs`); los contenidos nunca se sirven sin sesión. Entra quien está en `ALLOWED_USERS` o pertenece a la org `ALLOWED_ORG`.

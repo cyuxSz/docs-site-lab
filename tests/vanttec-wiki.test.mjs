@@ -301,11 +301,11 @@ test("revisar: frontmatter ausente, incompleto o inválido es error con su líne
   assert.deepEqual(errores.map((e) => e.linea), [4, 5, 6, 7]);
   assert.match(revisarPagina(pagina("x", "title: P\ntype: page\nestado: sin-auditar")).errores[0].que, /«description»/);
   const resto = "type: page\ndescription: d\nestado: sin-auditar";
-  for (const [titulo, linea] of [["title: [sin cerrar", 2], ["title: {sin: cerrar", 2], ["title: # pendiente", 2], ["title: P\ntitle: Q", 3]]) {
+  for (const [titulo, linea] of [["title: [sin cerrar", 2], ["title: {sin: cerrar", 2], ["title: # pendiente", 2], ["title: P\ntitle: Q", 3], ['title: "Motor" extra', 2], ["title: 'a' b", 2]]) {
     const caso = revisarPagina(pagina("x", `${titulo}\n${resto}`));
     assert.ok(caso.errores.some((e) => e.linea === linea && e.hacer), titulo);
   }
-  assert.deepEqual(revisarPagina(pagina("x", `title: "[P] # 1"\n${resto}`)).errores, []);
+  for (const titulo of ['"[P] # 1"', '"a \\"b\\" c"', "'d''e' # nota"]) assert.deepEqual(revisarPagina(pagina("x", `title: ${titulo}\n${resto}`)).errores, [], titulo);
 });
 
 test("revisar: enlaces rotos con archivo y línea, también por mayúsculas, carpeta sin índice, salida del repo e imagen", () => {
@@ -313,6 +313,8 @@ test("revisar: enlaces rotos con archivo y línea, también por mayúsculas, car
   const { errores } = revisarPagina(pagina(cuerpo), pythonSimulado(), { "openwiki/vacia/x.txt": "x" });
   assert.deepEqual(errores.map((e) => e.linea), [9, 10, 11, 12, 13, 14]);
   for (const e of errores) assert.ok(e.archivo === "openwiki/p.md" && e.que && e.hacer);
+  const conEspacios = revisarPagina(pagina("[a](<guia rapida.md>)\n[r]: <otra guia.md>\n[b](<si existe.md>)"), pythonSimulado(), { "openwiki/si existe.md": pagina("x") }).errores;
+  assert.deepEqual(conEspacios.map((e) => [e.archivo, e.linea]), [["openwiki/p.md", 9], ["openwiki/p.md", 10]]);
 });
 
 test("revisar: la idea que falta, va lejos o es muy larga es aviso; importado/ no la necesita", () => {
