@@ -38,16 +38,6 @@ export function extraerLineas(texto, start, end, max = 30) {
   return { start, end: fin, lines: todas.slice(start - 1, fin), truncated };
 }
 
-// Igual que extraerLineas, pero además devuelve contexto ±margen alrededor del rango citado.
-export function extraerConContexto(texto, start, end, { max = 30, margen = 3 } = {}) {
-  const base = extraerLineas(texto, start, end, max);
-  if (!base) return null;
-  const todas = partirLineas(texto);
-  const desde = Math.max(1, base.start - margen);
-  const hasta = Math.min(todas.length, base.end + margen);
-  return { ...base, desde, contexto: todas.slice(desde - 1, hasta) };
-}
-
 // Citas únicas (por key) de un Markdown con los enlaces ya reescritos, en orden de aparición.
 export function citasDe(markdown, repoUrl, sha) {
   const vistas = new Map();

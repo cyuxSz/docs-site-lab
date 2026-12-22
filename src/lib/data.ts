@@ -114,7 +114,7 @@ export interface ProjectSummary {
 export interface ProjectData extends ProjectSummary {
   lastUpdate: { date?: string; commit?: string } | null;
   // Vista previa de las citas al código: líneas ya extraídas en el build (tools/citas.mjs), por clave "archivo#La-Lb".
-  citas?: Record<string, { start: number; end: number; lines: string[]; truncated: boolean; desde?: number; contexto?: string[] }>;
+  citas?: Record<string, { start: number; end: number; lines: string[]; truncated: boolean }>;
   pageList: PageInfo[];
   diagramList: { file: string; title: string; kb: number }[];
   links: { source: string; target: string }[];

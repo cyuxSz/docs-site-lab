@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { walk, leerBytesDentro, leerDentro } from "./archivos.mjs";
 import { bloquesSinIdea, leerEstado } from "./auditoria.mjs";
 import { idsAPodar, mismosDatosPublicos, quitarEntrada } from "./cache-contenido.mjs";
-import { citasDe, extraerConContexto } from "./citas.mjs";
+import { citasDe, extraerLineas } from "./citas.mjs";
 import { codigoSalida } from "./salida.mjs";
 import { clasificarError, limpiarControl } from "./estado.mjs";
 import { marcarGlosario, parseGlosario } from "./glosario.mjs";
@@ -131,7 +131,7 @@ function leerCitas(dir, sha, citas) {
         env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
       });
       for (const c of lista) {
-        const r = extraerConContexto(texto, c.start, c.end);
+        const r = extraerLineas(texto, c.start, c.end);
         if (r) out[c.key] = r;
       }
     } catch {
@@ -500,6 +500,8 @@ const conservable = (p) => {
     if (alternativos !== undefined && (!alternativos || typeof alternativos !== "object" || Array.isArray(alternativos) ||
       !Object.values(alternativos).every((g) => grafoRosValido(g) && presupuestoRosAlternativo(g) &&
         Buffer.byteLength(JSON.stringify(g)) <= ROS_ALTERNATIVO.bytes))) return null;
+    // No conservar manifiestos antiguos que lleven líneas adyacentes a la cita.
+    if (Object.values(data.citas ?? {}).some((c) => c && ("contexto" in c || "desde" in c))) return null;
     if (!Array.isArray(data.pageList) || !Array.isArray(data.diagramList) || !Array.isArray(data.imagenes)) return null;
     for (const pg of data.pageList) if (typeof pg?.path !== "string" || !existsSync(join(OUT, "docs", p.id, pg.path))) return null;
     for (const d of data.diagramList) {
