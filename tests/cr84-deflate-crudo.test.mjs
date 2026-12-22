@@ -10,7 +10,7 @@ import http from "node:http";
 import { syncBuiltinESMExports } from "node:module";
 import net from "node:net";
 import { Transform } from "node:stream";
-import zlib, { deflateRawSync, deflateSync, gzipSync, inflateSync } from "node:zlib";
+import zlib, { brotliCompressSync, deflateRawSync, deflateSync, gzipSync, inflateSync } from "node:zlib";
 
 let mod = null;
 let loadError = null;
@@ -335,6 +335,27 @@ test("vt141 h3: un DEFLATE crudo truncado sin error de transporte se rechaza", a
       assert.deepEqual(bytes, svg);
     },
   );
+});
+
+test("vt141 h4: una imagen cortada en zlib, gzip o Brotli se rechaza y la completa se conserva", async () => {
+  // Texto variado: comprimido sigue siendo largo y al cortarlo ya habría salida parcial.
+  const svg = Buffer.from(`<svg>${Array.from({ length: 4000 }, (_, i) => i * 7919).join(" ")}</svg>`);
+  const cuerpos = { deflate: deflateSync(svg), gzip: gzipSync(svg), "x-gzip": gzipSync(svg), br: brotliCompressSync(svg) };
+  const rutas = {};
+  for (const [codificacion, cuerpo] of Object.entries(cuerpos)) {
+    rutas[`/${codificacion}-cortada.svg`] = responder("image/svg+xml", codificacion, cuerpo.subarray(0, Math.floor(cuerpo.length * 0.6)));
+    rutas[`/${codificacion}-completa.svg`] = responder("image/svg+xml", codificacion, cuerpo);
+  }
+  await conServidor(rutas, async ({ base }) => {
+    for (const codificacion of Object.keys(cuerpos)) {
+      const cortada = await pedirYLeerConPlazo(`${base}/${codificacion}-cortada.svg`);
+      assert.equal(cortada.bytes, undefined, `${codificacion}: no debe entregar una imagen incompleta`);
+      assert.match(cortada.error?.code ?? "", /BUF_ERROR/, codificacion);
+      const completa = await pedirYLeerConPlazo(`${base}/${codificacion}-completa.svg`);
+      assert.ifError(completa.error);
+      assert.deepEqual(completa.bytes, svg, codificacion);
+    }
+  });
 });
 
 // ---------- Criterio 2 · La cabecera puede llegar partida ----------

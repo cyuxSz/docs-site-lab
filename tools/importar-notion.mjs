@@ -898,9 +898,13 @@ async function candidatoDeflate(validar, comprimido) {
   }
 }
 
+// Todos los formatos cierran con FINISH: si el cuerpo llega cortado, la descarga falla en vez de entregar una
+// imagen incompleta. El resto del tiempo se vacía por trozos, como fetch.
+const OPCIONES_ZLIB = { flush: zlibConstantes.Z_SYNC_FLUSH, finishFlush: zlibConstantes.Z_FINISH };
+const OPCIONES_BROTLI = { flush: zlibConstantes.BROTLI_OPERATION_FLUSH, finishFlush: zlibConstantes.BROTLI_OPERATION_FINISH };
+
 /** Paso DEFLATE: RFC 1950 (zlib) o, por compatibilidad, RFC 1951 sin envoltura. */
 function pasoDeflate() {
-  const opciones = { flush: zlibConstantes.Z_SYNC_FLUSH, finishFlush: zlibConstantes.Z_SYNC_FLUSH };
   return Duplex.from(async function* (fuente) {
     const trozos = fuente[Symbol.asyncIterator]();
     let cabecera = Buffer.alloc(5);
@@ -942,10 +946,7 @@ function pasoDeflate() {
       yield salida; // No se emite salida de ningún candidato antes de validarlo entero.
       return;
     }
-    // El crudo cierra con Z_FINISH: si falta el bloque final, falla en vez de entregar una imagen incompleta.
-    const descompresor = formato === "zlib"
-      ? createInflate(opciones)
-      : createInflateRaw({ ...opciones, finishFlush: zlibConstantes.Z_FINISH });
+    const descompresor = formato === "zlib" ? createInflate(OPCIONES_ZLIB) : createInflateRaw(OPCIONES_ZLIB);
     const entrada = (async function* () {
       yield cabecera;
       if (resto?.length) yield resto;
@@ -975,11 +976,11 @@ function decodificarCuerpo(res) {
   const pasos = [];
   for (const c of codificaciones.reverse()) {
     if (c === "gzip" || c === "x-gzip") {
-      pasos.push(createGunzip({ flush: zlibConstantes.Z_SYNC_FLUSH, finishFlush: zlibConstantes.Z_SYNC_FLUSH }));
+      pasos.push(createGunzip(OPCIONES_ZLIB));
     } else if (c === "deflate") {
       pasos.push(pasoDeflate());
     } else if (c === "br") {
-      pasos.push(createBrotliDecompress({ flush: zlibConstantes.BROTLI_OPERATION_FLUSH, finishFlush: zlibConstantes.BROTLI_OPERATION_FLUSH }));
+      pasos.push(createBrotliDecompress(OPCIONES_BROTLI));
     } else {
       // Codificación desconocida: se entrega tal cual, igual que fetch.
       for (const paso of pasos) paso.destroy();
