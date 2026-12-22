@@ -724,7 +724,7 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
     if (vista) {
       for (const [id, [x, y]] of vista.posiciones) g.mergeNodeAttributes(id, { x, y });
       r.setCustomBBox(vista.caja);
-      setStageHeight(narrow ? alto : null);
+      setStageHeight(narrow && !fs && !present ? alto : null);
     } else if (Number.isFinite(x0)) {
       // Con el plan se abre el encuadre (más a la derecha, donde van las etiquetas, y arriba/abajo por la banda plan).
       const mx = planOn ? (x1 - x0 || 1) * 0.02 : 0;

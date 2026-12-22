@@ -331,11 +331,11 @@ a.badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* La wiki y el hardware se desplazan por separado: los resultados de hardware se ven sin bajar por los de la wiki. */
 .search-dialog[open] { display: flex; flex-direction: column; max-height: 84vh; }
 .search-dialog > * { flex: none; }
-#pagefind { flex: 0 1 auto; min-height: 0; padding: 14px; overflow-y: auto; }
+#pagefind { flex: 0 1 auto; min-height: 84px; padding: 14px; overflow-y: auto; }
 /* Campo que recibe las teclas mientras carga Pagefind. */
 .busqueda-provisional { display: block; box-sizing: border-box; width: calc(100% - 28px); min-height: 48px; margin: 14px 14px 0; padding: 8px 14px; border: 2px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; }
 .busqueda-provisional:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.busqueda-hw { max-height: 36vh; padding: 12px 14px; border-top: 1px solid var(--line); overflow-y: auto; }
+.busqueda-hw { flex: 0 1 auto; min-height: 0; max-height: 36vh; max-height: 36dvh; padding: 12px 14px; border-top: 1px solid var(--line); overflow-y: auto; }
 .busqueda-hw[hidden] { display: none; }
 .busqueda-hw h3 { margin: 0 0 4px; font-size: 15px; }
 .busqueda-hw p { margin: 0; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }

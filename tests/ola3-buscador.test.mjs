@@ -209,6 +209,7 @@ test("resultados de Electrónica y Mecánica: una sola petición por pausa, pint
   p.teclear("c");
   assert.equal(caja.hidden, true, "con una letra no se busca");
   p.teclear("apas");
+  assert.equal(caja.querySelector("[role=status]").textContent, "Buscando…");
   await esperar(400);
   assert.deepEqual(p.w.pedidas, ["/api/hardware/?buscar=capas"]);
   assert.equal(caja.hidden, false);

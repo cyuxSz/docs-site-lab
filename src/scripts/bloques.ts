@@ -61,7 +61,8 @@ function irA(i: number, mover = true) {
   barra.querySelector("[data-paso-actual]")!.textContent = textoPaso(i, paneles.length);
   barra.querySelector("[data-paso-revisados]")!.textContent = `Revisados: ${ids.filter((id) => hechos.has(id)).length}`;
   barra.querySelector<HTMLButtonElement>("[data-paso-anterior]")!.disabled = i === 0;
-  barra.querySelector("[data-paso-siguiente]")!.textContent = i === paneles.length - 1 ? "Marcar como revisado" : "Revisado, siguiente";
+  barra.querySelector("[data-paso-siguiente]")!.textContent =
+    i < paneles.length - 1 ? "Revisado, siguiente" : hechos.has(ids[i]) ? "Revisado" : "Marcar como revisado";
   if (!mover) return;
   paneles[i].querySelector("summary")?.focus({ preventScroll: true });
   lista[i][0].scrollIntoView({ block: "start" });

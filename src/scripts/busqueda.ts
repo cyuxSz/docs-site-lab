@@ -60,6 +60,7 @@ function buscarHw() {
   estadoHw.textContent = "";
   cajaHw.hidden = texto.length < MIN_LETRAS;
   if (cajaHw.hidden) return;
+  estadoHw.textContent = "Buscando…";
   esperaHw = window.setTimeout(async () => {
     const peticion = (peticionHw = new AbortController());
     try {

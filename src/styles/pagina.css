@@ -812,7 +812,7 @@ html[data-enfoque-wiki="1"] .container > .doc.doc-wiki > main {
 
 .wiki-evidencia > summary {
   width: fit-content;
-  min-height: 32px;
+  padding-block: 10px;
   color: var(--wiki-via);
   font-size: .9375em;
   cursor: pointer;
