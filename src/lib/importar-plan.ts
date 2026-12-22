@@ -137,25 +137,34 @@ function enlaceOrigen(origen: string): string {
   }
 }
 
+// ¿Es una cabecera YAML sencilla? Claves «clave: valor», con sus líneas sangradas debajo, y listas solo bajo una clave sin
+// valor (o de texto largo, «|» o «>»). «origen: taller» seguido de «- Desconectar» no es YAML: es texto entre dos rayas.
+function esCabeceraYaml(lineas: string[]): boolean {
+  let clave = ""; // última línea «clave: valor»
+  for (const l of lineas) {
+    if (!l.trim() || l.startsWith("#")) continue;
+    if (/^[\w-]+:(\s|$)/.test(l)) clave = l;
+    else if (!clave) return false;
+    else if (/^\s*-(\s|$)/.test(l) ? !/^[\w-]+:\s*([|>][-+\d]*\s*)?(#.*)?$/.test(clave) : !/^\s/.test(l)) return false;
+  }
+  return clave !== "";
+}
+
 // Quita el frontmatter YAML del principio: devuelve su `title` y el texto con `origen` como enlace al final. Un «---» que
-// no encierra líneas «clave: valor» es una raya normal y no se toca.
+// no encierra una cabecera YAML es una raya normal y no se toca.
 export function separarFrontmatter(md: string): { titulo: string; md: string } {
   const lineas = md.split("\n");
   const fin = lineas.findIndex((l, i) => i > 0 && /^---[ \t]*$/.test(l));
   const cabecera = lineas.slice(1, fin);
-  const inicio = cabecera.findIndex((l) => l.trim() && !l.startsWith("#"));
-  // Un elemento «- x» solo es YAML si cuelga de una clave sin valor.
-  const listasBien = cabecera.every((l, i) => !l.startsWith("- ")
-    || /^[\w-]+:\s*(#.*)?$/.test(cabecera.slice(0, i).findLast((a) => /^[\w-]+:/.test(a)) ?? ""));
-  // Con blancos o comentarios delante podría ser contenido entre dos rayas: se exige un título o una dirección de origen.
-  const esYaml = /^[\w-]+:(\s|$)/.test(cabecera[inicio] ?? "") && cabecera.every((l) => /^([\w-]+:(\s|$)|\s|#|- |$)/.test(l))
-    && listasBien && (inicio === 0 || cabecera.some((l) => /^(title:\s+\S|origen:\s+["']?https?:\/\/)/i.test(l)));
-  if (!/^---[ \t]*$/.test(lineas[0]) || fin < 0 || !esYaml) return { titulo: "", md };
+  if (!/^---[ \t]*$/.test(lineas[0]) || fin < 0 || !esCabeceraYaml(cabecera)) return { titulo: "", md };
   const campo = (clave: string) => valorYaml(cabecera.find((l) => l.startsWith(`${clave}:`))?.slice(clave.length + 1) ?? "");
-  const cuerpo = lineas.slice(fin + 1).join("\n").replace(/^\n+/, "");
+  const titulo = limpiarTitulo(campo("title"));
   const enlace = enlaceOrigen(campo("origen"));
+  // Si empieza por un blanco o un «#», también puede ser contenido: solo se quita si trae un título o un origen válidos.
+  if (/^(\s*$|#)/.test(cabecera[0]) && !titulo && !enlace) return { titulo: "", md };
+  const cuerpo = lineas.slice(fin + 1).join("\n").replace(/^\n+/, "");
   const conEnlace = () => `${[cuerpo.trimEnd(), enlace].filter(Boolean).join("\n\n")}\n`;
-  return { titulo: limpiarTitulo(campo("title")), md: enlace ? conEnlace() : cuerpo };
+  return { titulo, md: enlace ? conEnlace() : cuerpo };
 }
 
 interface Tramo {
