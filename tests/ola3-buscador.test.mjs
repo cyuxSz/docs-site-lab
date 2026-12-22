@@ -9,7 +9,7 @@ import { buildSync } from "esbuild";
 import { JSDOM } from "jsdom";
 import { permitidaConSubida } from "../lib/alcance-subida.mjs";
 import { clienteD1 } from "../lib/almacen-d1.mjs";
-import { MAX_CONSULTA, MAX_PAGINAS, MAX_RESULTADOS, textoPlano } from "../lib/buscar-hardware.mjs";
+import { MAX_BUSQUEDAS, MAX_CONSULTA, MAX_PAGINAS, MAX_RESULTADOS, textoPlano } from "../lib/buscar-hardware.mjs";
 import { crearHandler } from "../lib/hardware-core.mjs";
 import { filasHardware, textoEstado } from "../src/lib/busqueda-hardware.ts";
 import { crearD1 } from "./fixtures/d1-sqlite.mjs";
@@ -42,7 +42,7 @@ async function montar(paginas) {
   const handler = crearHandler({ env, redis: espia, proyectos: PROYECTOS, restringidos: { secreto: ["Jefa"] } });
   const buscar = async (texto, login = "ana") => {
     const res = await handler(new Request(`https://docs.ejemplo/api/hardware/?${new URLSearchParams({ buscar: texto })}`, { headers: login ? { cookie: galleta(login) } : {} }));
-    return { status: res.status, texto: await res.text() };
+    return { status: res.status, texto: await res.text(), espera: res.headers.get("retry-after") };
   };
   return { buscar, pedidos };
 }
@@ -97,6 +97,19 @@ test("límites: resultados y páginas revisadas tienen tope; una página del ín
   pedidos.length = 0;
   assert.equal(datos(await buscar("aguja")).resultados.length, 0);
   assert.equal(pedidos.filter((c) => c[0] === "HGET").length, MAX_PAGINAS);
+});
+
+test("límite por persona: pasado el tope da 429 sin leer índices ni páginas, y no afecta a otra persona ni a escribir", async () => {
+  const { buscar, pedidos } = await montar({ "abierto/electronica": [["a", "A", "hola"]] });
+  for (let i = 0; i < MAX_BUSQUEDAS; i++) assert.equal((await buscar("hola")).status, 200, `búsqueda ${i + 1}`);
+  pedidos.length = 0;
+  const r = await buscar("hola", "ANA");
+  assert.equal(r.status, 429, "el login no distingue mayúsculas");
+  assert.match(datos(r).error, /búsquedas/);
+  assert.ok(Number(r.espera) > 0 && Number(r.espera) <= 60, "dice cuánto esperar");
+  assert.deepEqual(pedidos.map((c) => c[0]), ["INCR", "EXPIRE", "TTL"], "solo se mira el contador");
+  assert.ok(pedidos.every((c) => c[1] === "hw-buscar:rl:ana"), "contador distinto del de escrituras (hw:rl:)");
+  assert.equal((await buscar("hola", "beto")).status, 200);
 });
 
 test("textoPlano: quita marcas y bloques de código, y un texto hostil no lo atasca", () => {
