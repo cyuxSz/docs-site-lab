@@ -139,7 +139,7 @@
   font-weight: 700;
   color: var(--text);
   line-height: 1.15;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .tb-grande .tb-nombre {
@@ -195,6 +195,37 @@
 
 .tb-chica .tb-anillo {
   display: none;
+}
+
+.tb-auditoria {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.tb-chica .tb-auditoria {
+  display: none;
+}
+
+/* Vehículos sin documentar: una línea que se despliega. */
+.tb-sin-docs {
+  margin-top: 12px;
+  color: var(--muted);
+}
+
+.tb-sin-docs summary {
+  padding: 10px 4px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.tb-sin-docs summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.tb-sin-docs ul {
+  margin: 0;
+  padding: 0 4px 8px 22px;
 }
 
 .tb-fijar {
@@ -822,7 +853,7 @@
   text-decoration: none;
   font-size: 0.9375rem;
   line-height: 1.3;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .tb-pags a span {

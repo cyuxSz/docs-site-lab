@@ -6,7 +6,7 @@
 // 6. Rejilla de 5 columnas × 220 px; Buscar ocupa una casilla.
 // 7. Pieza Buscar centrada: lupa, «Buscar» y Ctrl K; a 375 px sin kbd.
 // 8. tablero.css solo con tokens.
-// 9-12. Riel: un solo logo que abre #proy-menu, sin «ahora», sticky con space-between y centrado; opciones de prueba sobre .riel-logo.
+// 9-12. Riel: un solo logo que abre #proy-menu, sin «ahora», sticky con space-between y centrado; sin variantes de prueba.
 // 13. No-pérdida: textos retirados con motivo y comparar sin faltantes en /.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -116,15 +116,19 @@ test("4 · anillo dentro de .tb-base, después del nombre y del lema; 72 px, «n
   const svg = p.slice(anillo, p.indexOf("</svg>", anillo));
   assert.match(svg, /<svg[^>]*width="72"[^>]*height="72"/);
   assert.match(svg, /role="img"/);
-  assert.match(svg, /aria-label=\{etiquetaAnillo\(/);
+  assert.match(svg, /aria-label=\{etiquetaLectura\(/);
   assert.match(svg, /<tspan[^>]*>\{?`?\/\$?\{?av\.total/, "el total va en un tspan «/t»");
-  assert.match(p.slice(anillo - 200, anillo + 200), /title=\{etiquetaAnillo\(/, "el contenedor del anillo lleva title con la etiqueta");
+  assert.match(p.slice(anillo - 200, anillo + 200), /title=\{etiquetaLectura\(/, "el contenedor del anillo lleva title con la etiqueta");
   assert.ok(!INDEX().includes("tb-anillo-rotulo"), "sin rótulo visible «auditadas»");
 });
 
-test("4 · etiqueta del anillo: el dato es de auditoría, así que dice «auditadas»", async () => {
-  const { etiquetaAnillo } = await import("../src/lib/tablero.ts");
-  assert.equal(etiquetaAnillo(0, 25), "0 de 25 páginas auditadas");
+test("4 · el anillo solo cuenta lectura; la auditoría va como texto aparte", async () => {
+  const { textoAuditoria } = await import("../src/lib/tablero.ts");
+  assert.equal(textoAuditoria(0, 25), "0 de 25 páginas auditadas");
+  const p = plantillaPieza();
+  const anillo = p.slice(p.indexOf('class="tb-anillo"'), p.indexOf("</svg>", p.indexOf('class="tb-anillo"')));
+  assert.doesNotMatch(anillo, /auditad|av\.hechas|textoAuditoria/i);
+  assert.match(p, /<span class="tb-auditoria">\{textoAuditoria\(av\.hechas, av\.total\)\}<\/span>/);
 });
 
 test("4 · CSS: anillo estático a la derecha de la base de la grande; oculto en las chicas", () => {
@@ -290,15 +294,10 @@ test("11 · riel.css escritorio: interior sticky a 100dvh con space-between y to
   assert.ok(!css.includes(".riel-proy"), "sin reglas muertas de .riel-proy");
 });
 
-// ---------- 12. opciones de prueba ----------
-test("12 · ui-prueba.css: avatar e isla actúan sobre .riel-logo; ningún CSS menciona .riel-proy", () => {
-  const css = sinComentariosCss(leer("src/styles/ui-prueba.css"));
-  const avatar = cuerpoDe(css, /\[data-ui-barra="avatar"\][^,]*\.riel-logo$/);
-  assert.match(avatar, /width:\s*60px/);
-  assert.match(avatar, /border-radius:\s*50%/);
-  assert.match(css, /\[data-ui-barra="isla"\][^{]*\.riel-logo[^{]*\{[^}]*display:\s*none/);
+// ---------- 12. riel sin variantes ----------
+test("12 · ningún CSS menciona .riel-proy ni las variantes de prueba retiradas", () => {
   for (const f of readdirSync(new URL("src/styles/", raiz)).filter((x) => x.endsWith(".css"))) {
-    assert.ok(!leer(`src/styles/${f}`).includes(".riel-proy"), `${f} aún menciona .riel-proy`);
+    assert.doesNotMatch(sinComentariosCss(leer(`src/styles/${f}`)), /\.riel-proy|data-ui-(barra|vista)|data-fx/, f);
   }
 });
 
@@ -373,7 +372,7 @@ test("14 · ajustes 1-2 (dist): portada sin selector ni segundo logo; proyecto c
 test("14 · ajustes 2-3 (CSS): sin barra superior ni marca duplicada en escritorio; móvil sin desborde (300-375 px) y riel centrado", () => {
   const css = RIEL_CSS();
   const esc = bloqueMedia(css, "(min-width: 761px)");
-  assert.match(cuerpoDe(esc, /^html:not\(\[data-ui-barra="isla"\]\) \.topbar \.brand-mark$/), /display:\s*none/, "en escritorio la topbar no repite el logo del riel");
+  assert.match(cuerpoDe(esc, /^html \.topbar \.brand-mark$/), /display:\s*none/, "en escritorio la topbar no repite el logo del riel");
   assert.match(cuerpoDe(esc, /^body\.es-portada \.topbar \.brand$/), /display:\s*none/, "en / escritorio se oculta la marca de la barra superior");
   assert.match(cuerpoDe(esc, /^body\.es-portada \.topbar$/), /border:\s*0/, "en / escritorio se oculta el marco de la barra superior");
   assert.match(cuerpoDe(esc, /^body\.es-portada \.topbar$/), /padding:\s*0/);
@@ -396,8 +395,4 @@ test("14 · ajustes 2-3 (CSS): sin barra superior ni marca duplicada en escritor
   assert.ok(estrecho, "falta @media (max-width: 360px) para 300-360 px");
   assert.match(cuerpoDe(estrecho, /^\.topbar \.brand-light$/), /display:\s*none/, "en <=360 px cabe marca + selector + ajustes sin desborde");
   assert.match(cuerpoDe(estrecho, /^\.topbar$/), /padding:\s*6px 8px/);
-
-  const prueba = sinComentariosCss(leer("src/styles/ui-prueba.css"));
-  const pruebaMovil = bloqueMedia(prueba, "(max-width: 760px)");
-  assert.match(cuerpoDe(pruebaMovil, /^html\[data-ui-barra="avatar"\] \.topbar \.brand-mark$/), /display:\s*none/, "en avatar móvil no se repite el logo");
 });

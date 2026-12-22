@@ -66,6 +66,10 @@ Para dejar listo el repo de un proyecto de software:
 
 **Estado de auditoría.** Una página de la wiki puede llevar `estado` en su frontmatter: `sin-auditar`, `en-revision` (sin tilde) o `auditada`. Ejemplo: `estado: sin-auditar`. Un valor inválido da un aviso en el build y la página sale sin insignia. Ningún agente pone `auditada`: la marca un editor. `/<id>/auditoria/` lista las páginas con su estado.
 
+**Bloques de la wiki.** Cada `##` de una página es un bloque cerrado. Bajo el título, el autor escribe su idea en una frase, `> **Idea:** …`, que se lee sin abrirlo (en GitHub se ve como una cita). Si el bloque termina con una lista o un párrafo de solo citas al código, van en «Ver evidencia». El build avisa de los bloques sin idea y no falla. El formato completo está en `plantillas/kit/openwiki/INSTRUCTIONS.md`.
+
+**Buscador.** Pagefind busca en la wiki; `GET /api/hardware?buscar=<texto>` busca en Electrónica y Mecánica (D1), solo en los proyectos que la persona puede leer, con un tope de páginas revisadas, de 8 resultados y de 30 búsquedas por minuto y login (`lib/buscar-hardware.mjs`).
+
 Los comentarios de tipo `revision` los crean y los resuelven solo los editores; cualquiera con acceso responde.
 
 ## Acceso

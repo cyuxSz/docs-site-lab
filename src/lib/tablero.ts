@@ -276,7 +276,8 @@ export function avance(pageList: readonly PaginaTablero[] | null | undefined): {
   return { hechas, total: visibles.length };
 }
 
-export function etiquetaAnillo(n: number, t: number): string {
+/** La auditoría va como texto; el anillo es solo de lectura (etiquetaLectura en progreso-lectura.ts). */
+export function textoAuditoria(n: number, t: number): string {
   return `${n} de ${t} ${t === 1 ? "página auditada" : "páginas auditadas"}`;
 }
 

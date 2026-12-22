@@ -6,8 +6,6 @@ import "@fontsource-variable/raleway";
 import "@fontsource-variable/urbanist";
 import "../styles/global.css";
 import "../styles/riel.css";
-import "../styles/ui-prueba.css";
-import "../styles/fx.css";
 import "../styles/kicad.css";
 import "../styles/mermaid-chispa.css";
 import "../styles/flujo.css";
@@ -165,42 +163,11 @@ const nombreSelector = project ? nombreCorto(project.name) : "";
           <svg class="ico-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z"></path></svg>
           <span>Tema</span>
         </button>
-        <div class="aj-fila">
-          <label for="fx-select">Filtro</label>
-          <select id="fx-select" data-fx-select>
-            <option value="">Ninguno</option>
-            <option value="duotono">Duotono</option>
-            <option value="lidar">Nube LiDAR</option>
-            <option value="crt">CRT</option>
-            <option value="trama">Trama</option>
-            <option value="pixel">Pixel</option>
-            <option value="aberracion">Aberración</option>
-          </select>
-        </div>
         <a href="/admin/" class="topnav-admin aj-item" data-admin-enlace hidden>
           <svg class="ico-admin" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.4 8.2 8 9 4.6-.8 8-4.5 8-9V6l-8-3Z"></path><path d="m9 12 2 2 4-4"></path></svg><span class="topnav-admin-texto">Administración</span>
         </a>
         <a href="/auth/logout" class="aj-item" data-salir>Cerrar sesión</a>
-        <p class="aj-nota" data-aj-enfoque>Modo enfoque en la wiki: tecla <kbd>F</kbd> o el botón «Enfoque» de la página. Se recuerda.</p>
-        <details class="aj-prueba">
-          <summary class="aj-item">Opciones de prueba</summary>
-          <div class="aj-fila">
-            <label for="ui-barra-select">Barra</label>
-            <select id="ui-barra-select" data-ui-barra-select>
-              <option value="">Riel</option>
-              <option value="isla">Isla</option>
-              <option value="avatar">Avatar</option>
-            </select>
-          </div>
-          <div class="aj-fila">
-            <label for="ui-vista-select">Vista</label>
-            <select id="ui-vista-select" data-ui-vista-select>
-              <option value="">Actual</option>
-              <option value="tablero">Tablero</option>
-              <option value="lamina">Lámina</option>
-            </select>
-          </div>
-        </details>
+        <p class="aj-nota" data-aj-enfoque>Modo enfoque en la wiki, un bloque a la vez: tecla <kbd>F</kbd> o el botón «Enfoque» de la página. Se recuerda.</p>
       </nav>
     </header>
     <div class="aviso-version" role="status" data-version-nueva>
@@ -240,7 +207,13 @@ const nombreSelector = project ? nombreCorto(project.name) : "";
 
     <dialog class="search-dialog" id="search" aria-label="Buscar en la documentación">
       <div class="search-bar"><strong>Buscar</strong><button type="button" data-search-close aria-label="Cerrar">×</button></div>
+      <input type="text" class="busqueda-provisional" data-busqueda-provisional aria-label="Buscar en la documentación" placeholder="Buscar" autocomplete="off" autofocus />
       <div id="pagefind" data-pagefind-ignore="all"></div>
+      <section class="busqueda-hw" data-busqueda-hw aria-labelledby="busqueda-hw-titulo" data-pagefind-ignore="all" hidden>
+        <h3 id="busqueda-hw-titulo">Electrónica y Mecánica</h3>
+        <p role="status" data-busqueda-hw-estado></p>
+        <ul data-busqueda-hw-lista></ul>
+      </section>
       <div class="search-extra" data-search-extra data-pagefind-ignore="all" hidden>
         <div data-bloque-recientes hidden>
           <h3>Búsquedas recientes</h3>
@@ -276,26 +249,6 @@ const nombreSelector = project ? nombreCorto(project.name) : "";
         <button type="button" data-salir-no>Cancelar</button>
       </div>
     </dialog>
-
-    <svg class="sr-only" aria-hidden="true" width="0" height="0">
-      <defs>
-        <filter id="fx-duotono" color-interpolation-filters="sRGB">
-          <feColorMatrix type="matrix" values="0.33 0.33 0.33 0 0  0.33 0.33 0.33 0 0  0.33 0.33 0.33 0 0  0 0 0 1 0" result="gray" />
-          <feComponentTransfer in="gray">
-            <feFuncR type="table" tableValues="0.008 0.286" />
-            <feFuncG type="table" tableValues="0.086 0.757" />
-            <feFuncB type="table" tableValues="0.361 0.824" />
-          </feComponentTransfer>
-        </filter>
-        <filter id="fx-pixel">
-          <feFlood x="2" y="2" height="1" width="1" />
-          <feComposite width="6" height="6" />
-          <feTile result="a" />
-          <feComposite in="SourceGraphic" in2="a" operator="in" />
-          <feMorphology operator="dilate" radius="3" />
-        </filter>
-      </defs>
-    </svg>
 
     <script>
       import "../scripts/atajos";

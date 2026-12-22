@@ -25,6 +25,7 @@ import { urlEditar, urlReportar } from "../../lib/acciones.ts";
 import { citasDe } from "../../../tools/citas.mjs";
 import { minutosLectura, nivelPagina } from "../../lib/lectura.ts";
 import { claseEstado, etiquetaEstado } from "../../lib/auditoria.ts";
+import { textoCitas } from "../../lib/frases.ts";
 
 export async function getStaticPaths() {
   const ok = new Set(builtProjects().map((p) => p.id));
@@ -119,7 +120,7 @@ const estado = etiquetaEstado(entry.data.estado) ? entry.data.estado : null;
               <div class="pagina-meta" data-pagina-meta data-pagefind-ignore>
                 <p class="pagina-meta-linea">
                   <span>Actualizado {entry.data.updated ? <time datetime={entry.data.updated} data-hace>{fmtDate(entry.data.updated)}</time> : fmtDate(entry.data.updated)}{entry.data.author && <span class="muted"> · {entry.data.author}</span>}</span>
-                  {entry.data.claims > 0 && <span>{entry.data.claims} afirmaciones verificadas<span class="sr-only"> contra el código</span></span>}
+                  {entry.data.claims > 0 && <span>{textoCitas(entry.data.claims)}</span>}
                   {entry.data.owner && <span>Responsable: {entry.data.owner}</span>}
                   {estado && <a class={claseEstado(estado)} href={`/${p.id}/auditoria/`} title="Estado de auditoría: ver lo pendiente del proyecto"><span class="sr-only">Estado de auditoría: </span>{etiquetaEstado(estado)}</a>}
                   <a href={entry.data.source} aria-label="Ver en GitHub (se abre en otra pestaña)" target="_blank" rel="noopener noreferrer">GitHub <span aria-hidden="true">↗</span></a>

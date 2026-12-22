@@ -17,6 +17,7 @@ import type Sigma from "sigma";
 import type { GraphData, GraphNode } from "../lib/graph";
 import { almacenSeguro } from "../lib/rutas";
 import { FILTROS_INICIALES, ocultoPorEstado, leerFiltrosUrl, escribirFiltrosUrl, estiloEstado, insignias, GRIS_SIN_USO, type FiltrosEstado } from "../lib/estados";
+import { altoPocos, encuadrarPocos, LETRA_POCOS, POCOS_NODOS } from "../lib/encuadre-pocos";
 import { encuadre, aMinimapa, aGrafo, rectVista, minimapaVisible, claveMinimapa, type Encuadre } from "../lib/minimapa";
 import { claveRecorrido, guardarPaso, pasoGuardado, borrarPaso, textoRetomar, accionTecla } from "../lib/recorrido";
 import { idsConPlan, planDisponible, planInicialParaNodo, claveLayout, etiquetaPlan, notaPlan, LEYENDA_PLAN } from "../lib/plan";
@@ -472,6 +473,11 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
   }, [mapasV02, data, visibleIds, visiblesReales, capas, planOn, comparacion]);
   const visibleRef = useRef(visibleIds);
   visibleRef.current = visibleIds;
+  // Con pocos nodos se ven todas las etiquetas y más grandes.
+  const pocos = visibleIds.size > 0 && visibleIds.size <= POCOS_NODOS;
+  const pocosRef = useRef(pocos);
+  pocosRef.current = pocos;
+  const letra = present ? 18 : pocos ? LETRA_POCOS : 12;
   // Camino entre nodos: solo por lo que existe en la configuración y los filtros actuales.
   const ruta = useMemo(() => {
     if (!data || data.view !== "ros" || !camino?.desde || !camino.hasta) return null;
@@ -605,7 +611,8 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
         defaultDrawNodeHover: drawHover(dark, accent),
         minCameraRatio: 0.08,
         maxCameraRatio: 4,
-        nodeReducer: (id, raw) => {
+        nodeReducer: (id, base) => {
+          const raw = pocosRef.current ? { ...base, forceLabel: true } : base;
           const n = nodeById.get(id);
           if (!visible(n)) return { ...raw, hidden: true };
           // Nodo que solo existe en el plan: color de aviso y "(plan)" en la etiqueta, para no depender del color.
@@ -624,12 +631,12 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
           }
           // Contexto de la sección: chico, gris y sin etiqueta salvo que esté enfocado o junto al nodo enfocado.
           const ctx = contextRef.current.has(id);
-          const base = ctx ? { ...attrs, size: attrs.size * 0.7, color: dark ? CONTEXT.dark : CONTEXT.light, label: "" } : attrs;
+          const estilo = ctx ? { ...attrs, size: attrs.size * 0.7, color: dark ? CONTEXT.dark : CONTEXT.light, label: "" } : attrs;
           const focus = focusOf();
-          if (!focus || !g.hasNode(focus)) return base;
-          if (id === focus) return { ...base, label: attrs.label, highlighted: true, zIndex: 2, forceLabel: true };
-          if (g.areNeighbors(id, focus)) return { ...base, label: attrs.label, zIndex: 1, forceLabel: true };
-          return { ...base, color: faded, label: capas ? base.label : "", zIndex: 0 };
+          if (!focus || !g.hasNode(focus)) return estilo;
+          if (id === focus) return { ...estilo, label: attrs.label, highlighted: true, zIndex: 2, forceLabel: true };
+          if (g.areNeighbors(id, focus)) return { ...estilo, label: attrs.label, zIndex: 1, forceLabel: true };
+          return { ...estilo, color: faded, label: capas ? estilo.label : "", zIndex: 0 };
         },
         edgeReducer: (id, attrs) => {
           const [s, t] = g.extremities(id);
@@ -701,12 +708,24 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
       // Girado, las filas pasan a ser horizontales: se separan más porque el teléfono es angosto y las etiquetas
       // van a la derecha de cada nodo.
       if (xy && capas && narrow) xy = [xy[1] * 4, -xy[0]];
-      if (xy) g.mergeNodeAttributes(n.id, { x: xy[0], y: xy[1] });
+      g.mergeNodeAttributes(n.id, { x: xy ? xy[0] : n.x, y: xy ? xy[1] : n.y });
       if (!visibleIds.has(n.id)) continue;
       const { x, y } = g.getNodeAttributes(n.id);
       x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
     }
-    if (Number.isFinite(x0)) {
+    const alto = narrow && !fs && !present ? altoPocos(visibleIds.size, innerHeight * 0.62) : el.clientHeight;
+    const vista = encuadrarPocos(
+      data.nodes.filter((n) => visibleIds.has(n.id)).map((n) => {
+        const { x, y, size, label } = g.getNodeAttributes(n.id);
+        return { id: n.id, x, y, size, label: n.soloPlan ? `${label} (plan)` : comparacion ? `${label}  ` : label };
+      }),
+      { ancho: el.clientWidth, alto, padding: capas ? 70 : 30, letra },
+    );
+    if (vista) {
+      for (const [id, [x, y]] of vista.posiciones) g.mergeNodeAttributes(id, { x, y });
+      r.setCustomBBox(vista.caja);
+      setStageHeight(narrow && !fs && !present ? alto : null);
+    } else if (Number.isFinite(x0)) {
       // Con el plan se abre el encuadre (más a la derecha, donde van las etiquetas, y arriba/abajo por la banda plan).
       const mx = planOn ? (x1 - x0 || 1) * 0.02 : 0;
       const my = planOn ? (y1 - y0 || 1) * 0.12 : 0;
@@ -728,7 +747,7 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
     // Si el primer dibujo cae justo cuando Sigma termina de montarse se pierde: se repite en el siguiente cuadro.
     const frame = requestAnimationFrame(() => r.refresh());
     return () => cancelAnimationFrame(frame);
-  }, [visibleIds, ready, planOn, camTick]);
+  }, [visibleIds, ready, planOn, camTick, fs, present]);
 
   // Sigma no se entera solo de que cambió el alto del contenedor.
   useEffect(() => {
@@ -767,7 +786,8 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
   // y solo cambia lo resaltado.
   useEffect(() => {
     const r = sigma.current;
-    if (!r || !selected || !graph.current?.hasNode(selected) || saltarCentro.current) return;
+    // Con pocos nodos ya se ven todos: moverla sacaría alguno de la pantalla.
+    if (!r || !selected || !graph.current?.hasNode(selected) || saltarCentro.current || pocosRef.current) return;
     const pos = r.getNodeDisplayData(selected);
     if (pos) r.getCamera().animate({ x: pos.x, y: pos.y }, { duration: reducedMotion() ? 0 : 400 });
   }, [selected, ready]);
@@ -886,13 +906,13 @@ export default function RoboticsGraph({ projectId, views, ramas, mapasV02 = fals
     return () => document.documentElement.classList.remove("rg-no-scroll");
   }, [present]);
 
-  // Etiquetas más grandes en presentación.
+  // Etiquetas más grandes en presentación y con pocos nodos.
   useEffect(() => {
     const r = sigma.current;
     if (!r) return;
-    r.setSetting("labelSize", present ? 18 : 12);
+    r.setSetting("labelSize", letra);
     r.refresh();
-  }, [present, ready]);
+  }, [letra, ready]);
 
   // Modos Comparar y Camino: se excluyen entre sí y con el recorrido, la sección y el Panorama.
   const prepararModo = () => {

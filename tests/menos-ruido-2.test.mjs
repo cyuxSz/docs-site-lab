@@ -83,12 +83,12 @@ test("C1 software.astro: la tira es un <dl> con pares dt/dd y sin segunda línea
 test("C1 etiquetas visibles cortas (≤ 14 caracteres) y texto accesible completo con sr-only", () => {
   const dl = tira();
   const dts = [...dl.matchAll(/<dt\b[^>]*>([\s\S]*?)<\/dt>/g)].map((m) => m[1]);
-  assert.ok(dts.length >= 3, "al menos páginas, afirmaciones y fecha");
+  assert.ok(dts.length >= 3, "al menos páginas, citas y fecha");
   for (const dt of dts) assert.ok(visible(dt).length <= 14, `etiqueta visible larga: «${visible(dt)}»`);
   assert.match(dl, /class="sr-only"/, "lo recortado sigue disponible para el lector de pantalla");
   const accesible = texto(dl);
   assert.match(accesible, /Páginas/i);
-  assert.match(accesible, /Afirmaciones verificadas/i);
+  assert.match(accesible, /Citas al código/i);
   assert.match(accesible, /Nodos( ROS)? en uso/i);
   assert.match(dl, /de \{conteo\.total\}/, "el total de nodos se anuncia como «de N»");
   assert.match(accesible, /Nodos rotos/i);

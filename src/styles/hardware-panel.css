@@ -22,7 +22,7 @@
   font-family: var(--font-display);
   font-weight: 800;
   font-size: clamp(2rem, 5vw, 3rem);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .hw-panel-intro, .hw-panel-aviso {
   max-width: 65ch;
@@ -56,7 +56,7 @@
 .hw-panel-grupos h2 {
   font-size: 1.06rem;
   margin: 0 0 6px;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .hw-panel-grupos p {
   color: var(--muted);

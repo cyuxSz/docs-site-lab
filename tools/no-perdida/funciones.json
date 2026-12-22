@@ -496,7 +496,7 @@
   {
     "id": "grafo-todo-el-sistema",
     "nombre": "Grafo: selector de sección Todo el sistema",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1246",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1258",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -507,7 +507,7 @@
   {
     "id": "grafo-panorama",
     "nombre": "Grafo: botón Panorama",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1252",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1258",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -518,7 +518,7 @@
   {
     "id": "grafo-mostrar",
     "nombre": "Grafo: menú Mostrar",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1315",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1335",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -529,7 +529,7 @@
   {
     "id": "grafo-guardadas",
     "nombre": "Grafo: menú Guardadas (vistas guardadas)",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1336",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1342",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -540,7 +540,7 @@
   {
     "id": "grafo-mas",
     "nombre": "Grafo: menú Más (presentación, pantalla completa, PNG, enlace, limpieza)",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1403",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1412",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -551,7 +551,7 @@
   {
     "id": "grafo-leyenda",
     "nombre": "Grafo: botón Leyenda",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1414",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1434",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -562,7 +562,7 @@
   {
     "id": "grafo-recorrido-pasos",
     "nombre": "Grafo: recorrido guiado Paso N de M",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1647",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1667",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -573,7 +573,7 @@
   {
     "id": "buscador-global",
     "nombre": "Buscador global con Ctrl+K y /",
-    "ubicacion": "src/scripts/busqueda.ts:58",
+    "ubicacion": "src/scripts/busqueda.ts:126",
     "codigo": [
       {
         "archivo": "src/scripts/busqueda.ts",
@@ -594,7 +594,7 @@
   {
     "id": "tema-claro-oscuro",
     "nombre": "Cambio de tema claro y oscuro sin parpadeo",
-    "ubicacion": "src/layouts/Base.astro:61",
+    "ubicacion": "src/layouts/Base.astro:59",
     "codigo": [
       {
         "archivo": "src/layouts/Base.astro",
@@ -615,7 +615,7 @@
   {
     "id": "volver-arriba",
     "nombre": "Botón Volver arriba con foco accesible",
-    "ubicacion": "src/layouts/Base.astro:99",
+    "ubicacion": "src/layouts/Base.astro:97",
     "codigo": [
       {
         "archivo": "src/layouts/Base.astro",
@@ -674,7 +674,7 @@
   {
     "id": "ajustes-lectura",
     "nombre": "Ajustes de texto: tamaño de letra y ancho de lectura",
-    "ubicacion": "src/scripts/lectura.ts:10",
+    "ubicacion": "src/scripts/lectura.ts:11",
     "codigo": [
       {
         "archivo": "src/scripts/lectura.ts",
@@ -699,7 +699,7 @@
   {
     "id": "resaltado-busqueda",
     "nombre": "Resaltado del término buscado (?q=)",
-    "ubicacion": "src/scripts/lectura.ts:36",
+    "ubicacion": "src/scripts/lectura.ts:29",
     "codigo": [
       {
         "archivo": "src/scripts/lectura.ts",
@@ -741,7 +741,7 @@
   {
     "id": "citas-codigo",
     "nombre": "Citas de código con vista previa enlazada al repositorio",
-    "ubicacion": "src/pages/[project]/[...slug].astro:198",
+    "ubicacion": "src/pages/[project]/[...slug].astro:199",
     "codigo": [
       {
         "archivo": "src/pages/[project]/[...slug].astro",
@@ -752,7 +752,7 @@
   {
     "id": "menu-pagina",
     "nombre": "Menú de acciones de página (editar en GitHub, reportar error, historial)",
-    "ubicacion": "src/pages/[project]/[...slug].astro:145",
+    "ubicacion": "src/pages/[project]/[...slug].astro:146",
     "codigo": [
       {
         "archivo": "src/pages/[project]/[...slug].astro",
@@ -1019,21 +1019,6 @@
     ]
   },
   {
-    "id": "opciones-prueba",
-    "nombre": "Opciones de prueba en Ajustes para variantes de barra y vista",
-    "ubicacion": "src/lib/riel.ts:170",
-    "codigo": [
-      {
-        "archivo": "src/lib/riel.ts",
-        "patron": "export function conectarOpcionesPrueba("
-      },
-      {
-        "archivo": "src/layouts/Base.astro",
-        "patron": "data-ui-barra-select"
-      }
-    ]
-  },
-  {
     "id": "tablero-fijar",
     "nombre": "Tablero de portada: fijar vehículo como pieza grande",
     "ubicacion": "src/lib/tablero.ts:1",
@@ -1085,6 +1070,55 @@
       {
         "archivo": "src/components/EnlacesPagina.astro",
         "patron": "data-enlaces-pagina"
+      }
+    ]
+  },
+  {
+    "id": "wiki-idea-evidencia",
+    "nombre": "Bloques de la wiki con su idea a la vista y las citas finales en «Ver evidencia»",
+    "ubicacion": "src/lib/wiki-lectura.mjs:33",
+    "codigo": [
+      {
+        "archivo": "src/lib/wiki-lectura.mjs",
+        "patron": "function evidenciaFinal("
+      },
+      {
+        "archivo": "src/lib/wiki-lectura.mjs",
+        "patron": "\"wiki-idea\""
+      }
+    ]
+  },
+  {
+    "id": "wiki-paso-a-paso",
+    "nombre": "Enfoque: un bloque a la vez, con «Anterior» y «Revisado, siguiente» guardado en el dispositivo",
+    "ubicacion": "src/scripts/bloques.ts:54",
+    "codigo": [
+      {
+        "archivo": "src/scripts/bloques.ts",
+        "patron": "function irA("
+      },
+      {
+        "archivo": "src/components/WikiLectura.astro",
+        "patron": "data-paso-siguiente"
+      },
+      {
+        "archivo": "src/lib/bloques-wiki.ts",
+        "patron": "export function marcarRevisado("
+      }
+    ]
+  },
+  {
+    "id": "buscar-hardware",
+    "nombre": "El buscador incluye Electrónica y Mecánica, solo con lo que la persona puede leer",
+    "ubicacion": "lib/buscar-hardware.mjs:44",
+    "codigo": [
+      {
+        "archivo": "lib/buscar-hardware.mjs",
+        "patron": "export async function buscarHardware("
+      },
+      {
+        "archivo": "src/scripts/busqueda.ts",
+        "patron": "function buscarHw("
       }
     ]
   }

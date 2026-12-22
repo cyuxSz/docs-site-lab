@@ -11,6 +11,7 @@ const repoProyecto = () => "https://github.com/" + JSON.parse(leer("projects.jso
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { textoCitas } from "../src/lib/frases.ts";
 
 const raiz = new URL("../", import.meta.url);
 const existe = (rel) => existsSync(new URL(rel, raiz));
@@ -146,9 +147,10 @@ test("4 · software.astro: cabecera con anillo de lectura, tablero de grupos con
 test("5 · seccion.ts y marcar-leida.ts: lectura por ruta activa, +N accesible, marcar al abrir", () => {
   const js = leerSi("src/scripts/seccion.ts");
   assert.ok(js, "falta src/scripts/seccion.ts");
-  for (const s of ["leidas", "objetivoLectura", "tramosGrupo", "etiquetaLectura", "rutaActiva", "rolGuardado", "textoMasN", "aria-expanded", "aria-label"]) {
+  for (const s of ["leidas", "objetivoLectura", "tramosGrupo", "actualizarAnillo", "rutaActiva", "rolGuardado", "textoMasN", "aria-expanded", "aria-label"]) {
     assert.ok(js.includes(s), `seccion.ts no usa ${s}`);
   }
+  assert.match(leer("src/lib/anillo.ts"), /etiquetaLectura\(hechas, total\)/, "el anillo compartido se anuncia como lectura");
   assert.match(js, /ancla\?\.querySelector[^\n]*details\[data-configuraciones-software\]/, "#configuraciones abre el listado de la propia tarjeta");
   assert.doesNotMatch(js, /innerHTML/, "sin innerHTML: textos con textContent");
   const marca = leerSi("src/scripts/marcar-leida.ts");
@@ -221,7 +223,7 @@ test("7 · dist/uuv/software/: auditoría del tablero y metadatos de paquetes co
     const tarjeta = links[0].closest("li");
     if (pag.description) assert.ok(tarjeta.textContent.includes(pag.description));
     if (pag.owner) assert.ok(tarjeta.textContent.includes(pag.owner));
-    if (pag.claims) assert.ok(tarjeta.textContent.includes(`${pag.claims} afirmaciones`));
+    if (pag.claims) assert.ok(tarjeta.textContent.includes(textoCitas(pag.claims)));
     const pkg = pag.path.replace(/^packages\/|\.md$/g, "");
     const propios = p.ros.nodes.filter((n) => n.category === "ros2_node" && n.package === pkg);
     const etiquetas = { en_uso: "en uso", legado: "legado", sin_uso: "sin uso", roto: "roto", externo: "externo" };

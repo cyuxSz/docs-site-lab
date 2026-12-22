@@ -1,9 +1,9 @@
 // Lote U1a · Riel lateral y panel de Ajustes de la UI nueva (prototipo ui-lab/v3).
 // 1. Riel: logo a la portada, selector de proyecto, Inicio + secciones (src/lib/riel.ts itemsRiel), pie Buscar y Ajustes.
 // 2. A ≤760 px el riel es barra inferior fija; Ajustes y proyecto pasan a la cabecera.
-// 3. Ajustes: popover nativo en la .topnav (cuenta, tema, filtro, Administración, Cerrar sesión), sin perder los ganchos de hoy.
+// 3. Ajustes: popover nativo en la .topnav (cuenta, tema, Administración, Cerrar sesión), sin perder los ganchos de hoy.
 // 4. Cuenta: iniciales, @login y rol a partir de /auth/me.
-// 5. Filtro visual: html[data-fx] con lista blanca, guardado en vt:fx y aplicado antes de pintar (tema-inline.js).
+// 5. Los filtros visuales se retiraron; una preferencia guardada antes no hace nada.
 // 6. «Cerrar sesión» es el mismo flujo de Salir (conectarSalir) y conserva personal:* y vt:kicad-fondo.
 // 8. Movimiento, tokens, hover solo con puntero, foco visible y nada en mayúsculas.
 import { test } from "node:test";
@@ -71,15 +71,6 @@ const TOPNAV = () => trozo(BASE(), '<nav class="topnav"', "</nav>");
 const CABECERA = () => trozo(BASE(), '<header class="topbar"', "</header>");
 const etiquetaApertura = (html, re) => html.match(re)?.[0] ?? "";
 
-const FILTROS_ESPERADOS = [
-  ["", "Ninguno"],
-  ["duotono", "Duotono"],
-  ["lidar", "Nube LiDAR"],
-  ["crt", "CRT"],
-  ["trama", "Trama"],
-  ["pixel", "Pixel"],
-  ["aberracion", "Aberración"],
-];
 
 const riel = async () => {
   assert.ok(existe("src/lib/riel.ts"), "falta src/lib/riel.ts");
@@ -259,17 +250,16 @@ test("u1a 3 · la .topnav es el popover #ajustes con nombre «Ajustes» y sin ex
   assert.doesNotMatch(nav, /[{}]/, "marcado estático (los tests lo montan tal cual en jsdom)");
 });
 
-test("u1a 3 · Ajustes en orden: cuenta → tema → filtro → Administración → Cerrar sesión", () => {
+test("u1a 3 · Ajustes en orden: cuenta → tema → Administración → Cerrar sesión", () => {
   const nav = TOPNAV();
   const pos = {
     cuenta: nav.indexOf('class="aj-cuenta"'),
     tema: nav.indexOf('id="tema"'),
-    filtro: nav.indexOf("data-fx-select"),
     admin: nav.indexOf("data-admin-enlace"),
     salir: nav.indexOf("data-salir>"),
   };
   for (const [k, v] of Object.entries(pos)) assert.ok(v >= 0, `falta ${k} en la .topnav`);
-  assert.ok(pos.cuenta < pos.tema && pos.tema < pos.filtro && pos.filtro < pos.admin && pos.admin < pos.salir, JSON.stringify(pos));
+  assert.ok(pos.cuenta < pos.tema && pos.tema < pos.admin && pos.admin < pos.salir, JSON.stringify(pos));
   const tema = etiquetaApertura(nav, /<button\b[^>]*id="tema"[^>]*>/);
   assert.match(tema, /aria-label="Tema oscuro activo\. Cambiar a claro"/, "mismo nombre accesible de hoy");
   assert.match(tema, /title="Cambiar de tema"/);
@@ -278,18 +268,6 @@ test("u1a 3 · Ajustes en orden: cuenta → tema → filtro → Administración 
   const textoSalir = nav.slice(nav.indexOf("data-salir>"), nav.indexOf("</a>", nav.indexOf("data-salir>")));
   assert.match(textoSalir, /Cerrar sesión/, "el enlace se lee «Cerrar sesión»");
   assert.match(nav, /id="user"/, "#user sigue (lo rellena alCargarUsuario)");
-});
-
-test("u1a 3 · el filtro es un <select> con etiqueta «Filtro» y las siete opciones, con los valores de FILTROS", async () => {
-  const { FILTROS } = await riel();
-  assert.deepEqual(FILTROS.map((f) => [f.valor, f.etiqueta]), FILTROS_ESPERADOS);
-  const dom = new JSDOM(`<!doctype html><body>${TOPNAV()}</body>`);
-  const sel = dom.window.document.querySelector("select[data-fx-select]");
-  assert.ok(sel, "falta select[data-fx-select]");
-  assert.ok(sel.id, "el select tiene id");
-  const label = dom.window.document.querySelector(`label[for="${sel.id}"]`);
-  assert.equal(label?.textContent.trim(), "Filtro");
-  assert.deepEqual([...sel.options].map((o) => [o.value, o.textContent.trim()]), FILTROS_ESPERADOS);
 });
 
 test("u1a 3 · el aviso de Salir y el chip «sin conexión» siguen en la cabecera, fuera del popover", () => {
@@ -318,13 +296,11 @@ test("u1a 3 · panel de Ajustes: min(300px, 100vw - 24px), radio 16, filas de 44
   assert.ok(reglas(css).some((r) => selectores(r).some((s) => /\.aj-(item|fila)\b/.test(s)) && /min-height:\s*44px/.test(r.cuerpo)), "filas de 44 px");
 });
 
-test("u1a 3 · Base.astro carga riel.css, fx.css y src/scripts/ajustes.ts", () => {
+test("u1a 3 · Base.astro carga riel.css y src/scripts/ajustes.ts", () => {
   const b = BASE();
   assert.match(b, /import\s+["']\.\.\/styles\/riel\.css["']/);
-  assert.match(b, /import\s+["']\.\.\/styles\/fx\.css["']/);
   assert.match(b, /import\s+["']\.\.\/scripts\/ajustes(\.ts)?["']/);
   assert.ok(existe("src/scripts/ajustes.ts"), "falta src/scripts/ajustes.ts");
-  assert.match(leer("src/scripts/ajustes.ts"), /conectarFiltro\(\s*document/);
 });
 
 // =====================================================================================
@@ -360,49 +336,8 @@ test("u1a 4 · Base.astro pinta la cuenta con la misma respuesta de /auth/me (un
 });
 
 // =====================================================================================
-// 5. Filtro visual
+// 5. Filtro visual (retirado)
 // =====================================================================================
-
-test("u1a 5 · filtroValido: lista blanca; cualquier otra cosa es «» (sin filtro)", async () => {
-  const { filtroValido, CLAVE_FX } = await riel();
-  assert.equal(CLAVE_FX, "vt:fx");
-  for (const [v] of FILTROS_ESPERADOS) assert.equal(filtroValido(v), v);
-  for (const malo of ["DUOTONO", "x", null, undefined, 3, "crt "]) assert.equal(filtroValido(malo), "");
-});
-
-test("u1a 5 · conectarFiltro: el select refleja data-fx, al cambiar lo aplica y lo guarda; «Ninguno» lo quita", async () => {
-  const { conectarFiltro, CLAVE_FX } = await riel();
-  const dom = new JSDOM(`<!doctype html><html data-fx="crt"><body>${TOPNAV()}</body></html>`);
-  const doc = dom.window.document;
-  const alm = almacenFalso({ [CLAVE_FX]: "crt" });
-  conectarFiltro(doc, () => alm);
-  const sel = doc.querySelector("select[data-fx-select]");
-  assert.equal(sel.value, "crt");
-  sel.value = "lidar";
-  sel.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
-  assert.equal(doc.documentElement.dataset.fx, "lidar");
-  assert.equal(alm.getItem(CLAVE_FX), "lidar");
-  sel.value = "";
-  sel.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
-  assert.equal(doc.documentElement.hasAttribute("data-fx"), false, "sin filtro no queda atributo");
-  assert.equal(alm.getItem(CLAVE_FX), null, "sin filtro no queda clave");
-});
-
-test("u1a 5 · conectarFiltro sin almacén (modo privado) no lanza y aplica igual", async () => {
-  const { conectarFiltro } = await riel();
-  const dom = new JSDOM(`<!doctype html><body>${TOPNAV()}</body>`);
-  const doc = dom.window.document;
-  assert.doesNotThrow(() =>
-    conectarFiltro(doc, () => {
-      throw new Error("SecurityError");
-    }),
-  );
-  const sel = doc.querySelector("select[data-fx-select]");
-  assert.equal(sel.value, "", "apagado por defecto");
-  sel.value = "pixel";
-  sel.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
-  assert.equal(doc.documentElement.dataset.fx, "pixel");
-});
 
 function correrTemaInline(guardado) {
   const dom = new JSDOM(`<!doctype html><html><head><meta name="theme-color" content="#020830"></head><body></body></html>`, {
@@ -414,40 +349,13 @@ function correrTemaInline(guardado) {
   return dom.window.document.documentElement;
 }
 
-test("u1a 5 · tema-inline.js aplica vt:fx antes de pintar, solo con valores de la lista blanca", () => {
-  assert.equal(correrTemaInline({ "vt:fx": "crt" }).dataset.fx, "crt");
-  assert.equal(correrTemaInline({ "vt:fx": "aberracion", tema: "light" }).dataset.fx, "aberracion");
-  assert.equal(correrTemaInline({ "vt:fx": "<script>" }).hasAttribute("data-fx"), false);
-  assert.equal(correrTemaInline({}).hasAttribute("data-fx"), false, "apagado por defecto");
-  assert.equal(correrTemaInline({ tema: "light" }).dataset.theme, "light", "el tema sigue igual");
-});
-
-test("u1a 5 · fx.css: los seis filtros, solo bajo html[data-fx], fondo fijo sin capturar clics y variantes de tema claro", () => {
-  const css = sinComentarios(leerSi("src/styles/fx.css"));
-  assert.ok(css, "falta src/styles/fx.css");
-  for (const id of ["duotono", "lidar", "crt", "trama", "pixel", "aberracion"]) assert.match(css, new RegExp(`\\[data-fx="${id}"\\]`), id);
-  const planas = reglas(sinMedias(css));
-  for (const r of planas) {
-    for (const s of selectores(r)) assert.match(s, /data-fx/, `«${s}»: todo efecto depende de data-fx (apagado por defecto)`);
-  }
-  const fondos = planas.filter((r) => selectores(r).some((s) => /::before/.test(s)) && /position:\s*fixed/.test(r.cuerpo));
-  assert.ok(fondos.length > 0, "el efecto de fondo va en un ::before fijo");
-  assert.ok(fondos.some((r) => /pointer-events:\s*none/.test(r.cuerpo)), "el fondo no captura clics");
-  for (const id of ["lidar", "crt", "trama", "pixel"]) {
-    assert.match(css, new RegExp(`\\[data-theme="light"\\]\\[data-fx="${id}"\\]`), `variante de tema claro para ${id}`);
-  }
-  assert.doesNotMatch(css, /\.prose\b/, "nunca sobre el texto largo");
-});
-
-test("u1a 5 · fx.css: con prefers-reduced-motion no hay animación; Base.astro trae los filtros SVG", () => {
-  const css = sinComentarios(leerSi("src/styles/fx.css"));
-  if (/animation:\s*(?!none)/.test(css)) {
-    const reducido = bloqueMedia(css, "(prefers-reduced-motion: reduce)");
-    assert.match(reducido, /animation:\s*none/);
-  }
-  const b = BASE();
-  assert.match(b, /<svg\b[^>]*aria-hidden="true"[^>]*>[^]*id="fx-duotono"/, "filtro SVG #fx-duotono");
-  assert.match(b, /id="fx-pixel"/, "filtro SVG #fx-pixel");
+test("u1a 5 · los filtros se retiraron: ni control, ni estilos, ni efecto de una preferencia guardada antes", async () => {
+  assert.doesNotMatch(BASE(), /data-fx|fx-duotono|Filtro/);
+  assert.equal(existe("src/styles/fx.css"), false);
+  assert.equal("conectarFiltro" in (await riel()), false);
+  const html = correrTemaInline({ "vt:fx": "crt", tema: "light" });
+  assert.equal(html.hasAttribute("data-fx"), false);
+  assert.equal(html.dataset.theme, "light", "el tema sigue igual");
 });
 
 // =====================================================================================
@@ -462,7 +370,7 @@ test("u1a 6 · «Cerrar sesión» dentro de Ajustes: conectarSalir lo conecta, c
   const enlace = doc.querySelector("#ajustes a[data-salir]");
   assert.ok(enlace, "a[data-salir] dentro del popover #ajustes");
   const caches = cachesFalsas(TODAS);
-  const alm = almacenFalso({ [CLAVE_USUARIO]: "edi", "personal:favoritos": "[1]", "vt:kicad-fondo": "claro", "vt:fx": "crt" });
+  const alm = almacenFalso({ [CLAVE_USUARIO]: "edi", "personal:favoritos": "[1]", "vt:kicad-fondo": "claro" });
   const destinos = [];
   conectarSalir(doc, { caches, almacen: () => alm, nav: navFalso(), idb: undefined, navegar: (u) => destinos.push(u), maxMs: 50 });
   enlace.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
@@ -471,7 +379,6 @@ test("u1a 6 · «Cerrar sesión» dentro de Ajustes: conectarSalir lo conecta, c
   assert.equal(alm.getItem(CLAVE_USUARIO), null, "olvida el usuario");
   assert.equal(alm.getItem("personal:favoritos"), "[1]");
   assert.equal(alm.getItem("vt:kicad-fondo"), "claro");
-  assert.equal(alm.getItem("vt:fx"), "crt", "el filtro es una preferencia del dispositivo, como el tema");
   await esperar();
 });
 
@@ -513,8 +420,8 @@ test("u1a 8 · hover solo con puntero fino; activo y foco visibles", () => {
   assert.ok(foco.some((r) => /outline:\s*2px solid (#fff\b|#ffffff|white)/i.test(r.cuerpo)), "foco: outline blanco de 2 px");
 });
 
-test("u1a 8 · sin etiquetas en mayúsculas en riel.css ni fx.css", () => {
-  for (const f of ["src/styles/riel.css", "src/styles/fx.css"]) {
+test("u1a 8 · sin etiquetas en mayúsculas en riel.css", () => {
+  for (const f of ["src/styles/riel.css"]) {
     assert.doesNotMatch(leerSi(f), /text-transform:\s*uppercase/, f);
   }
 });

@@ -275,8 +275,7 @@
   color: var(--muted);
 }
 
-.aj-item,
-.aj-fila {
+.aj-item {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -296,24 +295,6 @@
   transition: background-color 180ms var(--ease-riel), color 180ms var(--ease-riel);
 }
 
-.aj-fila {
-  justify-content: space-between;
-  cursor: default;
-}
-
-.aj-fila select {
-  min-height: 36px;
-  max-width: 160px;
-  padding: 4px 10px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--bg);
-  color: var(--text);
-  font: inherit;
-  font-size: 14px;
-  cursor: pointer;
-}
-
 .topnav .topnav-admin[hidden] {
   display: none;
 }
@@ -328,31 +309,6 @@
   color: var(--accent-strong);
   text-decoration: none;
   font-weight: 700;
-}
-
-.aj-prueba {
-  margin-top: 4px;
-  padding-top: 4px;
-  border-top: 1px solid var(--line);
-}
-
-.aj-prueba summary {
-  list-style: none;
-  justify-content: space-between;
-}
-
-.aj-prueba summary::-webkit-details-marker {
-  display: none;
-}
-
-.aj-prueba summary::after {
-  content: "▾";
-  font-size: 14px;
-  color: var(--text);
-}
-
-.aj-prueba:not([open]) summary::after {
-  content: "▸";
 }
 
 /* Aviso de versión nueva de la PWA (siempre en DOM; el chip interior empieza hidden). */
@@ -497,7 +453,7 @@
     display: none;
   }
 
-  html:not([data-ui-barra="isla"]) .topbar .brand-mark {
+  html .topbar .brand-mark {
     display: none;
   }
 

@@ -1,4 +1,7 @@
 import { alternarFijada, aplicarGrande, grandeDe, type AlmacenTablero } from "../lib/tablero.ts";
+import { actualizarAnillo } from "../lib/anillo.ts";
+import { contarLeidas, leidas } from "../lib/progreso-lectura.ts";
+import { almacenSeguro } from "../lib/rutas.ts";
 
 const memoria = new Map<string, string>();
 
@@ -58,3 +61,14 @@ function conectarTablero(): void {
 }
 
 conectarTablero();
+
+// Anillo de cada proyecto: páginas leídas en este dispositivo.
+function pintarLectura(): void {
+  const alm = almacenSeguro(() => window.localStorage);
+  for (const pieza of document.querySelectorAll<HTMLElement>("li.tb-pr")) {
+    const rutas: string[] = JSON.parse(pieza.querySelector<HTMLElement>("[data-lectura-rutas]")?.dataset.lecturaRutas ?? "[]");
+    if (rutas.length) actualizarAnillo(pieza, contarLeidas(leidas(alm, pieza.dataset.proy ?? ""), rutas), rutas.length);
+  }
+}
+pintarLectura();
+window.addEventListener("pageshow", (e) => e.persisted && pintarLectura());

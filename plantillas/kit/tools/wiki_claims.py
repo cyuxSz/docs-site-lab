@@ -9,6 +9,7 @@ openwiki/.claims/claims.json y luego avisa si cambiaron.
 Uso:
   python3 tools/wiki_claims.py check              # falla (exit 1) si hay citas rotas, cambiadas o sin registrar,
                                                   # o un bloque de código sin cerrar (SIN_CERRAR)
+                                                  # avisa (AVISO, sin fallar) de los bloques «## …» sin su «> **Idea:** …»
   python3 tools/wiki_claims.py check --fix-moved  # reescribe citas cuyo código solo se movió (sin ambigüedad)
   python3 tools/wiki_claims.py stamp              # registra los hashes; se niega si hay citas CAMBIADA/FALTA/FUERA/MOVIDA
                                                   # o un bloque SIN_CERRAR
@@ -32,6 +33,7 @@ EXTERNAL_SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 BLOCKING = ("CAMBIADA", "FALTA", "FUERA", "ILEGIBLE", "MOVIDA", "SIN_CERRAR")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 TICKS = re.compile(r"`+")
+IDEA = re.compile(r"^>\s*\*\*Idea:?\*\*:?\s*\S", re.IGNORECASE)
 
 
 def read_text(path):
@@ -127,6 +129,30 @@ def scan():
         if fence:
             unclosed.append(f"{md.relative_to(ROOT).as_posix()}:{fence_line}")
     return found, unreadable, unclosed
+
+
+def without_idea():
+    """Bloques (H2 con contenido) sin su idea debajo, como «página:línea  título». Solo informa."""
+    out = []
+    for md in pages():
+        rel = md.relative_to(ROOT).as_posix()
+        if md == README or re.search(r"openwiki/(index|INSTRUCTIONS|rutas)\.md$|openwiki/rutas/", rel):
+            continue
+        fence, text = None, []
+        for n, line in enumerate(read_lines(md) or [], 1):
+            fm = FENCE.match(line)
+            mark = fm.group(1) if fm else ""
+            inside = bool(fence or mark)
+            if fence:
+                fence = None if mark.startswith(fence) else fence
+            elif mark:
+                fence = mark
+            if line.strip():
+                text.append((n, "código" if inside else line.strip()))
+        for (n, line), (_, following) in zip(text, text[1:]):
+            if re.match(r"##\s", line) and not re.match(r"##?\s", following) and not IDEA.match(following):
+                out.append(f"{rel}:{n}  {line[2:].strip()}")
+    return out
 
 
 def key(c):
@@ -250,6 +276,8 @@ def check(args):
     _, problems = audit()
     for kind, _, msg, _ in problems:
         print(f"{kind:<9} {msg}")
+    for where in without_idea():
+        print(f"{'AVISO':<9} {where}: bloque sin idea («> **Idea:** …» bajo el título)")
     moved = [(c, loc) for kind, c, _, loc in problems if kind == "MOVIDA"]
     if args.fix_moved and moved:
         fix_moved(moved)

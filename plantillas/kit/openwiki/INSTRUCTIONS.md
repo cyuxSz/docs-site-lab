@@ -48,6 +48,24 @@ Campos admitidos:
 
 > Regla de auditoría: ninguna herramienta o agente automático debe marcar `estado: auditada` por su cuenta; el paso a `auditada` lo realiza un editor del equipo tras revisar la página.
 
+## Bloques: idea, detalle y evidencia
+El portal muestra cada `##` de una página como un bloque cerrado. Escribe la idea del bloque en una frase, justo debajo de su título:
+
+```markdown
+## Control de profundidad
+
+> **Idea:** el vehículo mantiene la profundidad comparando la medida con el objetivo.
+
+Aquí va el detalle.
+
+### Evidencia
+- [`control.py:16`](../src/control.py#L16)
+```
+
+- **Idea:** una sola frase, escrita por el autor. Se lee con el bloque cerrado; si falta, sale solo el título. El portal no la genera ni la recorta, y en GitHub se ve como una cita.
+- **Evidencia:** si el bloque termina con una lista o un párrafo que solo tiene citas al código, el portal lo guarda en «Ver evidencia». El rótulo (`### Evidencia`) es opcional. Las citas que van dentro de una frase se quedan ahí.
+- `python3 tools/wiki_claims.py check` avisa de los bloques sin idea, sin fallar.
+
 ## Regla de citas verificables (`wiki_claims.py`)
 - Cada afirmación técnica sobre el código debe incluir al menos una cita relativa al archivo y línea exacta con ancla `#Lx` o `#Lx-Ly`, por ejemplo: `[`archivo.py:16`](../ruta/archivo.py#L16)` o `[`modulo.cpp:10-24`](../../src/modulo.cpp#L10-L24)`.
 - Si un dato no puede comprobarse leyendo el código de `{{RAMA}}`, no debe presentarse como hecho: se registra explícitamente como **Pregunta abierta**.

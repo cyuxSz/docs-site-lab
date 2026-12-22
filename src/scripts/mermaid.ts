@@ -29,6 +29,8 @@ export function renderMermaid(opciones: Opciones = {}) {
         div.className = "mermaid";
         div.textContent = pre.textContent;
         fuentes.set(div, pre.textContent ?? "");
+        // En Enfoque, lo que está fuera del paso sigue oculto al cambiar de nodo.
+        for (const a of ["hidden", "data-fuera-de-paso"]) if (pre.hasAttribute(a)) div.setAttribute(a, pre.getAttribute(a)!);
         pre.replaceWith(div);
         return div;
       });
