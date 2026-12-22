@@ -29,8 +29,9 @@ src/                         paso 2: sitio Astro estático (páginas ya renderiz
   lib/graph.ts               layout ForceAtlas2 calculado en el build, uno por configuración
 tools/postbuild.mjs          paso 3: copia los diagramas de Archify a dist/<id>/arch/
                              paso 4: pagefind indexa dist/ para la búsqueda
-.github/workflows/           build.yml (CI) y deploy-cloudflare.yml (despliegue)
-docs/                        notify-docs-site.cloudflare.yml.example (aviso desde el repo de código)
+.github/workflows/           build.yml (CI), deploy-cloudflare.yml (despliegue) y la copia semanal de D1
+docs/                        notify-docs-site.cloudflare.yml.example (aviso desde el repo de código) y
+                             la guía para copiar y restaurar D1
 ```
 
 ## Cómo se actualiza
@@ -114,7 +115,7 @@ El Worker `docs` (`worker/index.mjs`, `wrangler.jsonc`) sirve los assets de `dis
 | `CLOUDFLARE_ACCOUNT_ID` | Cuenta de Cloudflare |
 | `DOCS_GITHUB_TOKEN` | Token *fine-grained* de solo lectura (Contents: Read) sobre los repos privados de `projects.json`; también lo usa `build.yml` en push a `main` |
 
-La base D1 ya existe (se creó con `npx wrangler d1 create docs-site`) y su `database_id` está en `d1_databases` de `wrangler.jsonc` (no es un secreto). El workflow aplica las migraciones (`d1 migrations apply docs-site --remote`) antes de cada deploy. Para probar en local, `npm run cf:dev` con `.dev.vars` (ver «CI y probar en local»). En local, antes de `wrangler dev`: `npx wrangler d1 migrations apply docs-site --local`.
+La base D1 ya existe (se creó con `npx wrangler d1 create docs-site`) y su `database_id` está en `d1_databases` de `wrangler.jsonc` (no es un secreto). El workflow aplica las migraciones (`d1 migrations apply docs-site --remote`) después de un build correcto y justo antes de cada deploy. Para probar en local, `npm run cf:dev` con `.dev.vars` (ver «CI y probar en local»). En local, antes de `wrangler dev`: `npx wrangler d1 migrations apply docs-site --local`.
 
 **Tokens de subida** (para clientes que no son un navegador, como la CLI de dibujo). La tabla `tokens` (`migrations/0002_tokens.sql`) solo guarda el SHA-256 del token. El token (`vts_…`, `tipo='subida'`, `alcance='subida'`) sirve para subir adjuntos de hardware, leer hardware y guardar diagramas, y para nada más. No hay otra credencial de Bearer: cualquier otro valor responde 401.
 
@@ -249,8 +250,11 @@ npm test
 ```
 El login sí corre en local (es el del Worker); la OAuth App necesita el callback `http://localhost:8787/auth/callback`. Los builds que hacen `git fetch` pueden usar `DOCS_LOCAL_REPOS="<id>=<ruta>,..."` para tomar repos ya clonados. D1 y R2 son locales en `wrangler dev`.
 
+## Copias de seguridad de D1
+Cada domingo, y a mano desde la pestaña *Actions*, un workflow guarda una copia comprimida y verificada de la base en un bucket R2 privado, distinto del de archivos. Hay que crear ese bucket una vez; sin él, o sin los secrets de Cloudflare, el workflow falla. Cómo prepararlo, comprobar una copia y restaurarla está explicado en [`docs/`](docs/). Los archivos de R2 aún no se copian.
+
 ## Despliegue en Cloudflare
-`.github/workflows/deploy-cloudflare.yml` construye el portal, aplica las migraciones de D1 y despliega con `wrangler-action`. Solo despliega desde `main`. Se dispara con:
+`.github/workflows/deploy-cloudflare.yml` corre `npm test`, construye el portal, aplica las migraciones de D1 y despliega con `wrangler-action`; si algo falla, no pasa al siguiente paso. El registro se exporta con el esquema previo a las migraciones: si una migración añade una columna a `proyectos_registro`, despliégala antes de usarla en la consulta del workflow. Solo despliega desde `main`. Se dispara con:
 - push a `main` (build completo). Con `concurrency`, un deploy pendiente sustituye al anterior (que aparece como cancelado);
 - a mano, por proyecto: `gh workflow run deploy-cloudflare.yml --ref main -f proyecto=uuv`;
 - `repository_dispatch` tipo `docs-actualizados` (con `client_payload: { proyecto, sha }`; solo corre desde la rama por defecto).

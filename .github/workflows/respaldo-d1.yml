@@ -1,0 +1,53 @@
+# Respaldo semanal de la base D1 en un bucket R2 privado. Preparación, comprobación y restauración: docs/respaldo.md.
+# El repositorio es público: aquí no se usan artefactos y ningún paso imprime contenido de la base.
+name: respaldo-d1
+on:
+  schedule:
+    - cron: "17 9 * * 0"
+  workflow_dispatch:
+
+concurrency:
+  group: respaldo-d1
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  respaldo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Solo respaldar desde main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::El respaldo solo corre desde main"
+          exit 1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "26"
+      - name: Instalar
+        run: npm ci --no-audit --no-fund
+      - name: Comprobar secretos y bucket
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BUCKET_RESPALDOS: docs-respaldos
+        run: node tools/respaldo-d1.mjs comprobar
+      # Wrangler escribe en su salida una URL firmada para bajar la base: no puede llegar al log.
+      - name: Exportar D1
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if ! npx wrangler d1 export docs-site --remote --skip-confirmation --output "$RUNNER_TEMP/docs-site.sql" > /dev/null 2>&1; then
+            echo "::error::Wrangler no pudo exportar D1. Revisa que CLOUDFLARE_API_TOKEN sea válido y tenga permiso de D1"
+            exit 1
+          fi
+      - name: Verificar, subir y limpiar
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BUCKET_RESPALDOS: docs-respaldos
+        run: node tools/respaldo-d1.mjs guardar "$RUNNER_TEMP/docs-site.sql"

@@ -26,6 +26,8 @@ export function urlSegura(valor: string, tipo: "href" | "src"): string | null {
   if (/&colon;|&#/i.test(v)) return null;
   return v;
 }
+// El HTML del Markdown se muestra como texto; solo <br> (sin atributos) vuelve a ser un salto de línea.
+const htmlComoTexto = (s: string) => esc(s).replace(/&lt;br\s*\/?&gt;/gi, "<br>");
 const TAGS = ["a","p","br","hr","h1","h2","h3","h4","h5","h6","strong","em","del","s","code","pre","blockquote","ul","ol","li","table","thead","tbody","tfoot","tr","th","td","img","input","figure","figcaption"];
 const ATTR = ["href","src","alt","title","align","start","type","checked","disabled","class"];
 const PROYECTO = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
@@ -88,7 +90,7 @@ export function crearRenderizador(win: any, opciones: { proyecto?: string } = {}
   const bom = { name: "bom", renderer: (t: any) => tablaBom(t.datos as Bom) };
   // Solo el código de respaldo: montarVisores lo cambia por el SVG (construirFlujo) a partir de los datos del bloque.
   const flujo = { name: "flujo", renderer: (t: any) => `<figure class="hw-flujo"><pre><code class="language-flujo">${esc(String(t.texto ?? ""))}</code></pre></figure>\n` };
-  const marked = new Marked({ gfm: true, renderer: { html({ text }: any) { return esc(text); } }, extensions: [figura, pdf, kicad, modelo, bom, flujo] as any });
+  const marked = new Marked({ gfm: true, renderer: { html({ text }: any) { return htmlComoTexto(text); } }, extensions: [figura, pdf, kicad, modelo, bom, flujo] as any });
   // Solo bloques de primer nivel y con proyecto: el resto de bloques ```diagrama sigue siendo código.
   const analizar = (md: string) => {
     const tokens = marked.lexer(String(md));
