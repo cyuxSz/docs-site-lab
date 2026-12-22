@@ -68,6 +68,8 @@ jobs:
           fi
       - name: Instalar
         run: npm ci --no-audit --no-fund
+      - name: Pruebas
+        run: npm test
       - name: Exportar registro de D1 para validar
         if: steps.cf.outputs.listo == 'true' && github.event_name != 'push'
         env:
@@ -81,13 +83,7 @@ jobs:
           ORIGEN: ${{ inputs.origen }}
           SOLICITANTE: ${{ inputs.solicitante }}
         run: node tools/proyecto-valido.mjs "$PROYECTO" "$SHA" "$REMITENTE"
-      - name: Migraciones de D1
-        if: steps.cf.outputs.listo == 'true'
-        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: d1 migrations apply docs-site --remote
+      # Lee el esquema previo a las migraciones de este despliegue: la consulta no puede usar columnas recién añadidas.
       - name: Exportar registro de D1
         if: steps.cf.outputs.listo == 'true'
         env:
@@ -107,6 +103,14 @@ jobs:
           DOCS_GITHUB_TOKEN: ${{ secrets.DOCS_GITHUB_TOKEN }}
           DOCS_SOLO_PROYECTO: ${{ env.PROYECTO }}
         run: npm run build
+      # Con el build ya correcto y justo antes de desplegar: un build roto no deja la base migrada con el Worker viejo.
+      - name: Migraciones de D1
+        if: steps.cf.outputs.listo == 'true'
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: d1 migrations apply docs-site --remote
       - name: Deploy
         if: steps.cf.outputs.listo == 'true'
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3

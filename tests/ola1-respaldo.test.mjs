@@ -1,0 +1,199 @@
+// Respaldo de D1: tools/respaldo-d1.mjs (verificar, subir, limpiar, preparar la restauración), su workflow y docs/respaldo.md.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
+import { gunzipSync } from "node:zlib";
+import { crearD1, MAX_SQL } from "./fixtures/d1-sqlite.mjs";
+import { abrirCopia, crearR2, Fallo, guardar, nombreCopia, sha256, sobrantes, sqlRestaurable } from "../tools/respaldo-d1.mjs";
+
+const leer = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+const SECRETO = "contenido-privado";
+const LARGO = `${"ñ'🚤".repeat(60_000)}${SECRETO}`;
+const TABLAS = ["claves", "hash", "conjunto", "lista", "roles", "proyectos_registro"];
+
+// Exportación con el esquema real, como la de Wrangler: esquema y filas, en texto.
+function exportacion({ datos = true } = {}) {
+  const { sqlite: db } = crearD1();
+  if (datos) {
+    db.exec("INSERT INTO claves(k,tipo,v) VALUES ('s','string','it''s'), ('h','hash',NULL), ('l','list',NULL)");
+    db.prepare("INSERT INTO hash(k,campo,v) VALUES ('h','z',?), ('h','a','corto')").run(LARGO);
+    db.exec("INSERT INTO lista(k,pos,v) VALUES ('l',-1,'uno'), ('l',0,'dos')");
+    db.exec("INSERT INTO roles(login,rol,otorgado_por,creado) VALUES ('a','admin','x',1)");
+  }
+  const lit = (v) => (v === null ? "NULL" : typeof v === "string" ? `'${v.replaceAll("'", "''")}'` : v);
+  const esquema = db.prepare("SELECT type, name, sql FROM sqlite_schema WHERE sql IS NOT NULL AND name <> 'sqlite_sequence'").all();
+  const sql = ["PRAGMA defer_foreign_keys=TRUE"];
+  for (const t of esquema.filter((e) => e.type === "table")) {
+    sql.push(t.sql, ...db.prepare(`SELECT * FROM ${t.name}`).all().map((f) => `INSERT INTO ${t.name} VALUES(${Object.values(f).map(lit).join(",")})`));
+  }
+  // El contador va por delante del último id: hubo un rol que se borró.
+  if (datos) sql.push("DELETE FROM sqlite_sequence", "INSERT INTO sqlite_sequence VALUES('roles',7)");
+  sql.push(...esquema.filter((e) => e.type !== "table").map((e) => e.sql));
+  return `${sql.join(";\n")};\n`;
+}
+
+// API de R2 en memoria: páginas de 2 objetos, para ejercitar el cursor.
+function r2Falso({ previos = [], alterar = (x) => x, estado = 0 } = {}) {
+  const objetos = new Map(previos.map((n) => [n, Buffer.from("x")]));
+  const pedidos = [];
+  const fetch = async (url, init) => {
+    const u = new URL(url);
+    const metodo = init.method ?? "GET";
+    pedidos.push(`${metodo} ${u.pathname}`);
+    assert.equal(init.headers.authorization, "Bearer tok");
+    assert.match(u.pathname, /^\/client\/v4\/accounts\/cta\/r2\/buckets\/docs-respaldos(\/|$)/);
+    if (estado) return new Response("detalle interno", { status: estado });
+    const nombre = u.pathname.split("/objects/")[1];
+    if (nombre === undefined) {
+      if (!u.pathname.endsWith("/objects")) return Response.json({ success: true });
+      const lista = [...objetos.keys()].filter((k) => k.startsWith(u.searchParams.get("prefix"))).sort();
+      const i = Number(u.searchParams.get("cursor") ?? 0);
+      const mas = i + 2 < lista.length;
+      return Response.json({ result: lista.slice(i, i + 2).map((key) => ({ key })), result_info: mas ? { cursor: String(i + 2), is_truncated: true } : {} });
+    }
+    if (metodo === "PUT") objetos.set(nombre, Buffer.from(init.body));
+    if (metodo === "DELETE") objetos.delete(nombre);
+    return metodo === "GET" ? new Response(alterar(objetos.get(nombre))) : Response.json({});
+  };
+  return { objetos, pedidos, r2: crearR2({ cuenta: "cta", token: "tok", bucket: "docs-respaldos", fetch }) };
+}
+const copiaDe = (dia) => `respaldo-d1-${dia}T091700Z.sql.gz`;
+const AHORA = new Date("2026-12-20T09:17:05Z");
+
+test("guardar: sube la copia comprimida con fecha y su SHA-256, la relee y no imprime contenido", async () => {
+  const sql = Buffer.from(exportacion());
+  const { objetos, r2 } = r2Falso();
+  const log = [];
+  await guardar({ r2, sql, ahora: AHORA, decir: (m) => log.push(m) });
+  const nombre = "respaldo-d1-2026-12-20T091705Z.sql.gz";
+  assert.equal(nombreCopia(AHORA), nombre);
+  assert.deepEqual([...objetos.keys()], [nombre, `${nombre}.sha256`]);
+  assert.ok(gunzipSync(objetos.get(nombre)).equals(sql));
+  assert.equal(objetos.get(`${nombre}.sha256`).toString(), `${sha256(objetos.get(nombre))}  ${nombre}\n`, "formato de sha256sum -c");
+  assert.doesNotMatch(log.join("\n"), new RegExp(SECRETO));
+});
+
+test("guardar: una exportación vacía, cortada, sin tablas o sin datos falla antes de subir nada y sin enseñar contenido", async () => {
+  const buena = exportacion();
+  const casos = {
+    vacía: "",
+    "en blanco": " \n",
+    "sin tablas": "PRAGMA defer_foreign_keys=TRUE;",
+    "sin datos": exportacion({ datos: false }),
+    cortada: buena.slice(0, buena.indexOf(SECRETO) + 5),
+    "no es SQL": `${SECRETO} <html>`,
+    "filas sin clave": `${buena}INSERT INTO lista(k,pos,v) VALUES ('nadie',1,'x');`,
+  };
+  for (const [caso, sql] of Object.entries(casos)) {
+    const { pedidos, r2 } = r2Falso();
+    await assert.rejects(guardar({ r2, sql: Buffer.from(sql), ahora: AHORA, decir() {} }), (e) => e instanceof Fallo && !e.message.includes(SECRETO), caso);
+    assert.deepEqual(pedidos, [], `${caso}: no toca R2`);
+  }
+});
+
+test("guardar: si lo subido no coincide al releerlo, falla sin escribir la suma ni borrar nada", async () => {
+  const previos = Array.from({ length: 20 }, (_, i) => copiaDe(`2020-01-${String(i + 1).padStart(2, "0")}`));
+  const { objetos, pedidos, r2 } = r2Falso({ previos, alterar: () => Buffer.from("otro") });
+  await assert.rejects(guardar({ r2, sql: Buffer.from(exportacion()), ahora: AHORA, decir() {} }), /no coincide/);
+  assert.ok(!pedidos.some((p) => p.startsWith("DELETE")));
+  assert.ok(![...objetos.keys()].some((k) => k.endsWith(".sha256")));
+});
+
+test("guardar: la limpieza recorre todas las páginas y nunca borra objetos ajenos ni la copia recién subida", async () => {
+  // Copias con fecha futura (reloj mal puesto): aun así no se borra la que se acaba de subir.
+  const futuras = Array.from({ length: 9 }, (_, i) => copiaDe(`2030-0${i + 1}-15`));
+  const vieja = copiaDe("2020-01-05");
+  const ajenos = ["respaldo-d1-notas.txt", "otro.sql.gz", `${vieja}.bak`];
+  const { objetos, r2 } = r2Falso({ previos: [...futuras, ...ajenos, vieja, `${vieja}.sha256`] });
+  await guardar({ r2, sql: Buffer.from(exportacion()), ahora: AHORA, decir() {} });
+  for (const n of [...ajenos, futuras.at(-1), nombreCopia(AHORA), `${nombreCopia(AHORA)}.sha256`]) assert.ok(objetos.has(n), `se conserva ${n}`);
+  assert.ok(!objetos.has(vieja) && !objetos.has(`${vieja}.sha256`), "se borra la vieja y su suma");
+});
+
+test("sobrantes: un año de copias semanales deja 8 semanales y 6 mensuales", () => {
+  const dias = Array.from({ length: 52 }, (_, i) => new Date(Date.parse("2026-12-20") - i * 7 * 864e5).toISOString().slice(0, 10));
+  const nombres = dias.map(copiaDe).flatMap((n) => [n, `${n}.sha256`]);
+  const fuera = new Set(sobrantes(nombres));
+  const quedan = dias.filter((d) => !fuera.has(copiaDe(d)));
+  // Las 8 semanas llegan al 1 de noviembre; diciembre y noviembre ya están, faltan los otros 4 meses.
+  assert.deepEqual(quedan, [...dias.slice(0, 8), "2026-10-25", "2026-09-27", "2026-08-30", "2026-07-26"]);
+  for (const d of dias) assert.equal(fuera.has(copiaDe(d)), fuera.has(`${copiaDe(d)}.sha256`), "la suma sigue a su copia");
+});
+
+test("sobrantes: varias copias en una semana cuentan como una; la más reciente se conserva y lo ajeno se ignora", () => {
+  assert.deepEqual(sobrantes([copiaDe("2026-12-14"), copiaDe("2026-12-20"), copiaDe("2026-12-16")]), [copiaDe("2026-12-14"), copiaDe("2026-12-16")]);
+  assert.deepEqual(sobrantes([copiaDe("2020-01-01")]), [], "la única copia nunca sobra");
+  assert.deepEqual(sobrantes([copiaDe("2026-12-20"), "foto.png", "respaldo-d1-.sql.gz", `x/${copiaDe("2020-01-01")}`]), []);
+});
+
+test("R2: sin bucket o sin permiso lo dice, sin volcar la respuesta", async () => {
+  await assert.rejects(r2Falso({ estado: 404 }).r2.comprobar(), /No existe el bucket R2 «docs-respaldos»/);
+  await assert.rejects(r2Falso({ estado: 403 }).r2.comprobar(), /no tiene permiso de R2/);
+  await assert.rejects(r2Falso({ estado: 500 }).r2.listar(), (e) => /HTTP 500/.test(e.message) && !/detalle interno/.test(e.message));
+});
+
+test("línea de comandos: sin secretos, con el bucket de archivos o sin exportación falla con un ::error:: claro", () => {
+  const cwd = fileURLToPath(new URL("..", import.meta.url));
+  const base = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot };
+  const secretos = { CLOUDFLARE_API_TOKEN: "t", CLOUDFLARE_ACCOUNT_ID: "c" };
+  const casos = [
+    [["comprobar"], {}, /::error::.*CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, BUCKET_RESPALDOS/],
+    [["comprobar"], { ...secretos, BUCKET_RESPALDOS: "docs-hardware" }, /::error::.*distinto del de archivos/],
+    [["guardar", "no-existe.sql"], { ...secretos, BUCKET_RESPALDOS: "docs-respaldos" }, /::error::El respaldo falló/],
+    [[], {}, /::error::Uso:/],
+  ];
+  for (const [args, env, esperado] of casos) {
+    const r = spawnSync(process.execPath, ["tools/respaldo-d1.mjs", ...args], { encoding: "utf8", cwd, env: { ...base, ...env } });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, esperado);
+  }
+});
+
+test("sqlRestaurable: mismas filas, orden y contadores, con todas las sentencias dentro del límite de D1", () => {
+  const sql = exportacion();
+  const restaurable = sqlRestaurable(sql);
+  assert.ok(sql.split(";\n").some((s) => Buffer.byteLength(s) > MAX_SQL), "la exportación original no cabría en D1");
+  assert.ok(restaurable.split(";\n").every((s) => Buffer.byteLength(s) <= MAX_SQL));
+  const a = abrirCopia(sql);
+  const b = new DatabaseSync(":memory:");
+  b.exec(`BEGIN;${restaurable}COMMIT;`); // con claves foráneas activas, como D1
+  for (const t of [...TABLAS, "sqlite_sequence"]) {
+    const filas = (db) => db.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all();
+    assert.deepEqual(filas(b), filas(a), t);
+  }
+  const indices = (db) => db.prepare("SELECT name FROM sqlite_schema WHERE type='index' ORDER BY name").all();
+  assert.deepEqual(indices(b), indices(a));
+  assert.equal(b.prepare("SELECT v FROM hash WHERE campo='z'").get().v, LARGO);
+});
+
+test("respaldo-d1.yml: programado y manual, permisos mínimos, acciones por SHA, sin artefactos y con otro bucket", () => {
+  const s = leer(".github/workflows/respaldo-d1.yml").split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
+  assert.match(s, /schedule:\n\s+- cron: "\d+ \d+ \* \* 0"/);
+  assert.match(s, /workflow_dispatch:/);
+  assert.doesNotMatch(s, /pull_request|^\s+push:/m);
+  assert.match(s, /^permissions:\n {2}contents: read\n\n/m);
+  assert.doesNotMatch(s, /:\s*write\b|artifact|actions\/cache|continue-on-error|\|\| true/);
+  const usos = [...s.matchAll(/uses:\s*(\S+)/g)].map((m) => m[1]);
+  assert.ok(usos.length >= 2);
+  for (const u of usos) assert.match(u, /@[0-9a-f]{40}$/);
+  for (const m of s.matchAll(/run:[^\n]*(?:\n {10}[^\n]*)*/g)) assert.doesNotMatch(m[0], /\$\{\{/);
+  assert.deepEqual([...new Set([...s.matchAll(/BUCKET_RESPALDOS: (\S+)/g)].map((m) => m[1]))], ["docs-respaldos"]);
+  assert.ok(!leer("wrangler.jsonc").includes("docs-respaldos"), "el Worker no tiene acceso a los respaldos");
+  const orden = ["respaldo-d1.mjs comprobar", "d1 export docs-site --remote", "respaldo-d1.mjs guardar"].map((t) => s.indexOf(t));
+  assert.ok(orden[0] > 0 && orden[0] < orden[1] && orden[1] < orden[2]);
+});
+
+test("respaldo-d1.yml: la salida de Wrangler (lleva una URL firmada de la base) no llega al log, y su fallo sí se ve", () => {
+  const y = leer(".github/workflows/respaldo-d1.yml");
+  assert.match(y, /if ! npx wrangler d1 export [^\n]*--output "\$RUNNER_TEMP\/[^\n]*> \/dev\/null 2>&1; then\n\s+echo "::error::[^\n]+\n\s+exit 1/);
+});
+
+test("docs/respaldo.md: preparación, comprobación, base de prueba antes que producción y archivos de R2 sin respaldo", () => {
+  const d = leer("docs/respaldo.md");
+  for (const t of ["r2 bucket create docs-respaldos", "sha256sum -c", "respaldo-d1.mjs preparar", "d1 create docs-site-prueba"]) assert.ok(d.includes(t), t);
+  assert.match(d, /archivos de R2[^\n]*aún no se respaldan/);
+  assert.ok(d.indexOf("## Restaurar en una base de prueba") < d.indexOf("## Restaurar en producción"));
+});

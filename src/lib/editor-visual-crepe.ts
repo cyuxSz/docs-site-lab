@@ -41,6 +41,18 @@ function manejadorConUrlIntacta(base: Manejador): Manejador {
   };
 }
 
+// Milkdown marca con <br /> los párrafos y celdas vacíos. Al guardar, los párrafos vacíos de la página se omiten y los demás
+// (celdas, listas, citas) quedan sin contenido; un <br> que acompaña a otro texto se conserva.
+const vacio = (n: any) => n.type === "paragraph" && n.children.length === 1 && n.children[0].type === "html" && /^<br\s*\/?>$/i.test(n.children[0].value);
+const sinMarcas = (n: any): any => (n.children ? { ...n, children: vacio(n) ? [] : n.children.map(n.type === "listItem" && typeof n.checked === "boolean" ? textoDeTarea : sinMarcas) } : n);
+// «- [ ]» sin nada detrás deja de ser una tarea al volver a leerla: la tarea vacía lleva un espacio codificado.
+const textoDeTarea = (n: any, i: number): any => {
+  const limpio = sinMarcas(n);
+  const sinTexto = i === 0 && n.type === "paragraph" && limpio.children.every((c: any) => c.type === "text" && !c.value.trim());
+  return sinTexto ? { ...n, children: [{ type: "html", value: "&#x20;" }] } : limpio;
+};
+const raizSinVacios: Manejador = (raiz, parent, state, info) => defaultHandlers.root(sinMarcas({ ...raiz, children: raiz.children.filter((n: any) => !vacio(n)) }), parent, state, info);
+
 const ELEMENTOS_TABULABLES = 'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
 
 // Tab en un párrafo, encabezado o cita saca el foco del editor (siguiente botón de acción; Mayús+Tab, el anterior al editor), en
@@ -343,6 +355,7 @@ export async function montarCrepe(raiz: HTMLElement, md: string, opciones: Opcio
         ...prev.handlers,
         link: manejadorConUrlIntacta((prev.handlers?.link ?? defaultHandlers.link) as Manejador),
         image: manejadorConUrlIntacta((prev.handlers?.image ?? defaultHandlers.image) as Manejador),
+        root: raizSinVacios,
       },
     }));
     // Las subidas van por el flujo del portal (pegar y soltar se interceptan antes): nunca entra una imagen blob:.

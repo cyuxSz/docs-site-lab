@@ -112,6 +112,45 @@ function limpiarTitulo(texto: string): string {
     .trim();
 }
 
+// Valor YAML de una línea: entre comillas dobles o simples, o sin ellas. Los textos de varias líneas (| y >) no se leen.
+function valorYaml(crudo: string): string {
+  const v = crudo.trim();
+  if (v.startsWith('"')) {
+    try {
+      return String(JSON.parse(v));
+    } catch {
+      return v.replace(/^"|"$/g, "");
+    }
+  }
+  if (v.startsWith("'")) return v.replace(/^'|'$/g, "").replace(/''/g, "'");
+  return /^[|>]/.test(v) ? "" : v.replace(/\s+#.*$/, "");
+}
+
+// Enlace a la página de origen, solo si es http(s). Los paréntesis se codifican para no cerrar el enlace antes de tiempo.
+function enlaceOrigen(origen: string): string {
+  if (!/^https?:\/\//i.test(origen)) return "";
+  try {
+    return `[Página original](${new URL(origen).href.replace(/\(/g, "%28").replace(/\)/g, "%29")})`;
+  } catch {
+    return "";
+  }
+}
+
+// Quita el frontmatter YAML del principio: devuelve su `title` y el texto con `origen` como enlace al final. Un «---» que
+// no encierra líneas «clave: valor» es una raya normal y no se toca.
+export function separarFrontmatter(md: string): { titulo: string; md: string } {
+  const lineas = md.split("\n");
+  const fin = lineas.findIndex((l, i) => i > 0 && /^---[ \t]*$/.test(l));
+  const cabecera = lineas.slice(1, fin);
+  const esYaml = /^[\w-]+:(\s|$)/.test(cabecera[0] ?? "") && cabecera.every((l) => /^([\w-]+:(\s|$)|\s|#|- |$)/.test(l));
+  if (!/^---[ \t]*$/.test(lineas[0]) || fin < 0 || !esYaml) return { titulo: "", md };
+  const campo = (clave: string) => valorYaml(cabecera.find((l) => l.startsWith(`${clave}:`))?.slice(clave.length + 1) ?? "");
+  const cuerpo = lineas.slice(fin + 1).join("\n").replace(/^\n+/, "");
+  const enlace = enlaceOrigen(campo("origen"));
+  const conEnlace = () => `${[cuerpo.trimEnd(), enlace].filter(Boolean).join("\n\n")}\n`;
+  return { titulo: limpiarTitulo(campo("title")), md: enlace ? conEnlace() : cuerpo };
+}
+
 interface Tramo {
   texto: string;
   codigo: boolean;
@@ -333,8 +372,9 @@ export function analizar({ entradas, existentes, avisos: previos = [] }: { entra
   const buscarImagen = indiceDeRutas(imagenes.keys());
   const slugs = [...existentes];
   const usadas = new Set<string>();
-  const paginas = textos.map(({ ruta, md }): PaginaPlan => {
-    const titulo = tituloDeMd(md, ruta);
+  const paginas = textos.map(({ ruta, md: original }): PaginaPlan => {
+    const { titulo: declarado, md } = separarFrontmatter(original);
+    const titulo = declarado || tituloDeMd(md, ruta);
     const slug = slugUnico(slugDeTitulo(titulo) || slugDeTitulo(sinExtensionMd(ruta)) || "pagina", slugs);
     slugs.push(slug);
     const propias = new Set<string>();

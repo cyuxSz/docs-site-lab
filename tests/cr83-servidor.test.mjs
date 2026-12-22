@@ -76,18 +76,18 @@ test("c1 · deploy-cloudflare: si la exportación del registro de D1 falla, el p
   assert.doesNotMatch(sinComentarios(leer(WF)), /rm\s+-f\s+\.registro-d1\.json/, "ningún paso borra la exportación");
 });
 
-test("c2 · deploy-cloudflare: las migraciones de D1 van después de npm ci y antes de la exportación, con la misma guarda", () => {
+test("c2 · deploy-cloudflare: las migraciones de D1 van después del build y justo antes del deploy, con la misma guarda", () => {
   const ps = pasosWf();
   const iCi = ps.findIndex((p) => /run:\s*npm ci\b/.test(p));
   const iM = iMigrar(ps);
-  // bajas-servidor: cuenta la exportación del build (la última); la que valida un despacho va, a propósito, antes de migrar.
+  // Cuenta la exportación del build (la última). Las dos leen el esquema previo a las migraciones.
   const iE = iExportarBuild(ps);
   const iBuild = ps.findIndex((p) => /run:\s*npm run build\b/.test(p));
   const iDeploy = ps.findIndex((p) => /command:\s*deploy\s*$/m.test(p));
   assert.ok(iCi >= 0 && iM >= 0 && iE >= 0 && iBuild >= 0 && iDeploy >= 0, "están todos los pasos");
-  assert.ok(iM > iCi, "las migraciones van después de instalar");
-  assert.ok(iM < iE, "las migraciones van antes de la exportación que usa el build");
-  assert.ok(iE < iBuild && iBuild < iDeploy, "exportar, construir y desplegar, en ese orden");
+  assert.ok(iCi < iE && iE < iBuild, "instalar, exportar y construir, en ese orden");
+  assert.ok(iM > iBuild, "un build roto no migra la base");
+  assert.equal(iDeploy, iM + 1, "las migraciones van justo antes del deploy");
   assert.match(ps[iM], GUARDA, "migraciones solo con los secrets");
   assert.match(ps[iM], /uses:\s*cloudflare\/wrangler-action@[0-9a-f]{40}/, "misma acción fijada por SHA");
   assert.match(ps[iDeploy], GUARDA, "deploy solo con los secrets");
@@ -403,18 +403,18 @@ function pasosQueCorren(evento, listo) {
     .filter(Boolean);
 }
 
-test("bs1 · deploy-cloudflare: en un despacho la validación corre antes de las migraciones y la exportación del build va después de migrar", () => {
+test("bs1 · deploy-cloudflare: en un despacho la validación corre antes del build y solo se migra con el build hecho", () => {
   for (const evento of ["workflow_dispatch", "repository_dispatch"]) {
     assert.deepEqual(
       pasosQueCorren(evento, true),
-      ["instalar", "exportar", "validar", "migrar", "exportar", "build", "deploy"],
-      `${evento}: exportar para validar, validar, migrar, exportar de nuevo, build y deploy`,
+      ["instalar", "exportar", "validar", "exportar", "build", "migrar", "deploy"],
+      `${evento}: exportar para validar, validar, exportar de nuevo, build, migrar y deploy`,
     );
   }
 });
 
-test("bs1 · deploy-cloudflare: en un push no se valida ni se exporta dos veces (migrar, exportar, build y deploy)", () => {
-  assert.deepEqual(pasosQueCorren("push", true), ["instalar", "migrar", "exportar", "build", "deploy"]);
+test("bs1 · deploy-cloudflare: en un push no se valida ni se exporta dos veces (exportar, build, migrar y deploy)", () => {
+  assert.deepEqual(pasosQueCorren("push", true), ["instalar", "exportar", "build", "migrar", "deploy"]);
 });
 
 test("bs1 · deploy-cloudflare: sin secrets no se toca D1 y el despacho se sigue validando (con projects.json)", () => {
