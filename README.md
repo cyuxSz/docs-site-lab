@@ -19,6 +19,7 @@ plantillas/kit/              kit que se copia al repo de un proyecto: PROMPT-WIK
 tools/fetch.mjs              paso 1: clona solo openwiki/ y docs/arch/ de cada repo y deja todo en .content/
 tools/registro-proyectos.mjs une los proyectos activos de D1 a projects.json
 tools/kit-proyecto.mjs       instala el kit en un repo mediante un PR
+tools/vanttec-wiki.mjs       comando para crear, actualizar, revisar y ver la wiki de un repo (lógica en tools/wiki/)
 tools/importar-notion.mjs    exporta páginas de Notion a Markdown o a un .zip de hardware
 src/                         paso 2: sitio Astro estático (páginas ya renderizadas, sin fetch en el navegador)
   pages/index.astro          portada multi-proyecto
@@ -66,6 +67,19 @@ Para dejar listo el repo de un proyecto de software:
 **Estado de auditoría.** Una página de la wiki puede llevar `estado` en su frontmatter: `sin-auditar`, `en-revision` (sin tilde) o `auditada`. Ejemplo: `estado: sin-auditar`. Un valor inválido da un aviso en el build y la página sale sin insignia. Ningún agente pone `auditada`: la marca un editor. `/<id>/auditoria/` lista las páginas con su estado.
 
 Los comentarios de tipo `revision` los crean y los resuelven solo los editores; cualquiera con acceso responde.
+
+## Comando `vanttec-wiki`
+Prepara la wiki de un proyecto desde la carpeta de su clon. En el portal, una vez: `npm ci` y `npm link`. Después, dentro del proyecto:
+
+```bash
+vanttec-wiki              # menú
+vanttec-wiki crear        # copia el kit, abre Claude Code o Codex y revisa el resultado
+vanttec-wiki actualizar   # pone la wiki al día con el código
+vanttec-wiki revisar      # informe de citas, frontmatter, enlaces e ideas; código 1 si hay errores
+vanttec-wiki ver          # muestra la wiki en local, con los cambios sin commit
+```
+
+Sin `npm link` también funciona `node <portal>/tools/vanttec-wiki.mjs`. `revisar` necesita Python 3 para comprobar las citas. `crear` y `actualizar` no hacen commit. Si la wiki está escrita y la revisión no tiene errores, ofrecen abrir un PR, que solo lleva `openwiki/` y archivos del kit y necesita `gh` con sesión. No lo ofrecen si entrarían cambios ajenos a la wiki, y explican por qué.
 
 ## Acceso
 Todo pasa por el login del Worker (`lib/login-core.mjs`); los contenidos nunca se sirven sin sesión. Entra quien está en `ALLOWED_USERS` o pertenece a la org `ALLOWED_ORG`.

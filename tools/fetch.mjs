@@ -18,6 +18,7 @@ import { idsAPodar, mismosDatosPublicos, quitarEntrada } from "./cache-contenido
 import { citasDe, extraerConContexto } from "./citas.mjs";
 import { codigoSalida } from "./salida.mjs";
 import { clasificarError, limpiarControl } from "./estado.mjs";
+import { splitFrontmatter } from "./frontmatter.mjs";
 import { marcarGlosario, parseGlosario } from "./glosario.mjs";
 import { historial } from "./historial.mjs";
 import { NOMBRE_PUBLICO, TOPE_IMAGEN, contenidoValido, nombrePublico, resolverImagen } from "./imagenes-sitio.mjs";
@@ -100,17 +101,6 @@ function lastChange(dir, path) {
   } catch {
     return {};
   }
-}
-
-function splitFrontmatter(text) {
-  const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
-  if (!m) return { fields: {}, body: text };
-  const fields = {};
-  for (const line of m[1].split(/\r?\n/)) {
-    const kv = line.match(/^(\w+):\s*(.*)$/);
-    if (kv) fields[kv[1]] = kv[2].replace(/^["']|["']$/g, "");
-  }
-  return { fields, body: text.slice(m[0].length) };
 }
 
 // Vista previa de citas: lee cada archivo citado una sola vez con `git show <sha>:<ruta>` (en el clon parcial baja el

@@ -77,11 +77,11 @@ Opciones:
 Autenticación:
   No recibe ni guarda tokens; utiliza únicamente la sesión local ya autenticada en gh.`;
 
-function redactarSecretos(texto) {
+export function redactarSecretos(texto) {
   return String(texto).replace(PATRON_TOKEN_GLOBAL, "[oculto]");
 }
 
-function validarRepo(repo) {
+export function validarRepo(repo) {
   if (typeof repo !== "string" || !RE_REPO.test(repo) || repo.includes("..") || repo.includes("\\")) {
     throw new Error("Repositorio inválido (usa el formato owner/nombre sin '..').");
   }
@@ -92,7 +92,7 @@ function validarRepo(repo) {
   return repo;
 }
 
-function inferirIdDeRepo(repo) {
+export function inferirIdDeRepo(repo) {
   const [, nombreRepo] = repo.split("/");
   const candidato = nombreRepo
     .toLowerCase()
@@ -102,7 +102,7 @@ function inferirIdDeRepo(repo) {
   return candidato;
 }
 
-function validarId(id) {
+export function validarId(id) {
   if (typeof id !== "string" || !RE_ID_PROYECTO.test(id)) {
     throw new Error("Identificador de proyecto inválido (usa minúsculas, números y guiones; 1 a 64 caracteres).");
   }
@@ -112,7 +112,7 @@ function validarId(id) {
   return id;
 }
 
-function validarNombre(nombre) {
+export function validarNombre(nombre) {
   if (typeof nombre !== "string") throw new Error("Nombre de proyecto inválido.");
   const limpio = nombre.trim();
   if (limpio.length < 1 || limpio.length > 100 || CONTROL_O_COMILLA.test(limpio)) {
@@ -417,13 +417,14 @@ export function aplicarKitEnDir(
   return { creados, sobrescritos, omitidos, sinCambios, acciones };
 }
 
-function ejecutarComandoPorDefecto(cmd, args, opts = {}) {
+export function ejecutarComandoPorDefecto(cmd, args, opts = {}) {
   try {
     return execFileSync(cmd, args, {
       cwd: opts.cwd,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+      maxBuffer: 64 * 1024 * 1024,
+      env: { ...(opts.env ?? process.env), GIT_TERMINAL_PROMPT: "0" },
     });
   } catch (err) {
     if (err && err.code === "ENOENT") {
@@ -443,7 +444,7 @@ async function intentarEjecutar(ejecutar, cmd, args, opts) {
   }
 }
 
-async function detectarRamaPrincipal(ejecutar, repoDir) {
+export async function detectarRamaPrincipal(ejecutar, repoDir) {
   const originHead = await intentarEjecutar(ejecutar, "git", [
     "-C",
     repoDir,
