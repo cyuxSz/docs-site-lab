@@ -119,12 +119,15 @@ test("importar: una advertencia o una lista entre dos rayas no se confunde con Y
     "# Advertencia\ntitle: Placa\n- Desconectar la batería",
     "\n- Desconectar la batería\ntitle: Placa\n",
     "origen: taller\n- Desconectar la batería",
+    "origen: taller\n  - Desconectar la batería",
+    "\n# Advertencia\n\ntitle: Placa\n\n  - Desconectar la batería\n",
   ]) {
     const md = `---\n${dentro}\n---\n\nMontaje\n`;
     assert.deepEqual(separarFrontmatter(md), { titulo: "", md }, dentro);
     assert.equal(plan(md).paginas[0].md, md, dentro);
   }
   // Una lista bajo una clave sin valor sí es YAML, también con un comentario delante.
+  assert.equal(separarFrontmatter("---\ntags:\n  - a\nnota: |\n  - b\ntitle: Placa\n---\nTexto\n").titulo, "Placa");
   assert.deepEqual(separarFrontmatter("---\n# exportado\ntags: # temas\n- a\ntitle: Placa\n---\nTexto\n"), { titulo: "Placa", md: "Texto\n" });
 });
 
