@@ -1,0 +1,123 @@
+// Ola 6 · Subir muchas fotos: límite propio en el servidor y, en el editor, fila con espera, avance y reintento de lo que falló.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { almacenMemoria } from "./fixtures/almacen-memoria.mjs";
+import { abrirEditor } from "./fixtures/ola6-editor.mjs";
+import { crearHandler, MAX_SUBIDAS } from "../lib/archivos-core.mjs";
+import { enviarConEspera, ErrorSubida, MAX_ESPERAS } from "../src/lib/subir-cola.ts";
+import { textoResumen } from "../src/lib/importar-plan.ts";
+
+const SECRET = "s".repeat(40);
+const fotos = (n) => Array.from({ length: n }, (_, i) => `f${i + 1}.png`);
+const enlaces = (e) => [...e.$("#hw-md").value.matchAll(/!\[([^\]]+)\]\([^)]*id=([^)]+)\)/g)].map((m) => m[1]);
+
+test("servidor: una tanda de fotos no gasta las escrituras de páginas y tiene su propio tope con Retry-After", async () => {
+  const redis = almacenMemoria();
+  const blob = { subir: async (_k, s) => void (await new Response(s).arrayBuffer()), leer: async () => null, borrar: async () => {} };
+  const h = crearHandler({ env: { SESSION_SECRET: SECRET }, redis, blob, proyectos: [{ id: "uuv", disciplinas: { electronica: { editores: ["edi"] } } }], restringidos: {} });
+  const body = Buffer.from(JSON.stringify({ login: "edi", exp: Date.now() + 864e5 })).toString("base64url");
+  const cookie = `docs_session=${encodeURIComponent(`${body}.${createHmac("sha256", SECRET).update(body).digest("base64url")}`)}`;
+  const subir = () => h(new Request(`https://docs.example/api/archivos/?${new URLSearchParams({ proyecto: "uuv", disciplina: "electronica", id: crypto.randomUUID(), nombre: "a.png" })}`, {
+    method: "POST", headers: { cookie, origin: "https://docs.example", "content-type": "application/octet-stream", "content-length": "1" }, body: new Uint8Array([1]),
+  }));
+  for (let i = 0; i < MAX_SUBIDAS; i++) assert.equal((await subir()).status, 201, `foto ${i + 1}`);
+  const r = await subir();
+  assert.equal(r.status, 429);
+  assert.ok(Number(r.headers.get("retry-after")) > 0);
+  assert.equal(redis.data.has("hw:rl:edi"), false, "las 10 escrituras de páginas siguen enteras");
+});
+
+test("enviarConEspera: espera lo que pide el servidor, se rinde tras varias y un 409 tras un corte es que ya llegó", async () => {
+  const guion = (...r) => async () => { const x = r.shift(); if (x) throw x; };
+  const esperas = [];
+  const esperar = async (s) => void esperas.push(s);
+  await enviarConEspera({ dudosa: false }, guion(new ErrorSubida(429, "7"), new ErrorSubida(429, "no es un número")), esperar);
+  assert.deepEqual(esperas, [7, 60]);
+  await assert.rejects(enviarConEspera({ dudosa: false }, async () => { throw new ErrorSubida(429, "1"); }, esperar), /429/);
+  assert.equal(esperas.length, 2 + MAX_ESPERAS);
+  const envio = { dudosa: false };
+  await assert.rejects(enviarConEspera(envio, guion(new TypeError("red")), esperar));
+  await enviarConEspera(envio, guion(new ErrorSubida(409)), esperar);
+  await assert.rejects(enviarConEspera({ dudosa: false }, guion(new ErrorSubida(409)), esperar), /409/, "sin corte previo, el 409 es un fallo");
+});
+
+test("editor: 15 fotos suben de una en una y en orden aunque el servidor pida esperar", async (t) => {
+  let vivas = 0;
+  let maximo = 0;
+  const e = await abrirEditor(t, {
+    subida: async (_e, n) => {
+      maximo = Math.max(maximo, ++vivas);
+      await new Promise((r) => setTimeout(r, 1));
+      vivas--;
+      return n === 11 ? [429, { "retry-after": "30" }] : [201];
+    },
+  });
+  await e.editar();
+  e.elegir(fotos(15));
+  assert.equal(e.$("[data-hw-guardar]").disabled, true);
+  await e.hasta(() => /3 de 15/.test(e.$("[data-hw-subiendo]").textContent), "el avance");
+  await e.libre();
+  assert.deepEqual(enlaces(e), fotos(15));
+  assert.equal(maximo, 1);
+  assert.ok(e.esperas.includes(30_000));
+  assert.equal(e.envios[10].id, e.envios[11].id, "se repite la misma, no otra");
+  assert.match(e.$("[data-hw-subiendo]").textContent, /^15 archivos subidos/);
+  assert.equal(e.$("[data-hw-subida-fallos]").hidden, true);
+});
+
+test("editor: se ven todos los que fallaron, no solo el último, y reintentar sube solo esos", async (t) => {
+  let roto = true;
+  const e = await abrirEditor(t, { subida: ({ nombre }) => (nombre === "f2.png" && roto ? [503] : nombre === "f4.png" && roto ? "red" : [201]) });
+  await e.editar();
+  e.elegir([...fotos(5), "nota.exe"]);
+  await e.libre();
+  assert.deepEqual(enlaces(e), ["f1.png", "f3.png", "f5.png"]);
+  assert.match(e.$("[data-hw-editor-error]").textContent, /3 de 6/);
+  const lista = () => [...e.$("[data-hw-subida-lista]").children].map((li) => li.textContent.split(":")[0]);
+  assert.deepEqual(lista(), ["f2.png", "f4.png", "nota.exe"]);
+  assert.equal(e.$("[data-hw-subida-reintentar]").textContent, "Reintentar 2 archivos", "el que no se admite no se reintenta");
+  roto = false;
+  const antes = e.envios.length;
+  e.$("[data-hw-subida-reintentar]").click();
+  await e.libre();
+  assert.deepEqual(e.envios.slice(antes).map((x) => x.nombre), ["f2.png", "f4.png"]);
+  assert.deepEqual(enlaces(e), ["f1.png", "f3.png", "f5.png", "f2.png", "f4.png"]);
+  assert.deepEqual(lista(), ["nota.exe"]);
+  e.$("[data-hw-subida-olvidar]").click();
+  assert.equal(e.$("[data-hw-subida-fallos]").hidden, true);
+});
+
+test("editor: una foto que ya había llegado cuando se cortó la red no se sube dos veces", async (t) => {
+  const vistos = new Set();
+  const e = await abrirEditor(t, { subida: ({ id }) => { if (vistos.has(id)) return [409]; vistos.add(id); return "red"; } });
+  await e.editar();
+  e.elegir(["a.png"]);
+  await e.libre();
+  assert.match(e.$("[data-hw-editor-error]").textContent, /^a\.png: No hay conexión/);
+  e.$("[data-hw-subida-reintentar]").click();
+  await e.libre();
+  assert.deepEqual(enlaces(e), ["a.png"]);
+  assert.equal(e.$("[data-hw-editor-error]").textContent, "");
+});
+
+test("editor: al cancelar la edición se corta la fila y nada entra en la edición siguiente", async (t) => {
+  const e = await abrirEditor(t, { subida: () => new Promise((r) => setTimeout(() => r([201]), 15)) });
+  await e.editar();
+  e.$("#hw-md").value = "# PCB\n\nTexto\n";
+  e.elegir(fotos(4));
+  await e.hasta(() => e.envios.length === 1, "la primera");
+  e.$("[data-hw-cancelar]").click();
+  await e.hasta(() => e.$("[data-hw-editor]").hidden, "el editor cerrado");
+  await e.editar();
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(e.envios.length, 1);
+  assert.equal(e.$("#hw-md").value, "");
+  assert.equal(e.$("[data-hw-guardar]").disabled, false);
+});
+
+test("importar: el tiempo previsto cuenta las imágenes con su propio límite", () => {
+  const plan = (p, i) => ({ paginas: Array(p).fill({}), imagenes: Array(i).fill({}) });
+  assert.doesNotMatch(textoResumen(plan(5, 40)), /Tardará/);
+  assert.match(textoResumen(plan(1, 130)), /unos 2 min/);
+});

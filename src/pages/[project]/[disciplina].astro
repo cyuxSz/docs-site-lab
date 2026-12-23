@@ -5,6 +5,8 @@ import type { ComponentProps } from "astro/types";
 import Base from "../../layouts/Base.astro";
 import Comentarios from "../../components/Comentarios.astro";
 import HwImportar from "../../components/HwImportar.astro";
+import HwDescargar from "../../components/HwDescargar.astro";
+import HwEnlazar from "../../components/HwEnlazar.astro";
 import "../../styles/hardware-panel.css";
 import { principalPublicada } from "../../lib/ramas";
 import { tutorialEditar } from "../../lib/tutorial-editar";
@@ -48,6 +50,7 @@ const urlTablero = `/${p.id}/${disciplina}/`;
               <button type="button" class="btn" data-hw-abrir-papelera aria-haspopup="dialog">Papelera</button>
               {tutorial && <a class="hw-tutorial" href={tutorial.route}>Tutorial: crea y edita una página</a>}
             </p>
+            <HwDescargar />
           </div>
         </nav>
       </div>
@@ -141,7 +144,7 @@ const urlTablero = `/${p.id}/${disciplina}/`;
             </dialog>
             <div class="hw-subida">
               <input type="file" id="hw-archivo" class="hw-archivo" tabindex="-1" aria-hidden="true" />
-              <input type="file" class="hw-archivo" data-hw-archivo-imagen accept="image/png,image/jpeg,image/webp" multiple tabindex="-1" aria-hidden="true" />
+              <input type="file" class="hw-archivo" data-hw-archivo-imagen accept="image/png,image/jpeg,image/webp,image/heic,image/heif,.heic,.heif" multiple tabindex="-1" aria-hidden="true" />
               <input type="file" class="hw-archivo" data-hw-archivo-pdf accept=".pdf,application/pdf" tabindex="-1" aria-hidden="true" />
               <input type="file" class="hw-archivo" data-hw-archivo-bom accept=".csv,text/csv" tabindex="-1" aria-hidden="true" />
               <input type="file" class="hw-archivo" data-hw-archivo-kicad accept=".kicad_sch,.kicad_pcb,.pdf,.svg" multiple tabindex="-1" aria-hidden="true" />
@@ -162,10 +165,17 @@ const urlTablero = `/${p.id}/${disciplina}/`;
                   <button type="button" class="btn" data-hw-insertar-diagrama role="menuitem" tabindex="-1" aria-haspopup="dialog">Diagrama</button>
                   <button type="button" class="btn" data-hw-insertar-flujo role="menuitem" tabindex="-1">Diagrama de flujo</button>
                   <button type="button" class="btn" data-hw-insertar-mermaid role="menuitem" tabindex="-1" aria-haspopup="dialog">Diagrama Mermaid</button>
+                  <button type="button" class="btn" data-hw-insertar-enlace role="menuitem" tabindex="-1" aria-haspopup="dialog">Enlace a otra página</button>
                 </div>
               </div>
               <progress class="hw-progreso" data-hw-progreso max="100" value="0" aria-label="Progreso de la subida" hidden></progress>
               <span class="hw-subiendo" data-hw-subiendo aria-live="polite"></span>
+            </div>
+            <label class="hw-original"><input type="checkbox" data-hw-original /> Subir original (sin reducir la foto ni quitar su ubicación)</label>
+            <div class="hw-fallos-caja" data-hw-subida-fallos hidden>
+              <ul class="hw-importar-lista hw-fallos" data-hw-subida-lista aria-label="Archivos que no se subieron"></ul>
+              <button type="button" class="btn" data-hw-subida-reintentar>Reintentar</button>
+              <button type="button" class="btn" data-hw-subida-olvidar>Quitar la lista</button>
             </div>
             <div class="hw-visual" data-hw-visual></div>
             <p class="hw-ayuda" data-hw-cargando-visual aria-hidden="true" hidden>Cargando editor…</p>
@@ -358,6 +368,7 @@ const urlTablero = `/${p.id}/${disciplina}/`;
     <div class="hw-dlg-lienzo" data-hw-diag-lienzo></div>
   </dialog>
   <HwImportar />
+  <HwEnlazar software={Boolean(p.repo)} disciplinas={projectNav(p).disciplinas} />
 
   <div class="sr-only" data-anuncio-lectura role="status" aria-live="polite" data-pagefind-ignore="all"></div>
 

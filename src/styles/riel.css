@@ -152,6 +152,40 @@
   outline-offset: 2px;
 }
 
+/* Menciones sin leer: número en el menú y, en el celular, sobre el botón de Ajustes. */
+.riel-pie button,
+.cabecera-btn {
+  position: relative;
+}
+
+.menciones-num {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ffd166;
+  color: #01165c;
+  font-size: .6875rem;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
+.riel-pie .menciones-num {
+  position: absolute;
+  top: 4px;
+  right: 8px;
+}
+
+.cabecera-btn .menciones-num {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+}
+
+.aj-item .menciones-num {
+  margin-left: auto;
+}
+
 /* Botones de cabecera para móvil (ocultos a >760 px). */
 .cabecera-btn {
   display: inline-grid;

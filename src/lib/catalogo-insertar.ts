@@ -30,6 +30,7 @@ export const CATALOGO_INSERTAR = [
   { id: "diagrama", etiqueta: "Diagrama", clase: "dialogo" },
   { id: "flujo", etiqueta: "Diagrama de flujo", clase: "bloque", md: `\`\`\`flujo\n${EJEMPLO_FLUJO}\n\`\`\`\n`, deCrepe: true },
   { id: "mermaid", etiqueta: "Diagrama Mermaid", clase: "dialogo", deCrepe: true },
+  { id: "enlace", etiqueta: "Enlace a otra página", clase: "dialogo" },
 ] as const satisfies readonly Insercion[];
 
 // Botón de cada acción en el menú «Insertar» de la página.

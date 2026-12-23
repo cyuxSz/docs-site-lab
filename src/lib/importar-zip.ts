@@ -2,7 +2,7 @@
 // mano y cada entrada se infla por trozos con `new fflate.Inflate()`, contando los bytes que salen de verdad y parando
 // en cuanto se pasa un límite (el tamaño que declaran las cabeceras no decide nada). fflate entra como parámetro: en el
 // navegador es public/vendor/fflate/fflate.js. Sin DOM ni red; lo cubre tests/c1-importar-zip.test.mjs.
-import { archivosEnlazados, carpetaDe, clasificarRuta, esCsvDeBase, LIMITES, MOTIVO, tamano, topeAdjunto, type Aviso, type Limites } from "./importar-plan.ts";
+import { archivosEnlazados, carpetaDe, clasificarRuta, esCsvDeBase, idDeCarpeta, idsDeBloques, LIMITES, MOTIVO, tamano, topeAdjunto, type Aviso, type Limites } from "./importar-plan.ts";
 
 export interface EntradaZip {
   ruta: string;
@@ -229,10 +229,11 @@ async function leerNivel(bytes: Uint8Array, fflate: Fflate, L: Limites, gasto: G
     }
 
     const enlazados = new Set(paginas.flatMap((p) => archivosEnlazados(p.ruta, p.bytes)));
+    const deBloques = new Set(paginas.flatMap((p) => idsDeBloques(p.bytes)));
     const carpetas = new Set(paginas.map((p) => carpetaDe(p.ruta)));
     for (const { ruta, abrir } of pendientes) {
       if (partes.some((p) => p.ruta === ruta)) continue;
-      const usado = enlazados.has(ruta.toLowerCase()) || esCsvDeBase(ruta, carpetas);
+      const usado = enlazados.has(ruta.toLowerCase()) || deBloques.has(idDeCarpeta(ruta) ?? "") || esCsvDeBase(ruta, carpetas);
       const datos = usado ? await abrir(topeAdjunto(ruta)!) : MOTIVO.suelto;
       if (typeof datos === "string") avisos.push({ ruta, motivo: datos });
       else entradas.push({ ruta, tipo: "adjunto", bytes: datos });

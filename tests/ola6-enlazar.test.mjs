@@ -1,0 +1,105 @@
+// Ola 6 · Enlazar otra página desde el editor: búsqueda por título en software, electrónica y mecánica, con teclado o dedo.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { marked } from "marked";
+import { abrirEditor } from "./fixtures/ola6-editor.mjs";
+import { buscarDestinos, destinosSoftware, mdEnlace } from "../src/lib/enlazar-pagina.ts";
+import { prepararDom } from "./fixtures/dom-editor.mjs";
+
+const json = (datos) => ({ ok: true, status: 200, headers: new Headers(), json: async () => datos });
+const WIKI = { nodes: [{ label: "Navegación", route: "/demo/navegacion/" }, { label: "Control", route: "/demo/packages/control/" }] };
+const api = (url) => (url.pathname === "/demo/paginas.json" ? json(WIKI) : url.searchParams.get("disciplina") === "mecanica" ? json({ yo: "edi", paginas: [{ slug: "casco", titulo: "Casco [v2]" }] }) : null);
+async function abrirDialogo(e) {
+  e.$("[data-hw-insertar-enlace]").click();
+  await e.hasta(() => e.$("#hw-enlazar").open, "el diálogo");
+}
+const opciones = (e) => [...e.$("#hw-enlazar-lista").children].map((li) => li.firstChild.textContent);
+const escribir = (e, v) => { e.$("#hw-enlazar-buscar").value = v; e.$("#hw-enlazar-buscar").dispatchEvent(new e.w.Event("input", { bubbles: true })); };
+
+test("con teclado: busca sin acentos entre las tres áreas, se elige con flechas e Intro y el enlace entra en el cursor", async (t) => {
+  const e = await abrirEditor(t, { api });
+  await e.editar();
+  e.$("#hw-md").value = "antes  después";
+  e.$("#hw-md").setSelectionRange(6, 6);
+  await abrirDialogo(e);
+  const campo = e.$("#hw-enlazar-buscar");
+  assert.equal(e.w.document.activeElement, campo);
+  await e.hasta(() => opciones(e).length === 5, "las tres áreas");
+  assert.deepEqual([...e.$("#hw-enlazar-lista").children].map((li) => li.lastChild.textContent), ["Electrónica", "Electrónica", "Software", "Software", "Mecánica"]);
+  escribir(e, "navegacion");
+  assert.deepEqual(opciones(e), ["Navegación"]);
+  escribir(e, "c");
+  assert.deepEqual(opciones(e), ["Control", "Casco [v2]", "PCB", "Navegación"], "primero los que empiezan así");
+  e.tecla(campo, "ArrowDown");
+  assert.equal(campo.getAttribute("aria-activedescendant"), "hw-enlazar-1");
+  assert.equal(e.$("#hw-enlazar-1").getAttribute("aria-selected"), "true");
+  e.tecla(campo, "Enter");
+  await e.hasta(() => /Casco/.test(e.$("#hw-md").value), "el enlace");
+  assert.equal(e.$("#hw-md").value, "antes [Casco \\[v2\\]](/demo/mecanica/?p=casco) después");
+  assert.equal(e.$("#hw-enlazar").open, false);
+});
+
+test("con el dedo: tocar elige; lo seleccionado queda como texto y una selección de varias líneas no se borra", async (t) => {
+  const e = await abrirEditor(t, { api });
+  await e.editar();
+  const md = e.$("#hw-md");
+  for (const [texto, a, b, final] of [["ver aquí.", 4, 8, "ver [aquí](/demo/electronica/?p=dos)."], ["uno\ndos", 0, 7, "uno\ndos[Dos](/demo/electronica/?p=dos)"]]) {
+    md.value = texto;
+    md.setSelectionRange(a, b);
+    await abrirDialogo(e);
+    escribir(e, "dos");
+    e.$("#hw-enlazar-0").firstChild.click();
+    await e.hasta(() => md.value !== texto, "el enlace");
+    assert.equal(md.value, final);
+  }
+});
+
+test("cancelar no cambia nada; sin conexión siguen las páginas de esta disciplina, se avisa y al reabrir se vuelve a pedir", async (t) => {
+  let red = false;
+  const e = await abrirEditor(t, { api: (url) => { const r = api(url); if (r && !red) throw new TypeError("red"); return r; } });
+  await e.editar();
+  await abrirDialogo(e);
+  await e.hasta(() => /puede faltar alguna/.test(e.$("[data-hw-enlazar-estado]").textContent), "el aviso");
+  assert.deepEqual(opciones(e), ["PCB", "Dos"]);
+  e.$("[data-hw-enlazar-cerrar]").click();
+  assert.equal(e.$("#hw-md").value, "");
+  red = true;
+  await abrirDialogo(e);
+  await e.hasta(() => opciones(e).length === 5, "todas");
+  assert.equal(e.$("[data-hw-enlazar-estado]").textContent, "");
+});
+
+test("mdEnlace: el título se lee tal cual y la dirección no lleva nada del título, así que renombrar no rompe el enlace", () => {
+  for (const titulo of ["A [b] *c* `d` <e> \\ f_g_h", "Página"]) {
+    const h = marked.parseInline(mdEnlace({ titulo, href: "/uuv/a/", area: "" }));
+    assert.equal(h.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">"), titulo);
+  }
+  assert.equal(mdEnlace({ titulo: "Nuevo", href: "/u/e/?p=x", area: "" }).split("](")[1], mdEnlace({ titulo: "Viejo", href: "/u/e/?p=x", area: "" }).split("](")[1]);
+  assert.match(mdEnlace({ titulo: "x", href: "/u/a(b)/", area: "" }), /\(\/u\/a%28b%29\/\)$/);
+});
+
+test("datos raros: respuestas sin páginas o rutas de fuera no salen; la lista tiene tope", () => {
+  assert.deepEqual(destinosSoftware(null), []);
+  assert.deepEqual(destinosSoftware({ nodes: [null, {}, { label: "x", route: "//fuera.com" }, { label: "x", route: "javascript:1" }] }), []);
+  const muchas = Array.from({ length: 500 }, (_, i) => ({ titulo: `P ${i}`, href: `/${i}`, area: "" }));
+  assert.equal(buscarDestinos(muchas, "").length, 30);
+  assert.deepEqual(buscarDestinos(muchas, "499 p").map((d) => d.titulo), ["P 499"]);
+});
+
+test("editor visual: lo seleccionado en un párrafo es el texto; si abarca varios, no se borra", async () => {
+  const dom = prepararDom();
+  const { montarCrepe } = await import("../src/lib/editor-visual-crepe.ts");
+  const { TextSelection } = await import("@milkdown/kit/prose/state");
+  const raiz = dom.window.document.createElement("div");
+  dom.window.document.body.append(raiz);
+  const ed = await montarCrepe(raiz, "uno dos\n\ntres\n");
+  const elegir = (a, b) => ed.vista.dispatch(ed.vista.state.tr.setSelection(TextSelection.create(ed.vista.state.doc, a, b)));
+  const poner = (d) => ed.insertarMarkdown(mdEnlace(d, ed.textoSeleccionado()), { enLinea: true });
+  elegir(5, 8);
+  poner({ titulo: "T", href: "/uuv/electronica/?p=x", area: "" });
+  assert.equal(ed.getMarkdown(), "uno [dos](/uuv/electronica/?p=x)\n\ntres\n");
+  elegir(1, ed.vista.state.doc.content.size - 1);
+  poner({ titulo: "T", href: "/a/", area: "" });
+  assert.equal(ed.getMarkdown(), "uno [dos](/uuv/electronica/?p=x)\n\ntres[T](/a/)\n");
+  await ed.destruir();
+});

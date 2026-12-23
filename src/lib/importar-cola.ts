@@ -70,7 +70,7 @@ class Parada extends Error {
 }
 
 // Segundos de `retry-after`: un entero de 1 a 120; si falta o no lo es, 60.
-function segundosDeEspera(cabecera: string | null): number {
+export function segundosDeEspera(cabecera: string | null): number {
   const n = /^\d+$/.test(cabecera ?? "") ? Number(cabecera) : 0;
   return n >= 1 ? Math.min(n, ESPERA_MAXIMA_S) : ESPERA_POR_DEFECTO_S;
 }
