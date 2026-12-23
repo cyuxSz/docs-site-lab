@@ -20,9 +20,11 @@ function datosDe(lang: string, texto: string): any {
   const r = parsearBom(texto);
   return r.ok ? r.bom : null;
 }
+// Lector de Markdown con la misma configuración, para comparar textos sin pintarlos (src/lib/conservar-md.ts).
+export const crearLector = () => new Marked({ gfm: true });
 export function localizarBloques(md: string, tokens?: any[]): Hallado[] {
   const texto = String(md ?? "");
-  const lista = tokens ?? new Marked({ gfm: true }).lexer(texto);
+  const lista = tokens ?? crearLector().lexer(texto);
   const normalizado = texto.replace(/\r\n|\r/g, "\n");
   const orig: number[] = [];
   if (normalizado !== texto) for (let i = 0, j = 0; i <= texto.length; i++, j++) { orig[j] = i; if (texto[i] === "\r" && texto[i + 1] === "\n") i++; }

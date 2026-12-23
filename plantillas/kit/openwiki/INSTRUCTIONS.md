@@ -71,4 +71,6 @@ Aquí va el detalle.
 - Si un dato no puede comprobarse leyendo el código de `{{RAMA}}`, no debe presentarse como hecho: se registra explícitamente como **Pregunta abierta**.
 - `python3 tools/wiki_claims.py check` verifica que cada cita siga apuntando al mismo bloque de código registrado en `openwiki/.claims/claims.json`.
 - El workflow `.github/workflows/wiki-claims.yml` falla en CI si el código citado cambió y la wiki no se actualizó ni se volvió a registrar con `python3 tools/wiki_claims.py stamp`.
+- También falla si el encabezado YAML está mal escrito o un enlace apunta a una página de `openwiki/` que no existe.
+- Editar el texto de una línea con cita solo avisa (`NUEVA`) mientras el código citado siga igual: comprueba que la frase sigue siendo cierta y corre `stamp`.
 - La wiki describe la rama `{{RAMA}}`. Los cambios de documentación se proponen mediante PR hacia `{{RAMA}}` junto con `openwiki/.claims/claims.json`.

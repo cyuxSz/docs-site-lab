@@ -1,7 +1,7 @@
 // Importar páginas desde .md o .zip: lógica pura del plan. De las entradas ya leídas sale qué páginas se crean, qué
 // imágenes se suben y qué se omite (avisos). Sin DOM ni red: la usan importar-zip.ts, importar-cola.ts y
 // src/scripts/hardware-importar.ts, y la cubre tests/c1-importar-plan.test.mjs.
-import { sanearNombre } from "../../lib/archivos-nombre.mjs";
+import { sanearNombre, TIPOS } from "../../lib/archivos-nombre.mjs";
 import { enlaceArchivo, slugDeTitulo, slugUnico, urlPagina } from "./hardware-editor.ts";
 
 const KB = 1024;
@@ -24,6 +24,7 @@ export const MOTIVO = {
   utf8: "no está en UTF-8",
   grande: (limite: number) => `pasa de ${tamano(limite)}`,
   paginas: (limite: number) => `solo se importan ${limite} páginas a la vez`,
+  suelto: "tipo de archivo no admitido fuera de una página: ninguna lo enlaza",
 };
 
 export interface Aviso {
@@ -41,6 +42,7 @@ export interface PaginaPlan {
   md: string;
   imagenes: string[];
 }
+// Una imagen o un adjunto (PDF, CSV, STEP…): los dos se suben igual.
 export interface ImagenPlan {
   ruta: string;
   nombre: string;
@@ -59,7 +61,29 @@ const extensionDe = (nombre: string): string => {
 };
 const nombreDe = (ruta: string): string => ruta.slice(ruta.lastIndexOf("/") + 1);
 const carpetaDe = (ruta: string): string => ruta.slice(0, Math.max(0, ruta.lastIndexOf("/")));
-const sinExtensionMd = (ruta: string): string => nombreDe(ruta).replace(/\.md$/i, "");
+// Notion añade al nombre de cada página un identificador de 32 cifras: no forma parte del título.
+const ID_NOTION = /[ _-][0-9a-f]{32}$/i;
+const sinExtensionMd = (ruta: string): string => {
+  const nombre = nombreDe(ruta).replace(/\.md$/i, "");
+  return nombre.replace(ID_NOTION, "") || nombre;
+};
+
+// Máximo de bytes de un adjunto (PDF, CSV, STEP…) o null si el portal no guarda ese tipo. Las imágenes van aparte.
+export function topeAdjunto(ruta: string): number | null {
+  const ext = extensionDe(nombreDe(ruta));
+  return EXT_IMAGEN.includes(ext) || !Object.hasOwn(TIPOS, ext) ? null : (TIPOS as Record<string, { max: number }>)[ext].max;
+}
+export const esImagen = (nombre: string): boolean => EXT_IMAGEN.includes(extensionDe(nombre));
+
+// Notion exporta una base como «Base <id>.csv» y sus páginas en la carpeta «Base/» o «Base <id>/», al lado.
+const claveBase = (ruta: string): string => ruta.replace(/_all$/i, "").replace(ID_NOTION, "").toLowerCase();
+export function esCsvDeBase(ruta: string, carpetas: Iterable<string>): boolean {
+  if (!/\.csv$/i.test(ruta)) return false;
+  const clave = claveBase(ruta.slice(0, -4));
+  for (const c of carpetas) if (c && claveBase(c) === clave) return true;
+  return false;
+}
+export { carpetaDe };
 
 // ---------- selección y rutas ----------
 
@@ -181,6 +205,106 @@ export function separarFrontmatter(md: string): { titulo: string; md: string } {
   const cuerpo = lineas.slice(fin + 1).join("\n").replace(/^\n+/, "");
   const conEnlace = () => `${[cuerpo.trimEnd(), enlace].filter(Boolean).join("\n\n")}\n`;
   return { titulo, md: enlace ? conEnlace() : cuerpo };
+}
+
+// ---------- propiedades de Notion ----------
+
+type Campo = [nombre: string, valor: string];
+
+// Los demás campos del encabezado que quitó separarFrontmatter, para que no se pierdan. La descripción, solo si no
+// repite el texto. Los que añade tools/importar-notion.mjs (siempre junto a `origen`) no son de la página.
+function camposYaml(original: string, cuerpo: string): Campo[] {
+  const lineas = original.split("\n");
+  const campos: Campo[] = [];
+  let hijos: string[] = [];
+  let bloque = false;
+  const cerrar = () => {
+    if (hijos.length && campos.length) campos[campos.length - 1][1] ||= hijos.join(bloque ? " " : ", ");
+    hijos = [];
+  };
+  for (const l of lineas.slice(1, lineas.findIndex((x, i) => i > 0 && /^---[ \t]*$/.test(x)))) {
+    if (!l.trim() || l.startsWith("#")) continue;
+    const m = /^([\w-]+):(.*)$/.exec(l);
+    if (m) {
+      cerrar();
+      bloque = /^\s*[|>]/.test(m[2]);
+      const lista = /^\s*\[(.*)\]\s*(?:#.*)?$/.exec(m[2]);
+      campos.push([m[1], lista ? lista[1].trim() : valorYaml(m[2])]);
+    } else hijos.push(valorYaml(l.trim().replace(/^-\s+/, "")) || l.trim());
+  }
+  cerrar();
+  const plano = (t: string) => t.replace(/[^\p{L}\p{N}]+/gu, " ").trim().toLowerCase();
+  const generada = campos.some(([k]) => k === "origen");
+  return campos.filter(([k, v]) => k !== "title" && k !== "origen" && !(generada && ["description", "estado", "type"].includes(k)) && !(k === "description" && plano(cuerpo).includes(plano(v).slice(0, 60))));
+}
+
+// Nombres de las columnas de un CSV: la primera fila, con comillas dobles.
+function columnasCsv(bytes: Uint8Array): string[] {
+  const leido = decodificarMd(bytes);
+  if (!leido.ok) return [];
+  const columnas: string[] = [];
+  const celda = /(?:"((?:[^"]|"")*)"|([^",\n]*))(,|\n|$)/y;
+  for (let m; (m = celda.exec(leido.texto)); ) {
+    columnas.push((m[1]?.replace(/""/g, '"') ?? m[2]).trim());
+    if (m[3] !== ",") break;
+  }
+  return columnas.filter(Boolean).sort((a, b) => b.length - a.length);
+}
+
+// Notion escribe las propiedades de una página de una base como «Nombre: valor» justo bajo el título. Con las columnas del
+// CSV se sabe cuáles son; sin él, solo cuentan dos o más líneas seguidas en un archivo con identificador de Notion.
+function propiedadesNotion(md: string, columnas: string[], conId: boolean): { md: string; campos: Campo[] } | null {
+  const lineas = md.split("\n");
+  let i = lineas.findIndex((l) => l.trim());
+  if (i < 0 || !/^#[ \t]/.test(lineas[i])) return null;
+  do i++;
+  while (i < lineas.length && !lineas[i].trim());
+  let fin = i;
+  while (fin < lineas.length && lineas[fin].trim()) fin++;
+  const bloque = lineas.slice(i, fin);
+  const deColumna = (l: string): Campo | null => {
+    const c = columnas.find((x) => l === `${x}:` || l.startsWith(`${x}: `));
+    return c === undefined ? null : [c, l.slice(c.length + 1).trim()];
+  };
+  const campos: Campo[] = [];
+  if (columnas.length) {
+    for (const l of bloque) {
+      const campo = deColumna(l);
+      if (campo) campos.push(campo);
+      else if (!campos.length) return null;
+      else campos[campos.length - 1][1] += ` ${l.trim()}`; // valor de varias líneas
+    }
+  } else {
+    if (!conId || bloque.length < 2) return null;
+    for (const l of bloque) {
+      const m = /^([^\s#>|*+`[<-][^:]{0,59}):(?: (.*))?$/.exec(l);
+      if (!m) return null;
+      campos.push([m[1].trim(), (m[2] ?? "").trim()]);
+    }
+  }
+  return campos.length ? { md: [...lineas.slice(0, i), ...lineas.slice(fin)].join("\n"), campos } : null;
+}
+
+// Pone los campos como tabla debajo del título de la página, o al principio si no lo lleva.
+function conTabla(md: string, campos: Campo[]): string {
+  if (!campos.length) return md;
+  const celda = (t: string) => t.replace(/\\?\|/g, "\\|").replace(/\s+/g, " ").trim();
+  const tabla = ["| Propiedad | Valor |", "| --- | --- |", ...campos.map(([k, v]) => `| ${celda(k)} | ${celda(v)} |`)].join("\n");
+  const m = /^\s*#[ \t][^\n]*(?:\n|$)/.exec(md);
+  const cabeza = m ? `${m[0].trimEnd()}\n\n` : "";
+  const resto = md.slice(m?.[0].length ?? 0).replace(/^\n+/, "");
+  return `${cabeza}${tabla}\n${resto ? `\n${resto}` : ""}`;
+}
+
+// Fórmulas $…$ y $$…$$ fuera del código. «cuesta $5 y $10» no lo es: hace falta algo propio de una fórmula.
+function contarFormulas(md: string): number {
+  let n = 0;
+  for (const t of tramos(md)) {
+    if (t.codigo) continue;
+    const texto = t.texto.replace(/(`{1,8})[^`]*\1/g, "").replace(/\$\$([^$]+)\$\$/g, () => (n++, " "));
+    for (const m of texto.matchAll(/(?<![\\\w$])\$(?=\S)([^$\n]*[^\s\\$])\$(?![\w$])/g)) if (/[\\^_{}=+*/<>]/.test(m[1]) || /^[A-Za-z]$/.test(m[1])) n++;
+  }
+  return n;
 }
 
 interface Tramo {
@@ -360,6 +484,30 @@ function indiceDeRutas(rutas: Iterable<string>): (ruta: string | null) => string
 const MAX_DESTINO_AVISO = 80;
 const abreviar = (destino: string): string => (destino.length > MAX_DESTINO_AVISO ? `${destino.slice(0, MAX_DESTINO_AVISO)}…` : destino);
 
+// Archivo local al que apunta un enlace normal («plano.pdf»), sin ancla; null si es una página, una web o no lleva extensión.
+const DOMINIOS = new Set(["com", "org", "net", "io", "dev", "mx", "edu", "gob", "html", "htm"]);
+function archivoEnlazado(destino: string): string | null {
+  if (!destino || esExterna(destino) || destino.startsWith("/") || destino.startsWith("#")) return null;
+  const limpio = destino.replace(/[?#].*$/, "");
+  const ext = extensionDe(nombreDe(limpio));
+  return /^(?=.*[a-z])[a-z0-9_]{1,10}$/.test(ext) && ext !== "md" && !DOMINIOS.has(ext) ? limpio : null;
+}
+
+// Archivos que enlaza un .md, como rutas del lote en minúsculas: leerZip solo descomprime los adjuntos que alguien usa.
+export function archivosEnlazados(ruta: string, bytes: Uint8Array): string[] {
+  const md = decodificarMd(bytes);
+  const salida: string[] = [];
+  if (md.ok) {
+    recorrer(md.texto, ({ imagen, destino }) => {
+      const archivo = imagen ? null : archivoEnlazado(destino);
+      const resuelta = archivo === null ? null : resolver(carpetaDe(ruta), archivo);
+      if (resuelta) salida.push(resuelta.toLowerCase());
+      return null;
+    });
+  }
+  return salida;
+}
+
 // ---------- análisis ----------
 
 // De las entradas (del zip o de .md sueltos) al plan. Vuelve a aplicar las reglas de ruta aunque el zip ya las pasó.
@@ -368,12 +516,14 @@ export function analizar({ entradas, existentes, avisos: previos = [] }: { entra
   const avisos = [...previos];
   const vistas = new Set<string>();
   const imagenes = new Map<string, Uint8Array>();
+  const adjuntos = new Map<string, Uint8Array>();
   let textos: { ruta: string; md: string }[] = [];
 
   for (const entrada of entradas) {
     const { tipo, ruta } = clasificarRuta(entrada.ruta);
     if (tipo === "ignorar") continue;
-    if (tipo === "insegura" || tipo === "otro") {
+    const tope = tipo === "otro" ? topeAdjunto(ruta) : null;
+    if (tipo === "insegura" || (tipo === "otro" && tope === null)) {
       avisos.push({ ruta, motivo: tipo === "insegura" ? MOTIVO.ruta : MOTIVO.tipo });
       continue;
     }
@@ -382,13 +532,17 @@ export function analizar({ entradas, existentes, avisos: previos = [] }: { entra
       continue;
     }
     vistas.add(ruta.toLowerCase());
-    const limite = tipo === "md" ? LIMITES.md : LIMITES.imagen;
+    const limite = tope ?? (tipo === "md" ? LIMITES.md : LIMITES.imagen);
     if (entrada.bytes.length > limite) {
       avisos.push({ ruta, motivo: MOTIVO.grande(limite) });
       continue;
     }
     if (tipo === "imagen") {
       imagenes.set(ruta, entrada.bytes);
+      continue;
+    }
+    if (tipo === "otro") {
+      adjuntos.set(ruta, entrada.bytes);
       continue;
     }
     const md = decodificarMd(entrada.bytes);
@@ -402,10 +556,20 @@ export function analizar({ entradas, existentes, avisos: previos = [] }: { entra
   textos = textos.slice(0, LIMITES.paginas);
 
   const buscarImagen = indiceDeRutas(imagenes.keys());
+  const buscarArchivo = indiceDeRutas([...adjuntos.keys(), ...imagenes.keys()]);
+  const yaAvisadas = new Set(avisos.map((a) => a.ruta.toLowerCase()));
+  const columnas = new Map([...adjuntos].filter(([r]) => /\.csv$/i.test(r)).map(([r, b]) => [r, columnasCsv(b)]));
   const slugs = [...existentes];
   const usadas = new Set<string>();
   const paginas = textos.map(({ ruta, md: original }): PaginaPlan => {
-    const { titulo: declarado, md } = separarFrontmatter(original);
+    const { titulo: declarado, md: sinCabecera } = separarFrontmatter(original);
+    const campos = sinCabecera === original ? [] : camposYaml(original, sinCabecera);
+    const delCsv = [...columnas].filter(([r]) => esCsvDeBase(r, [carpetaDe(ruta)])).flatMap(([, c]) => c);
+    const notion = propiedadesNotion(sinCabecera, delCsv.sort((a, b) => b.length - a.length), ID_NOTION.test(nombreDe(ruta).replace(/\.md$/i, "")));
+    const md = conTabla(notion?.md ?? sinCabecera, [...campos, ...(notion?.campos ?? [])]);
+    if (notion && !delCsv.length) avisos.push({ ruta, motivo: `las líneas bajo el título («${abreviar(notion.campos[0][0])}: …») se pusieron en una tabla de propiedades` });
+    const formulas = contarFormulas(md);
+    if (formulas) avisos.push({ ruta, motivo: `tiene ${formulas} ${formulas === 1 ? "fórmula" : "fórmulas"}: el portal no las dibuja y se verán como texto` });
     const titulo = declarado || tituloDeMd(md, ruta);
     const slug = slugUnico(slugDeTitulo(titulo) || slugDeTitulo(sinExtensionMd(ruta)) || "pagina", slugs);
     slugs.push(slug);
@@ -416,6 +580,15 @@ export function analizar({ entradas, existentes, avisos: previos = [] }: { entra
       avisadas.add(destino);
     };
     recorrer(md, ({ imagen, destino }) => {
+      const archivo = imagen ? null : archivoEnlazado(destino);
+      if (archivo !== null) {
+        const resuelta = resolver(carpetaDe(ruta), archivo);
+        const hallado = buscarArchivo(resuelta);
+        if (hallado !== null) {
+          propias.add(hallado);
+          usadas.add(hallado);
+        } else if (!yaAvisadas.has((resuelta ?? "").toLowerCase())) avisar(destino, `el archivo «${abreviar(destino)}» no venía en lo que subiste`);
+      }
       if (!imagen || !destino || destino.startsWith("#") || destino.startsWith("/api/archivos/")) return null;
       if (esExterna(destino)) {
         avisar(destino, `«${abreviar(destino)}»: las imágenes externas no se muestran`);
@@ -432,7 +605,8 @@ export function analizar({ entradas, existentes, avisos: previos = [] }: { entra
     return { ruta, titulo, slug, md, imagenes: [...propias] };
   });
 
-  return { paginas, imagenes: [...usadas].map((ruta) => ({ ruta, nombre: sanearNombre(ruta), bytes: imagenes.get(ruta)! })), avisos };
+  for (const ruta of adjuntos.keys()) if (!usadas.has(ruta)) avisos.push({ ruta, motivo: MOTIVO.suelto });
+  return { paginas, imagenes: [...usadas].map((ruta) => ({ ruta, nombre: sanearNombre(ruta), bytes: (imagenes.get(ruta) ?? adjuntos.get(ruta))! })), avisos };
 }
 
 // ---------- reescritura ----------
@@ -462,6 +636,9 @@ export function reescribirMd(md: string, { ruta, proyecto, disciplina, slugs, su
       const alt = texto.replace(/[[\]\r\n]/g, "").trim();
       return alt ? enlace.replace(/\[[^\]]*\]/, () => `[${alt}]`) : enlace;
     }
+    const archivo = archivoEnlazado(destino);
+    const subido = archivo === null ? null : buscarSubida(resolver(carpeta, archivo));
+    if (subido !== null) return enlaceArchivo({ proyecto, ...subidas.get(subido)!, imagen: false }).replace(/\[[^\]]*\]/, () => `[${texto || subidas.get(subido)!.nombre}]`);
     const sinAncla = destino.replace(/#.*$/, "");
     if (!/\.md$/i.test(sinAncla)) return null;
     const hallada = buscarPagina(resolver(carpeta, sinAncla));
@@ -479,10 +656,12 @@ export const minutosEstimados = (n: number): number => Math.floor(Math.max(0, n 
 
 export function textoResumen(plan: Pick<Plan, "paginas" | "imagenes">): string {
   const paginas = plan.paginas.length;
-  const imagenes = plan.imagenes.length;
+  const archivos = plan.imagenes.filter((i) => i.nombre && !esImagen(i.nombre)).length;
+  const imagenes = plan.imagenes.length - archivos;
   if (!paginas) return "No hay ninguna página para importar.";
   let texto = paginas === 1 ? "Se creará 1 página" : `Se crearán ${paginas} páginas`;
-  if (imagenes) texto += imagenes === 1 ? " y se subirá 1 imagen" : ` y se subirán ${imagenes} imágenes`;
+  const subidas = [imagenes && `${imagenes} ${imagenes === 1 ? "imagen" : "imágenes"}`, archivos && `${archivos} ${archivos === 1 ? "archivo" : "archivos"}`].filter(Boolean);
+  if (subidas.length) texto += ` y se ${plan.imagenes.length === 1 ? "subirá" : "subirán"} ${subidas.join(" y ")}`;
   const minutos = minutosEstimados(escrituras(plan));
   return minutos >= 2 ? `${texto}. Tardará unos ${minutos} min por el límite de escrituras.` : `${texto}.`;
 }

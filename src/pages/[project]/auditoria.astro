@@ -4,7 +4,7 @@
 // con la sesión del usuario.
 import Base from "../../layouts/Base.astro";
 import { builtProjects, project as load, projectNav } from "../../lib/data";
-import { pendientesSoftware } from "../../lib/auditoria.ts";
+import { pendientesSoftware, revisionSoftware } from "../../lib/auditoria.ts";
 
 export function getStaticPaths() {
   return builtProjects().map((p) => ({ params: { project: p.id } }));
@@ -13,6 +13,7 @@ export function getStaticPaths() {
 const p = load(Astro.params.project!);
 const nav = projectNav(p);
 const software = pendientesSoftware(p.pageList);
+const citas = revisionSoftware(p);
 const disciplinas = JSON.stringify(nav.disciplinas.map((d) => ({ id: d.id, etiqueta: d.etiqueta })));
 ---
 <Base title={`Auditoría · ${p.name}`} description={`Páginas de ${p.name} pendientes de auditar y revisiones abiertas.`} project={nav}>
@@ -38,6 +39,27 @@ const disciplinas = JSON.stringify(nav.disciplinas.map((d) => ({ id: d.id, etiqu
         <p class="auditoria-estado" data-auditoria-estado aria-live="polite">Cargando…</p>
         <p class="auditoria-error" data-auditoria-error role="alert" hidden></p>
         <p class="admin-aviso" data-auditoria-borrado role="status" hidden></p>
+
+        {p.repo && (
+          <section data-auditoria-citas>
+            <h2>Citas al código por revisar</h2>
+            {!citas.comprobado && <p class="admin-aviso">No se pudo comprobar si el código citado cambió: el repositorio no tiene un registro de citas válido (<code>openwiki/.claims/claims.json</code>).</p>}
+            {citas.cambios.length > 0 && (
+              <ul class="auditoria-lista">
+                {citas.cambios.map((x) => <li><a href={x.href} data-astro-prefetch>{x.titulo}</a><span>{x.texto}</span></li>)}
+              </ul>
+            )}
+            {citas.comprobado && citas.sinComprobar.length > 0 && (
+              <>
+                <h3>Sin comprobar</h3>
+                <ul class="auditoria-lista">
+                  {citas.sinComprobar.map((x) => <li><a href={x.href} data-astro-prefetch>{x.titulo}</a><span>{x.texto}</span></li>)}
+                </ul>
+              </>
+            )}
+            {citas.comprobado && !citas.cambios.length && !citas.sinComprobar.length && <p class="auditoria-vacio">En la última construcción no se encontraron citas cambiadas.</p>}
+          </section>
+        )}
 
         <h2>Sin auditar</h2>
         <ul class="auditoria-lista" data-auditoria-lista="sin-auditar">

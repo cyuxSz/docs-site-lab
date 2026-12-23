@@ -12,6 +12,7 @@ import Comentarios from "../../components/Comentarios.astro";
 import EnlacesPagina from "../../components/EnlacesPagina.astro";
 import SelectorRama from "../../components/SelectorRama.astro";
 import WikiLectura from "../../components/WikiLectura.astro";
+import ProponerWiki from "../../components/ProponerWiki.astro";
 import FlujoPaquete from "../../components/FlujoPaquete.astro";
 import { flujoPaquete } from "../../lib/flujo-paquete.ts";
 import { hrefDatoGrafo, principalPublicada, rosDeRama } from "../../lib/ramas.ts";
@@ -26,7 +27,7 @@ import { firmaPagina } from "../../lib/personal.ts";
 import { urlEditar, urlReportar } from "../../lib/acciones.ts";
 import { citasDe } from "../../../tools/citas.mjs";
 import { minutosLectura, nivelPagina } from "../../lib/lectura.ts";
-import { claseEstado, etiquetaEstado } from "../../lib/auditoria.ts";
+import { avisoRevision, claseEstado, etiquetaEstado, lineasCita } from "../../lib/auditoria.ts";
 import { textoCitas } from "../../lib/frases.ts";
 
 export async function getStaticPaths() {
@@ -38,7 +39,8 @@ export async function getStaticPaths() {
     const slug = entry.data.path.replace(/\.md$/, "").replace(/(^|\/)index$/, "");
     // Una página de la wiki no puede ocupar una ruta fija, un recurso de Software generado ni una disciplina: se avisa y no se genera.
     if (slugReservado(slug, disciplinas.get(entry.data.project), recursos.get(entry.data.project))) {
-      console.warn(`[${entry.data.project}] la página «${entry.data.path}» choca con una ruta del portal (/${slug}/) y no se genera.`);
+      // En GitHub Actions el registro es público: sin proyecto ni ruta (como en tools/fetch.mjs).
+      console.warn(process.env.GITHUB_ACTIONS === "true" ? "Una página de la wiki choca con una ruta del portal y no se genera." : `[${entry.data.project}] la página «${entry.data.path}» choca con una ruta del portal (/${slug}/) y no se genera.`);
       return [];
     }
     return [{ params: { project: entry.data.project, slug }, props: { entry } }];
@@ -92,6 +94,9 @@ const nivel = nivelPagina({ level: entry.data.level, type: entry.data.type, path
 const glosario = p.pageList.find((x) => x.path === "glosario.md");
 // Estado de auditoría: solo si la página lo declara (y el build lo dio por válido).
 const estado = etiquetaEstado(entry.data.estado) ? entry.data.estado : null;
+// Citas cuyo código cambió, o que no se pudieron comparar en el build (tools/revision-citas.mjs).
+const revision = p.pageList.find((x) => x.path === entry.data.path)?.revision;
+const avisoCitas = avisoRevision(revision);
 ---
 <Base title={`${entry.data.title} · ${p.name}`} description={entry.data.description} project={projectNav(p)} current="wiki" enfoqueWiki>
   <nav slot="wiki-migas" class="migas" aria-label="Migas" data-pagefind-ignore="all">
@@ -133,6 +138,7 @@ const estado = etiquetaEstado(entry.data.estado) ? entry.data.estado : null;
                 </p>
                 <button type="button" class="pagina-menu-btn" data-pagina-menu-btn aria-expanded="false" aria-controls="pagina-menu" aria-label="Más acciones de la página: editar, reportar e historial"><span aria-hidden="true">⋯</span></button>
                 <div class="pagina-menu" id="pagina-menu" data-pagefind-ignore hidden>
+                  {p.repo && <button type="button" data-proponer-abrir hidden>Proponer cambio</button>}
                   <a href={editar}>Editar en GitHub</a>
                   <a href={urlReportar(p.repo ?? "", pageRef)} data-reportar data-repo={p.repo} data-title={pageRef.title} data-route={pageRef.route} data-path={pageRef.path}>Reportar un error</a>
                   {historial.length > 0 && (
@@ -154,6 +160,17 @@ const estado = etiquetaEstado(entry.data.estado) ? entry.data.estado : null;
                   )}
                 </div>
               </div>
+              {avisoCitas?.tipo === "cambio" && (
+                <details class="revision-citas" data-revision-citas data-pagefind-ignore="all">
+                  <summary>{avisoCitas.texto}</summary>
+                  <p>El código que respalda estas frases cambió desde que se registraron. Comprueba que siguen siendo ciertas.</p>
+                  <ul>
+                    {revision!.cambiadas.map((c) => <li><code>{c.archivo}</code> ({lineasCita(c)}): {c.motivo}.<span>«{c.texto.replace(/[`*]/g, "")}»</span></li>)}
+                  </ul>
+                  {revision!.sinComprobar > 0 && <p>{avisoRevision({ sinComprobar: revision!.sinComprobar })!.texto}.</p>}
+                </details>
+              )}
+              {avisoCitas?.tipo === "sin-comprobar" && <p class="revision-citas" data-revision-citas data-pagefind-ignore="all">{avisoCitas.texto}. No se sabe si el código citado cambió.</p>}
               <p class="lectura-meta" data-pagefind-ignore><span>{minutos} min de lectura</span><span data-nivel={nivel.nivel}>{nivel.etiqueta}</span></p>
             </Fragment>
             <Fragment slot="herramientas">
@@ -208,6 +225,7 @@ const estado = etiquetaEstado(entry.data.estado) ? entry.data.estado : null;
             ) : <Content />}
           </WikiLectura>
         </article>
+        {p.repo && <ProponerWiki proyecto={p.id} ruta={entry.data.path} editar={editar} />}
         <div class="resaltado-barra" data-resaltado role="status" data-pagefind-ignore="all" hidden>
           <span data-resaltado-texto></span>
           <button type="button" data-quitar-resaltado>Quitar resaltado</button>
@@ -305,5 +323,6 @@ const estado = etiquetaEstado(entry.data.estado) ? entry.data.estado : null;
     import "../../scripts/barras";
     import "../../scripts/menu-pagina";
     import "../../scripts/rama";
+    import "../../scripts/proponer-wiki";
   </script>
 </Base>

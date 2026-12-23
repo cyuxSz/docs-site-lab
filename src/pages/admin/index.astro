@@ -120,6 +120,12 @@ try {
         <p class="hint">Permisos por proyecto completo o por disciplina concreta.</p>
         <div class="admin-proyectos" data-admin-lista-proyectos></div>
       </section>
+
+      <section class="admin-bloque" aria-labelledby="admin-wiki-titulo">
+        <h2 id="admin-wiki-titulo">Proponer cambios a la wiki</h2>
+        <p class="hint">Los editores corrigen la wiki de software desde el portal y su propuesta llega a GitHub para que alguien la revise. Necesita una GitHub App: los pasos están en <code>docs/github-app-wiki.md</code>.</p>
+        <p data-admin-wiki role="status">Comprobando…</p>
+      </section>
     </div>
 
     <dialog class="atajos-dialog admin-dialogo" id="admin-confirmar-quitar" aria-labelledby="admin-quitar-titulo">
@@ -139,5 +145,6 @@ try {
 
   <script>
     import "../../scripts/admin-roles";
+    import "../../scripts/admin-wiki";
   </script>
 </Base>

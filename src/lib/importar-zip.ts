@@ -2,11 +2,11 @@
 // mano y cada entrada se infla por trozos con `new fflate.Inflate()`, contando los bytes que salen de verdad y parando
 // en cuanto se pasa un límite (el tamaño que declaran las cabeceras no decide nada). fflate entra como parámetro: en el
 // navegador es public/vendor/fflate/fflate.js. Sin DOM ni red; lo cubre tests/c1-importar-zip.test.mjs.
-import { clasificarRuta, LIMITES, MOTIVO, tamano, type Aviso, type Limites } from "./importar-plan.ts";
+import { archivosEnlazados, carpetaDe, clasificarRuta, esCsvDeBase, LIMITES, MOTIVO, tamano, topeAdjunto, type Aviso, type Limites } from "./importar-plan.ts";
 
 export interface EntradaZip {
   ruta: string;
-  tipo: "md" | "imagen";
+  tipo: "md" | "imagen" | "adjunto";
   bytes: Uint8Array;
 }
 export type ResultadoZip = { ok: true; entradas: EntradaZip[]; avisos: Aviso[] } | { ok: false; error: string };
@@ -29,6 +29,7 @@ const TAM_LOCAL = 30;
 const SIN_DATO_16 = 0xffff; // en zip64 los campos de 16 y 32 bits van a tope y el valor real está en otro sitio
 const SIN_DATO_32 = 0xffffffff;
 const TROZO = 4 * 1024; // bytes comprimidos por llamada al inflador: el límite se comprueba tras cada push, así que trozos pequeños acotan el pico de memoria ante una bomba
+const EXPANSION = 1032; // lo máximo que puede crecer un byte en deflate
 const PAUSA_CADA = 4 * 1024 * 1024; // bytes procesados entre dos respiros al navegador
 
 const ERROR_DANADO = "El zip está dañado o no es un archivo .zip.";
@@ -57,8 +58,24 @@ function buscarFin(vista: DataView): number {
 }
 
 // Lee el zip y devuelve los .md y las imágenes ya descomprimidos, más los avisos de lo que se omitió. Nunca lanza.
+// Los adjuntos (PDF, CSV…) solo se descomprimen si una página los enlaza, o si son el CSV de una base de Notion.
 export async function leerZip(bytes: Uint8Array, fflate: Fflate, limites: Partial<Limites> = {}): Promise<ResultadoZip> {
-  const L = { ...LIMITES, ...limites };
+  return leerNivel(bytes, fflate, { ...LIMITES, ...limites }, { total: 0, entradas: 0, vistas: new Set() }, true);
+}
+
+// Lo que se lleva gastado, común al zip y a los que trae dentro: partirlo en varios no da más margen.
+interface Gasto {
+  total: number; // bytes descomprimidos
+  entradas: number;
+  vistas: Set<string>;
+  agotado?: boolean; // se pasó el total: no se sigue con las demás partes
+}
+interface Pendiente {
+  ruta: string;
+  abrir: (limite: number) => Promise<Uint8Array | string>;
+}
+
+async function leerNivel(bytes: Uint8Array, fflate: Fflate, L: Limites, gasto: Gasto, primero: boolean): Promise<ResultadoZip> {
   try {
     if (bytes.length > L.zip) return { ok: false, error: `El zip pasa de ${tamano(L.zip)}.` };
     const vista = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -67,30 +84,38 @@ export async function leerZip(bytes: Uint8Array, fflate: Fflate, limites: Partia
     const cuantas = vista.getUint16(fin + 10, true);
     let pos = vista.getUint32(fin + 16, true);
     if (cuantas === SIN_DATO_16 || pos === SIN_DATO_32) return { ok: false, error: ERROR_ZIP64 };
-    if (cuantas > L.entradas) return { ok: false, error: `El zip tiene más de ${L.entradas} entradas.` };
+    gasto.entradas += cuantas;
+    if (gasto.entradas > L.entradas) return { ok: false, error: `El zip tiene más de ${L.entradas} entradas.` };
 
     const entradas: EntradaZip[] = [];
     const avisos: Aviso[] = [];
-    const vistas = new Set<string>();
-    let total = 0; // bytes descomprimidos que ya se entregan
+    const { vistas } = gasto;
+    const pendientes: Pendiente[] = [];
     let trabajo = 0; // bytes procesados desde el último respiro
 
+    const comprobarTotal = () => {
+      if (gasto.total > L.total) throw new ZipRechazado(`El contenido descomprimido pasa de ${tamano(L.total)}.`);
+    };
+
     // Infla una entrada deflate por trozos. Devuelve sus bytes o el motivo por el que se omite; si lo que se pasa es
-    // el total del zip, lo rechaza entero.
+    // el total del zip, lo rechaza entero. Cada trozo cuenta para el total en cuanto sale, aunque luego la entrada se
+    // omita por grande o por dañada: descomprimirla ya costó.
     const inflar = async (comprimido: Uint8Array, limite: number): Promise<Uint8Array | string> => {
       const partes: Uint8Array[] = [];
       let inflado = 0;
+      let i = 0;
       const inflador = new fflate.Inflate();
       inflador.ondata = (trozo) => {
         inflado += trozo.length;
-        if (inflado <= limite && total + inflado <= L.total) partes.push(trozo);
+        gasto.total += trozo.length;
+        if (inflado <= limite && gasto.total <= L.total) partes.push(trozo);
       };
       try {
-        for (let i = 0; ; i += TROZO) {
+        for (; ; i += TROZO) {
           const ultimo = i + TROZO >= comprimido.length;
           inflador.push(comprimido.subarray(i, i + TROZO), ultimo);
+          comprobarTotal();
           if (inflado > limite) return MOTIVO.grande(limite);
-          if (total + inflado > L.total) throw new ZipRechazado(`El contenido descomprimido pasa de ${tamano(L.total)}.`);
           if (ultimo) break;
           trabajo += TROZO;
           if (trabajo >= PAUSA_CADA) {
@@ -100,6 +125,9 @@ export async function leerZip(bytes: Uint8Array, fflate: Fflate, limites: Partia
         }
       } catch (e) {
         if (e instanceof ZipRechazado) throw e;
+        // fflate no entrega lo que sacó del trozo que falla: se cuenta lo más que pudo ser.
+        gasto.total += Math.min(TROZO, comprimido.length - i) * EXPANSION;
+        if (gasto.total > L.total) throw new ZipRechazado("El zip tiene demasiadas entradas dañadas.");
         return "está dañada";
       }
       const datos = new Uint8Array(inflado);
@@ -129,7 +157,7 @@ export async function leerZip(bytes: Uint8Array, fflate: Fflate, limites: Partia
       const { tipo, ruta } = clasificarRuta(nombre);
       if (tipo === "ignorar") continue;
       const omitir = (motivo: string) => avisos.push({ ruta, motivo });
-      if (tipo === "insegura" || tipo === "otro") {
+      if (tipo === "insegura" || (tipo === "otro" && topeAdjunto(ruta) === null)) {
         omitir(tipo === "insegura" ? MOTIVO.ruta : MOTIVO.tipo);
         continue;
       }
@@ -161,26 +189,57 @@ export async function leerZip(bytes: Uint8Array, fflate: Fflate, limites: Partia
         continue;
       }
       const comprimido = bytes.subarray(inicio, inicio + tamComprimido);
-      const limite = tipo === "md" ? L.md : L.imagen;
-      let datos: Uint8Array | string;
-      if (metodo === 8) datos = await inflar(comprimido, limite);
-      else if (comprimido.length > limite) datos = MOTIVO.grande(limite);
-      else datos = comprimido.slice(); // sin comprimir: copia propia, para no retener el zip entero
-      if (typeof datos === "string") {
-        omitir(datos);
+      // Bytes de la entrada, o el motivo por el que se omite. Sin comprimir va una copia, para no retener el zip entero.
+      const abrir = async (limite: number): Promise<Uint8Array | string> => {
+        if (metodo === 0) {
+          if (comprimido.length > limite) return MOTIVO.grande(limite);
+          gasto.total += comprimido.length;
+          comprobarTotal();
+        }
+        const datos = metodo === 8 ? await inflar(comprimido, limite) : comprimido.slice();
+        if (typeof datos === "string") return datos;
+        trabajo += datos.length;
+        if (trabajo >= PAUSA_CADA) {
+          trabajo = 0;
+          await pausa();
+        }
+        return datos;
+      };
+      if (tipo === "otro") {
+        pendientes.push({ ruta, abrir });
         continue;
       }
-      total += datos.length;
-      if (total > L.total) return { ok: false, error: `El contenido descomprimido pasa de ${tamano(L.total)}.` };
-      trabajo += datos.length;
-      if (trabajo >= PAUSA_CADA) {
-        trabajo = 0;
-        await pausa();
-      }
-      entradas.push({ ruta, tipo, bytes: datos });
+      const datos = await abrir(tipo === "md" ? L.md : L.imagen);
+      if (typeof datos === "string") omitir(datos);
+      else entradas.push({ ruta, tipo, bytes: datos });
+    }
+
+    // Notion parte las exportaciones grandes en varios .zip dentro de uno: si este no trae páginas, se abren esos (un nivel).
+    const paginas = entradas.filter((e) => e.tipo === "md");
+    const partes = primero && !paginas.length ? pendientes.filter((p) => /\.zip$/i.test(p.ruta)) : [];
+    for (const parte of partes) {
+      const datos = await parte.abrir(L.zip);
+      const r = typeof datos === "string" ? null : await leerNivel(datos, fflate, L, gasto, false);
+      if (typeof datos === "string") avisos.push({ ruta: parte.ruta, motivo: datos });
+      else if (r!.ok) {
+        entradas.push(...r!.entradas);
+        avisos.push(...r!.avisos);
+      } else if (gasto.agotado || gasto.entradas > L.entradas) return r!;
+      else avisos.push({ ruta: parte.ruta, motivo: (r as { error: string }).error });
+    }
+
+    const enlazados = new Set(paginas.flatMap((p) => archivosEnlazados(p.ruta, p.bytes)));
+    const carpetas = new Set(paginas.map((p) => carpetaDe(p.ruta)));
+    for (const { ruta, abrir } of pendientes) {
+      if (partes.some((p) => p.ruta === ruta)) continue;
+      const usado = enlazados.has(ruta.toLowerCase()) || esCsvDeBase(ruta, carpetas);
+      const datos = usado ? await abrir(topeAdjunto(ruta)!) : MOTIVO.suelto;
+      if (typeof datos === "string") avisos.push({ ruta, motivo: datos });
+      else entradas.push({ ruta, tipo: "adjunto", bytes: datos });
     }
     return { ok: true, entradas, avisos };
   } catch (e) {
+    gasto.agotado ||= e instanceof ZipRechazado;
     return { ok: false, error: e instanceof ZipRechazado ? e.message : ERROR_DANADO };
   }
 }

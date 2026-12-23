@@ -3,7 +3,7 @@
 // escrituras del servidor (espera ante el 429) y se puede detener y reanudar sin duplicar nada. `fetch`, `esperar` y
 // `uuid` van inyectados; sin DOM. Lo cubre tests/c1-importar-cola.test.mjs.
 import { MENSAJE_CANDADO, mensajeError, TIMEOUT_API_MS, urlSubidaDirecta } from "./hardware-editor.ts";
-import { reescribirMd, type PaginaPlan, type Plan } from "./importar-plan.ts";
+import { esImagen, reescribirMd, type PaginaPlan, type Plan } from "./importar-plan.ts";
 
 export type EstadoPagina = "pendiente" | "creada" | "hecha" | "fallida";
 export type EstadoImagen = "pendiente" | "subida" | "fallida";
@@ -17,7 +17,7 @@ export interface EstadoImportacion {
   detenido: { causa: CausaParada; mensaje: string } | null;
 }
 
-export type Progreso = { tipo: "imagen"; n: number; de: number } | { tipo: "pagina"; n: number; de: number; titulo: string } | { tipo: "espera"; segundos: number };
+export type Progreso = { tipo: "imagen"; n: number; de: number; archivo?: boolean } | { tipo: "pagina"; n: number; de: number; titulo: string } | { tipo: "espera"; segundos: number };
 
 export interface OpcionesImportacion {
   plan: Plan;
@@ -40,7 +40,7 @@ const MOTIVO_CAMBIO = "alguien cambió la página";
 const MOTIVO_GRANDE = "demasiado grande";
 
 export function textoProgreso(evento: Progreso): string {
-  if (evento.tipo === "imagen") return `Subiendo imagen ${evento.n} de ${evento.de}…`;
+  if (evento.tipo === "imagen") return `Subiendo ${evento.archivo ? "archivo" : "imagen"} ${evento.n} de ${evento.de}…`;
   if (evento.tipo === "pagina") return `Página ${evento.n} de ${evento.de}: «${evento.titulo}»`;
   return `Esperando al límite de escrituras: ${evento.segundos} s`;
 }
@@ -172,7 +172,7 @@ export function crearImportacion({ plan, proyecto, disciplina, fetch, esperar, u
     const k = imagenes.findIndex((i) => i.ruta === ruta);
     const imagen = imagenes[k];
     if (!imagen || imagen.estado !== "pendiente") return;
-    alProgreso({ tipo: "imagen", n: k + 1, de: imagenes.length });
+    alProgreso({ tipo: "imagen", n: k + 1, de: imagenes.length, ...(esImagen(imagen.nombre) ? {} : { archivo: true }) });
     const init = { method: "POST", headers: { "content-type": "application/octet-stream" }, body: plan.imagenes[k].bytes };
     const eraDudosa = imagen.dudosa;
     const r = await operar(imagen, urlSubidaDirecta(proyecto, disciplina, imagen.id, imagen.nombre), init, plazoSubida, senal);

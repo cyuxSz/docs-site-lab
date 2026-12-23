@@ -11,6 +11,7 @@ import { crearHandler as crearHardware } from "../lib/hardware-core.mjs";
 import { crearHandler as crearRoles } from "../lib/roles-core.mjs";
 import { crearHandler as crearProyectos, cargarProyectosRuntime } from "../lib/proyectos-core.mjs";
 import { crearHandler as crearBorrado } from "../lib/borrado-core.mjs";
+import { crearHandler as crearWiki } from "../lib/wiki-core.mjs";
 import PROYECTOS from "../projects.json" with { type: "json" };
 import electronica from "../plantillas/electronica.json" with { type: "json" };
 import mecanica from "../plantillas/mecanica.json" with { type: "json" };
@@ -72,6 +73,8 @@ function crearAtenderApi(restringidos, proyectos) {
                 ? crearRoles({ env, proyectos: proyectosTodos, redis })
                 : nombre === "borrado"
                   ? crearBorrado({ env, estaticos: proyectos, redis, restringidos })
+                  : nombre === "wiki"
+                  ? crearWiki({ env, proyectos: proyectosActivos, redis, restringidos })
                   : crearProyectos({ env, estaticos: proyectos, redis, restringidos });
     }
     return h[nombre];
@@ -85,6 +88,7 @@ function crearAtenderApi(restringidos, proyectos) {
     if (path === "/api/admin/proyectos" || path === "/api/admin/proyectos/publicar") return handlerDe(env, "proyectos")(request);
     // Fuera de /api/admin/: también la usan los editores del proyecto. Los permisos los comprueba el propio core.
     if (path === "/api/borrado") return handlerDe(env, "borrado")(request);
+    if (path === "/api/wiki") return handlerDe(env, "wiki")(request);
     if (path === "/api/proyectos/publicar") return handlerDe(env, "proyectos")(request);
     return Response.json({ error: "No encontrado" }, { status: 404 });
   };
