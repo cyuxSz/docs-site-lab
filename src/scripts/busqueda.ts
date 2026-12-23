@@ -2,12 +2,18 @@
 // Mecánica viven en D1: las busca la API, que solo devuelve lo que esta persona puede leer.
 // El texto de localStorage se pinta solo con textContent; nunca con HTML.
 import { agregarReciente, borrarRecientes, PARAM_RESALTADO, recientes } from "../lib/lectura.ts";
+import { almacenPersonal } from "../lib/cuenta-lectura.ts";
 import { almacenSeguro } from "../lib/rutas.ts";
 import { fijarRamaResultado } from "../lib/pagefind-grafo.ts";
 import { enComponente, escribiendoEn } from "../lib/atajos";
 import { filasHardware, MIN_LETRAS, textoEstado } from "../lib/busqueda-hardware.ts";
 
-const alm = almacenSeguro(() => localStorage);
+// Búsquedas recientes de esta cuenta. Si el buscador ya estaba abierto al saberse cuál es, se pintan entonces.
+const { alm, cambiar } = almacenPersonal(document, almacenSeguro(() => localStorage), () => {
+  if (!dialog.open) return;
+  pintarRecientes();
+  actualizarPanel();
+});
 const dialog = document.getElementById("search") as HTMLDialogElement;
 const extra = dialog.querySelector<HTMLElement>("[data-search-extra]");
 const lista = dialog.querySelector<HTMLElement>("[data-recientes]");
@@ -167,13 +173,13 @@ dialog.addEventListener("click", (e) => {
   const enlace = el?.closest?.(".pagefind-ui__result-link, [data-busqueda-hw-lista] a");
   if (enlace) {
     const t = campo()?.value;
-    if (t) agregarReciente(alm, t);
+    if (t) cambiar(() => agregarReciente(alm, t));
     return;
   }
   if (el?.closest?.(".pagefind-ui__search-clear")) setTimeout(actualizarPanel, 0);
 });
 borrar?.addEventListener("click", () => {
-  borrarRecientes(alm);
+  cambiar(() => borrarRecientes(alm));
   pintarRecientes();
   actualizarPanel();
   campo()?.focus();

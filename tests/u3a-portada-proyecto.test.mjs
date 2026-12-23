@@ -304,12 +304,13 @@ test("Rutas: cada enlace abre la ruta elegida, no la guardada", async () => {
     const w = new JSDOM(`<div class="rutas" data-proyecto="uuv">${rutas.map((r) => `<input type="radio" name="rol" value="${r.id}"><section class="rutas-panel" data-rol="${r.id}"></section>`).join("")}</div>`,
       { url: "https://docs.example/uuv/rutas/" + hash, runScripts: "outside-only" }).window;
     w.document.querySelector(".rutas").dataset.rutas = JSON.stringify(rutas);
-    w.localStorage.setItem("rutas:uuv:rol", "vision");
+    w.document.documentElement.dataset.cuentaLectura = "ana";
+    w.localStorage.setItem("cuenta:ana:rutas:uuv:rol", "vision");
     w.eval(outputFiles[0].text);
     const visto = {
       paneles: [...w.document.querySelectorAll(".rutas-panel:not([hidden])")].map((x) => x.dataset.rol),
       radio: w.document.querySelector("input:checked").value,
-      guardado: w.localStorage.getItem("rutas:uuv:rol"),
+      guardado: w.localStorage.getItem("cuenta:ana:rutas:uuv:rol"),
       hash: w.location.hash,
     };
     w.close();

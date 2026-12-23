@@ -334,6 +334,8 @@ export async function ejecutarSmoke(baseUrl = DEFAULT_URL_BASE) {
         isMobile: viewport.isMobile,
         hasTouch: viewport.hasTouch,
       });
+      // El sitio construido se sirve sin sesión: las vistas se guardan en la última cuenta comprobada (CLAVE_USUARIO).
+      await context.addInitScript(() => localStorage.setItem('vtdocs-usuario', 'smoke'));
 
       try {
         const page = await context.newPage();

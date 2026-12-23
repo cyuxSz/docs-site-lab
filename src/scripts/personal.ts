@@ -1,5 +1,6 @@
 // QoL personal en el navegador: continuar donde te quedaste, favoritos y aviso de cambios.
 // Los textos (títulos de la wiki o de localStorage) se pintan con textContent; nunca con HTML.
+import { almacenPersonal, conCuenta } from "../lib/cuenta-lectura.ts";
 import { almacenSeguro } from "../lib/rutas.ts";
 import {
   alternarFavorito,
@@ -15,7 +16,12 @@ import {
   urlContinuar,
 } from "../lib/personal.ts";
 
-const alm = almacenSeguro(() => localStorage);
+const base = almacenSeguro(() => localStorage);
+// Lo de cada cuenta. Al saberse cuál es, se vuelve a pintar con lo suyo.
+const { alm, cambiar } = almacenPersonal(document, base, () => {
+  pintarListas();
+  pintarEstrella();
+});
 const pagina = document.querySelector<HTMLElement>("[data-pagina]");
 const estrella = document.querySelector<HTMLButtonElement>("[data-favorito]");
 
@@ -53,7 +59,7 @@ const pintarListas = () => {
       b.textContent = "Quitar";
       b.setAttribute("aria-label", `Quitar ${f.title} de favoritos`);
       b.addEventListener("click", () => {
-        quitarFavorito(alm, p, f.route);
+        cambiar(() => quitarFavorito(alm, p, f.route));
         pintarListas();
         pintarEstrella();
       });
@@ -80,14 +86,16 @@ if (pagina && estrella) {
   }
   pintarEstrella();
   estrella.addEventListener("click", () => {
-    alternarFavorito(alm, p, { route, title });
+    const guardar = !esFavorito(alm, p, route);
+    cambiar(() => {
+      if (esFavorito(alm, p, route) !== guardar) alternarFavorito(alm, p, { route, title });
+    });
     pintarEstrella();
     pintarListas();
   });
 
   // --- Aviso de cambios ---
   const aviso = pagina.querySelector<HTMLElement>(".aviso-cambio");
-  if (aviso && revisarCambio(alm, p, route, pagina.dataset.firma ?? "")) aviso.hidden = false;
   pagina.querySelector("[data-descartar]")?.addEventListener("click", () => {
     if (aviso) aviso.hidden = true;
   });
@@ -95,14 +103,19 @@ if (pagina && estrella) {
   // --- Visita y scroll ---
   const medir = () => fraccionScroll(scrollY, document.documentElement.scrollHeight, innerHeight);
   const guardar = () => guardarVisita(alm, p, { route, title, scroll: medir() });
-  const previa = ultimaVisita(alm, p);
-  if (debeRestaurar(previa, location.pathname, location.search) && previa) {
-    scrollTo(0, posicionScroll(previa.scroll, document.documentElement.scrollHeight, innerHeight));
-    const url = new URL(location.href);
-    url.searchParams.delete("continuar");
-    history.replaceState(history.state, "", url.pathname + url.search + url.hash);
-  }
-  guardar();
+  // Hasta saber de qué cuenta es la visita no se compara ni se registra nada.
+  conCuenta(document, base, () => {
+    if (aviso && revisarCambio(alm, p, route, pagina.dataset.firma ?? "")) aviso.hidden = false;
+    const previa = ultimaVisita(alm, p);
+    if (debeRestaurar(previa, location.pathname, location.search) && previa) {
+      // Si la persona ya empezó a leer, no se la mueve de sitio.
+      if (scrollY === 0) scrollTo(0, posicionScroll(previa.scroll, document.documentElement.scrollHeight, innerHeight));
+      const url = new URL(location.href);
+      url.searchParams.delete("continuar");
+      history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+    }
+    guardar();
+  });
   let espera = 0;
   addEventListener(
     "scroll",
@@ -120,11 +133,13 @@ if (pagina && estrella) {
 
 // --- Tarjeta "Continuar" de la portada ---
 const tarjeta = document.querySelector<HTMLAnchorElement>("a[data-continuar-visita]");
-if (tarjeta?.dataset.proyecto) {
-  const v = ultimaVisita(alm, tarjeta.dataset.proyecto);
-  if (v) {
+const proyectoTarjeta = tarjeta?.dataset.proyecto;
+if (tarjeta && proyectoTarjeta) {
+  conCuenta(document, base, () => {
+    const v = ultimaVisita(alm, proyectoTarjeta);
+    if (!v) return;
     tarjeta.href = urlContinuar(v);
     tarjeta.textContent = `Continuar: ${v.title}`;
     tarjeta.hidden = false;
-  }
+  });
 }

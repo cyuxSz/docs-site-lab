@@ -496,7 +496,7 @@
   {
     "id": "grafo-todo-el-sistema",
     "nombre": "Grafo: selector de sección Todo el sistema",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1386",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1412",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -507,7 +507,7 @@
   {
     "id": "grafo-panorama",
     "nombre": "Grafo: botón Panorama",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1386",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1412",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -518,7 +518,7 @@
   {
     "id": "grafo-mostrar",
     "nombre": "Grafo: menú Mostrar",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1465",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1491",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -529,7 +529,7 @@
   {
     "id": "grafo-guardadas",
     "nombre": "Grafo: menú Guardadas (vistas guardadas)",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1471",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1497",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -540,7 +540,7 @@
   {
     "id": "grafo-mas",
     "nombre": "Grafo: menú Más (presentación, pantalla completa, PNG, enlace, limpieza)",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1541",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1567",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -551,7 +551,7 @@
   {
     "id": "grafo-leyenda",
     "nombre": "Grafo: botón Leyenda",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1563",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1589",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -562,7 +562,7 @@
   {
     "id": "grafo-recorrido-pasos",
     "nombre": "Grafo: recorrido guiado Paso N de M",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1804",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1830",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -573,7 +573,7 @@
   {
     "id": "buscador-global",
     "nombre": "Buscador global con Ctrl+K y /",
-    "ubicacion": "src/scripts/busqueda.ts:128",
+    "ubicacion": "src/scripts/busqueda.ts:134",
     "codigo": [
       {
         "archivo": "src/scripts/busqueda.ts",
@@ -1110,7 +1110,7 @@
   {
     "id": "buscar-hardware",
     "nombre": "El buscador incluye Electrónica y Mecánica, solo con lo que la persona puede leer",
-    "ubicacion": "lib/buscar-hardware.mjs:62",
+    "ubicacion": "lib/buscar-hardware.mjs:64",
     "codigo": [
       {
         "archivo": "lib/buscar-hardware.mjs",

@@ -1,9 +1,12 @@
 // Mini tutoriales en el navegador: lista en /<id>/rutas/ (filtros, estado, reanudar) y checklist en /<id>/rutas/<slug>/.
 // Los textos son los del HTML ya renderizado; aquí solo se usa textContent, nunca HTML.
-import { almacenSeguro, type Almacen } from "../lib/rutas.ts";
+import { almacenPersonal } from "../lib/cuenta-lectura.ts";
+import { almacenSeguro } from "../lib/rutas.ts";
 import { almacenConRespaldo, enlaceReanudar, estadoTutorial, filtrarTutoriales, hechos, ocultosPorRol, marcarPaso, reiniciarTutorial, textoAccion, type Tutorial } from "../lib/tutoriales.ts";
 
-const alm: Almacen = almacenConRespaldo(almacenSeguro(() => localStorage));
+// Lo de cada cuenta. Al saberse cuál es, se vuelve a pintar con su avance.
+const repintar: Array<() => void> = [];
+const { alm, cambiar } = almacenPersonal(document, almacenConRespaldo(almacenSeguro(() => localStorage)), () => repintar.forEach((f) => f()));
 const parse = <T,>(s: string | undefined, vacio: T): T => {
   try {
     return JSON.parse(s ?? "") as T;
@@ -67,6 +70,7 @@ if (lista) {
     pintar();
   });
   pintar();
+  repintar.push(pintar);
 }
 
 // --- Página de un tutorial ---
@@ -94,10 +98,13 @@ if (raiz) {
   };
 
   pintar();
+  repintar.push(pintar);
   raiz.addEventListener("change", (ev) => {
     const c = ev.target as HTMLInputElement;
     if (c.type !== "checkbox" || !c.dataset.paso) return;
-    marcarPaso(alm, proyecto, tut.id, c.dataset.paso, c.checked);
+    const { paso } = c.dataset;
+    const hecho = c.checked;
+    cambiar(() => marcarPaso(alm, proyecto, tut.id, paso, hecho));
     pintar();
   });
 
@@ -109,7 +116,7 @@ if (raiz) {
   const dlg = raiz.querySelector<HTMLDialogElement>("dialog");
   const btn = raiz.querySelector<HTMLButtonElement>("[data-reiniciar]");
   dlg?.querySelector("[data-reiniciar-ok]")?.addEventListener("click", () => {
-    reiniciarTutorial(alm, proyecto, tut);
+    cambiar(() => reiniciarTutorial(alm, proyecto, tut));
     pintar();
     dlg.close();
   });
