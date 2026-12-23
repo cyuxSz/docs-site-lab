@@ -244,9 +244,25 @@ export async function comprobarDosPestanas(context, baseUrl) {
   };
 }
 
-async function comprobarPrint(page, nombreViewport) {
+// Oscuro es la ausencia de data-theme, igual que en el botón de tema de Base.astro. `null` también lo quita.
+const ponerTema = (page, valor) =>
+  page.evaluate((v) => {
+    if (v === null || v === 'dark') delete document.documentElement.dataset.theme;
+    else document.documentElement.dataset.theme = v;
+  }, valor);
+
+export async function comprobarPrint(page, nombreViewport) {
   const temas = {};
   const errores = [];
+  let temaAnterior;
+
+  try {
+    temaAnterior = await page.evaluate(
+      () => document.documentElement.dataset.theme ?? null,
+    );
+  } catch (error) {
+    errores.push(`[print/${nombreViewport}/tema] ${error?.message ?? String(error)}`);
+  }
 
   for (const tema of ['light', 'dark']) {
     try {
@@ -254,6 +270,7 @@ async function comprobarPrint(page, nombreViewport) {
         media: 'print',
         colorScheme: tema,
       });
+      await ponerTema(page, tema);
 
       const desbordamiento = await page.evaluate(() => {
         const anchoDocumento = document.documentElement.scrollWidth;
@@ -283,6 +300,11 @@ async function comprobarPrint(page, nombreViewport) {
   }
 
   await page.emulateMedia({ media: 'screen', colorScheme: 'light' }).catch(() => {});
+  if (temaAnterior !== undefined) {
+    await ponerTema(page, temaAnterior).catch((error) => {
+      errores.push(`[print/${nombreViewport}/tema] ${error?.message ?? String(error)}`);
+    });
+  }
 
   return {
     ok: temas.light?.ok === true && temas.dark?.ok === true && errores.length === 0,

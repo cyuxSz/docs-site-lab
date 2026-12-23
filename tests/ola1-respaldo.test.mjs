@@ -2,7 +2,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
@@ -325,4 +327,118 @@ test("una copia con las tablas de siempre pero sin una columna o una restricció
   assert.throws(() => abrirCopia(entreComillas), /no son como en las migraciones: hash/);
   assert.throws(() => abrirCopia(sinColumna), /no son como en las migraciones: hash/);
   assert.throws(() => abrirCopia(sinCheck), /no son como en las migraciones: proyectos_registro/);
+});
+
+test("docs/respaldo.md: la base saliente deja de recibir escrituras antes de comparar y hasta conectar la nueva", () => {
+  const d = leer("docs/respaldo.md");
+  const r2 = d.slice(d.indexOf("Para volver a una copia de R2"));
+  const pasos = ["se detienen las escrituras en la base saliente", "6. Con el portal cerrado", "«Quitar los adjuntos dados de baja»", "7. Fusiona el PR"].map((t) => r2.indexOf(t));
+  assert.ok(pasos.every((p, i) => p > (pasos[i - 1] ?? 0)), pasos.join());
+  // El despliegue diario reabriría el portal: se detiene al cerrar y se reactiva justo antes de conectar la base nueva.
+  assert.ok(d.indexOf("gh workflow disable deploy-cloudflare.yml") < d.indexOf("ninguna de sus direcciones responde"));
+  assert.match(r2, /7\. Fusiona el PR[^\n]*gh workflow enable deploy-cloudflare\.yml/);
+});
+
+test("docs/respaldo.md: la comprobación de despliegues solo deja seguir con el workflow desactivado y nada en curso", () => {
+  const d = leer("docs/respaldo.md");
+  // El que se detiene es el único que despliega o migra la base.
+  const escriben = readdirSync(new URL("../.github/workflows/", import.meta.url)).filter((f) => /command: (deploy|d1 migrations apply)/.test(leer(`.github/workflows/${f}`)));
+  assert.deepEqual(escriben, ["deploy-cloudflare.yml"]);
+  const script = d.match(/node -e '([^']+)' "\$DESTINO\/flujos\.json" "\$DESTINO\/corridas\.json"/)[1];
+  const dir = mkdtempSync(join(tmpdir(), "respaldo-"));
+  const comprobar = (flujos, corridas) => {
+    const rutas = [["flujos.json", flujos], ["corridas.json", corridas]].map(([n, v]) => {
+      writeFileSync(join(dir, n), typeof v === "string" ? v : JSON.stringify(v));
+      return join(dir, n);
+    });
+    const r = spawnSync(process.execPath, ["-e", script, ...rutas], { encoding: "utf8" });
+    assert.equal(r.stdout.includes("Despliegues detenidos"), r.status === 0, r.stderr);
+    return r.status === 0;
+  };
+  const flujo = (state) => [{ path: ".github/workflows/respaldo-d1.yml", state: "active" }, { path: ".github/workflows/deploy-cloudflare.yml", state }];
+  try {
+    assert.equal(comprobar(flujo("disabled_manually"), [{ status: "completed" }]), true);
+    assert.equal(comprobar(flujo("disabled_manually"), []), true);
+    assert.equal(comprobar(flujo("active"), [{ status: "completed" }]), false);
+    for (const status of ["in_progress", "queued", "waiting", "pending", "requested"]) assert.equal(comprobar(flujo("disabled_manually"), [{ status: "completed" }, { status }]), false, status);
+    assert.equal(comprobar([{ path: ".github/workflows/build.yml", state: "disabled_manually" }], []), false, "sin el workflow");
+    assert.equal(comprobar("", []), false, "gh falló en la lista");
+    assert.equal(comprobar(flujo("disabled_manually"), ""), false, "gh falló en las ejecuciones");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("docs/respaldo.md: congelada, la base saliente rechaza toda escritura y se sigue pudiendo consultar", () => {
+  const d = leer("docs/respaldo.md");
+  // El paso que cierra el portal lleva a los dos cierres, antes de comparar permisos.
+  const r2 = d.slice(d.indexOf("Para volver a una copia de R2"));
+  assert.ok(r2.indexOf("Congélala como dice «Congelar la base saliente»") < r2.indexOf("6. Con el portal cerrado"));
+  const generar = (db, nombre) => {
+    const consulta = d.match(new RegExp(`docs-site --remote --json --command "([^"]+)" > "\\$DESTINO/${nombre}\\.json"`))[1];
+    const script = d.match(new RegExp(`node -e '([^']+)' < "\\$DESTINO/${nombre}\\.json"`))[1];
+    return spawnSync(process.execPath, ["-e", script], { input: JSON.stringify([{ results: db.prepare(consulta).all() }]), encoding: "utf8" });
+  };
+  const { sqlite: db } = crearD1();
+  db.exec("CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE); CREATE TABLE _cf_KV (k TEXT)");
+  db.exec("INSERT INTO claves(k,tipo) VALUES ('h','hash'); INSERT INTO hash VALUES ('h','a','1')");
+  db.exec("INSERT INTO roles(login,rol,otorgado_por,creado) VALUES ('a','admin','x',1)");
+  assert.notEqual(generar(db, "descongelar").status, 0, "sin congelar no hay nada que quitar");
+  const prueba = d.match(/docs-site --remote --command "(INSERT INTO claves [^"]+)"/)[1];
+  const r = generar(db, "congelar");
+  assert.equal(r.status, 0, r.stderr);
+  db.exec(r.stdout);
+  db.exec(r.stdout); // repetirlo no falla
+  const congelada = /base congelada/;
+  assert.throws(() => db.exec(prueba), congelada);
+  const tablas = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%' AND name <> '_cf_KV'").all().map((t) => t.name);
+  assert.ok(tablas.length >= TABLAS.length && TABLAS.every((t) => tablas.includes(t)));
+  for (const t of tablas) {
+    const ops = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ?").all(t).map((f) => f.sql.match(/BEFORE (\w+) ON/)[1]).sort();
+    assert.deepEqual(ops, ["DELETE", "INSERT", "UPDATE"], t);
+    assert.throws(() => db.exec(`INSERT INTO ${t} DEFAULT VALUES`), congelada, t);
+  }
+  // Las formas que usa el portal, incluidas las que toleran conflictos.
+  for (const sql of [
+    "DELETE FROM roles",
+    "UPDATE roles SET rol = 'editor'",
+    "INSERT OR IGNORE INTO claves(k,tipo) VALUES ('n','set')",
+    "INSERT OR REPLACE INTO hash VALUES ('h','a','2')",
+    "INSERT INTO hash VALUES ('h','a','2') ON CONFLICT (k, campo) DO UPDATE SET v = excluded.v",
+    "DELETE FROM claves WHERE k = 'h'",
+  ]) assert.throws(() => db.exec(sql), congelada, sql);
+  assert.equal(db.prepare("SELECT rol FROM roles WHERE login = 'a'").get().rol, "admin");
+  assert.equal(db.prepare("SELECT v FROM hash").get().v, "1");
+  const vuelta = generar(db, "descongelar");
+  assert.equal(vuelta.status, 0, vuelta.stderr);
+  db.exec(vuelta.stdout);
+  db.exec(prueba);
+  db.exec("DELETE FROM roles");
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'trigger'").get().n, 0);
+});
+
+test("docs/respaldo.md: las bajas de adjuntos posteriores a la copia se aplican en la base restaurada", () => {
+  const d = leer("docs/respaldo.md");
+  const consulta = d.match(/docs-site --remote --json --command "([^"]+)" > "\$DESTINO\/bajas\.json"/)[1];
+  const script = d.match(/node -e '([^']+)' < "\$DESTINO\/bajas\.json"/)[1];
+  const generar = (db) => {
+    const r = spawnSync(process.execPath, ["-e", script], { input: JSON.stringify([{ results: db.prepare(consulta).all() }]), encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout;
+  };
+  const poner = (db, archivos, bajas) => {
+    for (const [k, id] of archivos) db.exec(`INSERT OR IGNORE INTO claves(k,tipo) VALUES ('hw:arch:${k}','hash'); INSERT INTO hash VALUES ('hw:arch:${k}','${id}','{}')`);
+    for (const [k, id] of bajas) db.exec(`INSERT OR IGNORE INTO claves(k,tipo) VALUES ('hw:arch:borrados:${k}','set'); INSERT INTO conjunto VALUES ('hw:arch:borrados:${k}','${id}')`);
+  };
+  const { sqlite: actual } = crearD1();
+  const { sqlite: copia } = crearD1();
+  assert.equal(generar(actual).trim(), "-- bajas: 0");
+  poner(actual, [["p", "vivo"], ["q", "baja"]], [["p", "baja"], ["p", "antigua"]]);
+  poner(copia, [["p", "vivo"], ["p", "baja"], ["q", "baja"]], [["p", "antigua"]]);
+  const sql = generar(actual);
+  assert.match(sql, /^-- bajas: 2\n/);
+  copia.exec(sql);
+  copia.exec(sql); // repetirlo no cambia nada
+  assert.deepEqual(copia.prepare("SELECT k, campo FROM hash ORDER BY k, campo").all().map((f) => [f.k, f.campo]), [["hw:arch:p", "vivo"], ["hw:arch:q", "baja"]], "el mismo id en otro proyecto no se toca");
+  assert.deepEqual(copia.prepare("SELECT m FROM conjunto ORDER BY m").all().map((f) => f.m), ["antigua", "baja"]);
 });

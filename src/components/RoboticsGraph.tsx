@@ -104,6 +104,8 @@ function readParams(search: string, retirada = false) {
   return { view: q.get("vista"), config: retirada ? "all" : q.get("config"), node: q.get("node"), seccion: q.get("seccion"), filtros: leerFiltrosUrl(limpio), search: limpio, retirada, ramaRetirada };
 }
 
+const AVISO_COPIAR_RETIRADA = "Elige una rama disponible antes de copiar el enlace.";
+
 type ParConfigs = [string, string];
 interface CaminoSel { desde: string | null; hasta: string | null }
 
@@ -382,6 +384,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
       planInicialAplicado.current = true;
       ramaEnUrl.current = new URLSearchParams(location.search).get("rama") === id ? id : null;
       setEnlaceRamaRetirada(false);
+      setAviso((actual) => (actual === AVISO_COPIAR_RETIRADA ? "" : actual));
       if (ramas?.length) setRama(id);
     };
     document.addEventListener("rama-codigo", onRama);
@@ -1142,7 +1145,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   // Copia el enlace al nodo abierto (la URL ya lleva ?node= y, si hay, ?seccion=; la actualiza el efecto de writeParams).
   const copyLink = async () => {
     if (view === "ros" && enlaceRamaRetirada) {
-      setAviso("Elige una rama disponible antes de copiar el enlace.");
+      setAviso(AVISO_COPIAR_RETIRADA);
       return;
     }
     try {

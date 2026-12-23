@@ -19,7 +19,13 @@ export type ResultadoBusquedaExacta = EntradaBusquedaExacta & {
   motivo: MotivoBusqueda;
 };
 
-const PATRON_TOPICO = /\/[A-Za-z][A-Za-z0-9_-]*(?:\/[A-Za-z0-9_.-]+)+/g;
+// Un tópico empieza de cero: no continúa una ruta relativa, una unidad de Windows, una fecha ni una etiqueta HTML, y no
+// acaba en extensión. Con un solo segmento tampoco lleva barra final (eso es una carpeta o una página).
+const PATRON_TOPICO =
+  /(?<![\p{L}\p{N}_.\/~<\\})\]-])(?<!(?<![\p{L}\p{N}_])[A-Za-z]:)\/(?!(?:bin|boot|dev|etc|home|media|mnt|opt|proc|root|sbin|srv|sys|tmp|usr|var|Users)(?![\p{L}\p{N}_-]))[A-Za-z][A-Za-z0-9_-]*(?:(?:\/[A-Za-z0-9_-]+)+(?!\/[\p{L}\p{N}_.-])|(?!\/))(?![\p{L}\p{N}_-]|\.[\p{L}\p{N}_])/gu;
+const PATRON_URL = /[a-z][a-z0-9+.-]*:\/\/[^\s<>"'`]+/gi;
+// Cualquier ruta de varios segmentos, sea tópico o no: sus partes no son códigos sueltos.
+const PATRON_RUTA = /\/[A-Za-z][A-Za-z0-9_-]*(?:\/[A-Za-z0-9_.-]+)+/g;
 
 const PATRONES_CODIGOS = [
   /\bSTM32[A-Z0-9]*\b/gi,
@@ -39,10 +45,18 @@ function esTopico(codigo: string): boolean {
 export function extraerCodigosTecnicos(texto: string): string[] {
   const encontrados: string[] = [];
   const vistos = new Set<string>();
-  const topicos = [...texto.matchAll(PATRON_TOPICO)].map((t) => ({
-    inicio: t.index,
-    fin: t.index + t[0].length,
-  }));
+  const tramos = (patron: RegExp) =>
+    [...texto.matchAll(patron)].map((t) => ({
+      inicio: t.index,
+      fin: t.index + t[0].length,
+    }));
+  const dentro = (lista: ReturnType<typeof tramos>, index: number) =>
+    lista.some(({ inicio, fin }) => index >= inicio && index < fin);
+  const urls = tramos(PATRON_URL);
+  const rutas = [
+    ...tramos(PATRON_RUTA),
+    ...tramos(PATRON_TOPICO).filter(({ inicio }) => !dentro(urls, inicio)),
+  ];
 
   for (const patron of PATRONES_CODIGOS) {
     patron.lastIndex = 0;
@@ -51,11 +65,8 @@ export function extraerCodigosTecnicos(texto: string): string[] {
       const codigo = coincidencia[0];
       const { index } = coincidencia;
 
-      // Un segmento de un tópico no es un código por sí solo.
-      if (
-        patron !== PATRON_TOPICO &&
-        topicos.some(({ inicio, fin }) => index >= inicio && index < fin)
-      ) {
+      // Un segmento de un tópico no es un código por sí solo, ni la ruta de una URL es un tópico.
+      if (dentro(patron === PATRON_TOPICO ? urls : rutas, index)) {
         continue;
       }
 

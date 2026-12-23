@@ -33,7 +33,9 @@ export interface VistaGuardada {
 export type ResultadoAgregar = { ok: true; lista: VistaGuardada[] } | { ok: false; motivo: "nombre" | "lleno" | "otra-rama" };
 
 export const claveVistas = (projectId: string) => `grafo-vistas-${projectId}`;
-export const claveRamasVistas = (projectId: string) => `grafo-vistas-rama-${projectId}`;
+export const claveRamasVistas = (projectId: string) => `grafo-ramas-meta:${projectId}`;
+// Clave anterior de los metadatos: es también la canónica del proyecto «rama-<id>». Solo se lee.
+const claveRamasAnterior = (projectId: string) => claveVistas(`rama-${projectId}`);
 export const claveVistasAlternativas = (projectId: string) => `grafo-ramas-vistas:${projectId}`;
 
 export function esClaveVistasProyecto(projectId: string, key: string | null): boolean {
@@ -84,8 +86,8 @@ function leerRamas(raw: string | null): MetaRama[] {
   if (!raw) return [];
   try {
     const datos: unknown = JSON.parse(raw);
-    return Array.isArray(datos) ? datos.slice(0, MAX_VISTAS).filter((m): m is MetaRama =>
-      Array.isArray(m) && m.length === 3 && texto(m[0]) && num(m[1]) && ramaValida(m[2])) : [];
+    return Array.isArray(datos) ? datos.filter((m): m is MetaRama =>
+      Array.isArray(m) && m.length === 3 && texto(m[0]) && num(m[1]) && ramaValida(m[2])).slice(0, 2 * MAX_VISTAS) : []; // Dos revisiones por vista.
   } catch { return []; } // Una copia auxiliar ilegible no invalida las vistas.
 }
 
@@ -138,7 +140,8 @@ const mismaLista = (porID: Map<string, VistaGuardada>, lista: readonly VistaGuar
 function almacenamiento(alm: Almacen, proyecto: string) {
   const copia = (clave: string) => ({ clave, raw: alm.get(clave) });
   const canon = copia(claveVistas(proyecto)), alt = copia(claveVistasAlternativas(proyecto)), meta = copia(claveRamasVistas(proyecto));
-  const enCanon = porId(leerVistas(canon.raw, meta.raw)), enAlt = porId(leerVistas(alt.raw));
+  const ramas = JSON.stringify([...leerRamas(meta.raw), ...leerRamas(alm.get(claveRamasAnterior(proyecto)))]);
+  const enCanon = porId(leerVistas(canon.raw, ramas)), enAlt = porId(leerVistas(alt.raw));
   const vistas = [...enCanon.values(), ...[...enAlt.values()].filter(v => !enCanon.has(v.id))];
   return { canon, alt, meta, enCanon, enAlt, vistas };
 }
@@ -186,20 +189,31 @@ export function guardarVistasProyecto(alm: Almacen, proyecto: string, principal:
   }
   if (compatibles.length > MAX_VISTAS || alternativas.length > MAX_VISTAS) return false;
   const cambios: Escritura[] = [];
-  if (!mismaLista(enAlt, alternativas)) cambios.push({ ...alt, nuevo: serializarVistas(alternativas) });
   const cambioCanon = !mismaLista(enCanon, compatibles);
+  // La lista de «rama-x» puede contener los metadatos antiguos de «x»: pásalos a su clave antes de escribir encima.
+  const ajenas = cambioCanon && proyecto.startsWith("rama-") ? leerRamas(canon.raw) : [];
+  if (ajenas.length) {
+    const clave = claveRamasVistas(proyecto.slice("rama-".length)), raw = alm.get(clave);
+    const propias = leerRamas(raw);
+    const faltan = ajenas.filter(([id, creada]) => !propias.some(m => m[0] === id && m[1] === creada));
+    if (faltan.length) cambios.push({ clave, raw, nuevo: JSON.stringify([...propias, ...faltan]) });
+  }
+  if (!mismaLista(enAlt, alternativas)) cambios.push({ ...alt, nuevo: serializarVistas(alternativas) });
   const editadasConRama = compatibles.filter(v => v.estado.rama && !misma(enCanon.get(v.id), v));
   const previa = leerRamas(meta.raw);
   const requiereMeta = editadasConRama.some(v => previa.find(([id, creada]) => id === v.id && creada === v.creada)?.[2] !== v.estado.rama);
   const ramas = serializarRamasVistas(compatibles);
-  // v1 elimina la rama al reserializar: confirma la metadata antes de reemplazar la revisión.
-  if (editadasConRama.length) cambios.push({ ...meta, nuevo: requiereMeta ? ramas : meta.raw ?? ramas });
+  // v1 elimina la rama al reserializar: confirma la metadata antes de reemplazar la revisión. Hasta que la lista nueva
+  // esté escrita se conserva también la rama de la anterior, por si el navegador se corta entre ambas escrituras.
+  const transitoria = serializarRamasVistas([...compatibles, ...[...enCanon.values()].filter(a => !compatibles.some(v => v.id === a.id && v.creada === a.creada))]);
+  const metaEscrita = requiereMeta ? transitoria : meta.raw ?? ramas;
+  if (editadasConRama.length) cambios.push({ ...meta, nuevo: metaEscrita });
   if (cambioCanon) cambios.push({ ...canon, nuevo: serializarVistas(compatibles) });
   if (!escribirCambios(alm, cambios)) return false;
   // Los metadatos sobrantes no restauran una vista borrada (requieren id + fecha).
   // Su limpieza es opcional: eliminar debe liberar cuota sin crear nuevas claves.
-  if (cambioCanon && !requiereMeta && meta.raw !== null && meta.raw !== ramas &&
-      alm.get(meta.clave) === meta.raw && alm.get(canon.clave) === serializarVistas(compatibles)) {
+  if (cambioCanon && metaEscrita !== ramas &&
+      alm.get(meta.clave) === metaEscrita && alm.get(canon.clave) === serializarVistas(compatibles)) {
     alm.set(meta.clave, ramas);
   }
   return true;
