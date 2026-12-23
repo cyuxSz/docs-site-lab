@@ -57,11 +57,11 @@ test("grafo: con muchos nodos o sin lienzo no cambia el encuadre de siempre", ()
   assert.equal(encuadrarPocos([nodo("a", 0, 0)], { ...lienzo, ancho: 0 }), null);
 });
 
-test("RoboticsGraph: aplica la vista de pocos nodos, muestra todas las etiquetas y no mueve la cámara al elegir uno", () => {
+test("RoboticsGraph: aplica la vista de pocos nodos, muestra todas las etiquetas y no mueve la cámara al elegir uno que ya se ve", () => {
   const s = leer("src/components/RoboticsGraph.tsx");
   assert.match(s, /r\.setCustomBBox\(vista\.caja\)/);
   assert.match(s, /pocosRef\.current \? \{ \.\.\.base, forceLabel: true \} : base/);
-  assert.match(s, /saltarCentro\.current \|\| pocosRef\.current\) return;/);
+  assert.match(s, /if \(pocosRef\.current && !fueraDeVista\([^\n]*\) return;/);
 });
 
 // ---------- Portada ----------
@@ -77,9 +77,9 @@ test("portada: los vehículos sin documentar van en una línea desplegable y cer
 test("portada: el anillo cuenta lo leído en este dispositivo y no depende de la auditoría", () => {
   const anillo = (proy, rutas) => `<li class="tb-pr" data-proy="${proy}"><div class="tb-anillo" title="" data-lectura-rutas='${JSON.stringify(rutas)}'><svg aria-label="">
     <circle data-anillo-progreso stroke-dasharray="200" stroke-dashoffset="200"></circle><text data-anillo-texto>0<tspan>/0</tspan></text></svg></div></li>`;
-  const { window: w } = new JSDOM(`<ul class="tb-proy">${anillo("uuv", ["/uuv/a/", "/uuv/b/", "/uuv/c/", "/uuv/d/"])}${anillo("usv", ["/usv/a/"])}<li class="tb-pr" data-proy="hw"></li></ul>`, { url: "https://docs.ejemplo/", runScripts: "outside-only" });
+  const { window: w } = new JSDOM(`<html data-cuenta-lectura="ana"><ul class="tb-proy">${anillo("uuv", ["/uuv/a/", "/uuv/b/", "/uuv/c/", "/uuv/d/"])}${anillo("usv", ["/usv/a/"])}<li class="tb-pr" data-proy="hw"></li></ul>`, { url: "https://docs.ejemplo/", runScripts: "outside-only" });
   try {
-    w.localStorage.setItem("lectura:uuv:leidas", JSON.stringify(["/uuv/a/", "/uuv/borrada/"]));
+    w.localStorage.setItem("cuenta:ana:lectura:uuv:leidas", JSON.stringify(["/uuv/a/", "/uuv/borrada/"]));
     w.eval(buildSync({ entryPoints: [join(RAIZ, "src/scripts/tablero.ts")], bundle: true, platform: "browser", format: "iife", write: false }).outputFiles[0].text);
     const [uuv, usv] = w.document.querySelectorAll(".tb-anillo");
     assert.equal(uuv.title, "Has leído 1 de 4 páginas");

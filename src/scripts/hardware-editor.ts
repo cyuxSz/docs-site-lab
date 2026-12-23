@@ -55,6 +55,7 @@ import { conectarImportar } from "./hardware-importar";
 import { pintarPanelHardware } from "./hardware-panel";
 import { abrirAlmacen, borradoresDe, crearAutoguardado, descartarBorrador, MENSAJE_EN_COLA, MENSAJE_SESION, pintarTexto, tituloValido, type Almacen, type Borrador } from "../lib/borradores";
 import { esperarUsuarioComprobado } from "../lib/pwa";
+import { conCuenta } from "../lib/cuenta-lectura";
 import { marcarLeida, rutaParaMarcar } from "../lib/progreso-lectura";
 import { almacenSeguro } from "../lib/rutas";
 import { abrirTrasComprobar, type ResultadoApertura } from "../lib/abrir-borradores";
@@ -1429,7 +1430,9 @@ async function iniciar(root: HTMLElement) {
     auditoriaPagina = r.json.auditoria;
     pintarAuditoria(r.json.auditoria?.estado);
     const abierta = rutaParaMarcar(location.pathname, location.search);
-    if ((await pintarPagina(r.json.pagina)) && abierta) marcarLeida(almacenSeguro(() => localStorage), abierta.proyecto, abierta.ruta);
+    if ((await pintarPagina(r.json.pagina)) && abierta) {
+      conCuenta(document, almacenSeguro(() => localStorage), (alm) => marcarLeida(alm, abierta.proyecto, abierta.ruta));
+    }
     pintarUsadoPor(r.json.pagina.slug);
     historial.hidden = false;
     const url = new URL(location.href);

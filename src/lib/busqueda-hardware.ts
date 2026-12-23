@@ -29,8 +29,12 @@ export function filasHardware(respuesta: unknown): FilaHardware[] | null {
   });
 }
 
-export function textoEstado(n: number | null, hayMas: boolean): string {
+export function textoEstado(n: number | null, hayMas: boolean, parcial = false): string {
   if (n === null) return "No se pudo buscar en Electrónica y Mecánica.";
+  if (parcial) {
+    if (n === 0) return "No se pudo revisar todo y no encontramos nada en lo revisado. Prueba con otras palabras o más tarde.";
+    return `${textoEstado(n, hayMas)}${hayMas ? "" : "."} No se pudo revisar todo: puede haber más.`;
+  }
   if (n === 0) return "Sin resultados en Electrónica y Mecánica.";
   if (hayMas) return `Primeros ${n} resultados: escribe más para afinar.`;
   return n === 1 ? "1 resultado" : `${n} resultados`;

@@ -60,7 +60,7 @@ function crearAtenderApi(restringidos, proyectos) {
     if (!h[nombre]) {
       // Con binding D1 el almacén es D1; sin él, null y las APIs responden 503.
       const redis = env.DB ? clienteD1(env.DB) : null;
-      const proyectosActivos = () => cargarProyectosRuntime(proyectos, env?.DB, { soloActivos: true });
+      const proyectosActivos = (_env, opciones) => cargarProyectosRuntime(proyectos, env?.DB, { ...opciones, soloActivos: true });
       const proyectosTodos = () => cargarProyectosRuntime(proyectos, env?.DB, { soloActivos: false });
       h[nombre] =
         nombre === "comentarios"

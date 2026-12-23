@@ -128,7 +128,7 @@ const ventanas = [];
 after(() => ventanas.forEach((w) => w.close()));
 
 function abrir({ hash = "", busca = "", guardado = {}, enfoque = false } = {}) {
-  const { window: w } = new JSDOM(`<!doctype html><html data-enfoque-wiki="1"${enfoque ? ' data-enfoque="1"' : ""}><body>
+  const { window: w } = new JSDOM(`<!doctype html><html data-cuenta-lectura="ana" data-enfoque-wiki="1"${enfoque ? ' data-enfoque="1"' : ""}><body>
     <main><div data-pagina data-route="/uuv/p/"></div><article class="prose"><div class="wiki-cuerpo">${partirLectura(PAGINA).cuerpo}</div>${NAV}</article>
     <button data-barra="izq"></button><button data-boton-enfoque>Enfoque</button></main>
     <div data-resaltado hidden><span data-resaltado-texto></span></div></body></html>`,
@@ -172,7 +172,7 @@ test("Enfoque: un solo bloque, contador, Anterior y «Revisado, siguiente», que
   assert.deepEqual(p.visibles(), ["dos"]);
   assert.equal(p.paso(), "Bloque 2 de 3");
   assert.equal(p.d.activeElement, p.paneles[1].querySelector("summary"), "el foco pasa al bloque nuevo");
-  assert.deepEqual(JSON.parse(p.w.localStorage.getItem("lectura:bloques:/uuv/p/")), ["uno"]);
+  assert.deepEqual(JSON.parse(p.w.localStorage.getItem("cuenta:ana:lectura:bloques:/uuv/p/")), ["uno"]);
   assert.equal(p.d.querySelector("[data-paso-revisados]").textContent, "Revisados: 1");
   assert.equal(p.paneles[0].querySelector(".wiki-revisado").textContent, "Revisado");
   p.pulsar("[data-paso-siguiente]");
@@ -199,8 +199,8 @@ test("Enfoque: salir vuelve al mismo bloque, abierto y a la vista; entrar con un
 });
 
 test("Enfoque recordado: empieza en el primer bloque sin revisar; un guardado roto no rompe la página", () => {
-  assert.deepEqual(abrir({ enfoque: true, guardado: { "lectura:bloques:/uuv/p/": '["uno"]' } }).visibles(), ["dos"]);
-  assert.deepEqual(abrir({ enfoque: true, guardado: { "lectura:bloques:/uuv/p/": "{roto" } }).visibles(), ["uno"]);
+  assert.deepEqual(abrir({ enfoque: true, guardado: { "cuenta:ana:lectura:bloques:/uuv/p/": '["uno"]' } }).visibles(), ["dos"]);
+  assert.deepEqual(abrir({ enfoque: true, guardado: { "cuenta:ana:lectura:bloques:/uuv/p/": "{roto" } }).visibles(), ["uno"]);
 });
 
 test("#ancla: abre su bloque y, si el destino está en la evidencia, también «Ver evidencia»; en Enfoque cambia de paso", () => {

@@ -117,7 +117,7 @@ test("4 · anillo dentro de .tb-base, después del nombre y del lema; 72 px, «n
   assert.match(svg, /<svg[^>]*width="72"[^>]*height="72"/);
   assert.match(svg, /role="img"/);
   assert.match(svg, /aria-label=\{etiquetaLectura\(/);
-  assert.match(svg, /<tspan[^>]*>\{?`?\/\$?\{?av\.total/, "el total va en un tspan «/t»");
+  assert.match(svg, /<tspan[^>]*>\{?`?\/\$?\{?rutas\.length/, "el total va en un tspan «/t»");
   assert.match(p.slice(anillo - 200, anillo + 200), /title=\{etiquetaLectura\(/, "el contenedor del anillo lleva title con la etiqueta");
   assert.ok(!INDEX().includes("tb-anillo-rotulo"), "sin rótulo visible «auditadas»");
 });

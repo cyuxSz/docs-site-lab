@@ -1,6 +1,7 @@
 // Tablero de sección /<p>/software/: anillo y tramos de lectura según la ruta activa, y botones «+N».
 import { actualizarAnillo } from "../lib/anillo.ts";
-import { almacenSeguro, rolGuardado, rutaActiva, type Ruta } from "../lib/rutas.ts";
+import { conCuenta } from "../lib/cuenta-lectura.ts";
+import { almacenSeguro, rolGuardado, rutaActiva, type Almacen, type Ruta } from "../lib/rutas.ts";
 import { claveRolOmitidoSoftware, contarLeidas, leidas } from "../lib/progreso-lectura.ts";
 import { objetivoLectura, textoAmbito, textoMasN, tramosGrupo } from "../lib/seccion-tablero.ts";
 
@@ -20,10 +21,11 @@ if (raiz) {
   const rutasSeccion = parseJsonArray<string>(raiz.dataset.seccionRutas).filter((x) => typeof x === "string");
   const rutasProyecto = parseJsonArray<Ruta>(raiz.dataset.rutasProyecto);
 
+  let propio: Almacen | null = null; // historial de esta cuenta; null hasta saber cuál es
   const actualizarLectura = () => {
     if (!/^[\w-]+$/.test(proyecto)) return;
     const alm = almacenSeguro(() => window.localStorage);
-    const paginasLeidas = leidas(alm, proyecto);
+    const paginasLeidas = leidas(propio, proyecto);
     const rol = rolGuardado(alm, proyecto, rutasProyecto);
     const idRuta = rutaActiva(alm, proyecto, rutasProyecto) ??
       (rol === alm.get(claveRolOmitidoSoftware(proyecto)) ? null : rol);
@@ -55,7 +57,11 @@ if (raiz) {
       seg.setAttribute("aria-label", `${hechasGrupo} de ${tramos.length} páginas leídas`);
     }
   };
-  actualizarLectura();
+  conCuenta(document, almacenSeguro(() => window.localStorage), (alm) => {
+    propio = alm;
+    actualizarLectura();
+  });
+  if (!propio) actualizarLectura();
   window.addEventListener("pageshow", (evento) => {
     if (evento.persisted) actualizarLectura();
   });

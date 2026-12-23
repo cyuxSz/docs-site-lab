@@ -1,20 +1,22 @@
 // Bloques de la wiki: uno abierto a la vez (lo hace el navegador con <details name>), paso a paso en Enfoque e impresión completa.
 import { marcarRevisado, primerPendiente, revisados, textoPaso } from "../lib/bloques-wiki.ts";
+import { conCuenta } from "../lib/cuenta-lectura.ts";
 import { revelarSeccion } from "../lib/lectura.ts";
-import { almacenSeguro } from "../lib/rutas.ts";
+import { almacenSeguro, type Almacen } from "../lib/rutas.ts";
 
-const alm = almacenSeguro(() => localStorage);
 const cuerpo = document.querySelector<HTMLElement>(".wiki-cuerpo");
 const barra = document.querySelector<HTMLElement>("[data-wiki-pasos]");
 const paneles = [...(cuerpo?.querySelectorAll<HTMLDetailsElement>(".wiki-estacion > details") ?? [])];
 const ids = paneles.map((panel, i) => panel.querySelector("summary h2")?.id || `bloque-${i + 1}`);
 const ruta = document.querySelector<HTMLElement>("[data-pagina]")?.dataset.route ?? location.pathname;
-const hechos = new Set(revisados(alm, ruta));
+const hechos = new Set<string>();
+let propio: Almacen | null = null; // historial de esta cuenta; null hasta saber cuál es
 // Con «until-found», Ctrl+F también encuentra texto en los bloques ocultos de Enfoque.
 const OCULTO = "onbeforematch" in document.body ? "until-found" : "";
 
 let actual = -1; // Paso visible en Enfoque; -1 fuera de Enfoque.
 let imprimiendo = false;
+let automatico = false; // el paso lo eligió la página y nadie se ha movido: puede cambiar al cargar lo revisado
 
 // Cada paso es un bloque más lo que está suelto antes de él; lo suelto del final va con el último bloque.
 function pasos(): HTMLElement[][] {
@@ -51,21 +53,27 @@ function pintarRevisados() {
   });
 }
 
-function irA(i: number, mover = true) {
-  if (!barra || !paneles[i]) return;
+// Muestra solo el paso `i`, sin abrir ni cerrar su bloque.
+function pintarPaso(i: number) {
+  if (!barra) return;
   actual = i;
-  const lista = pasos();
-  lista.forEach((elementos, n) => elementos.forEach((el) => ocultar(el, n !== i)));
-  paneles[i].open = true;
+  pasos().forEach((elementos, n) => elementos.forEach((el) => ocultar(el, n !== i)));
   barra.hidden = false;
   barra.querySelector("[data-paso-actual]")!.textContent = textoPaso(i, paneles.length);
   barra.querySelector("[data-paso-revisados]")!.textContent = `Revisados: ${ids.filter((id) => hechos.has(id)).length}`;
   barra.querySelector<HTMLButtonElement>("[data-paso-anterior]")!.disabled = i === 0;
   barra.querySelector("[data-paso-siguiente]")!.textContent =
     i < paneles.length - 1 ? "Revisado, siguiente" : hechos.has(ids[i]) ? "Revisado" : "Marcar como revisado";
+}
+
+function irA(i: number, mover = true) {
+  if (!barra || !paneles[i]) return;
+  automatico = false;
+  pintarPaso(i);
+  paneles[i].open = true;
   if (!mover) return;
   paneles[i].querySelector("summary")?.focus({ preventScroll: true });
-  lista[i][0].scrollIntoView({ block: "start" });
+  pasos()[i][0].scrollIntoView({ block: "start" });
 }
 
 function salir() {
@@ -81,22 +89,33 @@ function salir() {
 function entrar(mover: boolean) {
   const abierto = paneles.findIndex((panel) => panel.open);
   irA(abierto >= 0 ? abierto : primerPendiente(ids, [...hechos]), mover);
+  automatico = abierto < 0 && !mover;
 }
 
 /** Deja a la vista el destino: abre su bloque y, en Enfoque, cambia a su paso. Devuelve si algo cambió. */
 export function mostrarDestino(destino: Element | null): boolean {
   const paso = actual < 0 || !destino ? -1 : pasos().findIndex((elementos) => elementos.some((el) => el.contains(destino)));
   const cambia = paso >= 0 && paso !== actual;
+  if (paso >= 0) automatico = false;
   if (cambia) irA(paso, false);
   return revelarSeccion(destino) || cambia;
 }
 
 if (barra && paneles.length) {
-  pintarRevisados();
+  conCuenta(document, almacenSeguro(() => localStorage), (alm) => {
+    propio = alm;
+    // Lo que se marcó mientras se comprobaba la cuenta se guarda ahora.
+    for (const id of hechos) marcarRevisado(alm, ruta, id);
+    for (const id of revisados(alm, ruta)) hechos.add(id);
+    pintarRevisados();
+    if (actual < 0 || imprimiendo) return;
+    if (automatico) irA(primerPendiente(ids, [...hechos]), false);
+    else pintarPaso(actual);
+  });
   barra.querySelector("[data-paso-anterior]")!.addEventListener("click", () => irA(actual - 1));
   barra.querySelector("[data-paso-siguiente]")!.addEventListener("click", () => {
     hechos.add(ids[actual]);
-    marcarRevisado(alm, ruta, ids[actual]);
+    if (propio) marcarRevisado(propio, ruta, ids[actual]);
     pintarRevisados();
     const ultimo = actual === paneles.length - 1;
     irA(ultimo ? actual : actual + 1, !ultimo);
@@ -127,7 +146,8 @@ if (barra && paneles.length) {
   addEventListener("afterprint", () => {
     for (const panel of cerrados) panel.open = false;
     for (const panel of paneles) panel.setAttribute("name", "wiki-bloque");
-    if (paso >= 0) irA(paso, false);
+    // Sin irA: abriría un bloque que la persona había cerrado.
+    if (paso >= 0) pintarPaso(paso);
     cerrados = [];
     imprimiendo = false;
   });

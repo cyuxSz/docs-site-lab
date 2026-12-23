@@ -83,7 +83,7 @@ test("cada tarjeta de hardware consulta la API y muestra progreso y fecha sin un
       <div class="tb-anillo"><svg><circle data-anillo-progreso stroke-dasharray="188"></circle><text data-anillo-texto></text></svg></div>
       <time data-caratula-fecha hidden></time>
     </a>`).join("");
-  const dom = new JSDOM(`<main data-proyecto-tablero="uuv"><div class="tb-areas">${cards}</div></main>`,
+  const dom = new JSDOM(`<html data-cuenta-lectura="ana"><main data-proyecto-tablero="uuv"><div class="tb-areas">${cards}</div></main>`,
     { url: "http://localhost/uuv/", runScripts: "outside-only" });
   const calls = [];
   dom.window.fetch = async (url, opts) => {
@@ -93,7 +93,7 @@ test("cada tarjeta de hardware consulta la API y muestra progreso y fecha sin un
       json: async () => ({ paginas: [{ slug: "bom" }, { slug: "pcb" }, { slug: "cables" }], actualizado: "2026-12-15T00:00:00Z" }),
     } : { status: 401 };
   };
-  dom.window.localStorage.setItem("lectura:uuv:leidas", JSON.stringify(["/uuv/electronica/?p=bom", "/uuv/electronica/?p=borrada"]));
+  dom.window.localStorage.setItem("cuenta:ana:lectura:uuv:leidas", JSON.stringify(["/uuv/electronica/?p=bom", "/uuv/electronica/?p=borrada"]));
   dom.window.eval(outputFiles[0].text);
   await new Promise((resolve) => setImmediate(resolve));
   const [elec, mec] = dom.window.document.querySelectorAll(".tb-area");

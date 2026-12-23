@@ -94,6 +94,11 @@ const IDS_NO_PROYECTO = new Set([
 const SEGS_NO_PAGINA = new Set(["software", "grafo", "limpieza", "novedades", "comentarios", "auditoria"]);
 const DISCIPLINAS_HW = new Set(["electronica", "mecanica"]);
 
+/** Rutas que se pueden registrar como leídas: ni las internas ni la raíz de la wiki, que es el tablero de Software. */
+export function rutasLegibles(paginas: readonly { route: string; type?: string }[]): string[] {
+  return paginas.filter((p) => p.type !== "meta" && rutaParaMarcar(p.route, "")?.ruta === p.route).map((p) => p.route);
+}
+
 /** Normaliza la ruta a marcar como leída al abrir una página (wiki o hardware `?p=`); `null` fuera de página. */
 export function rutaParaMarcar(pathname: unknown, search: unknown): { proyecto: string; ruta: string } | null {
   if (typeof pathname !== "string" || !pathname.startsWith("/")) return null;

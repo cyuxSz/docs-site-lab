@@ -2,6 +2,8 @@
 // Los prefijos deben coincidir con public/sw.js. Nada aquí lanza: la salida y la navegación no dependen de la caché.
 import { renovarMarca } from "./caducidad.ts";
 import { BD_BORRADORES, abrirAlmacen } from "./borradores.ts";
+import { EVENTO_USUARIO_COMPROBADO, fijarCuenta } from "./cuenta-lectura.ts";
+import { almacenSeguro } from "./rutas.ts";
 
 export const PREFIJO_CACHE = "vtdocs-";
 export const PREFIJO_PAGINAS = "vtdocs-paginas-";
@@ -393,7 +395,7 @@ export function conectarSalir(doc: any, { caches, almacen, nav, idb, navegar, ma
 }
 
 // Evento que alCargarUsuario despacha en `doc` al terminar comprobarUsuario, sea cual sea el resultado.
-export const EVENTO_USUARIO_COMPROBADO = "vtdocs-usuario-comprobado";
+export { EVENTO_USUARIO_COMPROBADO };
 
 function avisarComprobado(doc: any): void {
   try {
@@ -460,10 +462,11 @@ export async function esperarUsuarioComprobado(
 
 // Muestra @login en la cabecera, comprueba si cambió el usuario y, si el login guardado es el de la sesión, renueva la
 // marca de caducidad de las copias (src/lib/caducidad.ts). Al terminar la comprobación avisa en `doc`
-// (EVENTO_USUARIO_COMPROBADO) para esperarUsuarioComprobado. Nunca lanza.
+// (EVENTO_USUARIO_COMPROBADO) para esperarUsuarioComprobado. `rechazada` dice si el servidor negó la sesión: `me` llega
+// null tanto en ese caso como sin conexión. Nunca lanza.
 export async function alCargarUsuario(
   me: any,
-  { doc, caches, almacen, idb, ahora = Date.now }: { doc: any; caches: CachesLike; almacen: AlmacenOFn; idb?: IdbOFn; ahora?: () => number },
+  { doc, caches, almacen, idb, ahora = Date.now, rechazada }: { doc: any; caches: CachesLike; almacen: AlmacenOFn; idb?: IdbOFn; ahora?: () => number; rechazada?: () => boolean },
 ): Promise<boolean> {
   try {
     const login = typeof me?.login === "string" && me.login ? me.login : null;
@@ -472,6 +475,10 @@ export async function alCargarUsuario(
       if (el) el.textContent = `@${login}`;
     }
     const resultado = await comprobarUsuario(login, { caches, almacen, idb });
+    // Sin respuesta de la sesión (sin conexión) la página es de la última cuenta comprobada. Si el servidor respondió que
+    // no hay sesión, no es de nadie: no se muestra ni se guarda historial.
+    const sinRespuesta = (me === null || me === undefined) && !rechazada?.();
+    fijarCuenta(doc, login ?? (sinRespuesta ? almacenSeguro(() => resolverAlmacen(almacen)).get(CLAVE_USUARIO) : null));
     avisarComprobado(doc);
     if (login) {
       let guardado: string | null = null;

@@ -36,6 +36,7 @@ LINK = re.compile(r"\[([^\]]*)\]\(([^)#\s]+)#L(\d+)(?:-L(\d+))?\)")
 EXTERNAL_SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 BLOCKING = ("CAMBIADA", "FALTA", "FUERA", "ILEGIBLE", "MOVIDA", "SIN_CERRAR")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+SANGRADO = re.compile(r" {4}| {0,3}\t")  # bloque de código sin cerco
 TICKS = re.compile(r"`+")
 AVISAN = ("NUEVA",)  # se muestran, pero no hacen fallar a check
 ESTADOS = ("sin-auditar", "en-revision", "auditada")
@@ -95,6 +96,11 @@ def code_spans(line):
     return spans
 
 
+def closes(fm, line, fence):
+    """¿Esta línea cierra el cerco? Mismo carácter, al menos igual de largo y solo espacios después."""
+    return bool(fm) and fm.group(1).startswith(fence) and not line[fm.end():].strip()
+
+
 def scan():
     """Devuelve (citas encontradas, páginas ilegibles, bloques de código sin cerrar como «página:línea»)."""
     found, unreadable, unclosed = [], [], []
@@ -107,7 +113,7 @@ def scan():
         for n, line in enumerate(lines, 1):
             fm = FENCE.match(line)
             if fence:
-                if fm and fm.group(1)[0] == fence[0] and len(fm.group(1)) >= len(fence) and not line.strip().strip(fence[0]):
+                if closes(fm, line, fence):
                     fence = None
                 continue
             if fm:
@@ -150,12 +156,11 @@ def without_idea():
         fence, text = None, []
         for n, line in enumerate(read_lines(md) or [], 1):
             fm = FENCE.match(line)
-            mark = fm.group(1) if fm else ""
-            inside = bool(fence or mark)
+            inside = bool(fence or fm or SANGRADO.match(line))
             if fence:
-                fence = None if mark.startswith(fence) else fence
-            elif mark:
-                fence = mark
+                fence = None if closes(fm, line, fence) else fence
+            elif fm:
+                fence = fm.group(1)
             if line.strip():
                 text.append((n, "código" if inside else line.strip()))
         for (n, line), (_, following) in zip(text, text[1:]):
@@ -208,7 +213,7 @@ def prose(lines):
     for n, line in enumerate(lines, 1):
         fm = FENCE.match(line)
         if fence:
-            if fm and fm.group(1)[0] == fence[0] and len(fm.group(1)) >= len(fence) and not line.strip().strip(fence[0]):
+            if closes(fm, line, fence):
                 fence = None
             continue
         if fm:

@@ -2,7 +2,7 @@
 // Es solo un atajo visual: el Worker sigue exigiendo admin en /admin* y /api/admin*. Nada aquí lanza ni escribe HTML.
 import { CLAVE_USUARIO } from "./pwa.ts";
 
-type Respuesta = { ok: boolean; json(): Promise<unknown> };
+type Respuesta = { ok: boolean; status?: number; json(): Promise<unknown> };
 type Pedir = (url: string, init: { credentials: "same-origin"; cache: "no-store" }) => Promise<Respuesta>;
 type DocLike = { querySelector(sel: string): Element | null; activeElement?: Element | null; location?: { pathname?: string } | null };
 type WinLike = { addEventListener(tipo: string, fn: (e: Event) => void): void };
@@ -17,7 +17,9 @@ function esRutaAdmin(pathname: unknown): boolean {
   return typeof pathname === "string" && (pathname === "/admin" || pathname.startsWith("/admin/"));
 }
 
-export async function conectarEnlaceAdmin(doc: DocLike, win: WinLike, { pedir }: { pedir: Pedir }): Promise<unknown> {
+// Devuelve la respuesta de /auth/me, o null si no la hay. `alRechazar` avisa si es porque el servidor negó la sesión (401 o
+// 403) y no por un fallo de conexión o del servidor.
+export async function conectarEnlaceAdmin(doc: DocLike, win: WinLike, { pedir, alRechazar }: { pedir: Pedir; alRechazar?: () => void }): Promise<unknown> {
   let enlace: HTMLElement | null = null;
   try {
     enlace = doc.querySelector("[data-admin-enlace]") as HTMLElement | null;
@@ -66,6 +68,7 @@ export async function conectarEnlaceAdmin(doc: DocLike, win: WinLike, { pedir }:
     let me: unknown = null;
     try {
       const r = await pedir("/auth/me", { credentials: "same-origin", cache: "no-store" });
+      if (r?.status === 401 || r?.status === 403) alRechazar?.();
       me = r && r.ok ? await r.json() : null;
     } catch {
       me = null;
