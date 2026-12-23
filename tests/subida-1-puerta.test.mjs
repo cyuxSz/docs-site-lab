@@ -8,6 +8,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { T0, ORIGIN, SECRET, EDITOR, crearEnv, pedir, sesion, insertarToken, filaToken, cuantosTokens, esDenegada, esDenegadaPorPermiso } from "./fixtures/subida.mjs";
 import { RUTAS_RETIRADAS } from "./fixtures/retirado.mjs";
+import { MAX_SUBIDAS } from "../lib/archivos-core.mjs";
 
 const realFetch = globalThis.fetch;
 beforeEach(() => {
@@ -126,10 +127,10 @@ test("permisos: el token de subida solo sube donde su login es editor y no entra
 test("permisos: el límite de escrituras por login se comparte entre el token de subida y la cookie", async () => {
   const { env } = crearEnv();
   const { token } = insertarToken(env, { login: EDITOR });
-  for (let i = 0; i < 9; i++) assert.equal((await subir(env, token, { id: uuid(i) })).status, 201, `subida ${i + 1}`);
-  const conCookie = await pedir(`/api/archivos/?${qs({ proyecto: "uuv", disciplina: "electronica", id: uuid(9), nombre: "placa.png" })}`, { env, cookie: sesion(EDITOR), method: "POST", headers: { ...BIN, origin: ORIGIN }, body: PNG });
+  for (let i = 0; i < MAX_SUBIDAS - 1; i++) assert.equal((await subir(env, token, { id: uuid(i) })).status, 201, `subida ${i + 1}`);
+  const conCookie = await pedir(`/api/archivos/?${qs({ proyecto: "uuv", disciplina: "electronica", id: uuid(MAX_SUBIDAS - 1), nombre: "placa.png" })}`, { env, cookie: sesion(EDITOR), method: "POST", headers: { ...BIN, origin: ORIGIN }, body: PNG });
   assert.equal(conCookie.status, 201);
-  const once = await subir(env, token, { id: uuid(10) });
+  const once = await subir(env, token, { id: uuid(MAX_SUBIDAS) });
   assert.equal(once.status, 429);
   assert.ok(Number(once.headers.get("retry-after")) > 0);
 });

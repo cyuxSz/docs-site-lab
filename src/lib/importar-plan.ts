@@ -368,6 +368,7 @@ interface Enlace {
   imagen: boolean;
   texto: string;
   destino: string;
+  crudo: string; // tal como está escrito, con su título si lo lleva
 }
 type Cambio = (enlace: Enlace) => string | null;
 
@@ -435,7 +436,7 @@ function sustituir(texto: string, cambio: Cambio): string {
     const leido = leerDestino(inicio.lastIndex);
     if (!leido) continue;
     inicio.lastIndex = leido.fin;
-    const nuevo = cambio({ imagen: m[2] === "!", texto: m[3], destino: leido.destino });
+    const nuevo = cambio({ imagen: m[2] === "!", texto: m[3], destino: leido.destino, crudo: texto.slice(m.index, leido.fin) });
     if (nuevo === null) continue;
     salida += texto.slice(copiado, m.index) + nuevo;
     copiado = leido.fin;
@@ -444,11 +445,33 @@ function sustituir(texto: string, cambio: Cambio): string {
 }
 
 // Aplica `cambio` a los enlaces e imágenes del md, saltando los bloques de código.
-function recorrer(md: string, cambio: Cambio): string {
+export function recorrer(md: string, cambio: Cambio): string {
   return tramos(md)
     .map((t) => (t.codigo ? t.texto : sustituir(t.texto, cambio)))
     .join("\n");
 }
+
+// ---------- adjuntos de los bloques ```pdf, ```kicad, ```modelo y ```diagrama ----------
+
+// Estos bloques nombran su archivo por identificador, no con un enlace. La descarga de una disciplina (exportar-zip.ts) guarda
+// cada adjunto en una carpeta con ese identificador: así se sabe cuál es de cada bloque al volver a importar.
+const BLOQUE_ADJUNTO = /^ {0,3}(?:`{3,}|~{3,})[ \t]*(?:pdf|kicad|modelo|diagrama)[ \t]*(?:\n|$)/;
+const CAMPO_ADJUNTO = /^([ \t]*(?:archivo|respaldo|fuente|svg)[ \t]*:[ \t]*)([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?=[ \t]*$)/gim;
+
+// Cambia los identificadores de adjunto de esos bloques por lo que devuelva `cambio` (null: se queda). Lo demás no se toca.
+export function recorrerBloques(md: string, cambio: (id: string) => string | null): string {
+  return tramos(md)
+    .map((t) => (t.codigo && BLOQUE_ADJUNTO.test(t.texto) ? t.texto.replace(CAMPO_ADJUNTO, (todo, campo, id) => `${campo}${cambio(id.toLowerCase()) ?? id}`) : t.texto))
+    .join("\n");
+}
+export function adjuntosDeBloques(md: string): string[] {
+  const ids = new Set<string>();
+  recorrerBloques(md, (id) => (ids.add(id), null));
+  return [...ids];
+}
+// Identificador de la carpeta donde está el archivo («adjuntos/<id>/plano.pdf»); null si no está en una así.
+export const idDeCarpeta = (ruta: string): string | null =>
+  /(?:^|\/)([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/[^/]+$/i.exec(ruta)?.[1].toLowerCase() ?? null;
 
 const esExterna = (destino: string): boolean => /^[a-z][a-z0-9+.-]*:/i.test(destino) || destino.startsWith("//");
 
@@ -508,6 +531,12 @@ export function archivosEnlazados(ruta: string, bytes: Uint8Array): string[] {
   return salida;
 }
 
+// Identificadores que piden los bloques de un .md: leerZip descomprime también esos adjuntos.
+export function idsDeBloques(bytes: Uint8Array): string[] {
+  const md = decodificarMd(bytes);
+  return md.ok ? adjuntosDeBloques(md.texto) : [];
+}
+
 // ---------- análisis ----------
 
 // De las entradas (del zip o de .md sueltos) al plan. Vuelve a aplicar las reglas de ruta aunque el zip ya las pasó.
@@ -557,6 +586,7 @@ export function analizar({ entradas, existentes, avisos: previos = [] }: { entra
 
   const buscarImagen = indiceDeRutas(imagenes.keys());
   const buscarArchivo = indiceDeRutas([...adjuntos.keys(), ...imagenes.keys()]);
+  const porId = new Map([...adjuntos.keys(), ...imagenes.keys()].flatMap((r) => (idDeCarpeta(r) ? [[idDeCarpeta(r)!, r] as const] : [])));
   const yaAvisadas = new Set(avisos.map((a) => a.ruta.toLowerCase()));
   const columnas = new Map([...adjuntos].filter(([r]) => /\.csv$/i.test(r)).map(([r, b]) => [r, columnasCsv(b)]));
   const slugs = [...existentes];
@@ -579,6 +609,13 @@ export function analizar({ entradas, existentes, avisos: previos = [] }: { entra
       if (!avisadas.has(destino)) avisos.push({ ruta, motivo });
       avisadas.add(destino);
     };
+    // Un bloque sin su archivo en el lote se queda como está: puede apuntar a uno que ya está en el portal.
+    for (const id of adjuntosDeBloques(md)) {
+      const hallado = porId.get(id);
+      if (hallado === undefined) continue;
+      propias.add(hallado);
+      usadas.add(hallado);
+    }
     recorrer(md, ({ imagen, destino }) => {
       const archivo = imagen ? null : archivoEnlazado(destino);
       if (archivo !== null) {
@@ -625,7 +662,8 @@ export function reescribirMd(md: string, { ruta, proyecto, disciplina, slugs, su
   const carpeta = carpetaDe(ruta);
   const buscarSubida = indiceDeRutas(subidas.keys());
   const buscarPagina = indiceDeRutas(slugs.keys());
-  return recorrer(md, ({ imagen, texto, destino }) => {
+  const nuevos = new Map([...subidas].flatMap(([r, s]) => (idDeCarpeta(r) ? [[idDeCarpeta(r)!, s.id] as const] : [])));
+  return recorrer(recorrerBloques(md, (id) => nuevos.get(id) ?? null), ({ imagen, texto, destino }) => {
     if (!destino || esExterna(destino) || destino.startsWith("/") || destino.startsWith("#")) return null;
     if (imagen) {
       const hallada = buscarSubida(resolver(carpeta, destino));
@@ -653,6 +691,8 @@ export const escrituras = (plan: Pick<Plan, "paginas" | "imagenes">): number => 
 
 // El servidor admite 10 escrituras por minuto: las 10 primeras no esperan y cada 10 más cuestan un minuto.
 export const minutosEstimados = (n: number): number => Math.floor(Math.max(0, n - 1) / 10);
+// Los archivos llevan su propia cuenta (MAX_SUBIDAS en lib/archivos-core.mjs) y corre a la vez que la de las páginas.
+const minutosDelPlan = (paginas: number, archivos: number): number => Math.max(minutosEstimados(paginas * 2), Math.floor(Math.max(0, archivos - 1) / 60));
 
 export function textoResumen(plan: Pick<Plan, "paginas" | "imagenes">): string {
   const paginas = plan.paginas.length;
@@ -662,6 +702,6 @@ export function textoResumen(plan: Pick<Plan, "paginas" | "imagenes">): string {
   let texto = paginas === 1 ? "Se creará 1 página" : `Se crearán ${paginas} páginas`;
   const subidas = [imagenes && `${imagenes} ${imagenes === 1 ? "imagen" : "imágenes"}`, archivos && `${archivos} ${archivos === 1 ? "archivo" : "archivos"}`].filter(Boolean);
   if (subidas.length) texto += ` y se ${plan.imagenes.length === 1 ? "subirá" : "subirán"} ${subidas.join(" y ")}`;
-  const minutos = minutosEstimados(escrituras(plan));
+  const minutos = minutosDelPlan(paginas, plan.imagenes.length);
   return minutos >= 2 ? `${texto}. Tardará unos ${minutos} min por el límite de escrituras.` : `${texto}.`;
 }

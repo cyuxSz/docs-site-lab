@@ -52,6 +52,10 @@ import { conectarInsertarModelo } from "./hardware-insertar-modelo";
 import { altoAviso } from "../lib/cabecera";
 import { archivosKicad, bloqueKicad, bloquePdf, bomDeArchivo, bloqueBom, cambiarPieza, insertarBloqueTexto, parsearKicad, parsearModelo, tituloDeArchivo } from "../lib/visores";
 import { conectarImportar } from "./hardware-importar";
+import { conectarEnlazar } from "./hardware-enlazar";
+import { mdEnlace } from "../lib/enlazar-pagina";
+import { prepararFoto } from "../lib/foto";
+import { crearFila, enviarConEspera, ErrorSubida, esperarSegundos, type Envio, type ResultadoTurno, type Turno } from "../lib/subir-cola";
 import { pintarPanelHardware } from "./hardware-panel";
 import { abrirAlmacen, borradoresDe, crearAutoguardado, descartarBorrador, MENSAJE_EN_COLA, MENSAJE_SESION, pintarTexto, tituloValido, type Almacen, type Borrador } from "../lib/borradores";
 import { esperarUsuarioComprobado } from "../lib/pwa";
@@ -192,12 +196,19 @@ async function iniciar(root: HTMLElement) {
   const inputImagen = $<HTMLInputElement>("[data-hw-archivo-imagen]");
   const inputPdf = $<HTMLInputElement>("[data-hw-archivo-pdf]");
   const inputBom = $<HTMLInputElement>("[data-hw-archivo-bom]");
+  const chkOriginal = $<HTMLInputElement>("[data-hw-original]");
+  const cajaFallos = $("[data-hw-subida-fallos]");
+  const listaFallos = $("[data-hw-subida-lista]");
+  const btnReintentarSubida = $<HTMLButtonElement>("[data-hw-subida-reintentar]");
+  const btnOlvidarSubida = $<HTMLButtonElement>("[data-hw-subida-olvidar]");
+  const zonaDescargar = $("[data-hw-descargar-zona]");
   const dlgDiagramaNuevo = $<HTMLDialogElement>("#hw-diagrama-nuevo");
   const btnModoMarkdown = $<HTMLButtonElement>("[data-hw-modo-markdown]");
   const contVisual = $("[data-hw-visual]");
   const ayudaVisual = $("[data-hw-ayuda-visual]");
   const indicadorCarga = $("[data-hw-cargando-visual]");
   const anuncioCarga = $("[data-hw-anuncio-carga]"); // región viva fuera del formulario oculto: el lector anuncia la carga
+  let corteEdicion = new AbortController(); // al cerrar el editor corta la subida en curso y las que esperan turno
   let sesionEdicion = 0; // sube al abrir y al cerrar el editor: una descarga de otra sesión no aplica su resultado
   let cargandoVisual = false;
   let generacionCarga = -1;
@@ -489,6 +500,7 @@ async function iniciar(root: HTMLElement) {
     } : null;
     limpiarArrastre();
     if (!puedeOrganizar()) cerrarOrganizar();
+    if (zonaDescargar) zonaDescargar.hidden = !indice.length;
     btnOrganizar.hidden = !editable || indice.length < 2;
     listaIndice.toggleAttribute("data-hw-organizando", organizando);
     btnOrganizar.setAttribute("aria-pressed", String(organizando));
@@ -1711,6 +1723,7 @@ async function iniciar(root: HTMLElement) {
     editando = true;
     document.documentElement.setAttribute("data-hw-editando", "");
     sesionEdicion++;
+    corteEdicion = new AbortController();
     baseMd = pagina.md;
     origen = pagina.md;
     inicialEditor = pagina.md;
@@ -1759,6 +1772,10 @@ async function iniciar(root: HTMLElement) {
   function cerrarEditor() {
     if (hoja?.open) hoja.close();
     sesionEdicion++;
+    corteEdicion.abort();
+    fila.olvidar();
+    pintarFallos();
+    lblSubiendo.textContent = "";
     previaViva.cancelar();
     destruirVisual();
     editando = false;
@@ -2178,7 +2195,7 @@ async function iniciar(root: HTMLElement) {
       xhr.upload.onprogress = (e) => alAvanzar(e.loaded, e.lengthComputable ? e.total : archivo.size);
       xhr.onload = () => {
         if (xhr.status >= 200 && xhr.status < 300) resolve();
-        else reject(new ErrorSubida(xhr.status));
+        else reject(new ErrorSubida(xhr.status, xhr.getResponseHeader("Retry-After")));
       };
       xhr.onerror = () => reject(new TypeError("red"));
       xhr.onabort = () => reject(new TypeError("abortado"));
@@ -2187,33 +2204,32 @@ async function iniciar(root: HTMLElement) {
       xhr.send(archivo);
     });
   }
-  class ErrorSubida extends Error {
-    constructor(readonly status: number) {
-      super(`HTTP ${status}`);
-    }
-  }
-
   // `diagrama`: la subida es de un diagrama (C1): usa el id dado, no inserta enlace en el textarea y entrega el error a `fallo`.
   // `bloque` (D1a): la subida es de un PDF para un bloque ```pdf: exige uno de `tipos`, no inserta el enlace normal y entrega el id a `alSubir`.
-  async function subir(archivo: File, diagrama?: { id: string; fallo: (texto: string) => void }, bloque?: { tipos: string[]; alSubir: (id: string) => void }): Promise<boolean> {
+  // `enFila`: es uno de una tanda (subirVarios): usa el id de su turno y entrega el motivo del fallo para la lista de reintentos.
+  type EnFila = { turno: Turno<File>; cuenta: string; corte: AbortSignal; fallo: (motivo: string, reintentable: boolean) => void };
+  async function subir(archivo: File, diagrama?: { id: string; fallo: (texto: string) => void }, bloque?: { tipos: string[]; alSubir: (id: string) => void }, enFila?: EnFila): Promise<boolean> {
     errorEditor("");
     mostrarEstado("");
     const nombre = String(archivo?.name ?? "archivo");
     const quien = diagrama ? "El diagrama" : nombre; // en diagramas no se muestran nombres de archivo
+    const fallar = (motivo: string, reintentable = false) => {
+      if (enFila) enFila.fallo(motivo, reintentable);
+      else if (diagrama) diagrama.fallo(`${quien}: ${motivo}`);
+      else errorEditor(`${nombre}: ${motivo}`);
+      return false;
+    };
     let temporizador: ReturnType<typeof setTimeout> | undefined;
     try {
       const v = validarArchivo(archivo);
-      if (!v.ok || (bloque && !bloque.tipos.includes(v.tipo))) {
-        const motivo = !v.ok ? v.error : "Tipo de archivo no admitido aquí";
-        if (diagrama) diagrama.fallo(`${quien}: ${motivo}`);
-        else errorEditor(`${nombre}: ${motivo}`);
-        return false;
-      }
-      const id = diagrama?.id ?? crypto.randomUUID();
-      lblSubiendo.textContent = diagrama ? "Guardando el diagrama…" : `Subiendo ${nombre}…`;
+      if (!v.ok || (bloque && !bloque.tipos.includes(v.tipo))) return fallar(!v.ok ? v.error : "Tipo de archivo no admitido aquí");
+      const id = diagrama?.id ?? enFila?.turno.id ?? crypto.randomUUID();
+      const rotulo = diagrama ? "Guardando el diagrama…" : `Subiendo ${enFila?.cuenta ?? ""}${nombre}…`;
+      lblSubiendo.textContent = rotulo;
       progreso.value = 0;
       progreso.hidden = false;
       const corte = new AbortController();
+      const envio: Envio = enFila?.turno ?? { dudosa: false };
       let sinAvance = false;
       const armar = () => {
         clearTimeout(temporizador);
@@ -2222,22 +2238,36 @@ async function iniciar(root: HTMLElement) {
           corte.abort();
         }, SIN_AVANCE_MS);
       };
-      armar();
       alAbortar(senal, () => corte.abort());
-      try {
+      if (enFila) alAbortar(enFila.corte, () => corte.abort());
+      const enviar = async () => {
+        armar();
         await subirDirecto(archivo, id, corte.signal, (cargado, total) => {
           armar();
           progreso.value = porcentaje(cargado, total);
         });
+      };
+      const esperar = async (segundos: number) => {
+        clearTimeout(temporizador);
+        progreso.value = 0;
+        lblSubiendo.textContent = `Van muchos archivos seguidos: la subida sigue sola en ${segundos} s. No cierres la página.`;
+        await esperarSegundos(segundos, corte.signal);
+        lblSubiendo.textContent = rotulo;
+      };
+      try {
+        if (!enFila?.turno.subido) await enviarConEspera(envio, enviar, esperar);
       } catch (err) {
         if (sinAvance) throw new TypeError("sin avance");
         throw err;
       }
+      if (enFila) {
+        enFila.turno.subido = true;
+        if (enFila.corte.aborted) return false;
+      }
       if (bloque) bloque.alSubir(id);
       else if (!diagrama && !insertar(enlaceArchivo({ proyecto, id, nombre: archivo.name, imagen: v.imagen }))) {
         lblSubiendo.textContent = "";
-        errorEditor(`${nombre} se subió, pero no se pudo insertar el enlace en el cursor. Colócalo fuera del bloque de código e inténtalo de nuevo.`);
-        return false;
+        return fallar("se subió, pero no se pudo insertar el enlace en el cursor. Colócalo fuera del bloque de código e inténtalo de nuevo.", true);
       }
       lblSubiendo.textContent = diagrama ? "" : `${nombre} subido`;
       return true;
@@ -2245,9 +2275,11 @@ async function iniciar(root: HTMLElement) {
       // Si el error no trae un estado HTTP conocido se da una causa general.
       const red = err instanceof TypeError;
       lblSubiendo.textContent = "";
-      const texto = err instanceof ErrorSubida ? `${quien}: ${mensajeError(err.status)}` : red ? `${quien}: ${mensajeError("red")}` : `No se pudo ${diagrama ? "guardar el diagrama" : `subir ${nombre}`}. Revisa el tipo y el tamaño, o espera un momento si subiste muchos archivos seguidos.`;
-      if (diagrama) diagrama.fallo(texto);
-      else errorEditor(texto);
+      const status = err instanceof ErrorSubida ? err.status : 0;
+      // El 409 de mensajeError habla de páginas; aquí es un archivo.
+      const motivo = status ? mensajeError(status === 409 ? 0 : status) : red ? mensajeError("red") : "No se pudo subir. Revisa el tipo y el tamaño.";
+      if (!enFila && !diagrama) errorEditor(`${nombre}: ${motivo}`);
+      else fallar(motivo, ![400, 403, 404, 413, 415].includes(status));
       return false;
     } finally {
       clearTimeout(temporizador);
@@ -2260,17 +2292,77 @@ async function iniciar(root: HTMLElement) {
     if (insercionBloqueada(guardando, cargandoVisual)) return;
     if (guardando) return;
     const lista = [...archivos];
-    subidasActivas += lista.length;
+    await pasarTanda(lista.length, (sigue, alTerminar) => fila.agregar(lista, sigue, alTerminar));
+  }
+
+  let retocadas = 0; // fotos de la tanda reducidas, convertidas o sin ubicación
+  const fila = crearFila<File>({ uuid: () => crypto.randomUUID(), subir: subirTurno });
+  async function subirTurno(turno: Turno<File>, n: number, de: number): Promise<ResultadoTurno> {
+    const corte = corteEdicion.signal;
+    let r: ResultadoTurno = { ok: false, motivo: mensajeError(0), reintentable: true };
+    lblSubiendo.textContent = `Preparando ${turno.archivo.name}…`;
+    let foto: Awaited<ReturnType<typeof prepararFoto>>;
+    try {
+      foto = await prepararFoto(turno.archivo, { original: chkOriginal.checked });
+    } catch {
+      return { ok: false, motivo: "no se pudo leer el archivo. Vuelve a elegirlo.", reintentable: false };
+    }
+    if (corte.aborted) return r;
+    if (!foto.ok) return { ok: false, motivo: foto.error, reintentable: true };
+    const fallo = (motivo: string, reintentable: boolean) => (r = { ok: false, motivo, reintentable });
+    if (!(await subir(foto.archivo, undefined, undefined, { turno, cuenta: de > 1 ? `${n} de ${de}: ` : "", corte, fallo }))) return r;
+    if (foto.cambio) retocadas++;
+    return { ok: true };
+  }
+  // Una tanda nueva o los reintentos: bloquea «Guardar» hasta que termina, dice cómo fue y deja a la vista lo que falló.
+  async function pasarTanda(n: number, pasar: (sigue: () => boolean, alTerminar: () => void) => ReturnType<typeof fila.agregar>) {
+    if (!n) return;
+    const sesion = sesionEdicion;
+    subidasActivas += n;
     actualizarGuardar();
-    for (const a of lista) {
-      try {
-        await subir(a);
-      } finally {
+    retocadas = 0;
+    const r = await pasar(
+      () => sesion === sesionEdicion && editando,
+      () => {
         subidasActivas--;
         actualizarGuardar();
-      }
-    }
+      },
+    );
+    if (sesion !== sesionEdicion || !editando) return;
+    const foto = !retocadas ? "" : retocadas === 1 ? " (foto ajustada y sin ubicación)" : ` (${retocadas} fotos ajustadas y sin ubicación)`;
+    lblSubiendo.textContent = !r.hechos ? "" : `${r.hechos === 1 ? "1 archivo subido" : `${r.hechos} archivos subidos`}${foto}`;
+    const [uno] = r.fallidos;
+    if (uno) errorEditor(r.fallidos.length === 1 ? `${uno.archivo.name}: ${uno.motivo}` : `No se subieron ${r.fallidos.length} de ${n} archivos.`);
+    pintarFallos();
   }
+  function pintarFallos() {
+    const fallidos = fila.fallidos();
+    const n = fallidos.filter((t) => t.reintentable).length;
+    cajaFallos.hidden = !fallidos.length;
+    btnReintentarSubida.hidden = !n;
+    btnReintentarSubida.textContent = n === 1 ? "Reintentar 1 archivo" : `Reintentar ${n} archivos`;
+    listaFallos.replaceChildren(
+      ...fallidos.map((t) => {
+        const li = document.createElement("li");
+        li.textContent = `${t.archivo.name}: ${t.motivo}`;
+        return li;
+      }),
+    );
+  }
+  escuchar(btnReintentarSubida, "click", async () => {
+    if (insercionBloqueada(guardando, cargandoVisual)) return;
+    const turnos = fila.tomarReintentables();
+    errorEditor("");
+    pintarFallos();
+    enfocarActivo();
+    await pasarTanda(turnos.length, (sigue, alTerminar) => fila.repetir(turnos, sigue, alTerminar));
+  });
+  escuchar(btnOlvidarSubida, "click", () => {
+    fila.olvidar();
+    errorEditor("");
+    pintarFallos();
+    enfocarActivo();
+  });
 
   // Inserta un bloque (```pdf o ```bom) en el cursor, separado por líneas en blanco, y refresca la vista previa.
   function insertarBloqueEnTexto(bloque: string) {
@@ -2285,6 +2377,16 @@ async function iniciar(root: HTMLElement) {
     textarea.setSelectionRange(r.cursor, r.cursor);
     textarea.dispatchEvent(new Event("input"));
   }
+  const elegirPagina = conectarEnlazar({ proyecto, disciplina, etiqueta, senal, indice: () => indice });
+  // Lo seleccionado pasa a ser el texto del enlace. Si abarca varias líneas no se toca: el enlace va detrás.
+  function textoElegido(): string {
+    if (!modoMarkdown && visual) return visual.textoSeleccionado();
+    const { selectionStart: a, selectionEnd: b } = textarea;
+    const texto = textarea.value.slice(a, b);
+    if (!texto.includes("\n")) return texto;
+    textarea.setSelectionRange(b, b);
+    return "";
+  }
   // Acciones del catálogo que meten un texto fijo o abren el diseñador de Mermaid; las demás tienen su propio manejador.
   escuchar(menuInsertarEl, "click", async (e) => {
     const x = CATALOGO_INSERTAR.find(({ id }) => (e.target as Element).closest(selectorInsercion(id)));
@@ -2292,6 +2394,12 @@ async function iniciar(root: HTMLElement) {
     if (x.id === "texto" && !modoMarkdown && visual) visual.nuevoParrafo();
     else if ("md" in x) {
       insertarBloqueEnTexto(x.md);
+      enfocarActivo();
+    } else if (x.id === "enlace") {
+      const sesion = sesionEdicion;
+      const destino = await elegirPagina();
+      if (sesion !== sesionEdicion || !editando) return;
+      if (destino && !insertar(mdEnlace(destino, textoElegido()))) errorEditor("No se pudo poner el enlace dentro de un bloque de código. Coloca el cursor fuera e inténtalo de nuevo.");
       enfocarActivo();
     } else if (x.id === "mermaid") {
       const sesion = sesionEdicion;
@@ -2558,6 +2666,22 @@ async function iniciar(root: HTMLElement) {
 
   // ---------- importar páginas ----------
   conectarImportar({ proyecto, disciplina, senal, slugs: () => indice.map((p) => p.slug), hayCambios, mostrarEstado, mostrarError, recargar: async () => (await cargarIndice()) && mostrar() });
+
+  // ---------- descargar en .zip ----------
+  // El módulo se carga al primer clic: casi nadie lo usa en cada visita.
+  const btnDescargar = zonaDescargar?.querySelector<HTMLButtonElement>("[data-hw-descargar]");
+  let bajarTodo: Promise<() => Promise<void>> | null = null;
+  if (btnDescargar) {
+    escuchar(btnDescargar, "click", async () => {
+      try {
+        bajarTodo ??= import("./hardware-descargar").then((m) => m.conectarDescargar({ zona: zonaDescargar, proyecto, disciplina, senal }));
+        await (await bajarTodo)();
+      } catch {
+        bajarTodo = null;
+        zonaDescargar.querySelector("[data-hw-descargar-estado]")!.textContent = mensajeError("red");
+      }
+    });
+  }
 
   // ---------- arranque ----------
   if (esTablero()) vista("panel");

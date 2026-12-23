@@ -1,0 +1,12 @@
+---
+// Descargar la disciplina en .zip: botón y su avance. Lo usa cualquiera que pueda leerla. Marcado estático: los textos los pone
+// src/scripts/hardware-descargar.ts, que solo se descarga al pulsar.
+---
+<div class="hw-descargar" data-hw-descargar-zona hidden>
+  <button type="button" class="btn" data-hw-descargar>Descargar todo (.zip)</button>
+  <progress class="hw-progreso" data-hw-descargar-barra max="1" value="0" aria-label="Avance de la descarga" hidden></progress>
+  <p class="hw-ayuda" data-hw-descargar-estado role="status"></p>
+  <ul class="hw-importar-lista hw-fallos" data-hw-descargar-fallos aria-label="Lo que no se pudo descargar" hidden></ul>
+  <button type="button" class="btn" data-hw-descargar-cancelar hidden>Cancelar</button>
+  <button type="button" class="btn" data-hw-descargar-parcial hidden>Guardar lo que sí bajó</button>
+</div>

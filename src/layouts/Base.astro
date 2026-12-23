@@ -116,6 +116,13 @@ const nombreSelector = project ? nombreCorto(project.name) : "";
           </button>
         </li>
         <li>
+          <button type="button" data-menciones-abrir aria-haspopup="dialog" aria-label="Menciones">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"></path></svg>
+            <span>Menciones</span>
+            <b class="menciones-num" data-menciones-num aria-hidden="true" hidden></b>
+          </button>
+        </li>
+        <li>
           <button type="button" popovertarget="ajustes" aria-label="Ajustes">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.74 0-1.25.4-1.51 1Z"></path></svg>
             <span>Ajustes</span>
@@ -151,6 +158,7 @@ const nombreSelector = project ? nombreCorto(project.name) : "";
       )}
       <button class="cabecera-btn" type="button" popovertarget="ajustes" aria-label="Ajustes">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.74 0-1.25.4-1.51 1Z"></path></svg>
+        <b class="menciones-num" data-menciones-num aria-hidden="true" hidden></b>
       </button>
       <nav class="topnav" id="ajustes" popover aria-label="Ajustes">
         <div class="aj-cuenta">
@@ -162,6 +170,11 @@ const nombreSelector = project ? nombreCorto(project.name) : "";
           <svg class="ico-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
           <svg class="ico-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z"></path></svg>
           <span>Tema</span>
+        </button>
+        <button class="aj-item solo-movil" type="button" data-menciones-abrir aria-haspopup="dialog" aria-label="Menciones">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"></path></svg>
+          <span>Menciones</span>
+          <b class="menciones-num" data-menciones-num aria-hidden="true" hidden></b>
         </button>
         <a href="/admin/" class="topnav-admin aj-item" data-admin-enlace hidden>
           <svg class="ico-admin" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.4 8.2 8 9 4.6-.8 8-4.5 8-9V6l-8-3Z"></path><path d="m9 12 2 2 4-4"></path></svg><span class="topnav-admin-texto">Administración</span>
@@ -241,6 +254,15 @@ const nombreSelector = project ? nombreCorto(project.name) : "";
       <p class="atajos-nota">Con un diálogo abierto los atajos se pausan. Esta ayuda se cierra con ? o Esc.</p>
     </dialog>
 
+    <dialog class="atajos-dialog menciones" id="menciones" aria-labelledby="menciones-titulo" data-pagefind-ignore="all">
+      <div class="atajos-bar"><h2 id="menciones-titulo">Menciones</h2><button type="button" data-menciones-cerrar>Cerrar</button></div>
+      <div class="menciones-cuerpo">
+        <p class="hw-ayuda" role="status" data-menciones-estado></p>
+        <ul class="menciones-lista" data-menciones-lista aria-label="Comentarios que te mencionan"></ul>
+        <button type="button" class="btn" data-menciones-todas hidden>Marcar todas como leídas</button>
+      </div>
+    </dialog>
+
     <dialog class="atajos-dialog" id="salir-borradores" aria-labelledby="salir-borradores-titulo" aria-describedby="salir-borradores-texto" data-pagefind-ignore="all">
       <div class="atajos-bar"><h2 id="salir-borradores-titulo">Cerrar sesión</h2></div>
       <p class="atajos-nota" id="salir-borradores-texto" data-salir-borradores-texto></p>
@@ -256,6 +278,7 @@ const nombreSelector = project ? nombreCorto(project.name) : "";
       import "../scripts/busqueda";
       import "../scripts/ajustes";
       import "../scripts/marcar-leida";
+      import "../scripts/menciones";
       import { pestanaActiva } from "../lib/caratula.ts";
       import { fondoCabecera } from "../lib/cabecera";
       import { registrarServiceWorker, conectarAvisoVersion, conectarSalir, alCargarUsuario, conectarConexion, sincronizarThemeColor } from "../lib/pwa";

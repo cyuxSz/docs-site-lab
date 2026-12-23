@@ -161,7 +161,7 @@ test("C2a página: .hw-subida tiene un solo botón visible «Insertar» (aria-ha
 });
 
 // Ola 4: el botón comparte catálogo con el menú «/» y suma texto, título, lista, tabla, imagen y los dos diagramas de texto.
-test("C2b página: el menú tiene las 13 acciones del catálogo en orden, como menuitem, y conservan sus data-hw-*", () => {
+test("C2b página: el menú tiene las 14 acciones del catálogo en orden, como menuitem, y conservan sus data-hw-*", () => {
   const d = formulario();
   const menu = d.querySelector(".hw-subida [role=menu]");
   assert.ok(menu, "falta [role=menu] en .hw-subida");
@@ -182,8 +182,9 @@ test("C2b página: el menú tiene las 13 acciones del catálogo en orden, como m
     ["data-hw-insertar-diagrama", "Diagrama"],
     ["data-hw-insertar-flujo", "Diagrama de flujo"],
     ["data-hw-insertar-mermaid", "Diagrama Mermaid"],
+    ["data-hw-insertar-enlace", "Enlace a otra página"],
   ];
-  assert.equal(items.length, 13, "13 acciones");
+  assert.equal(items.length, 14, "14 acciones");
   esperado.forEach(([attr, texto], i) => {
     const it = items[i];
     assert.equal(it.tagName, "BUTTON", `${texto}: es <button>`);

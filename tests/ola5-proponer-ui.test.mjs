@@ -8,7 +8,7 @@ import { puedeProponer } from "../src/lib/puede-proponer.ts";
 import { conectarProponer, NOTA_SIN_EDITOR, NOTA_TEXTO } from "../src/lib/proponer-wiki.ts";
 
 const leer = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
-const MARCADO = leer("src/components/ProponerWiki.astro").replace(/^---[\s\S]*?\n---\n/, "").replace("data-proyecto={proyecto} data-ruta={ruta}", 'data-proyecto="sub" data-ruta="a/b.md"').replace("href={editar}", 'href="https://github.com/org/wiki/edit/main/openwiki/a/b.md"');
+const MARCADO = leer("src/components/ProponerWiki.astro").replace(/^---[\s\S]*?\n---\r?\n/, "").replace("data-proyecto={proyecto} data-ruta={ruta}", 'data-proyecto="sub" data-ruta="a/b.md"').replace("href={editar}", 'href="https://github.com/org/wiki/edit/main/openwiki/a/b.md"');
 const MD = "---\ntitle: B\n---\n\n# B\n\n*  uno\n*  dos\n";
 const PR = { url: "https://github.com/org/wiki/pull/4", numero: 4, estado: "abierta" };
 const turno = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0)); };

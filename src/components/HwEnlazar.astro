@@ -1,0 +1,18 @@
+---
+// Enlace a otra página: búsqueda por título entre las páginas del proyecto. La lista la pinta src/scripts/hardware-enlazar.ts.
+interface Props {
+  software: boolean;
+  disciplinas: { id: string; etiqueta: string }[];
+}
+const { software, disciplinas } = Astro.props;
+const areas = JSON.stringify(disciplinas.map(({ id, etiqueta }) => ({ id, etiqueta })));
+---
+<dialog class="atajos-dialog hw-enlazar" id="hw-enlazar" aria-labelledby="hw-enlazar-titulo" data-software={software ? "1" : undefined} data-disciplinas={areas}>
+  <div class="atajos-bar"><h2 id="hw-enlazar-titulo">Enlazar otra página</h2><button type="button" data-hw-enlazar-cerrar>Cancelar</button></div>
+  <div class="campo hw-dialogo-cuerpo">
+    <label for="hw-enlazar-buscar">Buscar por título</label>
+    <input type="text" id="hw-enlazar-buscar" role="combobox" aria-expanded="true" aria-controls="hw-enlazar-lista" aria-autocomplete="list" autocomplete="off" />
+    <p class="hw-ayuda" data-hw-enlazar-estado role="status"></p>
+    <ul class="hw-enlazar-lista" id="hw-enlazar-lista" role="listbox" aria-label="Páginas"></ul>
+  </div>
+</dialog>
