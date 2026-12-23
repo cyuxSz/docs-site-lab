@@ -1,6 +1,7 @@
 // Carátula del proyecto: redirige anclas viejas, gestiona pestañas de rutas, rellena anillos/puntos de lectura y cifras de hardware.
 import { actualizarAnillo } from "../lib/anillo.ts";
 import { redirigirAncla, datosTarjeta, rutasIndice } from "../lib/caratula";
+import { conCuenta } from "../lib/cuenta-lectura";
 import { siguientePestana } from "../lib/portada-proyecto";
 import { almacenSeguro, leidos, type Ruta } from "../lib/rutas";
 import { leidas, contarLeidas } from "../lib/progreso-lectura";
@@ -58,9 +59,19 @@ if (tablist) {
 const tablero = document.querySelector<HTMLElement>("[data-proyecto-tablero]");
 const proyectoId = tablero?.dataset.proyectoTablero ?? (idValido ? id : "");
 const alm = almacenSeguro(() => window.localStorage);
-const paginasLeidas = /^[\w-]+$/.test(proyectoId) ? leidas(alm, proyectoId) : [];
+let paginasLeidas: string[] = [];
+// Lo que depende de las páginas leídas se pinta ya y otra vez cuando se sabe de qué cuenta son.
+const pintores: Array<() => void> = [];
+const pintar = (f: () => void) => {
+  pintores.push(f);
+  f();
+};
+conCuenta(document, alm, (propio) => {
+  paginasLeidas = leidas(propio, proyectoId);
+  pintores.forEach((f) => f());
+});
 
-if (tablero && /^[\w-]+$/.test(proyectoId)) {
+if (tablero && /^[\w-]+$/.test(proyectoId)) pintar(() => {
   const areaSw = tablero.querySelector<HTMLElement>('.tb-areas [data-lectura-area="software"]');
   if (areaSw) {
     const rutasSw = parseJsonArray<string>(areaSw.dataset.lecturaRutas).filter((x) => typeof x === "string");
@@ -89,7 +100,7 @@ if (tablero && /^[\w-]+$/.test(proyectoId)) {
       if (cont) cont.setAttribute("aria-label", `${hechos} de ${ruta.pasos.length} pasos`);
     }
   }
-}
+});
 
 document.querySelectorAll<HTMLElement>("[data-caratula-hw]").forEach(async (tarjeta) => {
   const fecha = tarjeta.querySelector<HTMLTimeElement>("[data-caratula-fecha]");
@@ -110,7 +121,7 @@ document.querySelectorAll<HTMLElement>("[data-caratula-hw]").forEach(async (tarj
     }
     if (tablero?.contains(tarjeta) && proyecto === proyectoId && /^[\w-]+$/.test(proyecto) && /^[\w-]+$/.test(disciplina)) {
       // Solo cuentan las páginas del índice actual: las borradas siguen en la lista de leídas.
-      actualizarAnillo(tarjeta, contarLeidas(paginasLeidas, rutasIndice(indice, proyecto, disciplina)), d.paginas);
+      pintar(() => actualizarAnillo(tarjeta, contarLeidas(paginasLeidas, rutasIndice(indice, proyecto, disciplina)), d.paginas));
     }
   } catch {}
 });

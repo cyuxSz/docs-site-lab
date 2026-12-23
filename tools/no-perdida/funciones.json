@@ -354,7 +354,7 @@
   {
     "id": "salir-conserva-preferencias",
     "nombre": "Salir borra sesión/caché/borradores conservando personal:* y vt:kicad-fondo",
-    "ubicacion": "src/lib/pwa.ts:185",
+    "ubicacion": "src/lib/pwa.ts:187",
     "codigo": [
       {
         "archivo": "src/lib/kicad-fondo.ts",
@@ -496,7 +496,7 @@
   {
     "id": "grafo-todo-el-sistema",
     "nombre": "Grafo: selector de sección Todo el sistema",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1358",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1386",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -507,7 +507,7 @@
   {
     "id": "grafo-panorama",
     "nombre": "Grafo: botón Panorama",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1358",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1386",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -518,7 +518,7 @@
   {
     "id": "grafo-mostrar",
     "nombre": "Grafo: menú Mostrar",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1437",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1465",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -529,7 +529,7 @@
   {
     "id": "grafo-guardadas",
     "nombre": "Grafo: menú Guardadas (vistas guardadas)",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1443",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1471",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -540,7 +540,7 @@
   {
     "id": "grafo-mas",
     "nombre": "Grafo: menú Más (presentación, pantalla completa, PNG, enlace, limpieza)",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1513",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1541",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -551,7 +551,7 @@
   {
     "id": "grafo-leyenda",
     "nombre": "Grafo: botón Leyenda",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1535",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1563",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -562,7 +562,7 @@
   {
     "id": "grafo-recorrido-pasos",
     "nombre": "Grafo: recorrido guiado Paso N de M",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1776",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1804",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -573,7 +573,7 @@
   {
     "id": "buscador-global",
     "nombre": "Buscador global con Ctrl+K y /",
-    "ubicacion": "src/scripts/busqueda.ts:127",
+    "ubicacion": "src/scripts/busqueda.ts:128",
     "codigo": [
       {
         "archivo": "src/scripts/busqueda.ts",
@@ -985,7 +985,7 @@
   {
     "id": "chip-sin-conexion",
     "nombre": "Indicador de estado Sin conexión en la cabecera",
-    "ubicacion": "src/lib/pwa.ts:511",
+    "ubicacion": "src/lib/pwa.ts:519",
     "codigo": [
       {
         "archivo": "src/lib/pwa.ts",
@@ -1006,7 +1006,7 @@
   {
     "id": "aviso-version-nueva",
     "nombre": "Aviso discreto de versión nueva de la PWA con botón Recargar",
-    "ubicacion": "src/lib/pwa.ts:551",
+    "ubicacion": "src/lib/pwa.ts:558",
     "codigo": [
       {
         "archivo": "src/lib/pwa.ts",
@@ -1091,7 +1091,7 @@
   {
     "id": "wiki-paso-a-paso",
     "nombre": "Enfoque: un bloque a la vez, con «Anterior» y «Revisado, siguiente» guardado en el dispositivo",
-    "ubicacion": "src/scripts/bloques.ts:54",
+    "ubicacion": "src/scripts/bloques.ts:69",
     "codigo": [
       {
         "archivo": "src/scripts/bloques.ts",
@@ -1110,7 +1110,7 @@
   {
     "id": "buscar-hardware",
     "nombre": "El buscador incluye Electrónica y Mecánica, solo con lo que la persona puede leer",
-    "ubicacion": "lib/buscar-hardware.mjs:44",
+    "ubicacion": "lib/buscar-hardware.mjs:62",
     "codigo": [
       {
         "archivo": "lib/buscar-hardware.mjs",

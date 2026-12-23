@@ -558,5 +558,5 @@ test("3 · piezasTablero: un proyecto solo de hardware (pages 0 en el build) con
   assert.equal(piezasTablero([hw], opciones({ restringido: () => true })).at(-1).estado, "restringido");
   assert.equal(piezasTablero([{ ...hw, error: true }], opciones()).at(-1).estado, "error");
   assert.equal(piezasTablero([{ ...hw, empty: true }], opciones()).at(-1).estado, "vacio");
-  assert.match(INDEX(), /\{av && av\.total > 0 && \(/, "sin páginas de wiki no se pinta un anillo 0/0");
+  assert.match(INDEX(), /\{rutas\.length > 0 && \(/, "sin páginas de wiki no se pinta un anillo 0/0");
 });

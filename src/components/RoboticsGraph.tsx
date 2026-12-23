@@ -16,7 +16,7 @@ import Graph from "graphology";
 import type Sigma from "sigma";
 import type { GraphData, GraphNode } from "../lib/graph";
 import { almacenSeguro } from "../lib/rutas";
-import { altoPocos, encuadrarPocos, LETRA_POCOS, POCOS_NODOS } from "../lib/encuadre-pocos";
+import { altoPocos, cambiaElAncho, encuadrarPocos, fueraDeVista, LETRA_POCOS, POCOS_NODOS } from "../lib/encuadre-pocos";
 import { ocultoPorEstado, leerFiltrosUrl, escribirFiltrosUrl, estiloEstado, insignias, GRIS_SIN_USO, type FiltrosEstado } from "../lib/estados";
 import { encuadre, aMinimapa, aGrafo, rectVista, minimapaVisible, claveMinimapa, type Encuadre } from "../lib/minimapa";
 import { claveRecorrido, claveRecorridoVisto, guardarPaso, pasoGuardado, borrarPaso, textoRetomar, accionTecla } from "../lib/recorrido";
@@ -232,6 +232,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   const [active, setActive] = useState(true);
   const [ready, setReady] = useState(0);
   const [stageHeight, setStageHeight] = useState<number | null>(null);
+  const [anchoTick, setAnchoTick] = useState(0); // sube al cambiar el ancho del lienzo (girar el teléfono)
   const [query, setQuery] = useState("");
   const [seccionId, setSeccionId] = useState<string | null>(initial.seccion);
   const [secStep, setSecStep] = useState<number | null>(null);
@@ -746,7 +747,13 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
       const { x, y } = g.getNodeAttributes(n.id);
       x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
     }
-    const alto = narrow && !fs && !present ? altoPocos(visibleIds.size, innerHeight * 0.62) : el.clientHeight;
+    // El alto fijado para otro ancho o antes de la pantalla completa no cuenta: se mide el del CSS.
+    const escenario = el.parentElement;
+    const fijado = escenario?.style.height ?? "";
+    if (escenario) escenario.style.height = "";
+    const altoLibre = el.clientHeight;
+    if (escenario) escenario.style.height = fijado;
+    const alto = narrow && !fs && !present ? altoPocos(visibleIds.size, innerHeight * 0.62) : altoLibre;
     const vista = encuadrarPocos(
       data.nodes.filter((n) => visibleIds.has(n.id)).map((n) => {
         const { x, y, size, label } = g.getNodeAttributes(n.id);
@@ -780,7 +787,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     // Si el primer dibujo cae justo cuando Sigma termina de montarse se pierde: se repite en el siguiente cuadro.
     const frame = requestAnimationFrame(() => r.refresh());
     return () => cancelAnimationFrame(frame);
-  }, [visibleIds, ready, planOn, camTick, fs, present]);
+  }, [visibleIds, ready, planOn, camTick, fs, present, anchoTick]);
 
   // Sigma no se entera solo de que cambió el alto del contenedor.
   useEffect(() => {
@@ -790,7 +797,25 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     r.getCamera().setState({ x: 0.5, y: 0.5, ratio: 1, angle: 0 });
     if (camaraPend.current) r.getCamera().setState({ ...camaraPend.current, angle: 0 });
     r.refresh();
-  }, [stageHeight, fs, present]);
+  }, [stageHeight, fs, present, anchoTick]);
+
+  // Al girar el teléfono cambian el alto y el encuadre. Solo se mira el ancho: el alto lo fija el propio grafo y observarlo
+  // haría un ciclo. En un lienzo ancho con muchos nodos basta con lo que ya hace Sigma, y se conserva la vista.
+  useEffect(() => {
+    const el = container.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let ancho = el.clientWidth;
+    let angosto = isNarrow(el);
+    const observador = new ResizeObserver(() => {
+      if (!cambiaElAncho(ancho, el.clientWidth)) return;
+      const rehacer = pocosRef.current || angosto || isNarrow(el);
+      ancho = el.clientWidth;
+      angosto = isNarrow(el);
+      if (rehacer) setAnchoTick((n) => n + 1);
+    });
+    observador.observe(el);
+    return () => observador.disconnect();
+  }, []);
 
   useEffect(() => {
     // Las refs se actualizan antes de repintar, en el mismo efecto, para que los reducers lean el valor nuevo.
@@ -831,10 +856,13 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   // y solo cambia lo resaltado.
   useEffect(() => {
     const r = sigma.current;
-    // Con pocos nodos ya se ven todos: moverla sacaría alguno de la pantalla.
-    if (!r || !selected || !graph.current?.hasNode(selected) || saltarCentro.current || pocosRef.current) return;
+    if (!r || !selected || !graph.current?.hasNode(selected) || saltarCentro.current) return;
     const pos = r.getNodeDisplayData(selected);
-    if (pos) r.getCamera().animate({ x: pos.x, y: pos.y }, { duration: reducedMotion() ? 0 : 400 });
+    if (!pos) return;
+    // Con pocos nodos, si ya se ve no se mueve: sacaría otro de la pantalla.
+    const { width, height } = r.getDimensions();
+    if (pocosRef.current && !fueraDeVista(r.framedGraphToViewport(pos), pos.size, width, height)) return;
+    r.getCamera().animate({ x: pos.x, y: pos.y }, { duration: reducedMotion() ? 0 : 400 });
   }, [selected, ready]);
   // Después de los demás efectos de cada commit: el salto del centrado solo vale para ese commit.
   useEffect(() => {

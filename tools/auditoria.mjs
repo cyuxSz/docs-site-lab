@@ -41,10 +41,12 @@ export function bloquesSinIdea(md) {
   const lineas = [];
   let cerco = "";
   for (const linea of String(md).split(/\r?\n/)) {
-    const marca = linea.match(/^ {0,3}(`{3,}|~{3,})/)?.[1] ?? "";
-    if (cerco ? marca.startsWith(cerco) : marca) cerco = cerco ? "" : marca;
-    // Lo que va dentro de un bloque de código no cuenta como título.
-    lineas.push(cerco || marca ? "código" : linea.trim());
+    const [, marca = "", resto = ""] = linea.match(/^ {0,3}(`{3,}|~{3,})([^]*)$/) ?? [];
+    // Cierra el mismo carácter, al menos igual de largo y sin nada detrás.
+    if (cerco ? marca.startsWith(cerco) && !resto.trim() : marca) cerco = cerco ? "" : marca;
+    // Lo que va dentro de un bloque de código, con cerco o sangrado, no cuenta como título.
+    const codigo = cerco || marca || /^(?: {4}| {0,3}\t)/.test(linea);
+    lineas.push(codigo && linea.trim() ? "código" : linea.trim());
   }
   const conTexto = lineas.filter(Boolean);
   return conTexto.flatMap((linea, i) => {

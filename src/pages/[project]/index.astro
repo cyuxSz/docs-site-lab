@@ -6,7 +6,7 @@ import EstadoProyecto from "../../components/EstadoProyecto.astro";
 import { portal, project as load, projectNav, tarjetasCaratula, nombreCorto } from "../../lib/data";
 import type { ProjectData } from "../../lib/data";
 import { rutasPorArea, novedadDestacada, areasDePortada, rutaGuiadaDePortada } from "../../lib/portada-proyecto";
-import { etiquetaLectura } from "../../lib/progreso-lectura";
+import { etiquetaLectura, rutasLegibles } from "../../lib/progreso-lectura";
 import "../../styles/tablero.css";
 
 export function getStaticPaths() {
@@ -27,7 +27,8 @@ const TagNovedades = p.repo ? "a" : "div";
 const RADIO_ANILLO = 30;
 const CIRC_ANILLO = 2 * Math.PI * RADIO_ANILLO;
 const paginasVisibles = sinConstruir ? [] : (p.pageList ?? []).filter((x) => x.type !== "meta");
-const rutasSoftwareJson = JSON.stringify(paginasVisibles.map((x) => x.route));
+const rutasSoftware = rutasLegibles(paginasVisibles);
+const rutasSoftwareJson = JSON.stringify(rutasSoftware);
 const rutaGuiada = rutaGuiadaDePortada(p.id, paginasVisibles);
 const rutasProyecto = rutaGuiada ? p.rutas ?? [] : [];
 const rutasArea = rutasPorArea(rutasProyecto, areas.map((t) => t.id));
@@ -110,7 +111,7 @@ const nov = p.repo && !sinConstruir ? novedadDestacada(p.pageList ?? []) : null;
             <li class="tb-p tb-areas">
               {areas.map((t) => {
                 const esSw = t.id === "software";
-                const totalSw = paginasVisibles.length;
+                const totalSw = rutasSoftware.length;
                 const etiquetaInicial = esSw ? etiquetaLectura(0, totalSw) : t.titulo;
                 const disponible = Boolean(t.href);
                 const Area = disponible ? "a" : "div";

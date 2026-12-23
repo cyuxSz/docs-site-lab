@@ -50,7 +50,7 @@ async function entorno(t, {
   consola.on("jsdomError", (error) => {
     if (!error.message.includes("Not implemented: navigation")) errores.push(error);
   });
-  const w = new JSDOM('<a href="/admin/" data-admin-enlace hidden>Administración</a>' + html, {
+  const w = new JSDOM('<html data-cuenta-lectura="sesion"><a href="/admin/" data-admin-enlace hidden>Administración</a>' + html, {
     url: 'https://docs.example/' + proyecto + '/' + disciplina + '/' + query,
     runScripts: "outside-only", virtualConsole: consola, pretendToBeVisual: true,
   }).window;
@@ -165,7 +165,7 @@ test("enlace profundo intacto; volver abre tablero y el editor de creación pide
 });
 
 test("una página de hardware cuenta como leída solo cuando el documento se pinta", async (t) => {
-  const leidas = (f) => JSON.parse(f.w.localStorage.getItem("lectura:uuv:leidas") ?? "[]");
+  const leidas = (f) => JSON.parse(f.w.localStorage.getItem("cuenta:sesion:lectura:uuv:leidas") ?? "[]");
   assert.deepEqual(leidas(await entorno(t, { query: "?p=pcb" })), ["/uuv/electronica/?p=pcb"]);
   assert.deepEqual(leidas(await entorno(t, { query: "?p=pcb", paginaStatus: 401 })), [], "sesión caducada o sin copia");
   assert.deepEqual(leidas(await entorno(t, { query: "?p=no-existe" })), []);
@@ -174,7 +174,7 @@ test("una página de hardware cuenta como leída solo cuando el documento se pin
   // El script común no se adelanta: solo marca páginas de la wiki.
   const { outputFiles } = await build({ entryPoints: [ruta("src/scripts/marcar-leida.ts")], bundle: true, write: false, format: "iife" });
   for (const [url, esperado] of [["/uuv/electronica/?p=pcb", []], ["/uuv/quickstart/", ["/uuv/quickstart/"]]]) {
-    const w = new JSDOM("", { url: "https://docs.example" + url, runScripts: "outside-only" }).window;
+    const w = new JSDOM('<html data-cuenta-lectura="sesion">', { url: "https://docs.example" + url, runScripts: "outside-only" }).window;
     w.eval(outputFiles[0].text);
     assert.deepEqual(leidas({ w }), esperado, url);
     w.close();

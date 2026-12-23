@@ -53,7 +53,8 @@ let ultimaHw = "";
 
 function buscarHw() {
   const texto = (campo()?.value ?? "").trim();
-  if (!cajaHw || !estadoHw || !listaHw || texto === ultimaHw) return;
+  // Pagefind puede terminar de cargar con el diálogo ya cerrado: no se gasta una búsqueda en nadie.
+  if (!dialog.open || !cajaHw || !estadoHw || !listaHw || texto === ultimaHw) return;
   ultimaHw = texto;
   clearTimeout(esperaHw);
   peticionHw?.abort();
@@ -69,7 +70,7 @@ function buscarHw() {
       const datos = r.ok ? await r.json() : null;
       if (peticion.signal.aborted) return;
       const filas = filasHardware(datos);
-      estadoHw.textContent = textoEstado(filas?.length ?? null, datos?.hayMas === true);
+      estadoHw.textContent = textoEstado(filas?.length ?? null, datos?.hayMas === true, datos?.parcial === true);
       listaHw.replaceChildren(...(filas ?? []).map(filaHw));
     } catch {
       if (!peticion.signal.aborted) estadoHw.textContent = textoEstado(null, false);

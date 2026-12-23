@@ -374,10 +374,11 @@ const nombreSelector = project ? nombreCorto(project.name) : "";
         .catch(() => {});
 
       // Una sola petición a /auth/me por carga: muestra «Administración» a los admins y pasa la respuesta a alCargarUsuario.
-      conectarEnlaceAdmin(document, window, { pedir: (u, i) => fetch(u, i) })
+      let rechazada = false;
+      conectarEnlaceAdmin(document, window, { pedir: (u, i) => fetch(u, i), alRechazar: () => { rechazada = true; } })
         .then((me) => {
           pintarCuenta(document, me);
-          return alCargarUsuario(me, { doc: document, caches: window.caches, almacen: () => localStorage, idb: () => indexedDB });
+          return alCargarUsuario(me, { doc: document, caches: window.caches, almacen: () => localStorage, idb: () => indexedDB, rechazada: () => rechazada });
         })
         .catch(() => {});
     </script>

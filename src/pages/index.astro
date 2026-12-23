@@ -6,7 +6,7 @@ import { isRestricted } from "../../access.config.js";
 import { portal, project, themeStyle, entradaProyecto, nombreCorto } from "../lib/data";
 import { cerrarFrase } from "../lib/frases";
 import { avance, grandeDe, ordenPiezas, piezasTablero, textoAuditoria } from "../lib/tablero.ts";
-import { etiquetaLectura } from "../lib/progreso-lectura.ts";
+import { etiquetaLectura, rutasLegibles } from "../lib/progreso-lectura.ts";
 import tableroInline from "../scripts/tablero-inline.js?raw";
 import "../styles/tablero.css";
 
@@ -61,7 +61,7 @@ function paginasProyecto(id: string) {
           const paginas = pieza.conDocs ? paginasProyecto(pieza.id) : [];
           const av = pieza.conDocs ? avance(paginas) : null;
           // El anillo cuenta lo que ha leído esta persona: lo rellena scripts/tablero.ts desde su dispositivo.
-          const rutas = JSON.stringify(paginas.filter((x) => x.type !== "meta").map((x) => x.route));
+          const rutas = rutasLegibles(paginas);
           return (
             <li
               class:list={[
@@ -107,9 +107,9 @@ function paginasProyecto(id: string) {
                       </>
                     )}
                   </div>
-                  {av && av.total > 0 && (
-                    <div class="tb-anillo" title={etiquetaLectura(0, av.total)} data-lectura-rutas={rutas}>
-                      <svg width="72" height="72" viewBox="0 0 72 72" role="img" aria-label={etiquetaLectura(0, av.total)}>
+                  {rutas.length > 0 && (
+                    <div class="tb-anillo" title={etiquetaLectura(0, rutas.length)} data-lectura-rutas={JSON.stringify(rutas)}>
+                      <svg width="72" height="72" viewBox="0 0 72 72" role="img" aria-label={etiquetaLectura(0, rutas.length)}>
                         <circle class="tb-anillo-disco" cx="36" cy="36" r={RADIO_ANILLO} stroke="var(--line)" stroke-width="5" />
                         <circle
                           data-anillo-progreso
@@ -125,7 +125,7 @@ function paginasProyecto(id: string) {
                           transform="rotate(-90 36 36)"
                         />
                         <text x="36" y="42" text-anchor="middle" fill="var(--text)" font-size="18" font-weight="700" data-anillo-texto>
-                          0<tspan class="tb-anillo-total" fill="var(--muted)" font-size="12" font-weight="600">{`/${av.total}`}</tspan>
+                          0<tspan class="tb-anillo-total" fill="var(--muted)" font-size="12" font-weight="600">{`/${rutas.length}`}</tspan>
                         </text>
                       </svg>
                     </div>
