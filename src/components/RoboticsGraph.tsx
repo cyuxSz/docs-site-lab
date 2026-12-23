@@ -15,7 +15,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Graph from "graphology";
 import type Sigma from "sigma";
 import type { GraphData, GraphNode } from "../lib/graph";
-import { almacenSeguro } from "../lib/rutas";
+import { almacenSeguro, type Almacen } from "../lib/rutas";
+import { claveSinCuenta, conCuenta } from "../lib/cuenta-lectura";
 import { altoPocos, cambiaElAncho, encuadrarPocos, fueraDeVista, LETRA_POCOS, POCOS_NODOS } from "../lib/encuadre-pocos";
 import { ocultoPorEstado, leerFiltrosUrl, escribirFiltrosUrl, estiloEstado, insignias, GRIS_SIN_USO, type FiltrosEstado } from "../lib/estados";
 import { encuadre, aMinimapa, aGrafo, rectVista, minimapaVisible, claveMinimapa, type Encuadre } from "../lib/minimapa";
@@ -64,6 +65,7 @@ const isNarrow = (el: HTMLElement) => el.clientWidth < 600;
 // Colores del proyecto (Base.astro los pone en <body> como --accent y --p-warm); sin ellos, los del portal.
 const cssVar = (name: string, fallback: string) => getComputedStyle(document.body).getPropertyValue(name).trim() || fallback;
 
+// Preferencias del aparato (rama, minimapa). Las vistas guardadas y los recorridos van por cuenta: `propio`, en el componente.
 const storage = almacenSeguro(() => localStorage);
 const MINI_W = 160;
 const MINI_H = 110;
@@ -207,6 +209,18 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   const [enlaceRamaRetirada, setEnlaceRamaRetirada] = useState(initial.retirada);
   const [view, setView] = useState(views.find((v) => v.id === initial.view)?.id ?? views[0].id);
   const [hidratado, setHidratado] = useState(false);
+  const [propio, setPropio] = useState<Almacen | null>(null); // lo de esta cuenta; null hasta saber cuál es
+  const porGuardar = useRef<Array<(alm: Almacen) => void>>([]);
+  const conPropio = (hacer: (alm: Almacen) => void) => {
+    if (propio) hacer(propio);
+    else porGuardar.current.push(hacer);
+  };
+  useEffect(() => conCuenta(document, storage, setPropio), []);
+  // Antes que los demás efectos: lo hecho mientras se comprobaba la cuenta cuenta como guardado.
+  useEffect(() => {
+    if (propio) for (const hacer of porGuardar.current.splice(0)) hacer(propio);
+  }, [propio]);
+  const estrenarRecorrido = useRef(false);
   const [mapaCircuito, setMapaCircuito] = useState(() => mapasV02 && new URLSearchParams(initial.search).get("mapa") === "circuito");
   const volverDeDetalleU5 = useRef<HTMLElement | null>(null);
   const [rama, setRama] = useState<string | null>(() =>
@@ -333,8 +347,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     };
     document.addEventListener("fullscreenchange", onFs);
     setMiniOn(minimapaVisible(storage.get(claveMinimapa), innerWidth));
-    // Leyenda plegada por defecto en todas las pantallas (sin persistir); las vistas guardadas se validan.
-    setVistas(leerVistasProyecto(storage, projectId, principalId));
+    // Leyenda plegada por defecto en todas las pantallas (sin persistir).
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       const escribiendo = Boolean(t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)));
@@ -419,9 +432,15 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     inicioAplicado.current = true;
     if (initial.config === "all") return;
     if (!initial.config && config === "all") setConfig(configInicial(data.configs, tour, data.nodes));
-    const propio = data.configs.find((c) => c.id === initial.config)?.tour?.length;
-    if (tour.length && tourConfig && !propio && !initial.node && !storage.get(tourSeen)) setTourStep(0);
+    const delConfig = data.configs.find((c) => c.id === initial.config)?.tour?.length;
+    estrenarRecorrido.current = Boolean(tour.length && tourConfig && !delConfig && !initial.node);
   }, [capas, data, tourSeen]);
+  // Saber si ya se vio depende de la cuenta. Si mientras tanto la persona empezó a usar el grafo, no se la interrumpe.
+  useEffect(() => {
+    if (!propio || !data || !estrenarRecorrido.current) return;
+    estrenarRecorrido.current = false;
+    if (rawIdx === null && !selected && !seccionId && !comparar && !camino && !propio.get(tourSeen)) setTourStep(0);
+  }, [propio, data, tourSeen]);
 
   // Al cambiar de rama, conserva ?node=/?config= si existen en la nueva rama; si no, los limpia.
   useEffect(() => {
@@ -871,14 +890,14 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
 
   // Guarda el paso en cada cambio; así se puede retomar tras recargar.
   useEffect(() => {
-    if (data && stepIdx !== null && steps.length) guardarPaso(storage, recKey, stepIdx, steps.length);
-  }, [data, stepIdx, steps.length, recKey]);
+    if (propio && data && stepIdx !== null && steps.length) guardarPaso(propio, recKey, stepIdx, steps.length);
+  }, [propio, data, stepIdx, steps.length, recKey]);
 
   // Paso a retomar del recorrido que ofrece la barra (global o de la sección); se lee tras hidratar.
   useEffect(() => {
     const total = activo.pasos.length;
-    setSaved(total ? pasoGuardado(storage, recKey, total) : null);
-  }, [recKey, activo.pasos.length, tourStep, secStep]);
+    setSaved(propio && total ? pasoGuardado(propio, recKey, total) : null);
+  }, [propio, recKey, activo.pasos.length, tourStep, secStep]);
 
   // Minimapa: canvas propio con las posiciones ya calculadas; un solo rAF pendiente.
   useEffect(() => {
@@ -1060,8 +1079,10 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   };
   const endTour = () => {
     // Solo el recorrido global se marca como visto; el de una sección se puede repetir sin efectos.
-    if (activo.tipo === "global") storage.set(tourSeen, "1");
-    borrarPaso(storage, recKey);
+    conPropio((alm) => {
+      if (activo.tipo === "global") alm.set(tourSeen, "1");
+      borrarPaso(alm, recKey);
+    });
     setTourStep(null);
     setSecStep(null);
     camera("reset");
@@ -1249,30 +1270,35 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
 
   // Sincronización en vivo entre pestañas del mismo proyecto cuando cambia localStorage.
   useEffect(() => {
+    if (!propio) return;
+    setVistas(leerVistasProyecto(propio, projectId, principalId));
     const onStorage = (ev: StorageEvent) => {
-      if (esClaveVistasProyecto(projectId, ev.key)) {
-        setVistas(leerVistasProyecto(storage, projectId, principalId));
-      }
+      const clave = ev.key === null ? null : claveSinCuenta(document, ev.key) ?? "";
+      if (esClaveVistasProyecto(projectId, clave)) setVistas(leerVistasProyecto(propio, projectId, principalId));
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
-  }, [projectId, principalId]);
+  }, [propio, projectId, principalId]);
 
   // Vistas guardadas (localStorage vía almacenSeguro; lo leído ya viene validado).
   // Mientras se espera el candado del proyecto se ignora otra orden: partiría de la misma base y se rechazaría.
   const persistirVistas = async (lista: VistaGuardada[]) => {
     if (vistasPend.current) return false;
+    if (!propio) {
+      setAvisoVistas("No se pudo guardar el cambio: todavía no se ha comprobado tu sesión. Inténtalo de nuevo en un momento.");
+      return false;
+    }
     vistasPend.current = true;
     let ok = false;
     try {
-      ({ ok } = await guardarVistasProyectoSerializado(storage, projectId, principalId ?? null, lista, vistas));
+      ({ ok } = await guardarVistasProyectoSerializado(propio, projectId, principalId ?? null, lista, vistas));
     } catch {
       // Sin candado no se escribe: se avisa igual que con una base obsoleta.
     } finally {
       vistasPend.current = false;
     }
     // Se relee: otra pestaña pudo escribir entre la liberación del candado y este punto.
-    setVistas(leerVistasProyecto(storage, projectId, principalId));
+    setVistas(leerVistasProyecto(propio, projectId, principalId));
     if (!ok) {
       setAvisoVistas("No se pudo guardar el cambio. Revisa si la lista cambió en otra pestaña o si el almacenamiento está lleno e inténtalo de nuevo.");
       return false;
@@ -1543,7 +1569,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
                 {saved !== null && (
                   <>
                     <button className="rg-tour-btn" onClick={() => startTour(saved)}>{textoRetomar(saved, activo.pasos.length)}</button>
-                    <button className="rg-tool" type="button" onClick={() => { borrarPaso(storage, recKey); startTour(0); }}>Empezar de nuevo</button>
+                    <button className="rg-tool" type="button" onClick={() => { conPropio((alm) => borrarPaso(alm, recKey)); startTour(0); }}>Empezar de nuevo</button>
                   </>
                 )}
               </>

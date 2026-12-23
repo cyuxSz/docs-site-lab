@@ -1,7 +1,7 @@
 // Carátula del proyecto: redirige anclas viejas, gestiona pestañas de rutas, rellena anillos/puntos de lectura y cifras de hardware.
 import { actualizarAnillo } from "../lib/anillo.ts";
 import { redirigirAncla, datosTarjeta, rutasIndice } from "../lib/caratula";
-import { conCuenta } from "../lib/cuenta-lectura";
+import { almacenPersonal } from "../lib/cuenta-lectura";
 import { siguientePestana } from "../lib/portada-proyecto";
 import { almacenSeguro, leidos, type Ruta } from "../lib/rutas";
 import { leidas, contarLeidas } from "../lib/progreso-lectura";
@@ -58,18 +58,17 @@ if (tablist) {
 // Anillos de lectura y puntos de progreso en rutas desde localStorage.
 const tablero = document.querySelector<HTMLElement>("[data-proyecto-tablero]");
 const proyectoId = tablero?.dataset.proyectoTablero ?? (idValido ? id : "");
-const alm = almacenSeguro(() => window.localStorage);
-let paginasLeidas: string[] = [];
-// Lo que depende de las páginas leídas se pinta ya y otra vez cuando se sabe de qué cuenta son.
+// Lo que depende de la lectura se pinta ya y otra vez cuando se sabe de qué cuenta es.
 const pintores: Array<() => void> = [];
 const pintar = (f: () => void) => {
   pintores.push(f);
   f();
 };
-conCuenta(document, alm, (propio) => {
-  paginasLeidas = leidas(propio, proyectoId);
+const { alm } = almacenPersonal(document, almacenSeguro(() => window.localStorage), () => {
+  paginasLeidas = leidas(alm, proyectoId);
   pintores.forEach((f) => f());
 });
+let paginasLeidas = leidas(alm, proyectoId);
 
 if (tablero && /^[\w-]+$/.test(proyectoId)) pintar(() => {
   const areaSw = tablero.querySelector<HTMLElement>('.tb-areas [data-lectura-area="software"]');

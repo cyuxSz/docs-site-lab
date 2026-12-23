@@ -5,8 +5,13 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { JSDOM } from "jsdom";
 import { act, createElement } from "react";
-import { claveRamasVistas, claveVistas, leerVistas } from "../src/lib/vistas.ts";
+import { claveDeCuenta } from "../src/lib/cuenta-lectura.ts";
+import * as V from "../src/lib/vistas.ts";
 import { comprobarDosPestanas } from "../tools/smoke-v01-navegador.mjs";
+
+const { leerVistas } = V;
+const claveVistas = (p) => claveDeCuenta("ana", V.claveVistas(p));
+const claveRamasVistas = (p) => claveDeCuenta("ana", V.claveRamasVistas(p));
 
 const bundle = build({
   entryPoints: [fileURLToPath(new URL("../src/components/RoboticsGraph.tsx", import.meta.url))],
@@ -48,6 +53,7 @@ async function conGrafo(search, props, ejecutar, fixture = data) {
   const mod = { exports: {} };
   new Function("require", "module", "exports", outputFiles[0].text)(createRequire(import.meta.url), mod, mod.exports);
   const win = new JSDOM('<main id="app"></main>', { url: "https://docs.example/uuv/grafo/" + search }).window;
+  win.document.documentElement.dataset.cuentaLectura = "ana";
   win.HTMLCanvasElement.prototype.getContext = () => null;
   const frames = new Map();
   let frameId = 0;
@@ -624,3 +630,30 @@ for (const sincroniza of [true, false]) {
     });
   });
 }
+
+test("vistas guardadas y recorrido: son de cada cuenta, y hasta saber cuál es no se enseñan ni se guardan", async () => {
+  const conTour = (url) => ({ ...data(url), tour: [{ node: "regular", title: "Uno", text: "x" }, { node: "regular", title: "Dos", text: "y" }] });
+  const VISTO = "recorrido-visto";
+  for (const cuenta of ["ana", "beto"]) {
+    await conGrafo("", { ramas }, async ({ app, win, click, montar }) => {
+      const html = win.document.documentElement;
+      const nombres = () => [...app.querySelectorAll(".rg-vistas-nombre")].map((x) => x.textContent);
+      win.localStorage.clear();
+      win.localStorage.setItem(claveVistas("uuv"), JSON.stringify([vistaAnterior]));
+      win.localStorage.setItem(V.claveVistas("uuv"), JSON.stringify([{ ...vistaAnterior, id: "sin", nombre: "Sin cuenta" }]));
+      win.localStorage.setItem(claveDeCuenta("ana", VISTO), "1");
+      delete html.dataset.cuentaLectura;
+      await montar();
+      await click(botonVistas(app));
+      assert.deepEqual(nombres(), []);
+      const pasoActual = () => Object.keys(win.localStorage).filter((k) => k.includes("recorrido-paso"));
+      assert.deepEqual(pasoActual(), []);
+      await act(async () => {
+        html.dataset.cuentaLectura = cuenta;
+        win.document.dispatchEvent(new win.Event("vtdocs-usuario-comprobado"));
+      });
+      assert.deepEqual(nombres(), cuenta === "ana" ? [vistaAnterior.nombre] : []);
+      assert.deepEqual(pasoActual(), cuenta === "ana" ? [] : [claveDeCuenta("beto", "recorrido-paso:uuv:ros:-")], "el recorrido se estrena una vez por cuenta");
+    }, conTour);
+  }
+});

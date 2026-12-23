@@ -25,6 +25,7 @@ import {
   urlProyectos,
   urlPublicarProyecto,
   validarFormularioProyecto,
+  type AlmacenAvance,
   type ProyectoBaseItem,
   type ProyectoRegistro,
   type ThemeProyecto,
@@ -45,6 +46,8 @@ import {
   type ProyectoEnPapelera,
   type SolicitudBorrado,
 } from "../lib/borrado.ts";
+import { conCuenta } from "../lib/cuenta-lectura.ts";
+import { almacenSeguro } from "../lib/rutas.ts";
 import { crearDialogoBorrado } from "./borrado-dialogo.ts";
 
 const controladores = new WeakMap<HTMLElement, AbortController>();
@@ -209,15 +212,13 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
   let confirmando = false;
   let ocupados = new Set<string>();
 
-  // El acceso mismo a localStorage puede lanzar (modo privado, permisos): sin él, el avance vive solo en memoria.
-  let almacen: Storage | null = null;
-  try {
-    almacen = doc.defaultView?.localStorage ?? null;
-  } catch {
-    almacen = null;
-  }
+  // Avance de esta cuenta; null hasta saber cuál es. Sin cuenta o sin almacenamiento, el avance vive solo en memoria.
+  let almacen: AlmacenAvance = null;
   // Avance tocado en esta sesión, por proyecto: manda sobre lo guardado y sirve cuando no se puede guardar.
   const avanceEnMemoria = new Map<string, string[]>();
+  // Pasos de cada checklist tocada antes de saber la cuenta: al saberla se suman a lo guardado.
+  const sinGuardar = new Map<string, string[]>();
+  let refrescarChecklist = () => {};
 
   // Campos que el formulario propone a partir del repositorio, con su seguimiento.
   const camposSugeridos: Array<{ input: HTMLInputElement; clave: "id" | "nombre"; tocado: boolean; ultima: string }> = [
@@ -279,6 +280,7 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
 
   const ocultarChecklist = () => {
     checklistActualId = null;
+    refrescarChecklist = () => {};
     checklistZona.hidden = true;
     checklistPasos.replaceChildren();
     checklistResumen.textContent = "";
@@ -327,7 +329,8 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
         () => {
           hechas = claves.filter((c) => (c === paso.clave ? casilla.checked : hechas.includes(c)));
           avanceEnMemoria.set(chk.id, hechas);
-          guardarAvance(almacen, chk.id, hechas, claves);
+          if (almacen) guardarAvance(almacen, chk.id, hechas, claves);
+          else sinGuardar.set(chk.id, claves);
           lblCopiarEstado.textContent = pintarResumen();
         },
         { signal },
@@ -409,9 +412,26 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
     });
 
     checklistPasos.replaceChildren(...nodos);
+    refrescarChecklist = () => {
+      const guardadas = avanceEnMemoria.get(chk.id) ?? leerAvance(almacen, chk.id, claves);
+      hechas = claves.filter((c) => guardadas.includes(c));
+      for (const casilla of checklistPasos.querySelectorAll<HTMLInputElement>("[data-admin-paso]")) casilla.checked = hechas.includes(casilla.dataset.adminPaso ?? "");
+      pintarResumen();
+    };
     checklistZona.hidden = false;
     checklistZona.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
   };
+
+  conCuenta(doc, almacenSeguro(() => doc.defaultView?.localStorage), (propio) => {
+    almacen = { getItem: propio.get, setItem: propio.set, removeItem: propio.remove };
+    for (const [id, claves] of sinGuardar) {
+      const hechas = [...new Set([...leerAvance(almacen, id, claves), ...(avanceEnMemoria.get(id) ?? [])])];
+      avanceEnMemoria.set(id, hechas);
+      guardarAvance(almacen, id, hechas, claves);
+    }
+    sinGuardar.clear();
+    refrescarChecklist();
+  });
 
   // Tras una acción de papelera el foco va a la tarjeta del proyecto si sigue en la lista, o al título «Papelera».
   const enfocarProyecto = (id: string) => {

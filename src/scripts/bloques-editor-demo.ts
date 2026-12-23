@@ -1,4 +1,6 @@
 import { leerBloques, moverBloque, TONOS_BLOQUES, MAX_TITULO_BLOQUE, MAX_TEXTO_BLOQUE, type BloqueBorrador } from "../lib/bloques-editor";
+import { conCuenta } from "../lib/cuenta-lectura";
+import { almacenSeguro, type Almacen } from "../lib/rutas";
 
 const tipos = { tarjeta: "Tarjeta", seccion: "Sección desplegable", mapa: "Mapa de bloques" } as const;
 type Tipo = keyof typeof tipos;
@@ -36,11 +38,11 @@ function conectar(root: HTMLElement) {
   const estado = $("estado");
   const clave = "vanttec:demo-bloques:v1:";
   let contexto: Contexto = "tablero";
-  const borradores = { tablero: cargar("tablero"), pagina: cargar("pagina") };
+  const borradores = { tablero: leer(valores.tablero), pagina: leer(valores.pagina) };
+  let propio: Almacen | null = null; // lo de esta cuenta; null hasta saber cuál es
   const actuales = () => borradores[contexto];
-  function cargar(c: Contexto) {
-    try { const txt = localStorage.getItem(clave + c); if (txt !== null) return leer(JSON.parse(txt)); } catch {}
-    return leer(valores[c]);
+  function guardado(alm: Almacen, c: Contexto): Bloque[] | null {
+    try { const txt = alm.get(clave + c); return txt === null ? null : leer(JSON.parse(txt)); } catch { return null; }
   }
   const crea = <K extends keyof HTMLElementTagNameMap>(k: K, texto = "", clase = "") => {
     const el = document.createElement(k);
@@ -119,8 +121,22 @@ function conectar(root: HTMLElement) {
     if(mostrar){lectura();$("titulo").focus();}
   });
   $("guardar").addEventListener("click",()=>{
-    try {for(const c of ["tablero","pagina"] as const)localStorage.setItem(clave+c,JSON.stringify(leer(borradores[c])));estado.textContent="Borrador guardado en este navegador.";}
-    catch {estado.textContent="No se pudo guardar el borrador.";}
+    const alm=propio;
+    // El almacén seguro no lanza: se comprueba que lo escrito quedó.
+    const ok=alm!==null&&(["tablero","pagina"] as const).map(c=>{const txt=JSON.stringify(leer(borradores[c]));alm.set(clave+c,txt);return alm.get(clave+c)===txt;}).every(Boolean);
+    estado.textContent=ok?"Borrador guardado en este navegador.":"No se pudo guardar el borrador.";
   });
   pintar();
+  conCuenta(document,almacenSeguro(()=>localStorage),(alm)=>{
+    propio=alm;
+    let cambio=false;
+    for(const c of ["tablero","pagina"] as const){
+      const suyo=guardado(alm,c);
+      // Lo que se haya editado mientras se comprobaba la cuenta no se pisa.
+      if(!suyo||JSON.stringify(borradores[c])!==JSON.stringify(leer(valores[c])))continue;
+      borradores[c]=suyo;cambio=true;
+    }
+    if(!cambio)return;
+    if(hoja.hidden)pintar();else lectura();
+  });
 }

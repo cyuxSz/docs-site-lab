@@ -16,7 +16,7 @@ const SCRIPT_PATH = "src/scripts/admin-proyectos.ts";
 const DIALOGO_PATH = "src/scripts/borrado-dialogo.ts";
 const PAGE_PATH = "src/pages/admin/proyectos.astro";
 const CSS_PATH = "src/styles/global.css";
-const K = (id) => `admin-proyectos:pasos:${id}`;
+const K = (id) => `cuenta:ana:admin-proyectos:pasos:${id}`;
 const espera = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 const T0 = Date.now();
 const DIA = 864e5;
@@ -69,6 +69,7 @@ function montar({ registro = [USV, ASV], papelera = [], solicitudes = [], yo = "
   w.HTMLDialogElement.prototype.close = function () {
     this.open = false;
   };
+  w.document.documentElement.dataset.cuentaLectura = "ana";
   for (const [k, v] of Object.entries(almacen)) w.localStorage.setItem(k, v);
 
   const est = {
