@@ -180,3 +180,29 @@ test("menú: sin sesión, sin red, con otra cuenta o con el almacenamiento bloqu
   bloqueado.$("[data-menciones-lista] a").click();
   assert.equal(bloqueado.numero(), 2, "lo marcado vale mientras dure la página");
 });
+
+test("menú: al cerrar el diálogo (botón o Esc) el foco vuelve a quien lo abrió; al ir a un comentario no", async (t) => {
+  const m = await menu(t);
+  const dlg = m.$("#menciones");
+  // El evento «close» llega en otra tarea, como en el navegador.
+  m.w.HTMLDialogElement.prototype.close = function () {
+    if (!this.open) return;
+    this.removeAttribute("open");
+    setTimeout(() => this.dispatchEvent(new m.w.Event("close")), 0);
+  };
+  const riel = m.$(".riel-pie [data-menciones-abrir]");
+  const movil = m.$("#ajustes [data-menciones-abrir]");
+  const cerrarBtn = m.$("[data-menciones-cerrar]");
+  const abrirY = async (boton, cerrar) => {
+    boton.click();
+    cerrarBtn.focus();
+    cerrar();
+    await m.pausa();
+    return m.w.document.activeElement;
+  };
+  assert.equal(await abrirY(riel, () => cerrarBtn.click()), riel);
+  assert.equal(await abrirY(riel, () => dlg.close()), riel, "Esc cierra sin pasar por el botón");
+  assert.equal(await abrirY(movil, () => cerrarBtn.click()), m.$(".cabecera-btn"), "la entrada del celular queda oculta con Ajustes");
+  assert.notEqual(await abrirY(riel, () => m.$("[data-menciones-lista] a").click()), riel, "no se quita el foco al comentario");
+  assert.equal(await abrirY(riel, () => { dlg.close(); movil.click(); cerrarBtn.focus(); }), cerrarBtn, "si ya se reabrió, el cierre anterior no mueve el foco");
+});

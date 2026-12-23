@@ -24,6 +24,7 @@ function iniciar(dlg: HTMLDialogElement) {
   let lista: ListaMenciones | null = null;
   let fallo = false;
   let pidiendo: Promise<void> | null = null;
+  let origen: HTMLElement | null = null; // a quién se devuelve el foco al cerrar
   // Con el almacenamiento bloqueado, lo marcado dura lo que dure la página.
   const enPagina = new Set<string>();
   const pendientes = () => sinLeer(lista, [...(propio ? leidas(propio) : []), ...enPagina]);
@@ -49,7 +50,9 @@ function iniciar(dlg: HTMLDialogElement) {
     a.addEventListener("click", (e) => {
       marcar([m.id]);
       // Si el comentario está en esta misma página no hay carga que cierre el diálogo.
-      if (!e.ctrlKey && !e.metaKey && !e.shiftKey) dlg.close();
+      if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+      origen = null; // el foco se va con el comentario, no vuelve al menú
+      dlg.close();
     });
     const extracto = document.createElement("p");
     extracto.textContent = m.extracto;
@@ -109,6 +112,8 @@ function iniciar(dlg: HTMLDialogElement) {
 
   for (const b of abrir) {
     b.addEventListener("click", () => {
+      // La entrada del celular queda oculta con el panel de Ajustes: se vuelve al botón que lo abre.
+      origen = b.closest("#ajustes") ? ajustes : b;
       (document.getElementById("ajustes") as any)?.hidePopover?.();
       if (!dlg.open) dlg.showModal();
       if (!propio) fallo = true; // sin cuenta comprobada no hay a quién preguntar
@@ -117,6 +122,8 @@ function iniciar(dlg: HTMLDialogElement) {
     });
   }
   cerrar.addEventListener("click", () => dlg.close());
+  // También con Esc. El evento llega después de cerrar: si ya se volvió a abrir, no es de esta vez.
+  dlg.addEventListener("close", () => (dlg.open ? undefined : origen?.focus()));
   todas.addEventListener("click", () => {
     marcar(pendientes().map((m) => m.id));
     cerrar.focus(); // el botón pulsado desaparece
