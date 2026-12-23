@@ -201,3 +201,59 @@ test("metadata sobrante no bloquea renombrar una revisión cuya rama ya está pr
   assert.equal(guardar(alm, renombrarVista(leer(alm), "p", "Nueva")), true);
   assert.equal(leer(alm)[0].nombre, "Nueva");
 });
+
+// Lo que escribía la versión anterior: metadatos en la clave que también es la canónica de «rama-p».
+const metaVieja = "grafo-vistas-rama-p";
+const sinRama = (lista) => JSON.stringify(lista.map(({ estado: { rama, ...estado }, ...v }) => ({ ...v, estado })));
+
+test("los metadatos de «p» no comparten clave con las vistas de «rama-p»", () => {
+  assert.notEqual(claveRamasVistas("p"), claveVistas("rama-p"));
+  const alm = memoria();
+  const deP = vista("p", "principal"), deRama = vista("r", "principal");
+  assert.equal(guardar(alm, [deP]), true);
+  assert.equal(guardarVistasProyecto(alm, "rama-p", "principal", [deRama], []), true);
+  assert.equal(guardar(alm, renombrarVista(leer(alm), "p", "Otra")), true);
+  assert.deepEqual(leerVistasProyecto(alm, "rama-p").map((v) => v.id), ["r"]);
+  assert.deepEqual(leer(alm).map((v) => v.nombre), ["Otra"]);
+});
+
+test("la rama guardada con la clave anterior se recupera, también si «rama-p» escribe encima", () => {
+  const a = vista("a", "otra");
+  const alm = memoria([[canon, sinRama([a])], [metaVieja, JSON.stringify([["a", 1, "otra"]])]]);
+  assert.deepEqual(leer(alm), [a]);
+  assert.deepEqual(alm.escrituras, [], "leer no migra");
+  assert.deepEqual(leerVistasProyecto(alm, "rama-p"), []);
+  assert.equal(guardarVistasProyecto(alm, "rama-p", "principal", [vista("r", "principal")], []), true);
+  assert.deepEqual(leer(alm), [a], "la vista de «p» conserva su rama");
+  assert.deepEqual(leerVistasProyecto(alm, "rama-p").map((v) => v.id), ["r"]);
+});
+
+test("si no se pueden pasar los metadatos anteriores de «p», «rama-p» no los pisa", () => {
+  const a = vista("a", "otra");
+  const alm = memoria([[canon, sinRama([a])], [metaVieja, JSON.stringify([["a", 1, "otra"]])]]);
+  alm.bloquear(claveRamasVistas("p"));
+  assert.equal(guardarVistasProyecto(alm, "rama-p", "principal", [vista("r", "principal")], []), false);
+  assert.deepEqual(leer(alm), [a]);
+});
+
+test("un corte tras cualquier escritura deja la vista anterior o la nueva, siempre con su rama", () => {
+  const previas = lote(MAX_VISTAS, "otra", "v");
+  const nuevas = previas.map((v) => ({ ...v, nombre: v.nombre + " nueva", creada: 2 }));
+  for (const vieja of [true, false]) {
+    for (let corte = 0; corte <= 4; corte++) {
+      const datos = memoria([[canon, sinRama(previas)], [vieja ? metaVieja : claveRamasVistas("p"), JSON.stringify(previas.map((v) => [v.id, v.creada, "otra"]))]]);
+      let quedan = corte;
+      const cortado = { ...datos, set(k, v) { if (!quedan--) throw new Error("corte"); datos.set(k, v); } };
+      try { guardar(cortado, nuevas, "principal", previas); } catch (e) { assert.equal(e.message, "corte"); }
+      const quedo = leer(datos);
+      assert.deepEqual(quedo, quedo[0].creada === 1 ? previas : nuevas, "corte " + corte);
+    }
+  }
+});
+
+test("al terminar no quedan metadatos de la revisión sustituida", () => {
+  const alm = memoria();
+  assert.equal(guardar(alm, [vista("p", "principal")]), true);
+  assert.equal(guardar(alm, [vista("p", "principal", "Dos", 2)]), true);
+  assert.deepEqual(JSON.parse(alm.get(claveRamasVistas("p"))), [["p", 2, "principal"]]);
+});

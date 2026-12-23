@@ -201,3 +201,29 @@ test("el onboarding solo enlaza páginas que el proyecto publica", () => {
     "/uuv/software/arquitectura-control/",
   );
 });
+
+test("un tópico de un solo segmento se conserva y no coincide con el nombre suelto", () => {
+  for (const [texto, esperado] of [
+    ["/cmd_vel", ["/cmd_vel"]],
+    ["Publica en /cmd_vel.", ["/cmd_vel"]],
+    ["`/cmd_vel`, (/odom) y tópico:/tf", ["/cmd_vel", "/odom", "/tf"]],
+    ["remap cmd_vel:=/uuv/cmd_vel", ["/uuv/cmd_vel", "cmd_vel"]],
+    ["/uuv/cmd_vel/", ["/uuv/cmd_vel"]],
+    ["", []],
+    ["/", []],
+  ]) assert.deepEqual(extraerCodigosTecnicos(texto), esperado, texto);
+
+  const entrada = (id, codigos) => ({ id, titulo: id, ruta: "/wiki/" + id, tipo: "wiki", codigos, texto: "" });
+  const r = buscarConPrecision([entrada("suelto", ["cmd_vel"]), entrada("topico", ["/cmd_vel"])], "/cmd_vel", { habilitada: true });
+  assert.deepEqual(r.map((x) => [x.id, x.motivo]), [["topico", "topico"]]);
+});
+
+test("rutas de archivos, URL, fechas y unidades no son tópicos", () => {
+  for (const texto of [
+    "src/control", "src/uuv/control", "./launch/uuv", "../src/uuv", "~/ws/src", "C:/Users/demo/ws", "/control.yaml", "/config/uuv.yaml",
+    "/etc/hosts", "/dev/ttyUSB0", "/tmp", "/wiki/",
+    "https://docs.example/uuv/control", "http://127.0.0.1:4321/uuv", "https://docs.example/?t=/uuv/odom", "www.docs.example/uuv/x",
+    "12/dic/2026", "2026/12/23", "23/Dic", "km/h", "entrada/salida", "</code>",
+  ]) assert.deepEqual(extraerCodigosTecnicos(texto).filter((c) => c.startsWith("/")), [], texto);
+  assert.deepEqual(extraerCodigosTecnicos("src/lib/nav2_controller.ts"), [], "las partes de una ruta siguen sin ser códigos sueltos");
+});

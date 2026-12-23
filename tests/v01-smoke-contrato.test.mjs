@@ -5,6 +5,7 @@ import { JSDOM } from 'jsdom';
 import {
   comprobarDosPestanas,
   comprobarGrafo,
+  comprobarPrint,
   construirMatrizViewports,
   evaluarReporteSmoke,
   normalizarUrlBase,
@@ -129,5 +130,31 @@ test('comprobarDosPestanas informa los errores que emiten ambas pestañas', asyn
   for (const id of [1, 2]) {
     assert.ok(errores.includes(`[pestaña-${id}] console.error: consola ${id}`));
     assert.ok(errores.includes(`[pestaña-${id}] pageerror: página ${id}`));
+  }
+});
+
+test('comprobarPrint mide con el tema claro y el oscuro del portal y restaura el anterior', async (t) => {
+  t.after(() => { delete globalThis.document; });
+  for (const inicial of ['light', null]) {
+    for (const falla of [false, true]) {
+      const { window } = new JSDOM('<body></body>');
+      globalThis.document = window.document;
+      const raiz = window.document.documentElement;
+      if (inicial) raiz.dataset.theme = inicial;
+      const medidos = [];
+      Object.defineProperty(raiz, 'scrollWidth', {
+        get() {
+          medidos.push(raiz.dataset.theme ?? null);
+          if (falla) throw new Error('sin medida');
+          return 0;
+        },
+      });
+      const page = { emulateMedia: async () => {}, evaluate: async (fn, arg) => fn(arg) };
+      const r = await comprobarPrint(page, 'desktop');
+      assert.deepEqual(medidos, ['light', null]);
+      assert.equal(r.ok, !falla);
+      assert.equal(raiz.dataset.theme ?? null, inicial);
+      window.close();
+    }
   }
 });

@@ -347,3 +347,29 @@ test("fetch estricto acota el coste de un ROS alternativo sin limitar la princip
     assert.match(r.stderr, new RegExp(`${id}: .*ros-main\\.json.*${id === "archivo-grande" ? "256 KiB" : "presupuesto"}`));
   }
 });
+
+test("el tope de tamaño mide el grafo serializado igual al bajarlo y al leerlo de la caché", () => {
+  const TOPE = 256 * 1024;
+  const vacio = { ...ROS_MAIN, nota: "" };
+  const deBytes = (n) => ({ ...ROS_MAIN, nota: "a".repeat(n - Buffer.byteLength(JSON.stringify(vacio))) });
+  // Con sangría el archivo pasa de 256 KiB, pero lo que se publica no.
+  const conSangria = JSON.stringify(deBytes(TOPE), null, 1).replace("{", "{" + " ".repeat(50_000));
+  // 1e20 ocupa 4 bytes en el archivo y 21 al serializarlo: el archivo cabe y lo publicado no.
+  const crece = JSON.stringify(ROS_MAIN).slice(0, -1) + ',"extra":[' + Array(20_000).fill("1e20").join() + "]}";
+  assert.ok(Buffer.byteLength(conSangria) > TOPE && Buffer.byteLength(crece) < TOPE);
+  const casos = [["objetivo", ROS_MAIN], ["con-sangria", conSangria], ["un-byte-mas", deBytes(TOPE + 1)], ["crece", crece]];
+  const locales = Object.fromEntries(casos.map(([id, alt]) => [id, repo(id, {
+    "openwiki/index.md": "# U\n", "openwiki/.graph/ros.json": ROS, "openwiki/.graph/ros-main.json": alt,
+  })]));
+  const proyectos = casos.map(([id]) => base(id, { ramasCodigo: RAMAS }));
+  const r = construir(proyectos, locales, { strict: true });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(datos("con-sangria").rosPorRama?.main, deBytes(TOPE));
+  for (const id of ["un-byte-mas", "crece"]) {
+    assert.equal(datos(id).rosPorRama?.main, undefined, id);
+    assert.match(r.stderr, new RegExp(id + ": .*ros-main\\.json.*256 KiB"));
+  }
+  const parcial = construir(proyectos, locales, { strict: true, solo: "objetivo" });
+  assert.equal(parcial.status, 0, parcial.stderr);
+  for (const [id] of casos.slice(1)) assert.match(parcial.stdout, new RegExp(id.toUpperCase() + ": desde caché|" + id + ": desde caché"));
+});

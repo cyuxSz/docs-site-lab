@@ -219,7 +219,8 @@ const publico = ({ editoresDocs, ...resto }) => {
 // Solo alternativas: un layout por filtro y dos vistas generales, con recorridos
 // recursivos y enlaces derivados productor × consumidor por canal.
 const ROS_ALTERNATIVO = Object.freeze({
-  bytes: 256 * 1024,
+  bytes: 256 * 1024, // del grafo serializado, que es lo que se publica y lo que queda en la caché
+  bytesArchivo: 1024 * 1024, // tope de lectura: el archivo del repo puede venir con sangría
   nodos: 256,
   aristas: 768,
   configuraciones: 12,
@@ -228,6 +229,9 @@ const ROS_ALTERNATIVO = Object.freeze({
   paresTotales: 2_048,
   profundidad: 16,
 });
+
+// Misma medida al bajar el grafo y al leerlo de la caché. Llamar después de presupuestoRosAlternativo, que acota la profundidad.
+const cabeRosAlternativo = (g) => Buffer.byteLength(JSON.stringify(g)) <= ROS_ALTERNATIVO.bytes;
 
 function presupuestoRosAlternativo(g) {
   const limite = ROS_ALTERNATIVO;
@@ -297,9 +301,9 @@ function leerGrafosPorRama(dir, wikiRoot, project) {
   if (!project.ramasCodigo) return rosPorRama;
   for (const rama of project.ramasCodigo) {
     if (rama.principal) continue;
-    const bytes = leerBytesDentro(dir, join(wikiRoot, ".graph", rama.archivo), ROS_ALTERNATIVO.bytes);
+    const bytes = leerBytesDentro(dir, join(wikiRoot, ".graph", rama.archivo), ROS_ALTERNATIVO.bytesArchivo);
     if (bytes === null) {
-      detalle(() => console.warn(`⚠ ${project.id}: falta openwiki/.graph/${rama.archivo} para la rama ${rama.id} o no es un archivo legible de hasta ${ROS_ALTERNATIVO.bytes / 1024} KiB`));
+      detalle(() => console.warn(`⚠ ${project.id}: falta openwiki/.graph/${rama.archivo} para la rama ${rama.id} o no es un archivo legible de hasta ${ROS_ALTERNATIVO.bytesArchivo / 1024} KiB`));
       continue;
     }
     let g = null;
@@ -314,6 +318,10 @@ function leerGrafosPorRama(dir, wikiRoot, project) {
     }
     if (!presupuestoRosAlternativo(g)) {
       detalle(() => console.warn(`⚠ ${project.id}: openwiki/.graph/${rama.archivo} excede el presupuesto de un grafo ROS alternativo`));
+      continue;
+    }
+    if (!cabeRosAlternativo(g)) {
+      detalle(() => console.warn(`⚠ ${project.id}: openwiki/.graph/${rama.archivo} pasa de ${ROS_ALTERNATIVO.bytes / 1024} KiB una vez serializado`));
       continue;
     }
     rosPorRama[rama.id] = g;
@@ -545,8 +553,7 @@ const conservable = (p) => {
     // Una caché de un despliegue anterior puede contener alternativas que el build ya no acepta.
     const alternativos = data.rosPorRama;
     if (alternativos !== undefined && (!alternativos || typeof alternativos !== "object" || Array.isArray(alternativos) ||
-      !Object.values(alternativos).every((g) => grafoRosValido(g) && presupuestoRosAlternativo(g) &&
-        Buffer.byteLength(JSON.stringify(g)) <= ROS_ALTERNATIVO.bytes))) return null;
+      !Object.values(alternativos).every((g) => grafoRosValido(g) && presupuestoRosAlternativo(g) && cabeRosAlternativo(g)))) return null;
     // No conservar manifiestos antiguos que lleven líneas adyacentes a la cita.
     if (Object.values(data.citas ?? {}).some((c) => c && ("contexto" in c || "desde" in c))) return null;
     if (!Array.isArray(data.pageList) || !Array.isArray(data.diagramList) || !Array.isArray(data.imagenes)) return null;

@@ -657,3 +657,17 @@ test("vistas guardadas y recorrido: son de cada cuenta, y hasta saber cuál es n
     }, conTour);
   }
 });
+
+test("elegir una rama disponible quita el aviso de copiar un enlace retirado", async () => {
+  for (const id of ["a", "b"]) {
+    await conGrafo("?rama=retirada", { ramas }, async ({ app, click, copiados }) => {
+      const aviso = () => app.querySelector(".rg-aviso").textContent;
+      await click(app.querySelector('button[aria-controls="rg-menu-mas-uuv"]'));
+      await click([...app.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent === "Copiar enlace"));
+      assert.equal(aviso(), "Elige una rama disponible antes de copiar el enlace.");
+      assert.equal(copiados.length, 0);
+      await click(app.querySelector(`.rama-selector input[value="${id}"]`));
+      assert.equal(aviso(), "", id);
+    });
+  }
+});
