@@ -16,11 +16,11 @@ Enlace: [Volver al área y abrir tu página](hardware:{area})
 Hecho cuando: la foto aparece dentro del texto.
 
 ## Paso: Inserta una tabla
-Objetivo: ordenar datos en filas y columnas. En tu página, en una línea vacía escribe / y elige «Tabla», o usa el botón «Insertar».
+Objetivo: ordenar datos en filas y columnas. Elige en la lista la página que creaste y pulsa «Editar». En una línea vacía escribe / y elige «Tabla», o usa el botón «Insertar».
 Enlace: [Volver al área y seguir en tu página](hardware:{area})
 Hecho cuando: escribiste algo en una celda y pasaste a la siguiente con Tab o tocándola.
 
 ## Paso: Guarda y revisa
-Objetivo: publicar tu cambio para el equipo. Pulsa «Guardar». Si te equivocas, en «Historial» puedes ver, comparar y restaurar versiones anteriores.
+Objetivo: publicar tu cambio para el equipo. En la página que creaste, pulsa «Guardar». Si te equivocas, en «Historial» puedes ver, comparar y restaurar versiones anteriores.
 Enlace: [Volver al área y ver tu página](hardware:{area})
-Hecho cuando: ves el mensaje «Guardado» y tu página se lee como esperabas.
+Hecho cuando: ves el mensaje «Guardado», eliges tu página en la lista y se lee como esperabas.

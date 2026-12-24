@@ -78,6 +78,7 @@ test("tutorial: cada área tiene el suyo y, tras crear la página, los pasos vue
   for (const t of lista) {
     assert.deepEqual(tutorialEditar(dos, md, t.disciplina), t, "el enlace de cada área lleva a su tutorial");
     assert.deepEqual(t.pasos.slice(1).map((p) => p.enlace.href), Array(3).fill(`/uuv/${t.disciplina}/`));
+    for (const p of t.pasos.slice(1)) assert.match(p.objetivo, /la página que creaste/);
   }
   assert.deepEqual(tutorialesEditar({ ...dos, pageList: [{ path: "rutas/editar-paginas.md" }] }, md), []);
   assert.deepEqual(tutorialesEditar({ ...dos, pageList: [{ path: "rutas/editar-paginas-mecanica.md" }] }, md).map((t) => t.disciplina), ["electronica"]);
