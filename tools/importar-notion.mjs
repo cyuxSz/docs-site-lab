@@ -99,7 +99,8 @@ Uso:
 
 Opciones:
   --pagina <id|url>   ID o URL de una página de Notion (se puede repetir)
-  --db <id|url>       ID o URL de una base de datos de Notion (se puede repetir)
+  --db <id|url>       ID o URL de una base de datos de Notion (se puede repetir). Cada página lleva sus
+                      propiedades en una tabla y la base completa sale además en un .csv
   --salida <dir>      Carpeta destino para los .md (p. ej. openwiki/importado)
   --zip <ruta.zip>    Archivo .zip compatible con el importador de hardware
   --profundidad <n>   Profundidad máxima de subpáginas (1-${LIMITES.maxProfundidad}, por defecto ${LIMITES.profundidadPorDefecto})
@@ -513,7 +514,7 @@ export function bloquesAMarkdown(bloques, ctx = {}) {
       case "child_database": {
         const titulo = limpiarLinea(bloque.child_database?.title, 200) || "Base de datos";
         const idNorm = parsearIdNotion(bloque.id);
-        const urlNotion = idNorm ? `https://www.notion.so/${idNorm.replace(/-/g, "")}` : null;
+        const urlNotion = resolverDestinoPagina(bloque.id, ctx) ?? (idNorm ? `https://www.notion.so/${idNorm.replace(/-/g, "")}` : null);
         texto = urlNotion ? `- Base de datos: [${escaparTextoEnlace(titulo)}](${urlNotion})` : `- Base de datos: ${titulo}`;
         break;
       }
@@ -755,12 +756,95 @@ function extraerDescripcionPagina(page, bloques) {
   return "";
 }
 
-function asignarRutaUnica(carpeta, slugBase, rutasUsadas) {
+// Tipos de propiedad sin un valor que mostrar.
+const PROPIEDADES_SIN_VALOR = new Set(["button", "verification"]);
+const fechaNotion = (f) => (f?.start ? (f.end ? `${f.start} a ${f.end}` : String(f.start)) : "");
+const nombresDe = (lista) => (Array.isArray(lista) ? lista : []).map((x) => String(x?.name ?? "")).filter(Boolean).join(", ");
+
+/**
+ * Valor de una propiedad de Notion como texto; null si es de un tipo que el importador no conoce.
+ * `titulos` da el nombre de las páginas relacionadas que también se exportan.
+ */
+export function valorPropiedad(prop, titulos = new Map()) {
+  const v = prop?.[prop?.type];
+  switch (prop?.type) {
+    case "title":
+    case "rich_text":
+      return textoPlanoRichText(v);
+    case "number":
+    case "string":
+    case "url":
+    case "email":
+    case "phone_number":
+    case "created_time":
+    case "last_edited_time":
+      return v === null || v === undefined ? "" : String(v);
+    case "checkbox":
+    case "boolean":
+      return v === true ? "Sí" : "No";
+    case "select":
+    case "status":
+    case "created_by":
+    case "last_edited_by":
+      return String(v?.name ?? "");
+    case "multi_select":
+    case "people":
+    case "files":
+      return nombresDe(v);
+    case "date":
+      return fechaNotion(v);
+    case "unique_id":
+      return Number.isInteger(v?.number) ? `${v.prefix ? `${v.prefix}-` : ""}${v.number}` : "";
+    case "relation": {
+      const paginas = (Array.isArray(v) ? v : []).map((x) => {
+        const id = parsearIdNotion(x?.id);
+        return id ? titulos.get(id) ?? `https://www.notion.so/${id.replace(/-/g, "")}` : "";
+      });
+      // Notion entrega como mucho 25 relaciones por propiedad.
+      return [...paginas.filter(Boolean), ...(prop.has_more ? ["…"] : [])].join(", ");
+    }
+    case "formula":
+      return v ? valorPropiedad(v, titulos) : "";
+    case "rollup":
+      if (v?.type === "array") return (v.array ?? []).map((x) => valorPropiedad(x, titulos)).filter(Boolean).join(", ");
+      return v ? valorPropiedad(v, titulos) : "";
+    default:
+      return PROPIEDADES_SIN_VALOR.has(prop?.type) ? "" : null;
+  }
+}
+
+// Las propiedades de la página (menos el título) como tabla. Las vacías no salen; si no queda ninguna, no hay tabla.
+function tablaPropiedades(page, ctx) {
+  const celda = (t) => t.replace(CONTROL, " ").replace(/\s+/g, " ").trim().replace(/\|/g, "\\|");
+  const filas = [];
+  for (const [nombre, prop] of Object.entries(page?.properties ?? {})) {
+    if (!prop || prop.type === "title") continue;
+    const valor = celda(prop.type === "rich_text" ? richTextAMarkdown(prop.rich_text, ctx) : valorPropiedad(prop, ctx.titulosPorId) ?? "");
+    if (valor) filas.push(`| ${celda(nombre)} | ${valor} |`);
+  }
+  return filas.length ? ["| Propiedad | Valor |", "| --- | --- |", ...filas].join("\n") : "";
+}
+
+/** CSV de una base: una fila por página y una columna por propiedad, con el título primero. */
+export function csvDeBase(db, paginas, titulos = new Map()) {
+  const tipos = new Map();
+  for (const fuente of [db, ...paginas]) {
+    for (const [nombre, prop] of Object.entries(fuente?.properties ?? {})) if (prop?.type && !tipos.has(nombre)) tipos.set(nombre, prop.type);
+  }
+  const columnas = [...tipos.keys()].sort((a, b) => (tipos.get(b) === "title") - (tipos.get(a) === "title"));
+  // Un texto que empieza por = + - @ sería una fórmula al abrirlo en una hoja de cálculo: lleva un apóstrofo delante.
+  const celda = (t, numero = false) => `"${(!numero && /^\s*[=+\-@]/.test(t) ? `'${t}` : t).replace(/"/g, '""')}"`;
+  const filas = paginas.map((p) =>
+    columnas.map((c) => celda(valorPropiedad(p?.properties?.[c], titulos) ?? "", p?.properties?.[c]?.type === "number")).join(","));
+  return `\ufeff${[columnas.map((c) => celda(c)).join(","), ...filas].join("\r\n")}\r\n`;
+}
+
+function asignarRutaUnica(carpeta, slugBase, rutasUsadas, ext = "md") {
   const dir = carpeta ? `${carpeta}/` : "";
   for (let n = 1; ; n++) {
     const sufijo = n === 1 ? "" : `-${n}`;
     const base = slugBase.slice(0, 60 - sufijo.length).replace(/-+$/, "") + sufijo;
-    const candidato = `${dir}${base}.md`;
+    const candidato = `${dir}${base}.${ext}`;
     if (!rutasUsadas.has(candidato.toLowerCase())) {
       rutasUsadas.add(candidato.toLowerCase());
       return candidato;
@@ -790,6 +874,14 @@ function recolectarUrlsImagenes(bloques, out = []) {
       if (typeof u === "string" && u.trim()) out.push(u.trim());
     }
     if (Array.isArray(b.children) && b.children.length) recolectarUrlsImagenes(b.children, out);
+  }
+  return out;
+}
+
+function recolectarBasesIncluidas(bloques, out = []) {
+  for (const b of bloques ?? []) {
+    if (b?.type === "child_database" && parsearIdNotion(b.id)) out.push(b);
+    else if (Array.isArray(b?.children)) recolectarBasesIncluidas(b.children, out);
   }
   return out;
 }
@@ -1214,6 +1306,7 @@ function crearClienteNotion({ token, fetchFn, esperarFn, apiBase }) {
     const db = await pedirJson(`/databases/${dbId}`);
     const paginas = [];
     let cursor = null;
+    let truncada = false;
     const cursoresVistos = new Set();
 
     while (true) {
@@ -1221,14 +1314,18 @@ function crearClienteNotion({ token, fetchFn, esperarFn, apiBase }) {
       const data = await pedirJson(`/databases/${dbId}/query`, { method: "POST", body });
       const lote = Array.isArray(data?.results) ? data.results : [];
       paginas.push(...lote);
-      if (paginas.length >= LIMITES.maxPaginas || !data?.has_more || !data?.next_cursor) break;
+      if (!data?.has_more || !data?.next_cursor) break;
+      if (paginas.length >= LIMITES.maxPaginas) {
+        truncada = true;
+        break;
+      }
       if (cursoresVistos.has(data.next_cursor)) {
         throw new Error("Paginación cíclica detectada en base de datos de Notion.");
       }
       cursoresVistos.add(data.next_cursor);
       cursor = data.next_cursor;
     }
-    return { db, paginas };
+    return { db, paginas, truncada };
   }
 
   return {
@@ -1296,8 +1393,9 @@ export async function exportarNotion(opciones = {}) {
   const paginasVisitadas = new Set();
   const rutasUsadas = new Set();
   const registros = [];
+  const bases = [];
 
-  async function procesarPagina(pageOrId, { carpetaPadre = "", profundidad = 0 } = {}) {
+  async function procesarPagina(pageOrId, { carpetaPadre = "", profundidad = 0, base = null } = {}) {
     if (registros.length >= maxPaginas) {
       avisos.push(`Se alcanzó el límite de ${maxPaginas} páginas; algunas subpáginas se omitieron.`);
       return;
@@ -1320,7 +1418,7 @@ export async function exportarNotion(opciones = {}) {
     const bloques = await cliente.obtenerBloquesRecursivo(idNorm);
     const origen = extraerUrlPagina(page, idNorm);
 
-    registros.push({ id: idNorm, page, titulo, ruta, origen, bloques });
+    registros.push({ id: idNorm, page, titulo, ruta, origen, bloques, base });
 
     if (profundidad < maxProfundidad) {
       const carpetaHijos = ruta.replace(/\.md$/, "");
@@ -1342,19 +1440,41 @@ export async function exportarNotion(opciones = {}) {
   for (const entrada of entradasDbs) {
     const dbId = parsearIdNotion(entrada);
     if (!dbId) throw new Error(`ID o URL de base de datos de Notion inválido.`);
-    const { db, paginas } = await cliente.consultarDbPaginada(dbId);
+    const { db, paginas, truncada } = await cliente.consultarDbPaginada(dbId);
     const tituloDb = limpiarLinea(textoPlanoRichText(db?.title), 120) || "base-de-datos";
     const carpetaDb = sanitizarSlug(tituloDb, `db-${dbId.slice(0, 8)}`);
+    const base = { id: dbId, titulo: tituloDb, db, filas: paginas.filter((p) => !p?.archived && !p?.in_trash), ruta: asignarRutaUnica("", carpetaDb, rutasUsadas, "csv") };
+    bases.push(base);
+    if (truncada) avisos.push(`La base «${tituloDb}» tiene más de ${LIMITES.maxPaginas} filas: el CSV solo lleva las primeras ${paginas.length}.`);
     for (const fila of paginas) {
       if (registros.length >= maxPaginas) {
         avisos.push(`Se alcanzó el límite de ${maxPaginas} páginas al recorrer la base de datos.`);
         break;
       }
-      await procesarPagina(fila, { carpetaPadre: carpetaDb, profundidad: 0 });
+      await procesarPagina(fila, { carpetaPadre: carpetaDb, profundidad: 0, base });
     }
   }
 
-  const rutasPorId = new Map(registros.map((r) => [r.id, r.ruta]));
+  const rutasPorId = new Map([...bases, ...registros].map((r) => [r.id, r.ruta]));
+  const titulosPorId = new Map(registros.map((r) => [r.id, r.titulo]));
+  const csvs = bases.map((b) => ({ ruta: b.ruta, tipo: "csv", bytes: textoABytes(csvDeBase(b.db, b.filas, titulosPorId)) }));
+  const sinConocer = new Set();
+  for (const { page } of [...registros, ...bases.flatMap((b) => b.filas.map((page) => ({ page })))]) {
+    for (const [nombre, prop] of Object.entries(page?.properties ?? {})) if (prop && valorPropiedad(prop) === null) sinConocer.add(limpiarLinea(nombre, 60));
+  }
+  if (sinConocer.size) avisos.push(`No se pudo leer el valor de estas propiedades: ${[...sinConocer].join(", ")}.`);
+  for (const r of registros) {
+    for (const b of recolectarBasesIncluidas(r.bloques)) {
+      if (rutasPorId.has(parsearIdNotion(b.id))) continue;
+      avisos.push(`La base «${limpiarLinea(b.child_database?.title, 120) || "sin título"}» de «${r.titulo}» no se exportó: añade --db ${parsearIdNotion(b.id)}.`);
+    }
+  }
+  // Lo que va bajo el título: propiedades, enlace al CSV de su base y bloques.
+  const cuerpoDe = (r, mapas) => {
+    const ctx = { rutaActual: r.ruta, rutasPorId, titulosPorId, origen: r.origen, ...mapas };
+    const base = r.base ? `Base de datos: [${escaparTextoEnlace(r.base.titulo)} (CSV)](${escaparDestinoEnlace(resolverDestinoPagina(r.base.id, ctx))})` : "";
+    return [tablaPropiedades(r.page, ctx), base, bloquesAMarkdown(r.bloques, ctx)].filter(Boolean).join("\n\n");
+  };
   const imagenesPorUrl = new Map();
   const imagenes = [];
   const escritos = [];
@@ -1364,10 +1484,8 @@ export async function exportarNotion(opciones = {}) {
   let bytesImagenes = 0;
   let reservaPaginas = 0;
   if (opciones.rutaZip) {
-    for (const r of registros) {
-      const base = bloquesAMarkdown(r.bloques, { rutaActual: r.ruta, rutasPorId, imagenesPorUrl: new Map() });
-      reservaPaginas += textoABytes(base).length + 2048;
-    }
+    for (const r of registros) reservaPaginas += textoABytes(cuerpoDe(r, {})).length + 2048;
+    for (const c of csvs) reservaPaginas += c.bytes.length;
   }
   const cabeImagen = (n) => !opciones.rutaZip || bytesImagenes + n + reservaPaginas <= LIMITES.totalZip;
   let topeAlcanzado = false;
@@ -1383,7 +1501,7 @@ export async function exportarNotion(opciones = {}) {
           avisos.push(`Se omitió una imagen que apunta a una dirección interna o no permitida en «${r.titulo}».`);
           continue;
         }
-        if (imagenes.length + registros.length >= LIMITES.entradasZip && opciones.rutaZip) {
+        if (imagenes.length + registros.length + csvs.length >= LIMITES.entradasZip && opciones.rutaZip) {
           avisos.push("Se alcanzó el límite de entradas para el archivo .zip; algunas imágenes quedaron con enlace externo.");
           break;
         }
@@ -1474,11 +1592,7 @@ export async function exportarNotion(opciones = {}) {
       origen: r.origen,
     });
     const h1 = `# ${limpiarLinea(r.titulo, 200) || "Sin título"}`;
-    const cuerpo = bloquesAMarkdown(r.bloques, {
-      rutaActual: r.ruta,
-      rutasPorId,
-      imagenesPorUrl,
-    });
+    const cuerpo = cuerpoDe(r, { imagenesPorUrl });
     const md = cuerpo ? `${fm}\n\n${h1}\n\n${cuerpo}\n` : `${fm}\n\n${h1}\n`;
     const bytes = textoABytes(md);
     if (opciones.rutaZip && bytes.length > LIMITES.md) {
@@ -1494,6 +1608,7 @@ export async function exportarNotion(opciones = {}) {
     archivos.push({ ruta: r.ruta, tipo: "md", bytes });
   }
 
+  archivos.push(...csvs);
   for (const img of imagenes) {
     if (img.escrita) continue;
     archivos.push({ ruta: img.ruta, tipo: "imagen", bytes: img.bytes });
@@ -1659,6 +1774,8 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
 
     const prefijo = res.seco ? "[seco] " : "";
     stdout(`${prefijo}Exportadas ${res.paginas.length} página(s) y ${res.imagenes.length} imagen(es).`);
+    const csvs = res.archivos.filter((a) => a.tipo === "csv");
+    if (csvs.length) stdout(`${prefijo}Bases de datos en CSV: ${csvs.map((c) => c.ruta).join(", ")}.`);
     for (const p of res.paginas) stdout(`${prefijo}  - ${p.ruta} (${p.titulo})`);
     for (const aviso of res.avisos) stderr(`Aviso: ${ocultarSecretos(aviso, token)}`);
     return 0;
