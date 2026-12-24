@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
 import { JSDOM } from "jsdom";
 import { textoPlano } from "../lib/buscar-hardware.mjs";
-import { almacenDeCuenta, almacenPersonal, claveDeCuenta, claveSinCuenta, fijarCuenta } from "../src/lib/cuenta-lectura.ts";
+import { almacenDeCuenta, almacenPersonal, claveDeCuenta, claveSinCuenta, conCuenta, fijarCuenta, hayTextoEscrito, invalidarCuenta } from "../src/lib/cuenta-lectura.ts";
 import { alCargarUsuario, CLAVE_USUARIO } from "../src/lib/pwa.ts";
 import { almacenSeguro, reiniciar } from "../src/lib/rutas.ts";
 import { leerVistas } from "../src/lib/vistas.ts";
@@ -44,9 +44,10 @@ function pestana(datos, nombre, html, { url = "https://docs.ejemplo/uuv/", prepa
   preparar?.(w);
   w.eval(guion(nombre));
   const d = w.document;
+  const alAbrir = datos?.get(CLAVE_USUARIO) ?? null;
   return {
     w, d, $: (s) => d.querySelector(s),
-    entrar: (login, rechazada = false) => alCargarUsuario(login && { login }, { doc: d, caches: undefined, almacen: () => w.localStorage, rechazada: () => rechazada }),
+    entrar: (login, rechazada = false) => alCargarUsuario(login && { login }, { doc: d, caches: undefined, almacen: () => w.localStorage, sesion: () => (login || rechazada ? login : undefined), alAbrir }),
     pulsar: (s) => d.querySelector(s).click(),
   };
 }
@@ -286,6 +287,35 @@ test("almacenPersonal: si la cuenta ya se conoce no pasa por memoria; claveSinCu
   assert.equal(claveSinCuenta(w.document, "cuenta:ana:x"), "x");
   assert.equal(claveSinCuenta(w.document, "cuenta:beto:x"), null);
   assert.equal(claveSinCuenta(w.document, "x"), null);
+});
+
+test("cuenta invalidada: los almacenes ya entregados no leen ni guardan; con la misma cuenta no cambia nada", () => {
+  const { window: w } = new JSDOM("<textarea>a</textarea><input type=checkbox>");
+  ventanas.push(w);
+  const d = w.document;
+  const datos = new Map([[claveDeCuenta("ana", "x"), "1"]]);
+  const base = almacenSeguro(() => almacenLocal(datos));
+  assert.equal(invalidarCuenta(d, null), false, "la página no era de nadie");
+  fijarCuenta(d, "Ana");
+  let propio;
+  conCuenta(d, base, (alm) => { propio = alm; });
+  const { alm } = almacenPersonal(d, base);
+  assert.equal(invalidarCuenta(d, "ana"), false);
+  assert.deepEqual([propio.get("x"), alm.get("x"), propio.claves()], ["1", "1", ["x"]]);
+  assert.equal(invalidarCuenta(d, "beto"), true);
+  for (const a of [propio, alm]) {
+    a.set("y", "2");
+    a.remove("x");
+    assert.deepEqual([a.get("x"), a.claves()], [null, []]);
+  }
+  assert.deepEqual([...datos], [[claveDeCuenta("ana", "x"), "1"]]);
+  assert.equal(hayTextoEscrito(d), false);
+  d.querySelector("input").checked = true;
+  assert.equal(hayTextoEscrito(d), false);
+  d.querySelector("textarea").value = "ab";
+  assert.equal(hayTextoEscrito(d), true);
+  d.body.innerHTML = '<div contenteditable="true"></div>';
+  assert.equal(hayTextoEscrito(d), true, "editor visual abierto");
 });
 
 test("vistas guardadas y recorridos del grafo van por cuenta; rama y minimapa son del aparato", () => {

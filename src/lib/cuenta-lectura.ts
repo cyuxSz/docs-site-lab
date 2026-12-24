@@ -1,5 +1,6 @@
 // Actividad de cada persona (lectura, rutas, búsquedas, favoritos…) separada por cuenta: varias personas pueden usar el mismo perfil del navegador.
-// Cada pestaña se queda con la cuenta con la que cargó, así que una antigua nunca escribe en lo de otra persona.
+// Regla única: solo se lee o se guarda con la cuenta comprobada para esta página. La pestaña no cambia de cuenta sin recargar y,
+// si el servidor dice después que la sesión ya no es de esa cuenta, sus almacenes dejan de leer y de guardar (invalidarCuenta).
 // Lo guardado antes de separarlo no dice de quién es (pudo haber varias cuentas): no se asigna a nadie ni se borra.
 import type { Almacen } from "./rutas.ts";
 
@@ -34,12 +35,36 @@ export function fijarCuenta(doc: any, cuenta: string | null): void {
   } catch {}
 }
 
-/** Llama a `usar` una vez con el almacén de la cuenta, en cuanto se sepa cuál es. Sin cuenta no se lee ni se guarda nada. */
+/** `login` es de quien es ahora la sesión (null: de nadie). Si la página era de otra cuenta, deja de serlo y devuelve true. */
+export function invalidarCuenta(doc: any, login: string | null): boolean {
+  const datos = doc.documentElement.dataset;
+  if (!datos.cuentaLectura || datos.cuentaLectura.toLowerCase() === login?.toLowerCase()) return false;
+  delete datos.cuentaLectura;
+  return true;
+}
+
+/** ¿Hay un editor visual abierto o algún campo de texto con algo escrito que no venía en la página? Recargar lo borraría. */
+export const hayTextoEscrito = (doc: Document): boolean =>
+  doc.querySelector('[contenteditable="true"]') !== null ||
+  [...doc.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('textarea, input:not([type="checkbox"], [type="radio"])')].some((c) => c.value !== c.defaultValue);
+
+/**
+ * Llama a `usar` una vez con el almacén de la cuenta, en cuanto se sepa cuál es. Sin cuenta no se lee ni se guarda nada, y el
+ * almacén entregado queda vacío y sin efecto si la cuenta de la página se invalida.
+ */
 export function conCuenta(doc: Document, alm: Almacen, usar: (propio: Almacen) => void): void {
   const intentar = () => {
     const cuenta = doc.documentElement.dataset.cuentaLectura;
-    if (cuenta) usar(almacenDeCuenta(alm, cuenta));
-    return Boolean(cuenta);
+    if (!cuenta) return false;
+    const propio = almacenDeCuenta(alm, cuenta);
+    const vigente = () => doc.documentElement.dataset.cuentaLectura === cuenta;
+    usar({
+      get: (k) => (vigente() ? propio.get(k) : null),
+      set: (k, v) => void (vigente() && propio.set(k, v)),
+      remove: (k) => void (vigente() && propio.remove(k)),
+      claves: () => (vigente() ? propio.claves!() : []),
+    });
+    return true;
   };
   if (!intentar()) doc.addEventListener(EVENTO_USUARIO_COMPROBADO, intentar, { once: true });
 }

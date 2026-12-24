@@ -883,7 +883,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     if (!pos) return;
     // Con pocos nodos, si ya se ve no se mueve: sacaría otro de la pantalla.
     const { width, height } = r.getDimensions();
-    if (pocosRef.current && !fueraDeVista(r.framedGraphToViewport(pos), pos.size, width, height)) return;
+    if (pocosRef.current && !fueraDeVista(r.framedGraphToViewport(pos), r.scaleSize(pos.size), width, height)) return;
     r.getCamera().animate({ x: pos.x, y: pos.y }, { duration: reducedMotion() ? 0 : 400 });
   }, [selected, ready]);
   // Después de los demás efectos de cada commit: el salto del centrado solo vale para ese commit.
@@ -952,7 +952,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
       r.getCamera().off("updated", schedule);
       cancelAnimationFrame(frame);
     };
-  }, [ready, miniOn, tema, visibleIds, present]);
+  }, [ready, miniOn, tema, visibleIds, present, anchoTick]);
 
   const miniGo = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const r = sigma.current;
