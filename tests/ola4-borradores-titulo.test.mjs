@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { crearAutoguardado, nuevoBorrador, tituloValido } from "../src/lib/borradores.ts";
 import { peticionEnvio, procesarCola, resolverConflicto } from "../src/lib/borradores-cola.ts";
 import { borradorParaOfrecer, cuerpoGuardar } from "../src/lib/borradores-ui.ts";
-import { cambiarEncabezado, mensajeRespuesta, MENSAJE_TITULO } from "../src/lib/hardware-editor.ts";
+import { cambiarEncabezado, reemplazarEncabezado, mensajeRespuesta, MENSAJE_TITULO } from "../src/lib/hardware-editor.ts";
 
 function almacen() {
   const m = new Map();
@@ -109,6 +109,14 @@ test("cuerpoGuardar solo manda el título si cambió, y el 400 de título se exp
   assert.deepEqual(cuerpoGuardar({ pagina: "p", md: "x", version: 1, titulo: "T", usuario: "ana" }), { pagina: "p", md: "x", version: 1, usuario: "ana", titulo: "T" });
   assert.equal("titulo" in cuerpoGuardar({ pagina: "p", md: "x", version: 1, titulo: null }), false);
   assert.equal(mensajeRespuesta(400, { json: { codigo: "titulo" } }), MENSAJE_TITULO);
+});
+
+test("reemplazarEncabezado: también con formato o subrayado; el resto queda byte a byte", () => {
+  const resto = "\r\n\r\n    código indentado\r\n\r\n# PCB\r\n";
+  for (const h of ["# PCB", "# **PCB**", "  # [PCB](/x) #", "PCB\r\n===", "**PCB**\r\n="]) {
+    assert.equal(reemplazarEncabezado(h + resto, "$& Placa").trimStart(), "# $& Placa" + resto, h);
+  }
+  for (const md of ["", "Texto\n# PCB\n", "## PCB\n", "#PCB\n", "Uno\nDos\n---\n"]) assert.equal(reemplazarEncabezado(md, "Placa"), md);
 });
 
 test("cambiarEncabezado: solo el primer encabezado y solo si era el título; el resto queda byte a byte", () => {

@@ -185,7 +185,7 @@ test("o3a · enviado (200): borra el borrador y cuenta uno enviado", async () =>
   assert.equal(r.pendientes, 0);
 });
 
-test("o3a · enviado, pero el borrador cambió mientras tanto (otra pestaña): no se borra; pasa a la versión nueva", async () => {
+test("o3a · enviado, pero el borrador cambió mientras tanto (otra pestaña): no se borra; pasa a la versión nueva y espera a que se confirme", async () => {
   const a = almacenMemoria([borrador()]);
   const f = fetchFalso(async () => {
     a.m.set("b1", { ...a.m.get("b1"), md: "# PCB\nmás texto", actualizado: T0 });
@@ -196,7 +196,31 @@ test("o3a · enviado, pero el borrador cambió mientras tanto (otra pestaña): n
   assert.ok(b, "no se pierde lo escrito después");
   assert.equal(b.md, "# PCB\nmás texto");
   assert.equal(b.versionOrigen, 4);
-  assert.equal(b.estado, "pendiente");
+  assert.equal(b.estado, "local", "ese texto no se confirmó: la cola no lo envía sola");
+  await procesar(a, f);
+  assert.equal(f.llamadas.length, 1);
+});
+
+test("o3a · enviado, pero solo cambió el título: tampoco se publica sin confirmar", async () => {
+  const a = almacenMemoria([borrador()]);
+  const f = fetchFalso(async () => {
+    a.m.set("b1", { ...a.m.get("b1"), titulo: "Sin confirmar" });
+    return resp(200, { pagina: { slug: "pcb", version: 4 } });
+  });
+  await procesar(a, f);
+  await procesar(a, f);
+  const { titulo, versionOrigen, estado } = a.m.get("b1");
+  assert.deepEqual([titulo, versionOrigen, estado, f.llamadas.length], ["Sin confirmar", 4, "local", 1]);
+});
+
+test("o3a · enviado, pero el registro ya partía de otra versión: es otro trabajo y no se toca", async () => {
+  const a = almacenMemoria([borrador()]);
+  const otro = { ...a.m.get("b1"), md: "otro", versionOrigen: 9, estado: "conflicto" };
+  await procesar(a, fetchFalso(async () => {
+    a.m.set("b1", otro);
+    return resp(200, { pagina: { slug: "pcb", version: 4 } });
+  }));
+  assert.deepEqual(a.m.get("b1"), otro);
 });
 
 test("o3a · 409 de versión: el borrador se queda como conflicto con la versión del servidor y no se reintenta", async () => {

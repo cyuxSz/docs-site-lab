@@ -15,6 +15,7 @@ import {
   debeAvisarSalida,
   DEBOUNCE_PREVIA_MS,
   cambiarEncabezado,
+  reemplazarEncabezado,
   enlaceArchivo,
   esAtajoGuardar,
   esEnlaceDeLaDisciplina,
@@ -297,7 +298,7 @@ async function iniciar(root: HTMLElement) {
       const intacto = visual.getMarkdown() === inicialEditor;
       if (visual.cambiarEncabezado(tituloEncabezado, nuevo) && intacto) {
         // Solo cambió el encabezado: el resto del original se guarda byte a byte.
-        origen = cambiarEncabezado(origen, tituloEncabezado, nuevo);
+        origen = reemplazarEncabezado(origen, nuevo);
         inicialEditor = visual.getMarkdown();
       }
     } else return; // el editor visual aún carga: se hace al salir del campo otra vez o al guardar
@@ -2065,10 +2066,13 @@ async function iniciar(root: HTMLElement) {
           b.setAttribute("aria-label", nombre);
           acciones.append(b);
         };
-        boton("hw-version-abrir", "Ver", `Ver la versión ${rev.version}`);
-        boton("hw-version-dif", "Comparar", `Comparar la versión ${rev.version} con la actual`);
-        if (editable) boton("hw-restaurar", "Restaurar", `Restaurar la versión ${rev.version}`);
-        li.append(linea, acciones);
+        // El servidor solo entrega el contenido de una versión anterior a quien edita.
+        if (editable) {
+          boton("hw-version-abrir", "Ver", `Ver la versión ${rev.version}`);
+          boton("hw-version-dif", "Comparar", `Comparar la versión ${rev.version} con la actual`);
+          boton("hw-restaurar", "Restaurar", `Restaurar la versión ${rev.version}`);
+        }
+        li.append(linea, ...(editable ? [acciones] : []));
         return li;
       }),
     );

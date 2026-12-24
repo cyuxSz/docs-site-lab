@@ -192,14 +192,12 @@ test("lista de materiales: si la página ya no admite más celdas, importar avis
   assert.equal(e.$("[data-hw-guardar]").disabled, false);
 });
 
-test("historial: un lector ve y compara pero no restaura; mientras se edita no se restaura encima", async (t) => {
+test("historial: un lector ve quién cambió la página, sin abrir ni restaurar versiones; mientras se edita no se restaura encima", async (t) => {
   const l = await entorno(t, { editable: false });
   l.$("[data-hw-historial]").open = true;
-  await l.hasta(() => l.$(".hw-version-abrir"), "la lista");
-  assert.equal(l.$("[data-hw-revisiones] .hw-restaurar"), null);
-  l.$("[data-hw-revisiones] .hw-version-dif").click();
-  await l.hasta(() => l.$("[data-hw-version-dif] del"), "la comparación");
-  assert.equal(l.$("[data-hw-version-restaurar]").hidden, true);
+  await l.hasta(() => l.$("[data-hw-revisiones] li"), "la lista");
+  assert.match(l.$("[data-hw-revisiones] li").textContent, /Versión \d+/);
+  assert.equal(l.$("[data-hw-revisiones] button"), null);
 
   const e = await entorno(t);
   await e.editar();

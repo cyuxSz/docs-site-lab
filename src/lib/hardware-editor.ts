@@ -115,6 +115,13 @@ export function cambiarEncabezado(md: string, anterior: string, nuevo: string): 
   return `${m[1]}# ${nuevo}${md.slice(m[0].length)}`;
 }
 
+// Cambia el primer encabezado de nivel 1 aunque lleve formato (`# **PCB**`) o vaya subrayado con `=`. Solo se usa cuando el
+// editor visual ya comprobó que ese encabezado es el título; el resto queda byte a byte.
+export function reemplazarEncabezado(md: string, nuevo: string): string {
+  const m = /^((?:[ \t]*\r?\n)* {0,3})(?:#[ \t]+[^\r\n]*|[^\r\n]+\r?\n {0,3}=+[ \t]*(?=\r?\n|$))/.exec(md);
+  return m ? `${m[1]}# ${nuevo}${md.slice(m[0].length)}` : md;
+}
+
 export const MENSAJE_CANDADO = "Hay otro guardado en curso. Tu texto sigue aquí; intenta guardar de nuevo en unos segundos.";
 
 export const MENSAJE_REVISION = "El historial cambió mientras lo veías. No se restauró nada: revisa la lista y vuelve a elegir la versión.";

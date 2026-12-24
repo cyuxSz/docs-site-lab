@@ -66,6 +66,7 @@ test("tutorial: cuatro pasos con el parser de siempre, en el área que tenga el 
   assert.equal(tutorialEditar({ id: "m", disciplinas: { mecanica: {} }, pageList: [] }, md).pasos[0].enlace.href, "/m/mecanica/?p=ensamble");
   assert.equal(tutorialEditar({ id: "x", pageList: [] }, md), null);
   assert.equal(tutorialEditar({ id: "x", disciplinas: { electronica: {} }, pageList: [{ path: "rutas/editar-paginas.md" }] }, md), null);
+  assert.equal(tutorialEditar({ id: "x", disciplinas: { electronica: {} }, pageList: [{ path: "rutas/editar-paginas/index.md" }] }, md), null, "misma dirección: gana la de la wiki");
   assert.ok(existsSync(new URL("../src/pages/[project]/rutas/editar-paginas.astro", import.meta.url)));
   assert.doesNotMatch(JSON.stringify(t), /[{}]area|\{pagina\}/);
 });
