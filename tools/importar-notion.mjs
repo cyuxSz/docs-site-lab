@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Importador local de Notion a Markdown (openwiki/importado/) y/o paquete .zip para hardware.
-// Autónomo dentro de tools/ (solo módulos estándar de Node). Nunca acepta el token por CLI ni lo imprime.
+// Solo módulos estándar de Node y la lista de tipos de archivo que admite el portal (lib/archivos-nombre.mjs). Nunca acepta el token por CLI ni lo imprime.
 import dns from "node:dns";
 import { mkdirSync, writeFileSync } from "node:fs";
 import http from "node:http";
@@ -11,6 +11,7 @@ import { Duplex, pipeline } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { constants as zlibConstantes, crc32, createBrotliDecompress, createGunzip, createInflate, createInflateRaw, deflateRawSync, inflate, inflateRaw } from "node:zlib";
+import { extension, sanearNombre, TIPOS } from "../lib/archivos-nombre.mjs";
 
 export const NOTION_API_BASE = "https://api.notion.com/v1";
 export const NOTION_VERSION = "2022-06-28";
@@ -47,6 +48,7 @@ const MIME_A_EXT = new Map([
 const ESTADOS_REDIRECCION = new Set([301, 302, 303, 307, 308]);
 const MAX_REDIRECCIONES_IMAGEN = 20; // el mismo tope que aplicaba fetch al seguirlas por su cuenta
 const ESPERA_IMAGEN_MS = 300_000; // el mismo margen de inactividad que daba fetch
+const PLAZO_DESCARGA_MS = 600_000; // tope de una descarga entera, con el DNS y las redirecciones, aunque no deje de llegar algo
 // Redes IPv4 que no son de alcance global (loopback, privadas, enlace local, CGNAT, documentación, multidifusión…).
 const REDES_IPV4_NO_PUBLICAS = [
   ["0.0.0.0", 8],
@@ -99,11 +101,13 @@ Uso:
 
 Opciones:
   --pagina <id|url>   ID o URL de una página de Notion (se puede repetir)
-  --db <id|url>       ID o URL de una base de datos de Notion (se puede repetir)
+  --db <id|url>       ID o URL de una base de datos de Notion (se puede repetir). Cada página lleva sus
+                      propiedades en una tabla y la base completa sale además en un .csv
   --salida <dir>      Carpeta destino para los .md (p. ej. openwiki/importado)
   --zip <ruta.zip>    Archivo .zip compatible con el importador de hardware
   --profundidad <n>   Profundidad máxima de subpáginas (1-${LIMITES.maxProfundidad}, por defecto ${LIMITES.profundidadPorDefecto})
   --sin-imagenes      No descarga imágenes; conserva las URLs externas seguras
+  --sin-archivos      No descarga PDF ni otros archivos; quedan como enlace a la página de Notion
   --seco              Simula la exportación sin escribir archivos en disco
   --help, -h          Muestra esta ayuda
 
@@ -513,7 +517,7 @@ export function bloquesAMarkdown(bloques, ctx = {}) {
       case "child_database": {
         const titulo = limpiarLinea(bloque.child_database?.title, 200) || "Base de datos";
         const idNorm = parsearIdNotion(bloque.id);
-        const urlNotion = idNorm ? `https://www.notion.so/${idNorm.replace(/-/g, "")}` : null;
+        const urlNotion = resolverDestinoPagina(bloque.id, ctx) ?? (idNorm ? `https://www.notion.so/${idNorm.replace(/-/g, "")}` : null);
         texto = urlNotion ? `- Base de datos: [${escaparTextoEnlace(titulo)}](${urlNotion})` : `- Base de datos: ${titulo}`;
         break;
       }
@@ -542,17 +546,20 @@ export function bloquesAMarkdown(bloques, ctx = {}) {
         if (expr) texto = `$$\n${expr}\n$$`;
         break;
       }
-      case "embed":
+      case "embed": {
+        const url = validarUrlSegura(bloque.embed?.url);
+        if (url) {
+          const label = richTextAMarkdown(bloque.embed?.caption, ctx).replace(/\r?\n/g, " ").trim() || url;
+          texto = `[${escaparTextoEnlace(label)}](${escaparDestinoEnlace(url)})`;
+        }
+        break;
+      }
       case "video":
       case "file":
       case "pdf":
       case "audio": {
-        const media = bloque[tipo] ?? {};
-        const url = validarUrlSegura(media.type === "external" ? media.external?.url : media.file?.url ?? media.url);
-        if (url) {
-          const label = richTextAMarkdown(media.caption, ctx).replace(/\r?\n/g, " ").trim() || media.name || url;
-          texto = `[${escaparTextoEnlace(label)}](${escaparDestinoEnlace(url)})`;
-        }
+        const pie = richTextAMarkdown(bloque[tipo]?.caption, ctx).replace(/\r?\n/g, " ").trim();
+        texto = enlaceArchivoNotion(archivoNotion(bloque[tipo]), ctx, pie);
         break;
       }
       case "column_list":
@@ -755,12 +762,134 @@ function extraerDescripcionPagina(page, bloques) {
   return "";
 }
 
-function asignarRutaUnica(carpeta, slugBase, rutasUsadas) {
+const rutaRelativa = (ctx, destino) => posix.relative(ctx.rutaActual ? posix.dirname(ctx.rutaActual) : "", destino);
+
+// Archivo de un bloque (file, pdf, video, audio) o de una propiedad «Archivos»; null si no lleva una dirección.
+// `alojado`: lo guarda Notion y su dirección, firmada, caduca en una hora.
+function archivoNotion(media) {
+  const alojado = media?.type === "file" || (!media?.type && Boolean(media?.file?.url));
+  const url = String((alojado ? media?.file?.url : media?.external?.url ?? media?.url) ?? "").trim();
+  if (!url) return null;
+  let deUrl = "";
+  try {
+    deUrl = decodeURIComponent(new URL(url).pathname.split("/").pop());
+  } catch {}
+  // Un archivo externo de una propiedad lleva como nombre su dirección.
+  const nombre = limpiarLinea(media?.name, 150);
+  return { url, alojado, nombre: (/^https?:/i.test(nombre) ? "" : nombre) || limpiarLinea(deUrl, 150) || "Archivo" };
+}
+
+// Enlace a un archivo: el descargado; si sigue en Notion, la página donde está; y si es externo, su dirección.
+function enlaceArchivoNotion(archivo, ctx, etiqueta = "") {
+  if (!archivo) return "";
+  const local = ctx.archivosPorUrl?.get(archivo.url);
+  const destino = local ? rutaRelativa(ctx, local) : (archivo.alojado && ctx.origen) || validarUrlSegura(archivo.url);
+  const texto = `[${escaparTextoEnlace(etiqueta || archivo.nombre)}](${escaparDestinoEnlace(destino)})`;
+  return !destino ? "" : archivo.alojado && !local && ctx.origen ? `${texto} (sigue en Notion)` : texto;
+}
+
+function recolectarArchivos(page, bloques) {
+  const salida = Object.values(page?.properties ?? {}).flatMap((p) => (p?.type === "files" && Array.isArray(p.files) ? p.files : [])).map(archivoNotion);
+  const recorrer = (lista) => {
+    for (const b of lista ?? []) {
+      if (["file", "pdf", "video", "audio"].includes(b?.type)) salida.push(archivoNotion(b[b.type]));
+      if (Array.isArray(b?.children)) recorrer(b.children);
+    }
+  };
+  recorrer(bloques);
+  return salida.filter(Boolean);
+}
+
+// Tipos de propiedad sin un valor que mostrar.
+const PROPIEDADES_SIN_VALOR = new Set(["button", "verification"]);
+const fechaNotion = (f) => (f?.start ? (f.end ? `${f.start} a ${f.end}` : String(f.start)) : "");
+const nombresDe = (lista) => (Array.isArray(lista) ? lista : []).map((x) => String(x?.name ?? "")).filter(Boolean).join(", ");
+
+/**
+ * Valor de una propiedad de Notion como texto; null si es de un tipo que el importador no conoce.
+ * `titulos` da el nombre de las páginas relacionadas que también se exportan.
+ */
+export function valorPropiedad(prop, titulos = new Map()) {
+  const v = prop?.[prop?.type];
+  switch (prop?.type) {
+    case "title":
+    case "rich_text":
+      return textoPlanoRichText(v);
+    case "number":
+    case "string":
+    case "url":
+    case "email":
+    case "phone_number":
+    case "created_time":
+    case "last_edited_time":
+      return v === null || v === undefined ? "" : String(v);
+    case "checkbox":
+    case "boolean":
+      return v === true ? "Sí" : "No";
+    case "select":
+    case "status":
+    case "created_by":
+    case "last_edited_by":
+      return String(v?.name ?? "");
+    case "multi_select":
+    case "people":
+    case "files":
+      return nombresDe(v);
+    case "date":
+      return fechaNotion(v);
+    case "unique_id":
+      return Number.isInteger(v?.number) ? `${v.prefix ? `${v.prefix}-` : ""}${v.number}` : "";
+    case "relation": {
+      const paginas = (Array.isArray(v) ? v : []).map((x) => {
+        const id = parsearIdNotion(x?.id);
+        return id ? titulos.get(id) ?? `https://www.notion.so/${id.replace(/-/g, "")}` : "";
+      });
+      // Notion entrega como mucho 25 relaciones por propiedad.
+      return [...paginas.filter(Boolean), ...(prop.has_more ? ["…"] : [])].join(", ");
+    }
+    case "formula":
+      return v ? valorPropiedad(v, titulos) : "";
+    case "rollup":
+      if (v?.type === "array") return (v.array ?? []).map((x) => valorPropiedad(x, titulos)).filter(Boolean).join(", ");
+      return v ? valorPropiedad(v, titulos) : "";
+    default:
+      return PROPIEDADES_SIN_VALOR.has(prop?.type) ? "" : null;
+  }
+}
+
+// Las propiedades de la página (menos el título) como tabla. Las vacías no salen; si no queda ninguna, no hay tabla.
+function tablaPropiedades(page, ctx) {
+  const celda = (t) => t.replace(CONTROL, " ").replace(/\s+/g, " ").trim().replace(/\|/g, "\\|");
+  const filas = [];
+  for (const [nombre, prop] of Object.entries(page?.properties ?? {})) {
+    if (!prop || prop.type === "title") continue;
+    const valor = celda(prop.type === "rich_text" ? richTextAMarkdown(prop.rich_text, ctx) : prop.type === "files" ? (prop.files ?? []).map((f) => enlaceArchivoNotion(archivoNotion(f), ctx)).filter(Boolean).join(", ") : valorPropiedad(prop, ctx.titulosPorId) ?? "");
+    if (valor) filas.push(`| ${celda(nombre)} | ${valor} |`);
+  }
+  return filas.length ? ["| Propiedad | Valor |", "| --- | --- |", ...filas].join("\n") : "";
+}
+
+/** CSV de una base: una fila por página y una columna por propiedad, con el título primero. */
+export function csvDeBase(db, paginas, titulos = new Map()) {
+  const tipos = new Map();
+  for (const fuente of [db, ...paginas]) {
+    for (const [nombre, prop] of Object.entries(fuente?.properties ?? {})) if (prop?.type && !tipos.has(nombre)) tipos.set(nombre, prop.type);
+  }
+  const columnas = [...tipos.keys()].sort((a, b) => (tipos.get(b) === "title") - (tipos.get(a) === "title"));
+  // Un texto que empieza por = + - @ sería una fórmula al abrirlo en una hoja de cálculo: lleva un apóstrofo delante.
+  // También tras «;», tabulador o salto: una hoja que separa con «;» parte ahí la celda, aunque vaya entre comillas.
+  const celda = (t, numero = false) => `"${(numero ? t : t.replace(/(^|[;\t\r\n])(?=\s*[=+\-@])/g, "$1'")).replace(/"/g, '""')}"`;
+  const filas = paginas.map((p) =>
+    columnas.map((c) => celda(valorPropiedad(p?.properties?.[c], titulos) ?? "", p?.properties?.[c]?.type === "number")).join(","));
+  return `\ufeff${[columnas.map((c) => celda(c)).join(","), ...filas].join("\r\n")}\r\n`;
+}
+
+function asignarRutaUnica(carpeta, slugBase, rutasUsadas, ext = "md") {
   const dir = carpeta ? `${carpeta}/` : "";
   for (let n = 1; ; n++) {
     const sufijo = n === 1 ? "" : `-${n}`;
     const base = slugBase.slice(0, 60 - sufijo.length).replace(/-+$/, "") + sufijo;
-    const candidato = `${dir}${base}.md`;
+    const candidato = `${dir}${base}.${ext}`;
     if (!rutasUsadas.has(candidato.toLowerCase())) {
       rutasUsadas.add(candidato.toLowerCase());
       return candidato;
@@ -790,6 +919,14 @@ function recolectarUrlsImagenes(bloques, out = []) {
       if (typeof u === "string" && u.trim()) out.push(u.trim());
     }
     if (Array.isArray(b.children) && b.children.length) recolectarUrlsImagenes(b.children, out);
+  }
+  return out;
+}
+
+function recolectarBasesIncluidas(bloques, out = []) {
+  for (const b of bloques ?? []) {
+    if (b?.type === "child_database" && parsearIdNotion(b.id)) out.push(b);
+    else if (Array.isArray(b?.children)) recolectarBasesIncluidas(b.children, out);
   }
   return out;
 }
@@ -996,7 +1133,7 @@ function decodificarCuerpo(res) {
  * cabecera Host, el SNI y el certificado. Nunca envía Authorization, cabeceras de Notion ni cookies.
  * Devuelve lo que `exportarNotion` usa de un Response: `status`, `ok`, `headers.get()` y `arrayBuffer()`.
  */
-export async function pedirImagenFijada(url, { direcciones, signal } = {}) {
+export async function pedirImagenFijada(url, { direcciones, signal, maximo = LIMITES.imagen } = {}) {
   const destino = new URL(url);
   const pedir = destino.protocol === "https:" ? https.request : destino.protocol === "http:" ? http.request : null;
   if (!pedir) throw new Error("La imagen solo se puede pedir por http o https.");
@@ -1075,7 +1212,7 @@ export async function pedirImagenFijada(url, { direcciones, signal } = {}) {
           let total = 0;
           for await (const parte of cuerpo) {
             total += parte.length;
-            if (total > LIMITES.imagen) {
+            if (total > maximo) {
               // Se corta la lectura: se destruye la respuesta y con ella toda la cadena de descompresión.
               cuerpo.destroy();
               res.destroy();
@@ -1092,15 +1229,23 @@ export async function pedirImagenFijada(url, { direcciones, signal } = {}) {
   });
 }
 
+// Rechaza en cuanto se aborta `signal`, aunque `promesa` (una consulta al DNS) no se pueda cancelar.
+const hastaAbortar = (promesa, signal) => new Promise((resolver, rechazar) => {
+  const cortar = () => rechazar(new Error("Descarga interrumpida."));
+  if (signal?.aborted) cortar();
+  signal?.addEventListener("abort", cortar, { once: true });
+  promesa.then(resolver, rechazar);
+});
+
 /**
  * Pide una imagen validando cada salto: resuelve el host una vez, exige que la dirección sea pública, fija la
  * conexión a esa dirección y repite lo mismo con cada redirección en lugar de dejar que el cliente las siga solo.
  */
-async function pedirImagenValidada(urlInicial, { resolverFn, pedirImagenFn, signal }) {
+async function pedirImagenValidada(urlInicial, { resolverFn, pedirImagenFn, signal, maximo }) {
   let actual = new URL(urlInicial);
   for (let saltos = 0; ; saltos++) {
-    const direcciones = await direccionesPublicasDe(actual, resolverFn);
-    const resp = await pedirImagenFn(actual.toString(), { direcciones, signal });
+    const direcciones = await hastaAbortar(direccionesPublicasDe(actual, resolverFn), signal);
+    const resp = await pedirImagenFn(actual.toString(), { direcciones, signal, ...(maximo ? { maximo } : {}) });
     const destino = ESTADOS_REDIRECCION.has(resp.status) ? resp.headers?.get?.("location") : null;
     if (!destino) return resp;
     if (saltos >= MAX_REDIRECCIONES_IMAGEN) throw new ImagenRechazadaError("redirecciones");
@@ -1214,6 +1359,7 @@ function crearClienteNotion({ token, fetchFn, esperarFn, apiBase }) {
     const db = await pedirJson(`/databases/${dbId}`);
     const paginas = [];
     let cursor = null;
+    let truncada = false;
     const cursoresVistos = new Set();
 
     while (true) {
@@ -1221,14 +1367,18 @@ function crearClienteNotion({ token, fetchFn, esperarFn, apiBase }) {
       const data = await pedirJson(`/databases/${dbId}/query`, { method: "POST", body });
       const lote = Array.isArray(data?.results) ? data.results : [];
       paginas.push(...lote);
-      if (paginas.length >= LIMITES.maxPaginas || !data?.has_more || !data?.next_cursor) break;
+      if (!data?.has_more || !data?.next_cursor) break;
+      if (paginas.length >= LIMITES.maxPaginas) {
+        truncada = true;
+        break;
+      }
       if (cursoresVistos.has(data.next_cursor)) {
         throw new Error("Paginación cíclica detectada en base de datos de Notion.");
       }
       cursoresVistos.add(data.next_cursor);
       cursor = data.next_cursor;
     }
-    return { db, paginas };
+    return { db, paginas, truncada };
   }
 
   return {
@@ -1291,13 +1441,17 @@ export async function exportarNotion(opciones = {}) {
   const seco = Boolean(opciones.seco);
   const descargarImagenes = opciones.descargarImagenes !== undefined ? Boolean(opciones.descargarImagenes) : !seco;
 
+  const descargarArchivos = !seco && opciones.descargarArchivos !== false;
+  const plazoDescarga = opciones.plazoDescargaMs ?? PLAZO_DESCARGA_MS;
+
   const cliente = crearClienteNotion({ token, fetchFn, esperarFn, apiBase });
   const avisos = [];
   const paginasVisitadas = new Set();
   const rutasUsadas = new Set();
   const registros = [];
+  const bases = [];
 
-  async function procesarPagina(pageOrId, { carpetaPadre = "", profundidad = 0 } = {}) {
+  async function procesarPagina(pageOrId, { carpetaPadre = "", profundidad = 0, base = null } = {}) {
     if (registros.length >= maxPaginas) {
       avisos.push(`Se alcanzó el límite de ${maxPaginas} páginas; algunas subpáginas se omitieron.`);
       return;
@@ -1320,7 +1474,7 @@ export async function exportarNotion(opciones = {}) {
     const bloques = await cliente.obtenerBloquesRecursivo(idNorm);
     const origen = extraerUrlPagina(page, idNorm);
 
-    registros.push({ id: idNorm, page, titulo, ruta, origen, bloques });
+    registros.push({ id: idNorm, page, titulo, ruta, origen, bloques, base });
 
     if (profundidad < maxProfundidad) {
       const carpetaHijos = ruta.replace(/\.md$/, "");
@@ -1342,19 +1496,41 @@ export async function exportarNotion(opciones = {}) {
   for (const entrada of entradasDbs) {
     const dbId = parsearIdNotion(entrada);
     if (!dbId) throw new Error(`ID o URL de base de datos de Notion inválido.`);
-    const { db, paginas } = await cliente.consultarDbPaginada(dbId);
+    const { db, paginas, truncada } = await cliente.consultarDbPaginada(dbId);
     const tituloDb = limpiarLinea(textoPlanoRichText(db?.title), 120) || "base-de-datos";
     const carpetaDb = sanitizarSlug(tituloDb, `db-${dbId.slice(0, 8)}`);
+    const base = { id: dbId, titulo: tituloDb, db, filas: paginas.filter((p) => !p?.archived && !p?.in_trash), ruta: asignarRutaUnica("", carpetaDb, rutasUsadas, "csv") };
+    bases.push(base);
+    if (truncada) avisos.push(`La base «${tituloDb}» tiene más de ${LIMITES.maxPaginas} filas: el CSV solo lleva las primeras ${paginas.length}.`);
     for (const fila of paginas) {
       if (registros.length >= maxPaginas) {
         avisos.push(`Se alcanzó el límite de ${maxPaginas} páginas al recorrer la base de datos.`);
         break;
       }
-      await procesarPagina(fila, { carpetaPadre: carpetaDb, profundidad: 0 });
+      await procesarPagina(fila, { carpetaPadre: carpetaDb, profundidad: 0, base });
     }
   }
 
-  const rutasPorId = new Map(registros.map((r) => [r.id, r.ruta]));
+  const rutasPorId = new Map([...bases, ...registros].map((r) => [r.id, r.ruta]));
+  const titulosPorId = new Map(registros.map((r) => [r.id, r.titulo]));
+  const csvs = bases.map((b) => ({ ruta: b.ruta, tipo: "csv", bytes: textoABytes(csvDeBase(b.db, b.filas, titulosPorId)) }));
+  const sinConocer = new Set();
+  for (const { page } of [...registros, ...bases.flatMap((b) => b.filas.map((page) => ({ page })))]) {
+    for (const [nombre, prop] of Object.entries(page?.properties ?? {})) if (prop && valorPropiedad(prop) === null) sinConocer.add(limpiarLinea(nombre, 60));
+  }
+  if (sinConocer.size) avisos.push(`No se pudo leer el valor de estas propiedades: ${[...sinConocer].join(", ")}.`);
+  for (const r of registros) {
+    for (const b of recolectarBasesIncluidas(r.bloques)) {
+      if (rutasPorId.has(parsearIdNotion(b.id))) continue;
+      avisos.push(`La base «${limpiarLinea(b.child_database?.title, 120) || "sin título"}» de «${r.titulo}» no se exportó: añade --db ${parsearIdNotion(b.id)}.`);
+    }
+  }
+  // Lo que va bajo el título: propiedades, enlace al CSV de su base y bloques.
+  const cuerpoDe = (r, mapas) => {
+    const ctx = { rutaActual: r.ruta, rutasPorId, titulosPorId, origen: r.origen, ...mapas };
+    const base = r.base ? `Base de datos: [${escaparTextoEnlace(r.base.titulo)} (CSV)](${escaparDestinoEnlace(resolverDestinoPagina(r.base.id, ctx))})` : "";
+    return [tablaPropiedades(r.page, ctx), base, bloquesAMarkdown(r.bloques, ctx)].filter(Boolean).join("\n\n");
+  };
   const imagenesPorUrl = new Map();
   const imagenes = [];
   const escritos = [];
@@ -1364,10 +1540,8 @@ export async function exportarNotion(opciones = {}) {
   let bytesImagenes = 0;
   let reservaPaginas = 0;
   if (opciones.rutaZip) {
-    for (const r of registros) {
-      const base = bloquesAMarkdown(r.bloques, { rutaActual: r.ruta, rutasPorId, imagenesPorUrl: new Map() });
-      reservaPaginas += textoABytes(base).length + 2048;
-    }
+    for (const r of registros) reservaPaginas += textoABytes(cuerpoDe(r, {})).length + 2048;
+    for (const c of csvs) reservaPaginas += c.bytes.length;
   }
   const cabeImagen = (n) => !opciones.rutaZip || bytesImagenes + n + reservaPaginas <= LIMITES.totalZip;
   let topeAlcanzado = false;
@@ -1383,11 +1557,12 @@ export async function exportarNotion(opciones = {}) {
           avisos.push(`Se omitió una imagen que apunta a una dirección interna o no permitida en «${r.titulo}».`);
           continue;
         }
-        if (imagenes.length + registros.length >= LIMITES.entradasZip && opciones.rutaZip) {
+        if (imagenes.length + registros.length + csvs.length >= LIMITES.entradasZip && opciones.rutaZip) {
           avisos.push("Se alcanzó el límite de entradas para el archivo .zip; algunas imágenes quedaron con enlace externo.");
           break;
         }
         const descarga = new AbortController();
+        const reloj = setTimeout(() => descarga.abort(), plazoDescarga);
         try {
           // Nunca enviar Authorization ni cabeceras de Notion al descargar imágenes externas / S3.
           const resp = await pedirImagenValidada(segura, { resolverFn, pedirImagenFn, signal: descarga.signal });
@@ -1458,9 +1633,74 @@ export async function exportarNotion(opciones = {}) {
           }
         } finally {
           // Suelta las conexiones de esta imagen que hayan quedado sin leer.
+          clearTimeout(reloj);
           descarga.abort();
         }
       }
+    }
+  }
+
+  // PDF y demás archivos: los que guarda Notion y los externos con una extensión que admite el portal. Lo que no se
+  // pueda traer queda en `faltantes`, sin su dirección: la de Notion da acceso al archivo a quien la tenga.
+  const archivosPorUrl = new Map();
+  const adjuntos = [];
+  const faltantes = [];
+  const faltan = new Set();
+  let bytesAdjuntos = 0;
+  // Motivo por el que no se puede guardar, o "" si quedó guardado.
+  const traerArchivo = async ({ url, nombre }) => {
+    const segura = validarUrlSegura(url);
+    if (!segura) return "su dirección no está permitida";
+    // La extensión sale del nombre y, si no la dice, de la dirección.
+    const ext = [nombre, new URL(segura).pathname].map((n) => extension(sanearNombre(n))).find((e) => e && Object.hasOwn(TIPOS, e));
+    if (!ext) return "el portal no admite este tipo de archivo";
+    const maximo = TIPOS[ext].max;
+    const grande = `pasa de ${maximo / MB} MB`;
+    if (seco) return "";
+    // El .zip no puede pasar de 50 MB y estos archivos casi no se comprimen: se cuentan enteros.
+    const lleno = (n) => Boolean(opciones.rutaZip) && bytesImagenes + bytesAdjuntos + n + reservaPaginas + MB > LIMITES.zip;
+    const sinSitio = "no cabe en el .zip; usa --salida";
+    if (opciones.rutaZip && adjuntos.length + imagenes.length + registros.length + csvs.length >= LIMITES.entradasZip) return sinSitio;
+    const descarga = new AbortController();
+    const reloj = setTimeout(() => descarga.abort(), plazoDescarga);
+    try {
+      const resp = await pedirImagenValidada(segura, { resolverFn, pedirImagenFn, signal: descarga.signal, maximo });
+      if (!resp.ok) return `la descarga respondió ${resp.status}`;
+      const declarado = Number(resp.headers?.get?.("content-length")) || 0;
+      if (declarado > maximo) return grande;
+      if (lleno(declarado)) return sinSitio;
+      if (/^text\/html\b/i.test(resp.headers?.get?.("content-type") ?? "")) return "en su lugar llegó una página web";
+      const bytes = new Uint8Array(await resp.arrayBuffer());
+      if (!bytes.length) return "está vacío";
+      if (bytes.length > maximo) return grande;
+      if (lleno(bytes.length)) return sinSitio;
+      if (ext === "pdf" && !Buffer.from(bytes.buffer, bytes.byteOffset, Math.min(1024, bytes.length)).includes("%PDF-")) return "no es un PDF válido";
+      const ruta = asignarNombreImagenUnico("archivos", nombre, ext, rutasUsadas);
+      if (opciones.salidaDir && !opciones.rutaZip) {
+        escritos.push(escribirArchivoEnDirectorio(opciones.salidaDir, { ruta, bytes }));
+        adjuntos.push({ ruta, bytes: new Uint8Array(0), escrita: true });
+      } else adjuntos.push({ ruta, bytes });
+      bytesAdjuntos += bytes.length;
+      archivosPorUrl.set(url, ruta);
+      return "";
+    } catch (err) {
+      if (err?.code === "IMAGEN_GRANDE") return grande;
+      if (descarga.signal.aborted) return "la descarga tardó demasiado";
+      return err instanceof ImagenRechazadaError ? "su dirección no está permitida" : "falló la descarga o el guardado";
+    } finally {
+      clearTimeout(reloj);
+      descarga.abort();
+    }
+  };
+  for (const r of registros) {
+    for (const archivo of recolectarArchivos(r.page, r.bloques)) {
+      if (archivosPorUrl.has(archivo.url) || faltan.has(archivo.url)) continue;
+      // Un enlace a una web o a un tipo que el portal no guarda no es un archivo que falte: sigue como enlace.
+      if (!archivo.alojado && !Object.hasOwn(TIPOS, extension(sanearNombre(archivo.nombre)) ?? "")) continue;
+      const motivo = descargarArchivos || seco ? await traerArchivo(archivo) : "no se pidió descargarlo";
+      if (!motivo) continue;
+      faltan.add(archivo.url);
+      faltantes.push({ pagina: r.titulo, nombre: archivo.nombre, motivo });
     }
   }
 
@@ -1474,11 +1714,7 @@ export async function exportarNotion(opciones = {}) {
       origen: r.origen,
     });
     const h1 = `# ${limpiarLinea(r.titulo, 200) || "Sin título"}`;
-    const cuerpo = bloquesAMarkdown(r.bloques, {
-      rutaActual: r.ruta,
-      rutasPorId,
-      imagenesPorUrl,
-    });
+    const cuerpo = cuerpoDe(r, { imagenesPorUrl, archivosPorUrl });
     const md = cuerpo ? `${fm}\n\n${h1}\n\n${cuerpo}\n` : `${fm}\n\n${h1}\n`;
     const bytes = textoABytes(md);
     if (opciones.rutaZip && bytes.length > LIMITES.md) {
@@ -1494,10 +1730,13 @@ export async function exportarNotion(opciones = {}) {
     archivos.push({ ruta: r.ruta, tipo: "md", bytes });
   }
 
+  archivos.push(...csvs);
   for (const img of imagenes) {
     if (img.escrita) continue;
     archivos.push({ ruta: img.ruta, tipo: "imagen", bytes: img.bytes });
   }
+
+  for (const a of adjuntos) if (!a.escrita) archivos.push({ ruta: a.ruta, tipo: "archivo", bytes: a.bytes });
 
   if (opciones.rutaZip && paginasFinales.length > LIMITES.paginasHardware) {
     avisos.push(
@@ -1525,6 +1764,8 @@ export async function exportarNotion(opciones = {}) {
   return {
     paginas: paginasFinales,
     imagenes,
+    adjuntos,
+    faltantes,
     archivos,
     avisos,
     zipBytes,
@@ -1547,6 +1788,7 @@ function parsearArgumentos(argv) {
     rutaZip: null,
     seco: false,
     descargarImagenes: true,
+    descargarArchivos: true,
     profundidad: LIMITES.profundidadPorDefecto,
     ayuda: false,
   };
@@ -1578,6 +1820,10 @@ function parsearArgumentos(argv) {
     }
     if (a === "--sin-imagenes") {
       opts.descargarImagenes = false;
+      continue;
+    }
+    if (a === "--sin-archivos") {
+      opts.descargarArchivos = false;
       continue;
     }
     const eq = a.indexOf("=");
@@ -1649,6 +1895,7 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
       rutaZip: opts.rutaZip,
       seco: opts.seco,
       descargarImagenes: opts.descargarImagenes,
+      descargarArchivos: opts.descargarArchivos,
       maxProfundidad: opts.profundidad,
       fetchFn: deps.fetchFn ?? globalThis.fetch,
       esperarFn: deps.esperarFn,
@@ -1659,8 +1906,15 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
 
     const prefijo = res.seco ? "[seco] " : "";
     stdout(`${prefijo}Exportadas ${res.paginas.length} página(s) y ${res.imagenes.length} imagen(es).`);
+    const csvs = res.archivos.filter((a) => a.tipo === "csv");
+    if (csvs.length) stdout(`${prefijo}Bases de datos en CSV: ${csvs.map((c) => c.ruta).join(", ")}.`);
+    if (res.adjuntos.length) stdout(`${prefijo}Descargados ${res.adjuntos.length} archivo(s) en archivos/.`);
     for (const p of res.paginas) stdout(`${prefijo}  - ${p.ruta} (${p.titulo})`);
     for (const aviso of res.avisos) stderr(`Aviso: ${ocultarSecretos(aviso, token)}`);
+    if (res.faltantes.length) {
+      stderr(`Faltan ${res.faltantes.length} archivo(s). Descárgalos a mano desde Notion:`);
+      for (const f of res.faltantes) stderr(ocultarSecretos(`  - «${f.nombre}» en «${f.pagina}»: ${f.motivo}`, token));
+    }
     return 0;
   } catch (err) {
     const msg = ocultarSecretos(err instanceof Error ? err.message : String(err), token);

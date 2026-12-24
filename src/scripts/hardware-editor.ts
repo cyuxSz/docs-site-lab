@@ -57,7 +57,7 @@ import { conectarEnlazar } from "./hardware-enlazar";
 import { mdEnlace } from "../lib/enlazar-pagina";
 import { prepararFoto } from "../lib/foto";
 import { crearFila, enviarConEspera, ErrorSubida, esperarSegundos, type Envio, type ResultadoTurno, type Turno } from "../lib/subir-cola";
-import { pintarPanelHardware } from "./hardware-panel";
+import { pintarPanelHardware, pintarPiezas } from "./hardware-panel";
 import { abrirAlmacen, borradoresDe, crearAutoguardado, descartarBorrador, MENSAJE_EN_COLA, MENSAJE_SESION, pintarTexto, tituloValido, type Almacen, type Borrador } from "../lib/borradores";
 import { esperarUsuarioComprobado } from "../lib/pwa";
 import { conCuenta } from "../lib/cuenta-lectura";
@@ -947,6 +947,9 @@ async function iniciar(root: HTMLElement) {
     if (!panel) return;
     pintarPanelHardware(panel, proyecto, disciplina, datos);
     btnPanelInicializar.hidden = !editable || datos?.length !== 0;
+    // Complemento del tablero: si no llega, el resto sigue igual.
+    if (datos?.length) void api("GET", { query: { piezas: "1" } }).then((r) => r.status === 200 && pintarPiezas(panel, proyecto, disciplina, r.json?.piezas));
+    else pintarPiezas(panel, proyecto, disciplina, null);
   }
 
   async function cargarIndice(): Promise<boolean> {

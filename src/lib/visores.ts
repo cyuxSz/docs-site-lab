@@ -308,7 +308,7 @@ const limpiarCelda = (s: string) => s.replace(/[\u0000-\u001f\u007f-\u009f\u2028
 const ALIAS_BOM: Record<string, string[]> = {
   referencia: ["referencias", "reference", "references", "reference(s)", "ref", "refs", "designator", "designators"],
   descripcion: ["description", "designation", "value", "valor"],
-  cantidad: ["qty", "quantity", "quantity per pcb", "cant", "cant."],
+  cantidad: ["qty", "qnty", "quantity", "quantity per pcb", "cant", "cant."],
   "costo unitario": ["precio unitario", "unit cost", "unit price"],
   proveedor: [],
   enlace: [],
@@ -371,10 +371,11 @@ const costoEntero = (v: string): bigint | null => {
 // Diezmilésimos -> pesos redondeados a centavos.
 const centavos = (diezmilesimas: bigint): number => Number((diezmilesimas + 50n) / 100n) / 100;
 
-// Separador de la cabecera: cuenta "," y ";" solo fuera de comillas (misma regla que leerCsv: comillas dobladas, apertura al inicio del campo).
-export function detectarSeparador(texto: string): "," | ";" {
+// Separador de la cabecera: cuenta ",", ";" y tabulador solo fuera de comillas (misma regla que leerCsv: comillas dobladas, apertura al inicio del campo).
+export function detectarSeparador(texto: string): "," | ";" | "\t" {
   let comas = 0;
   let puntos = 0;
+  let tabuladores = 0;
   let enComillas = false;
   let inicioCampo = true;
   for (let i = 0; i < texto.length; i++) {
@@ -396,8 +397,13 @@ export function detectarSeparador(texto: string): "," | ";" {
     } else if (c === ";") {
       puntos++;
       inicioCampo = true;
+    } else if (c === "\t") {
+      tabuladores++;
+      inicioCampo = true;
     } else inicioCampo = false;
   }
+  // En un empate gana el tabulador: una coma puede ser parte de un nombre de columna; un tabulador, no.
+  if (tabuladores && tabuladores >= Math.max(comas, puntos)) return "\t";
   return puntos > comas ? ";" : ",";
 }
 

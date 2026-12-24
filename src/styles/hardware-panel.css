@@ -68,12 +68,48 @@
   padding: 0;
   list-style: none;
 }
-.hw-panel-acciones .btn, .hw-panel-grupos a, .hw-volver-panel {
+.hw-panel-piezas {
+  min-width: 0;
+  margin-block: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 14px;
+}
+.hw-panel-piezas h2 {
+  font-size: 1.06rem;
+  margin: 0 0 6px;
+}
+.hw-panel-piezas p {
+  margin: 0 0 6px;
+}
+.hw-panel-piezas ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hw-panel-piezas li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+  padding-block: 4px;
+  border-block-start: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.hw-panel-piezas span {
+  color: var(--muted);
+  font-size: .9rem;
+}
+.hw-panel-piezas .hw-pieza-rota {
+  color: var(--warn);
+}
+.hw-panel-acciones .btn, .hw-panel-grupos a, .hw-panel-piezas a, .hw-volver-panel {
   min-height: 44px;
   max-width: 100%;
   overflow-wrap: anywhere;
 }
-.hw-panel-grupos a, .hw-volver-panel {
+.hw-panel-grupos a, .hw-panel-piezas a, .hw-volver-panel {
   display: flex;
   align-items: center;
   color: var(--accent);
@@ -87,7 +123,7 @@
 .hw-panel-grupos a:hover {
   background: var(--accent-soft);
 }
-.hw-panel-acciones button:focus-visible, .hw-panel-grupos a:focus-visible, .hw-volver-panel:focus-visible {
+.hw-panel-acciones button:focus-visible, .hw-panel-grupos a:focus-visible, .hw-panel-piezas a:focus-visible, .hw-volver-panel:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }

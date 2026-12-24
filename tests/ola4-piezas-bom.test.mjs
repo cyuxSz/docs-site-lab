@@ -140,3 +140,11 @@ test("bom: fórmulas y HTML también quedan neutralizados en las columnas adicio
   cuerpo.querySelector("button").click();
   assert.equal(bajado, csv);
 });
+
+test("BOM separado por tabuladores (también pegado de una hoja de cálculo) y con «Ref» y «Qnty»", () => {
+  const r = v.parsearBom('Ref\tQnty\tValue\tFootprint\n"R1, R2"\t2\t10k; 1%\tR_0402\n');
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual(r.bom.filas, [{ referencia: "R1, R2", descripcion: "10k; 1%", cantidad: 2, costoUnitario: null, subtotal: null, extras: ["R_0402"] }]);
+  assert.deepEqual(r.bom.extras, ["Footprint"]);
+  assert.equal(v.detectarSeparador("a\tb,c,d"), ",", "un tabulador suelto no gana a las comas");
+});
