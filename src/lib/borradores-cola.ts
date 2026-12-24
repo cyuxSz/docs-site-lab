@@ -146,13 +146,16 @@ async function actualizar(almacen: Almacen, id: string, cambios: Partial<Borrado
 
 const mismoTexto = (a: Pick<Borrador, "md" | "titulo">, b: Pick<Borrador, "md" | "titulo">) => a.md === b.md && a.titulo === b.titulo;
 
-// El servidor aceptó `enviado`: se borra solo si sigue siendo lo que se envió. Si otra pestaña lo retomó y escribió
-// mientras tanto, se conserva sobre la versión nueva.
+// El servidor aceptó `enviado`: se borra solo si sigue siendo lo que se envió. Si otra pestaña escribió en él mientras
+// tanto, se conserva sobre la versión nueva, pero fuera de la cola: ese texto o ese título no es el que se confirmó y no
+// se envía hasta que la persona lo confirme. Si ya partía de otra versión, no es este envío y no se toca.
 async function cerrarEnviado(almacen: Almacen, enviado: Borrador, version: number): Promise<void> {
   try {
     await cambiarBorrador(almacen, enviado.id, (actual) => {
       if (!actual) return undefined;
-      return mismoTexto(actual, enviado) ? null : { ...actual, versionOrigen: version };
+      if (mismoTexto(actual, enviado)) return null;
+      if (actual.versionOrigen !== enviado.versionOrigen) return undefined;
+      return { ...actual, versionOrigen: version, estado: actual.estado === "pendiente" ? "local" : actual.estado };
     });
   } catch {
     // el borrador queda; si vuelve a enviarse dará 409 y quedará como conflicto

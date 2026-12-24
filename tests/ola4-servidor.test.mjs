@@ -60,15 +60,19 @@ test("renombrar: límites en el servidor con un motivo entendible, y no se escri
   assert.equal((await guardar("otro", 1, { titulo: "x".repeat(120) })).status, 200, "120 justo vale");
 });
 
-test("versión anterior: contenido completo para cualquier lector; si alguien guardó mientras tanto se busca más atrás", async () => {
+test("versión anterior: contenido completo solo para editores; si alguien guardó mientras tanto se busca más atrás", async () => {
   await crear();
   await guardar("dos", 1);
   await guardar("tres", 2);
-  const r = await pedir("GET", { pagina: "placa", revision: "0", version: "2" }, "lectora");
+  const r = await pedir("GET", { pagina: "placa", revision: "0", version: "2" }, "edi");
   assert.equal(r.status, 200);
   assert.deepEqual({ ...r.json.revision, actualizado: "" }, { n: 0, titulo: "Placa", md: "dos", autor: "edi", actualizado: "", version: 2 });
   await guardar("cuatro", 3);
-  assert.equal((await pedir("GET", { pagina: "placa", revision: "0", version: "2" }, "lectora")).json.revision.md, "dos", "la posición 0 ya es la 3");
+  assert.equal((await pedir("GET", { pagina: "placa", revision: "0", version: "2" }, "edi")).json.revision.md, "dos", "la posición 0 ya es la 3");
+  const lectora = await pedir("GET", { pagina: "placa", revision: "1", version: "2" }, "lectora");
+  assert.equal(lectora.status, 403, "un texto retirado no vuelve a salir para quien solo lee");
+  assert.doesNotMatch(JSON.stringify(lectora.json), /dos/);
+  assert.equal((await pedir("GET", { pagina: "placa", revisiones: "1" }, "lectora")).json.revisiones.length, 3, "sigue viendo quién cambió y cuándo");
   assert.equal((await pedir("GET", { pagina: "placa", revisiones: "1" })).json.revisiones[0].md, undefined, "la lista sigue sin contenido");
 });
 
