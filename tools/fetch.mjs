@@ -25,6 +25,7 @@ import { neutralizeHtml, statusBadges } from "./neutralizar.mjs";
 import { esProyectoValido } from "./proyecto-valido.mjs";
 import { normalizarRamasCodigo } from "./ramas-codigo.mjs";
 import { cargarProyectos } from "./registro-proyectos.mjs";
+import { leerRegistro, lineasDeBytes, revisarPagina } from "./revision-citas.mjs";
 import { pageRoute, parseRutas, parseTutorial } from "./rutas.mjs";
 import { corregirH1, tituloPagina } from "./titulos.mjs";
 
@@ -35,6 +36,17 @@ const TOKEN = process.env.DOCS_GITHUB_TOKEN || "";
 const STRICT = process.env.DOCS_STRICT === "1";
 const SOLO = process.env.DOCS_SOLO_PROYECTO || "";
 const LOCAL = Object.fromEntries((process.env.DOCS_LOCAL_REPOS || "").split(",").filter(Boolean).map((p) => p.split("=")));
+
+// Los registros de GitHub Actions de este repo los lee cualquiera. Ahí no sale nada que venga de los repos (rutas de páginas,
+// textos, errores de git o de JSON) ni la id de un proyecto que no esté en projects.json: esos avisos solo se cuentan.
+// Con DOCS_LOCAL_REPOS es un build a mano o una prueba y se ve todo.
+const REGISTRO_PUBLICO = process.env.GITHUB_ACTIONS === "true" && !process.env.DOCS_LOCAL_REPOS;
+const nombreDe = ({ id }) => (!REGISTRO_PUBLICO || estaticos.some((p) => p?.id === id) ? id : `proyecto ${projects.findIndex((p) => p.id === id) + 1} de D1`);
+let sinDetallar = 0;
+function detalle(escribir) {
+  if (REGISTRO_PUBLICO) sinDetallar++;
+  else escribir();
+}
 
 const toPosix = (p) => p.split(sep).join(posix.sep);
 const hideToken = (s) => (TOKEN ? s.split(TOKEN).join("***") : s);
@@ -76,7 +88,8 @@ function headRemoto(project) {
     const sha = linea.split(/\s+/)[0];
     return /^[0-9a-f]{40,64}$/.test(sha) ? sha : null;
   } catch (err) {
-    console.warn(`⚠ ${project.id}: ls-remote falló (${hideToken(err instanceof Error ? err.message : String(err)).split(/\r?\n/)[0].slice(0, 160)}); se reconstruye`);
+    const motivo = REGISTRO_PUBLICO ? "" : ` (${hideToken(err instanceof Error ? err.message : String(err)).split(/\r?\n/)[0].slice(0, 160)})`;
+    console.warn(`⚠ ${nombreDe(project)}: ls-remote falló${motivo}; se reconstruye`);
     return null;
   }
 }
@@ -139,6 +152,33 @@ function leerCitas(dir, sha, citas) {
     }
   }
   return out;
+}
+
+// Lector de los archivos citados para tools/revision-citas.mjs: líneas, null si el archivo ya no está en el commit o
+// undefined si no se pudo leer (enlace simbólico, binario, muy grande o git falló). Cada archivo se lee una vez.
+const MAX_BYTES_CITADO = 4 * 1024 * 1024;
+function lectorCitado(dir, sha) {
+  const bruto = (args, maxBuffer) => execFileSync("git", ["-C", dir, ...args], { maxBuffer, stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+  let modos = null;
+  try {
+    const arbol = bruto(["ls-tree", "-r", "-z", "--full-tree", sha], 256 * 1024 * 1024).toString("utf8");
+    modos = new Map(arbol.split("\0").filter(Boolean).map((l) => [l.slice(l.indexOf("\t") + 1), l.slice(0, 6)]));
+  } catch {
+    // Sin la lista de archivos no se sabe cuáles existen: ninguna cita se puede comprobar.
+  }
+  const leidos = new Map();
+  return (ruta) => {
+    if (!modos) return undefined;
+    if (!modos.has(ruta)) return null;
+    if (!leidos.has(ruta)) {
+      let lineas;
+      try {
+        if (modos.get(ruta).startsWith("100")) lineas = lineasDeBytes(bruto(["cat-file", "blob", `${sha}:${ruta}`], MAX_BYTES_CITADO)) ?? undefined;
+      } catch {}
+      leidos.set(ruta, lineas);
+    }
+    return leidos.get(ruta);
+  };
 }
 
 // Texto literal en markdown: escapa la puntuación ASCII que marked podría interpretar (énfasis, código, HTML, enlaces).
@@ -259,7 +299,7 @@ function leerGrafosPorRama(dir, wikiRoot, project) {
     if (rama.principal) continue;
     const bytes = leerBytesDentro(dir, join(wikiRoot, ".graph", rama.archivo), ROS_ALTERNATIVO.bytes);
     if (bytes === null) {
-      console.warn(`⚠ ${project.id}: falta openwiki/.graph/${rama.archivo} para la rama ${rama.id} o no es un archivo legible de hasta ${ROS_ALTERNATIVO.bytes / 1024} KiB`);
+      detalle(() => console.warn(`⚠ ${project.id}: falta openwiki/.graph/${rama.archivo} para la rama ${rama.id} o no es un archivo legible de hasta ${ROS_ALTERNATIVO.bytes / 1024} KiB`));
       continue;
     }
     let g = null;
@@ -269,11 +309,11 @@ function leerGrafosPorRama(dir, wikiRoot, project) {
       g = null;
     }
     if (!grafoRosValido(g)) {
-      console.warn(`⚠ ${project.id}: openwiki/.graph/${rama.archivo} inválido (no es un grafo ROS válido)`);
+      detalle(() => console.warn(`⚠ ${project.id}: openwiki/.graph/${rama.archivo} inválido (no es un grafo ROS válido)`));
       continue;
     }
     if (!presupuestoRosAlternativo(g)) {
-      console.warn(`⚠ ${project.id}: openwiki/.graph/${rama.archivo} excede el presupuesto de un grafo ROS alternativo`);
+      detalle(() => console.warn(`⚠ ${project.id}: openwiki/.graph/${rama.archivo} excede el presupuesto de un grafo ROS alternativo`));
       continue;
     }
     rosPorRama[rama.id] = g;
@@ -284,7 +324,7 @@ function leerGrafosPorRama(dir, wikiRoot, project) {
 function buildProject(project) {
   if (project.ramasCodigo !== undefined) {
     const { avisos } = normalizarRamasCodigo(project.ramasCodigo);
-    for (const a of avisos) console.warn(`⚠ ${project.id}: ${limpiarControl(a)}`);
+    for (const a of avisos) detalle(() => console.warn(`⚠ ${project.id}: ${limpiarControl(a)}`));
   }
   project = publico(project);
   if (!project.repo) {
@@ -313,7 +353,10 @@ function buildProject(project) {
 
   // Toda lectura del checkout pasa por leerDentro(dir, ...): ignora symlinks y rutas que se salgan del clon.
   const claimsTxt = leerDentro(dir, join(wikiRoot, ".claims", "claims.json"));
-  const claims = claimsTxt !== null ? JSON.parse(claimsTxt).claims : [];
+  const registro = leerRegistro(claimsTxt);
+  const claims = registro ?? [];
+  if (!registro) console.warn(`⚠ ${nombreDe(project)}: ${claimsTxt === null ? "falta openwiki/.claims/claims.json" : "openwiki/.claims/claims.json no es válido"}: no se puede comprobar si cambió el código citado`);
+  const leerCitado = lectorCitado(dir, sha);
   const claimsByPage = {};
   for (const c of claims) claimsByPage[c.page] = (claimsByPage[c.page] || 0) + 1;
 
@@ -326,7 +369,7 @@ function buildProject(project) {
   const imgDir = join(OUT, "img", project.id);
   const imagenDe = (rel) => (target, alt) => {
     const omitir = (motivo) => {
-      console.warn(`⚠ ${project.id}: openwiki/${limpiarControl(rel)}: imagen omitida (${motivo}): ${limpiarControl(target).slice(0, 160)}`);
+      detalle(() => console.warn(`⚠ ${project.id}: openwiki/${limpiarControl(rel)}: imagen omitida (${motivo}): ${limpiarControl(target).slice(0, 160)}`));
       return null;
     };
     const r = resolverImagen(rel, target);
@@ -340,7 +383,7 @@ function buildProject(project) {
       writeFileSync(join(imgDir, nombre), bytes);
       imagenes.set(r.ruta, { nombre, kb: Math.round(bytes.length / 1024) });
     }
-    if (!alt.trim()) console.warn(`⚠ ${project.id}: openwiki/${limpiarControl(rel)}: imagen sin texto alternativo: ${limpiarControl(target)}`);
+    if (!alt.trim()) detalle(() => console.warn(`⚠ ${project.id}: openwiki/${limpiarControl(rel)}: imagen sin texto alternativo: ${limpiarControl(target)}`));
     return `/${project.id}/img/${imagenes.get(r.ruta).nombre}`;
   };
   const citas = [];
@@ -354,16 +397,18 @@ function buildProject(project) {
     const auditoria = leerEstado(fields.estado);
     delete fields.estado;
     if (auditoria.estado) fields.estado = auditoria.estado;
-    if (auditoria.aviso) console.warn(`⚠ ${project.id}: openwiki/${limpiarControl(rel)}: ${auditoria.aviso}`);
+    if (auditoria.aviso) detalle(() => console.warn(`⚠ ${project.id}: openwiki/${limpiarControl(rel)}: ${auditoria.aviso}`));
     // Las rutas y los tutoriales no se dividen en bloques; index.md y las páginas meta no se leen por bloques.
     const sinIdea = /^(index|INSTRUCTIONS|rutas)\.md$|^rutas\//.test(rel) ? 0 : bloquesSinIdea(body).length;
-    if (sinIdea) console.warn(`⚠ ${project.id}: openwiki/${limpiarControl(rel)}: ${sinIdea} ${sinIdea === 1 ? "bloque" : "bloques"} sin idea (solo se verá el título)`);
+    if (sinIdea) detalle(() => console.warn(`⚠ ${project.id}: openwiki/${limpiarControl(rel)}: ${sinIdea} ${sinIdea === 1 ? "bloque" : "bloques"} sin idea (solo se verá el título)`));
     const links = new Set();
     const title = tituloPagina(fields, body, rel);
     const linked = rewriteLinks(statusBadges(neutralizeHtml(corregirH1(body, title, rel))), project.id, rel, repoUrl, sha, links, imagenDe(rel));
     citas.push(...citasDe(linked, repoUrl, sha));
     // Tooltips del glosario (después de neutralizeHtml: el <abbr> lo genera el portal). El glosario no se marca a sí mismo.
     const text = rel === "glosario.md" ? linked : marcarGlosario(linked, glosario);
+    const revision = revisarPagina({ md: contenido, pagina: `openwiki/${rel}`, registro, leer: leerCitado });
+    if (revision.cambiadas.length) detalle(() => console.warn(`⚠ ${project.id}: openwiki/${limpiarControl(rel)}: ${revision.cambiadas.length} ${revision.cambiadas.length === 1 ? "cita cambió" : "citas cambiaron"}`));
     const { date, commit, author } = lastChange(dir, `openwiki/${rel}`);
     const page = {
       path: rel,
@@ -378,6 +423,7 @@ function buildProject(project) {
       commit: commit || null,
       historial: historial(dir, `openwiki/${rel}`, { repoUrl }),
       ...(auditoria.estado ? { estado: auditoria.estado } : {}),
+      revision,
     };
     pages.push(page);
     for (const to of links) if (to !== rel) edges.push({ source: rel, target: to });
@@ -423,7 +469,7 @@ function buildProject(project) {
   const { rutas, avisos } = rutasTxt !== null
     ? parseRutas(splitFrontmatter(rutasTxt).body, { project: project.id, pages: pages.map((p) => p.path) })
     : { rutas: [], avisos: [] };
-  for (const a of avisos) console.warn(`⚠ ${project.id}: ${limpiarControl(a)}`);
+  for (const a of avisos) detalle(() => console.warn(`⚠ ${project.id}: ${limpiarControl(a)}`));
   // Mini tutoriales: openwiki/rutas/<slug>.md (solo el primer nivel; leerDentro no sigue symlinks).
   const tutoriales = [];
   const rutasDir = join(wikiRoot, "rutas");
@@ -435,7 +481,7 @@ function buildProject(project) {
     if (txt === null) continue;
     const { fields, body } = splitFrontmatter(txt);
     const r = parseTutorial(body, { project: project.id, pages: paths, from: rel, meta: fields, disciplinas: Object.keys(project.disciplinas ?? {}), roles: rutas.map((x) => x.id) });
-    for (const a of r.avisos) console.warn(`⚠ ${project.id}: ${limpiarControl(a)}`);
+    for (const a of r.avisos) detalle(() => console.warn(`⚠ ${project.id}: ${limpiarControl(a)}`));
     if (r.tutorial) tutoriales.push(r.tutorial);
   }
   tutoriales.sort((a, b) => a.id.localeCompare(b.id));
@@ -445,6 +491,7 @@ function buildProject(project) {
     sha,
     pages: pages.length,
     claims: claims.length,
+    citasRegistradas: registro !== null,
     diagrams: diagrams.length,
     rosNodes: ros ? ros.nodes.length : 0,
     updated: pages.map((p) => p.updated).filter(Boolean).sort().pop() || null,
@@ -523,7 +570,7 @@ for (const p of projects) {
   const cache = SOLO && p.id !== SOLO ? conservable(p) : null;
   if (cache) {
     summary.push(cache);
-    console.log(`↺ ${p.id}: desde caché`);
+    console.log(`↺ ${nombreDe(p)}: desde caché`);
     continue;
   }
   if (previo) {
@@ -537,17 +584,19 @@ for (const p of projects) {
     summary.push(result);
     console.log(
       result.empty
-        ? `○ ${p.id}: sin openwiki/ ni docs/arch/ en ${p.branch}`
+        ? `○ ${nombreDe(p)}: sin openwiki/ ni docs/arch/ en ${REGISTRO_PUBLICO ? "su rama" : p.branch}`
         : result.soloHardware
-          ? `✓ ${p.id}: solo hardware`
-          : `✓ ${p.id}: ${result.pages} páginas, ${result.rosNodes} nodos ROS`,
+          ? `✓ ${nombreDe(p)}: solo hardware`
+          : `✓ ${nombreDe(p)}: ${result.pages} páginas, ${result.rosNodes} nodos ROS`,
     );
   } catch (err) {
     const causa = clasificarError(err, { token: Boolean(TOKEN) });
     const linea = hideToken(err instanceof Error ? err.message : String(err)).split(/\r?\n/).find((l) => l.trim()) ?? "";
-    console.error(`✗ ${p.id} (${causa}): ${limpiarControl(linea).slice(0, 240) || "error desconocido"}`);
+    console.error(`✗ ${nombreDe(p)} (${causa})${REGISTRO_PUBLICO ? "" : `: ${limpiarControl(linea).slice(0, 240) || "error desconocido"}`}`);
     summary.push({ ...publico(p), error: true, auth: causa === "sin-token" || causa === "sin-acceso", causa });
   }
+  if (sinDetallar) console.warn(`⚠ ${nombreDe(p)}: ${sinDetallar} ${sinDetallar === 1 ? "aviso" : "avisos"} sin detallar, porque este registro es público. Para verlos, construye en local.`);
+  sinDetallar = 0;
 }
 // Poda: con caché previa, lo que haya en .content de un id que ya no está en el registro (papelera, baja o restos) no se
 // publica. Solo docs/, arch/, img/ y data/; borra la entrada del directorio y nunca atraviesa un enlace.
@@ -565,10 +614,11 @@ function podar(vigentes) {
     for (const nombre of idsAPodar(nombres, vigentes, sufijo)) {
       try {
         quitarEntrada(join(dir, nombre), { lstatSync, rmSync, unlinkSync, rmdirSync });
-        console.log(`− ${limpiarControl(nombre).slice(0, 80)}: fuera del registro, se quita de .content/${sub}/`);
+        console.log(`− ${REGISTRO_PUBLICO ? "un proyecto" : limpiarControl(nombre).slice(0, 80)}: fuera del registro, se quita de .content/${sub}/`);
       } catch (err) {
         // Sin podar se publicaría algo que ya no está en el registro: mejor fallar que desplegarlo.
-        console.error(`✗ no se pudo podar .content/${sub}/${limpiarControl(nombre).slice(0, 80)}: ${limpiarControl(err instanceof Error ? err.message : String(err)).slice(0, 160)}`);
+        const cual = REGISTRO_PUBLICO ? "" : `${limpiarControl(nombre).slice(0, 80)}: ${limpiarControl(err instanceof Error ? err.message : String(err)).slice(0, 160)}`;
+        console.error(`✗ no se pudo podar .content/${sub}/${cual}`);
         process.exit(1);
       }
     }

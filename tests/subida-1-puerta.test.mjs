@@ -262,6 +262,7 @@ const RUTAS = [
   "/api/admin/proyectos/publicar",
   "/api/proyectos/publicar",
   "/api/borrado",
+  "/api/wiki",
   "/auth/nueva",
   "/auth/app/nueva",
   "/api/nueva",

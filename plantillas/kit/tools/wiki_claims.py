@@ -7,9 +7,11 @@ o #L11-L23. Este script guarda el hash de las líneas citadas en
 openwiki/.claims/claims.json y luego avisa si cambiaron.
 
 Uso:
-  python3 tools/wiki_claims.py check              # falla (exit 1) si hay citas rotas, cambiadas o sin registrar,
-                                                  # o un bloque de código sin cerrar (SIN_CERRAR)
-                                                  # avisa (AVISO, sin fallar) de los bloques «## …» sin su «> **Idea:** …»
+  python3 tools/wiki_claims.py check              # falla (exit 1) si hay citas rotas o cambiadas, un bloque de código sin
+                                                  # cerrar (SIN_CERRAR), un encabezado mal escrito (ENCABEZADO), un enlace a
+                                                  # una página que no existe (ENLACE) o citas sin claims.json (SIN_REGISTRO)
+                                                  # avisa sin fallar de las citas nuevas o editadas (NUEVA), de las páginas sin
+                                                  # título y (AVISO) de los bloques «## …» sin su «> **Idea:** …»
   python3 tools/wiki_claims.py check --fix-moved  # reescribe citas cuyo código solo se movió (sin ambigüedad)
   python3 tools/wiki_claims.py stamp              # registra los hashes; se niega si hay citas CAMBIADA/FALTA/FUERA/MOVIDA
                                                   # o un bloque SIN_CERRAR
@@ -23,6 +25,8 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from posixpath import dirname, join, normpath
+from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parent.parent
 WIKI = ROOT / "openwiki"
@@ -33,6 +37,11 @@ EXTERNAL_SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 BLOCKING = ("CAMBIADA", "FALTA", "FUERA", "ILEGIBLE", "MOVIDA", "SIN_CERRAR")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 TICKS = re.compile(r"`+")
+AVISAN = ("NUEVA",)  # se muestran, pero no hacen fallar a check
+ESTADOS = ("sin-auditar", "en-revision", "auditada")
+CAMPO = re.compile(r"^[\w-]+:(\s|$)")
+ENLACE = re.compile(r"\]\(\s*(?:<([^<>]*)>|([^)\s]+))(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)")
+DEFINICION = re.compile(r"^ {0,3}\[[^\]]+\]:\s*(?:<([^<>]*)>|(\S+))")
 IDEA = re.compile(r"^>\s*\*\*Idea:?\*\*:?\s*\S", re.IGNORECASE)
 
 
@@ -155,6 +164,94 @@ def without_idea():
     return out
 
 
+def encabezado(lines):
+    """Problemas del encabezado YAML como (línea, mensaje, falla). Un «---» que no encierra campos es una raya normal."""
+    if not lines or lines[0].lstrip("\ufeff").rstrip() != "---":
+        return [(1, "no tiene encabezado: añade al principio «---», «title: …», «description: …» y «---»", False)]
+    end = next((i for i, l in enumerate(lines[1:], 1) if l.rstrip() == "---"), None)
+    if end is None:
+        if len(lines) > 1 and CAMPO.match(lines[1]):
+            return [(1, "el encabezado no se cierra: añade una línea «---» después del último campo", True)]
+        return []
+    if not any(re.match(r"[\w-]+:(?!//)", l) for l in lines[1:end]):
+        return []  # texto entre dos rayas
+    out, seen = [], set()
+    for n, line in enumerate(lines[1:end], 2):
+        if not line.strip() or line.startswith("#"):
+            continue
+        if line[0] in " \t" or re.match(r"-(\s|$)", line):
+            if not seen:
+                out.append((n, f"«{line.strip()[:60]}» no pertenece a ningún campo: escribe «campo: valor»", True))
+            continue
+        if not CAMPO.match(line):
+            out.append((n, f"«{line.strip()[:60]}» no es un campo: escribe «campo: valor», con un espacio tras los dos puntos", True))
+            continue
+        name, value = line.split(":", 1)
+        value = value.strip()
+        if name in seen:
+            out.append((n, f"el campo «{name}» está repetido: deja solo uno", True))
+        seen.add(name)
+        if value[:1] in ("\"", "'") and not re.match(r"""^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')\s*(?:#.*)?$""", value):
+            out.append((n, f"las comillas de «{name}» no se cierran bien", True))
+        if name == "estado":
+            state = re.sub(r"\s+#.*$", "", value).strip("\"'")
+            if state and state not in ESTADOS:
+                out.append((n, f"estado «{state[:40]}» no es válido: usa {', '.join(ESTADOS)}", True))
+    if "title" not in seen:
+        out.append((1, "el encabezado no tiene «title»: añade «title: Nombre de la página»", False))
+    return out
+
+
+def prose(lines):
+    """Líneas (número, texto) fuera de los bloques de código, con el código en línea tapado."""
+    fence = None
+    for n, line in enumerate(lines, 1):
+        fm = FENCE.match(line)
+        if fence:
+            if fm and fm.group(1)[0] == fence[0] and len(fm.group(1)) >= len(fence) and not line.strip().strip(fence[0]):
+                fence = None
+            continue
+        if fm:
+            fence = fm.group(1)
+            continue
+        out, last = [], 0
+        for a, b in code_spans(line):
+            out += [line[last:a], "`" * (b - a)]
+            last = b
+        yield n, "".join(out) + line[last:]
+
+
+def broken_links(page, lines, known):
+    """Enlaces a páginas de openwiki/ que no existen, como (línea, destino, página buscada). Distingue mayúsculas."""
+    for n, line in prose(lines):
+        found = [m.group(1) or m.group(2) or "" for m in ENLACE.finditer(line)]
+        found += [m.group(1) or m.group(2) or "" for m in [DEFINICION.match(line)] if m]
+        for raw in found:
+            target = unquote(re.split(r"[#?]", raw, maxsplit=1)[0])
+            if not target or target.startswith("/") or EXTERNAL_SCHEME.match(raw) or not target.endswith(".md"):
+                continue
+            full = normpath(join(dirname(page), target))
+            if full.startswith("openwiki/") and full not in known:
+                yield n, raw, full
+
+
+def page_problems():
+    """Problemas de encabezado y de enlaces: (tipo, mensaje, falla)."""
+    out = []
+    wiki = [p for p in pages() if p != README]
+    known = {p.relative_to(ROOT).as_posix() for p in wiki}
+    for md in wiki:
+        rel, lines = md.relative_to(ROOT).as_posix(), read_lines(md)
+        if lines is None:
+            continue
+        out += [("ENCABEZADO", f"{rel}:{n}  {'' if fails else 'aviso: '}{msg}", fails) for n, msg, fails in encabezado(lines)]
+        out += [
+            ("ENLACE", f"{rel}:{n}  {raw} no existe ({full}): corrige la ruta o quita el enlace", True)
+            for n, raw, full in broken_links(rel, lines, known)
+        ]
+    return out
+
+
 def key(c):
     return f'{c["page"]}|{c["path"]}#L{c["lines"][0]}-L{c["lines"][1]}|{c["statement"]}'
 
@@ -174,7 +271,10 @@ def head():
 def load_stored():
     stored = {}
     if CLAIMS.exists():
-        data = json.loads(CLAIMS.read_text(encoding="utf-8"))
+        try:
+            data = json.loads(CLAIMS.read_text(encoding="utf-8"))
+        except ValueError:
+            sys.exit(f"{CLAIMS.relative_to(ROOT).as_posix()} no es un JSON válido: recupéralo de git, o bórralo y corre stamp.")
         for c in data.get("claims", []):
             stored[(c["page"], c["evidence"]["path"], tuple(c["evidence"]["lines"]), c["statement"])] = c["evidence"]["sha256"]
     return stored
@@ -183,11 +283,15 @@ def load_stored():
 def audit():
     """Devuelve (citas, problemas) donde cada problema es (tipo, cita, mensaje, nueva_ubicación)."""
     stored = load_stored()
+    # La misma cita con otro texto: la línea se editó. Se compara con el código que estaba registrado.
+    edited = {(page, path, lines): sha for (page, path, lines, _), sha in stored.items()}
     claims, unreadable, unclosed = scan()
     problems = [("ILEGIBLE", None, f"{p} no se puede leer como UTF-8", None) for p in unreadable]
     problems += [
         ("SIN_CERRAR", None, f"{w}  bloque de código sin cerrar: las citas que siguen no se revisan", None) for w in unclosed
     ]
+    if claims and not CLAIMS.exists():
+        problems.append(("SIN_REGISTRO", None, f"falta {CLAIMS.relative_to(ROOT).as_posix()}: revisa las citas y corre stamp", None))
     for c in claims:
         a, b = c["lines"]
         where = f'{c["page"]}:{c["page_line"]}'
@@ -206,6 +310,9 @@ def audit():
             continue
         old = stored.get((c["page"], c["path"], (a, b), c["statement"]))
         if old is None:
+            old = edited.get((c["page"], c["path"], (a, b)))
+            c["edited"] = old is not None
+        if old is None or (c.get("edited") and digest(src[a - 1:b]) == old):
             problems.append(("NUEVA", c, f'{where}  {c["path"]}#L{a}-L{b} sin registrar (revísala y corre stamp)', None))
         elif digest(src[a - 1:b]) != old:
             locs = relocate(src, old, b - a + 1)
@@ -245,7 +352,7 @@ def fix_moved(moved):
 
 def stamp(args):
     claims, problems = audit()
-    blocking = [p for p in problems if p[0] in BLOCKING and not (args.revisado and p[0] == "CAMBIADA")]
+    blocking = [p for p in problems if p[0] in BLOCKING and not (p[0] == "CAMBIADA" and (args.revisado or p[1].get("edited")))]
     if blocking:
         for kind, _, msg, _ in blocking:
             print(f"{kind:<9} {msg}")
@@ -276,13 +383,23 @@ def check(args):
     _, problems = audit()
     for kind, _, msg, _ in problems:
         print(f"{kind:<9} {msg}")
+    wiki = page_problems()
+    for kind, msg, _ in wiki:
+        print(f"{kind:<10} {msg}")
     for where in without_idea():
         print(f"{'AVISO':<9} {where}: bloque sin idea («> **Idea:** …» bajo el título)")
     moved = [(c, loc) for kind, c, _, loc in problems if kind == "MOVIDA"]
     if args.fix_moved and moved:
         fix_moved(moved)
-    print(f"{len(problems)} problema(s)" if problems else "Todas las afirmaciones siguen respaldadas por el código.")
-    return 1 if problems else 0
+    failed = sum(1 for p in problems if p[0] not in AVISAN) + sum(1 for p in wiki if p[2])
+    pending = sum(1 for p in problems if p[0] in AVISAN)
+    if pending:
+        print(f"{pending} cita(s) nuevas o editadas: no hacen fallar la revisión. Compruébalas y corre stamp.")
+    if failed:
+        print(f"{failed} problema(s)")
+    elif not pending:
+        print("Todas las afirmaciones siguen respaldadas por el código.")
+    return 1 if failed else 0
 
 
 def main():

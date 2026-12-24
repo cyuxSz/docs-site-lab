@@ -583,6 +583,10 @@
     padding-bottom: calc(68px + env(safe-area-inset-bottom));
   }
 
+  .proponer .hw-acciones {
+    bottom: calc(61px + env(safe-area-inset-bottom)); /* encima de la barra inferior */
+  }
+
   .resaltado-barra {
     bottom: calc(61px + env(safe-area-inset-bottom));
   }

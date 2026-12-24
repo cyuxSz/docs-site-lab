@@ -1,7 +1,7 @@
 // Sitio estático: el login lo hace el Worker (worker/index.mjs), no Astro.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { defineConfig } from "astro/config";
+import { defineConfig, logHandlers } from "astro/config";
 import react from "@astrojs/react";
 
 // Astro no calcula el hash de los is:inline, así que va a mano: script en línea del tema claro/oscuro (antes de pintar) y orden inicial del tablero.
@@ -13,6 +13,9 @@ export default defineConfig({
   trailingSlash: "always",
   build: { format: "directory" },
   integrations: [react()],
+  // Los registros de GitHub Actions de este repo son públicos y Astro escribe la ruta de cada página: ahí, solo errores
+  // (el aviso de dos páginas con la misma dirección también lleva la ruta).
+  logger: process.env.GITHUB_ACTIONS === "true" ? logHandlers.node({ level: "error" }) : undefined,
   // Prefetch solo al pasar el cursor por enlaces marcados con data-astro-prefetch (nunca /auth/*: /auth/logout cierra la sesión).
   // Sin ClientRouter: el cambio de página entre documentos lo suaviza CSS (@view-transition en global.css).
   prefetch: { prefetchAll: false, defaultStrategy: "hover" },

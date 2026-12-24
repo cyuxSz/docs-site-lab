@@ -21,7 +21,7 @@ if (btn && panel) {
     const r = menuPagina(abierto, ev);
     if (!r) return false;
     aplicar(r.abierto);
-    if (r.foco === "primero") panel.querySelector<HTMLElement>("a[href]")?.focus();
+    if (r.foco === "primero") panel.querySelector<HTMLElement>("a[href], button:not([hidden])")?.focus();
     else if (r.foco === "boton") btn.focus();
     return true;
   };

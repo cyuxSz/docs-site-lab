@@ -1,7 +1,7 @@
 // Lógica pura de la caché de .content en los despachos por proyecto (DOCS_SOLO_PROYECTO) de tools/fetch.mjs. Sin dependencias.
 
 // Claves que el build añade a la entrada de un proyecto construido (no vienen del registro).
-export const CLAVES_DERIVADAS = Object.freeze(["repoUrl", "sha", "pages", "claims", "diagrams", "rosNodes", "updated"]);
+export const CLAVES_DERIVADAS = Object.freeze(["repoUrl", "sha", "pages", "claims", "citasRegistradas", "diagrams", "rosNodes", "updated"]);
 
 // JSON con las claves de cada objeto en orden: dos valores iguales dan el mismo texto, vengan en el orden que vengan.
 function canonico(v) {

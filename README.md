@@ -30,8 +30,8 @@ src/                         paso 2: sitio Astro estático (páginas ya renderiz
 tools/postbuild.mjs          paso 3: copia los diagramas de Archify a dist/<id>/arch/
                              paso 4: pagefind indexa dist/ para la búsqueda
 .github/workflows/           build.yml (CI), deploy-cloudflare.yml (despliegue) y la copia semanal de D1
-docs/                        notify-docs-site.cloudflare.yml.example (aviso desde el repo de código) y
-                             la guía para copiar y restaurar D1
+docs/                        notify-docs-site.cloudflare.yml.example (aviso desde el repo de código),
+                             la guía para copiar y restaurar D1 y la de la GitHub App de la wiki
 ```
 
 ## Cómo se actualiza
@@ -40,6 +40,8 @@ docs/                        notify-docs-site.cloudflare.yml.example (aviso desd
 3. `deploy-cloudflare.yml` vuelve a traer y construir solo ese proyecto y despliega el Worker. No hay que tocar este repo.
 
 Un push a `main` (p. ej. al mergear un PR) construye todo y despliega.
+
+Además, cada día a las 09:17 UTC se reconstruye todo y se despliega, para que «Revisar» salga aunque nadie toque la wiki. Sin los secrets de Cloudflare o sin `DOCS_GITHUB_TOKEN`, esa construcción diaria no despliega nada.
 
 Para agregar un proyecto, un administrador lo da de alta en `/admin/proyectos/` (los pasos completos están en `/guia/agregar-proyecto/`), o se suma una entrada a `projects.json`. En los dos casos hay que dar acceso de lectura al token `DOCS_GITHUB_TOKEN`.
 
@@ -63,8 +65,19 @@ El registro de proyectos vive en la tabla `proyectos_registro` de D1 (`migration
 Para dejar listo el repo de un proyecto de software:
 - `node tools/kit-proyecto.mjs <owner/repo> --id <id>` copia `plantillas/kit/` al repo (`PROMPT-WIKI.md` y las skills `generar-wiki` y `actualizar-docs`) y abre un PR desde la rama `docs/kit-portal`. Necesita `gh` autenticado en tu equipo (`gh auth status`); no acepta tokens. Opciones: `--nombre`, `--rama`, `--ros`, `--seco`, `--forzar` y `--dir`.
 - `node tools/importar-notion.mjs --pagina <id|url> --salida openwiki/importado` exporta Notion a Markdown. Con `--db <id|url> --zip <archivo>.zip` genera un paquete para el importador de hardware. El token va en `NOTION_TOKEN`, solo en el entorno: nunca como argumento.
+- Sin terminal: en Electrónica o Mecánica, «Importar» acepta el `.zip` que exporta Notion («Markdown y CSV»). Enseña qué páginas entran y qué se omite antes de guardar, sube los adjuntos que enlazan las páginas y pone las propiedades en una tabla. Las fórmulas no se dibujan: se avisa.
 
 **Estado de auditoría.** Una página de la wiki puede llevar `estado` en su frontmatter: `sin-auditar`, `en-revision` (sin tilde) o `auditada`. Ejemplo: `estado: sin-auditar`. Un valor inválido da un aviso en el build y la página sale sin insignia. Ningún agente pone `auditada`: la marca un editor. `/<id>/auditoria/` lista las páginas con su estado.
+
+**Proponer cambios a la wiki.** En el menú «⋯» de una página, «Proponer cambio» abre su Markdown original en el editor visual. Al enviar, el Worker crea una rama `portal/wiki-…`, un commit con ese único archivo y un PR; una persona lo revisa y lo fusiona (`/api/wiki`, `lib/wiki-core.mjs`).
+- Necesita una GitHub App (`docs/github-app-wiki.md`). Sin ella no sale el botón y `/admin/` dice qué falta. El token de la App se pide en cada petición para un solo repo y no se guarda.
+- Proponen los editores de la documentación: `editoresDocs`, editor de todo el proyecto, editor global y administradores. El repo y la rama salen del registro de proyectos.
+- Solo cambia archivos `.md` que ya existen en `openwiki/`: no crea, renombra ni borra páginas. Máximo 200 KB por página, 5 envíos por minuto y 20 propuestas al día por persona.
+- Lo que no se toca queda byte por byte (`src/lib/conservar-md.ts`). Si el editor visual no sabe representar una página, se edita como texto.
+- Antes de enviar se revisan el encabezado, los enlaces entre páginas y las citas (`tools/validar-wiki.mjs`, con las mismas reglas que `wiki_claims.py`). Lo que ya estaba mal en la página solo avisa.
+- Si la página cambió en GitHub, responde 409 y se comparan las dos versiones. Repetir el mismo envío no crea otro PR.
+
+**«Revisar» cuando cambia el código.** El build compara cada cita de `openwiki/.claims/claims.json` con las líneas de hoy (`tools/revision-citas.mjs`). La página dice «Revisar: 2 citas cambiaron» y cuáles, y sale en `/<id>/auditoria/`. Sin `claims.json` o sin acceso al repo dice que no se pudo comprobar.
 
 **Bloques de la wiki.** Cada `##` de una página es un bloque cerrado. Bajo el título, el autor escribe su idea en una frase, `> **Idea:** …`, que se lee sin abrirlo (en GitHub se ve como una cita). Si el bloque termina con una lista o un párrafo de solo citas al código, van en «Ver evidencia». El build avisa de los bloques sin idea y no falla. El formato completo está en `plantillas/kit/openwiki/INSTRUCTIONS.md`.
 
@@ -108,6 +121,7 @@ El Worker `docs` (`worker/index.mjs`, `wrangler.jsonc`) sirve los assets de `dis
 | `ALLOWED_USERS` | Logins con acceso, separados por coma |
 | `ADMIN_USERS` | Administradores del portal, logins separados por coma (opcional; ver «Acceso») |
 | `PROPIETARIO_PORTAL` | Opcional. Un solo login: el propietario del portal, que manda un proyecto a la papelera sin esperar aprobaciones. No da permisos de administración (tiene que estar además en `ADMIN_USERS` o tener el rol de administrador). Vacío o con un valor que no sea un único login, nadie es propietario |
+| `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` | Opcionales. GitHub App de «Proponer cambio» (`docs/github-app-wiki.md`). Sin las dos, la función queda apagada |
 | `GITHUB_API_TOKEN` | Opcional. Solo autentica la consulta `GET https://api.github.com/users/<login>` al buscar un usuario en `/admin/` y da más cuota |
 | `DEPLOY_DISPATCH_TOKEN` | Opcional. Lo usa «Publicar» para lanzar `deploy-cloudflare.yml`; necesita permiso Actions: Read and write. Sin él, la publicación espera al próximo despliegue |
 
@@ -245,6 +259,8 @@ El portal se puede instalar como app desde el navegador. Los pasos para cada sis
 
 ## CI y probar en local
 `.github/workflows/build.yml` corre `npm test`, la comprobación de sintaxis y el build (`DOCS_STRICT=1`) en cada PR y en push a `main`. `DOCS_GITHUB_TOKEN` se pasa solo en push a `main`; en un PR los repos privados solo avisan.
+
+Los registros de Actions de este repo son públicos: ahí el build no escribe rutas de páginas, errores de git ni proyectos que solo están en D1, y dice cuántos avisos no detalló. Para verlos, construye en local.
 
 ```bash
 npm ci

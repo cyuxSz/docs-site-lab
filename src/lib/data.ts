@@ -19,6 +19,18 @@ export interface Commit {
   diff: string;
 }
 
+export interface CitaCambiada {
+  archivo: string;
+  inicio: number;
+  fin: number;
+  texto: string;
+  motivo: string;
+}
+export interface RevisionPagina {
+  cambiadas: CitaCambiada[];
+  sinComprobar: number;
+}
+
 export interface PageInfo {
   path: string;
   route: string;
@@ -33,6 +45,8 @@ export interface PageInfo {
   historial?: Commit[];
   // Estado de auditoría (tools/auditoria.mjs); ausente si la página no lo declara.
   estado?: string;
+  // Citas cuyo código cambió y citas que no se pudieron comprobar (tools/revision-citas.mjs).
+  revision?: RevisionPagina;
 }
 
 export interface RosNode {
@@ -101,6 +115,8 @@ export interface ProjectSummary {
   sha?: string;
   pages?: number;
   claims?: number;
+  // false: el repo no trae un claims.json válido y no se puede comprobar si cambió el código citado.
+  citasRegistradas?: boolean;
   diagrams?: number;
   rosNodes?: number;
   updated?: string | null;

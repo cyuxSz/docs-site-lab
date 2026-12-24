@@ -3,7 +3,7 @@
 // src/components/HwImportar.astro. La lógica está en src/lib/importar-plan.ts, importar-zip.ts e importar-cola.ts.
 // Todo lo que viene del archivo del usuario (títulos, rutas, avisos) entra al DOM como texto, nunca como HTML.
 import { alAbortar, urlPagina } from "../lib/hardware-editor";
-import { analizar, clasificarSeleccion, LIMITES, MENSAJE_EDICION_ABIERTA, MOTIVO, tamano, textoResumen, type Aviso, type Entrada, type Plan } from "../lib/importar-plan";
+import { analizar, clasificarSeleccion, esImagen, LIMITES, MENSAJE_EDICION_ABIERTA, MOTIVO, tamano, textoResumen, type Aviso, type Entrada, type Plan } from "../lib/importar-plan";
 import { leerZip } from "../lib/importar-zip";
 import { crearImportacion, resumenResultado, textoProgreso, type EstadoImportacion, type Progreso } from "../lib/importar-cola";
 
@@ -178,6 +178,7 @@ export function conectarImportar({ proyecto, disciplina, senal, slugs, hayCambio
     listaPaginas.hidden = !p.paginas.length;
     pintarLista(listaAvisos, filasDeAvisos(p.avisos));
     btnOk.disabled = !p.paginas.length;
+    $("[data-hw-imp-ayuda]").hidden = !p.paginas.length;
     mostrarBloque("revision");
     dlg.showModal();
     (btnOk.disabled ? btnCancelar : btnOk).focus();
@@ -265,7 +266,7 @@ export function conectarImportar({ proyecto, disciplina, senal, slugs, hayCambio
       listaPendientes,
       r.pendientes.map((p) => fila(p.titulo, p.motivo)),
     );
-    const sinSubir = r.imagenes.map((i) => ({ ruta: i.nombre, motivo: `la imagen no se subió: ${i.motivo}` }));
+    const sinSubir = r.imagenes.map((i) => ({ ruta: i.nombre, motivo: `${esImagen(i.nombre) ? "la imagen" : "el archivo"} no se subió: ${i.motivo}` }));
     pintarLista(listaAvisosFinales, filasDeAvisos([...sinSubir, ...(plan?.avisos ?? [])]));
     btnReintentar.hidden = !(r.reintentable && plan);
     mostrarBloque("resultado");

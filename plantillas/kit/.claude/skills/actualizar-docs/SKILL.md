@@ -25,7 +25,9 @@ Cada reporte corresponde a una cita que debes revisar:
 - `MOVIDA`: el bloque citado es idéntico pero cambió de líneas. Ejecuta `python3 tools/wiki_claims.py check --fix-moved` para actualizar las anclas automáticamente.
 - `CAMBIADA`: las líneas citadas cambiaron. Abre el archivo fuente y verifica si la afirmación sigue siendo cierta.
 - `FALTA` / `FUERA`: el archivo o el rango de líneas ya no existen. Busca la nueva ubicación con `git log --follow` o búsqueda en el código.
-- `NUEVA`: cita aún no registrada en `openwiki/.claims/claims.json`.
+- `NUEVA`: cita aún no registrada en `openwiki/.claims/claims.json`, o en una línea cuyo texto se editó. Solo avisa: compruébala y regístrala con `stamp`.
+- `ENCABEZADO` / `ENLACE`: el encabezado YAML está mal escrito, o un enlace apunta a una página que no existe. El mensaje dice cómo arreglarlo.
+- `SIN_REGISTRO`: hay citas, pero falta `openwiki/.claims/claims.json`. Revísalas y corre `stamp`.
 
 ## 3. Validación semántica y clasificación de auditoría
 Además de lo que detecta `wiki_claims.py`, inspecciona el diff y clasifica cada afirmación o sección revisada usando estas categorías:
