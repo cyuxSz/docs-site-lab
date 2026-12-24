@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 const read = (p) => readFileSync(new URL("../" + p, import.meta.url), "utf8");
-const graph = read("src/components/RoboticsGraph.tsx");
+const graph = ["src/components/RoboticsGraph.tsx", "src/components/ComboNodo.tsx", "src/lib/grafo-url.ts"].map((f) => read(f)).join("\n");
 test("U5 uses the active graph and visible endpoints, not a separate data source", () => {
   assert.match(graph, /const nodosU5 = data\.nodes\.filter\(\(n\) => visibleIds\.has\(n\.id\)\)/);
   assert.match(graph, /visibleIds\.has\(e\.source\) && visibleIds\.has\(e\.target\)/);

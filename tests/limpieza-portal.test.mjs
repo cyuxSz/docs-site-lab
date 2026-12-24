@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const read = (p) => (existsSync(join(ROOT, p)) ? readFileSync(join(ROOT, p), "utf8") : "");
-const TSX = read("src/components/RoboticsGraph.tsx");
+const TSX = ["src/components/RoboticsGraph.tsx", "src/components/ComboNodo.tsx", "src/lib/grafo-url.ts"].map((f) => read(f)).join("\n");
 const CSS = read("src/components/RoboticsGraph.css");
 const GRAFO = read("src/pages/[project]/grafo.astro");
 const INDICE = read("src/pages/[project]/software.astro"); // lote carátula: la portada de software vive aquí

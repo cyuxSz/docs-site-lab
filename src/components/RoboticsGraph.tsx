@@ -18,20 +18,23 @@ import type { GraphData, GraphNode } from "../lib/graph";
 import { almacenSeguro, type Almacen } from "../lib/rutas";
 import { claveSinCuenta, conCuenta } from "../lib/cuenta-lectura";
 import { altoPocos, cambiaElAncho, encuadrarPocos, fueraDeVista, LETRA_POCOS, POCOS_NODOS } from "../lib/encuadre-pocos";
-import { ocultoPorEstado, leerFiltrosUrl, escribirFiltrosUrl, estiloEstado, insignias, GRIS_SIN_USO, type FiltrosEstado } from "../lib/estados";
+import { ocultoPorEstado, estiloEstado, insignias, GRIS_SIN_USO, type FiltrosEstado } from "../lib/estados";
 import { encuadre, aMinimapa, aGrafo, rectVista, minimapaVisible, claveMinimapa, type Encuadre } from "../lib/minimapa";
 import { claveRecorrido, claveRecorridoVisto, guardarPaso, pasoGuardado, borrarPaso, textoRetomar, accionTecla } from "../lib/recorrido";
 import { idsConPlan, planDisponible, planInicialParaNodo, claveLayout, etiquetaPlan, notaPlan, LEYENDA_PLAN } from "../lib/plan";
 import { AVISO_LEGADO, configDelRecorrido, configInicial, recorridoActivo } from "../lib/legado";
 import { navegarLista, accionMenu } from "../lib/menu";
-import { compararConfigs, miembrosConfig, textoResumen, estiloComparar, leerCompararUrl, escribirCompararUrl } from "../lib/comparar";
-import { caminoMasCorto, aristasCamino, textoCamino, leerCaminoUrl, escribirCaminoUrl, modoInicialUrl } from "../lib/camino";
+import { compararConfigs, miembrosConfig, textoResumen, estiloComparar, leerCompararUrl } from "../lib/comparar";
+import { caminoMasCorto, aristasCamino, textoCamino, leerCaminoUrl, modoInicialUrl } from "../lib/camino";
 import { candidatosBusqueda, filtrarBusqueda, destinoBusqueda, type ItemBusqueda } from "../lib/busqueda";
 import { MAX_VISTAS, leerVistasProyecto, guardarVistasProyectoSerializado, esClaveVistasProyecto, agregarVista, renombrarVista, borrarVista, destinoVistaGuardada, urlVistaGrafo, vistaAplicable, type EstadoVista, type VistaGuardada } from "../lib/vistas";
 import { avisoRama, AVISO_RAMA_NO_DISPONIBLE, buscarConRamaExplicita, claveRama, conteoDeGrafo, ramaElegida, ramaExplicitaNoDisponible, sinContextoRama } from "../lib/rama-elegida";
 import { elegirRama } from "../scripts/rama";
 import { compartenConfiguracion } from "../lib/u5-dot";
 import { escapeDeselecciona } from "../lib/u6-escape";
+import { drawHover } from "../lib/grafo-etiqueta";
+import { readParams, reemplazarParametros, writeParams, type CaminoSel, type ParConfigs } from "../lib/grafo-url";
+import ComboNodo from "./ComboNodo";
 import U5Map from "./U5Map";
 import U5CircuitPreview from "./U5CircuitPreview";
 import "./RoboticsGraph.css";
@@ -70,130 +73,8 @@ const storage = almacenSeguro(() => localStorage);
 const MINI_W = 160;
 const MINI_H = 110;
 type MenuId = "vista" | "mas" | "vistas";
-const nuevoId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : Date.now().toString(36));
-
-// Etiqueta del nodo resaltado con los colores del tema (la de Sigma es siempre un recuadro blanco).
-function drawHover(dark: boolean, accent: string) {
-  return (ctx: CanvasRenderingContext2D, data: { x: number; y: number; size: number; label?: string | null }, settings: { labelSize: number; labelFont: string }) => {
-    const size = settings.labelSize;
-    ctx.font = `600 ${size}px ${settings.labelFont}`;
-    const w = data.label ? ctx.measureText(data.label).width + 10 : 0;
-    ctx.fillStyle = dark ? "#0a1646" : "#ffffff";
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(data.x, data.y, data.size + 2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    if (!data.label) return;
-    const x = data.x + data.size + 4;
-    const y = data.y - size / 2 - 4;
-    ctx.beginPath();
-    ctx.roundRect(x, y, w, size + 8, 4);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = dark ? "#eef3fb" : "#0f1b2a";
-    ctx.fillText(data.label, x + 5, data.y + size / 3);
-  };
-}
-
-function readParams(search: string, retirada = false) {
-  const limpio = retirada ? sinContextoRama(search) : search;
-  const q = new URLSearchParams(limpio);
-  const ramaRetirada = retirada ? new URLSearchParams(search).get("rama") : null;
-  return { view: q.get("vista"), config: retirada ? "all" : q.get("config"), node: q.get("node"), seccion: q.get("seccion"), filtros: leerFiltrosUrl(limpio), search: limpio, retirada, ramaRetirada };
-}
-
 const AVISO_COPIAR_RETIRADA = "Elige una rama disponible antes de copiar el enlace.";
-
-type ParConfigs = [string, string];
-interface CaminoSel { desde: string | null; hasta: string | null }
-
-function writeParams(view: string, config: string, node: string | null, seccion: string | null, filtros: FiltrosEstado, comparar: ParConfigs | null, camino: CaminoSel | null, ramaEnUrl: string | null) {
-  const q = new URLSearchParams(location.search);
-  escribirFiltrosUrl(q, filtros);
-  escribirCompararUrl(q, comparar && comparar[0] !== comparar[1] ? comparar : null);
-  escribirCaminoUrl(q, camino?.desde && camino.hasta ? { desde: camino.desde, hasta: camino.hasta } : null);
-  if (view === "ros") {
-    q.delete("vista");
-    if (ramaEnUrl) q.set("rama", ramaEnUrl);
-  } else {
-    q.set("vista", view);
-    q.delete("rama");
-  }
-  // Distingue «Todo el repo» elegido de un enlace sin configuración, que abre el recorrido inicial.
-  if (config === "all" && view !== "ros") q.delete("config");
-  else q.set("config", config);
-  node ? q.set("node", node) : q.delete("node");
-  seccion ? q.set("seccion", seccion) : q.delete("seccion");
-  reemplazarParametros(q);
-}
-
-function reemplazarParametros(q: URLSearchParams) {
-  const s = q.toString();
-  history.replaceState(history.state, "", `${location.pathname}${s ? `?${s}` : ""}${location.hash}`);
-}
-
-// Combobox de nodo para el camino (origen y destino): mismos candidatos y filtro que el buscador de la barra.
-function ComboNodo({ id, etiqueta, items, etiquetaValor, onElegir }: { id: string; etiqueta: string; items: ItemBusqueda[]; etiquetaValor: string; onElegir: (id: string) => void }) {
-  const [texto, setTexto] = useState(etiquetaValor);
-  const [abierto, setAbierto] = useState(false);
-  const [idx, setIdx] = useState(0);
-  const valorRef = useRef(etiquetaValor);
-  valorRef.current = etiquetaValor;
-  useEffect(() => setTexto(etiquetaValor), [etiquetaValor]);
-  const res = useMemo(() => filtrarBusqueda(items, texto), [items, texto]);
-  const lista = abierto && texto.trim() !== "" && texto !== etiquetaValor;
-  const listaId = `${id}-lista`;
-  const elegir = (it: ItemBusqueda) => {
-    setAbierto(false);
-    setIdx(0);
-    setTexto(it.label);
-    onElegir(it.id);
-  };
-  const tecla = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    // Con la lista abierta, Esc solo la cierra; si no, sube y sale del modo.
-    if (e.key === "Escape" && lista) { e.preventDefault(); e.stopPropagation(); setAbierto(false); return; }
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      if (!texto.trim()) return;
-      e.preventDefault();
-      if (!lista) { setAbierto(true); return; }
-      const n = navegarLista(e.key, idx, res.length);
-      if (n !== null && n >= 0) setIdx(n);
-      return;
-    }
-    if (e.key === "Enter" && lista && res[idx]) { e.preventDefault(); elegir(res[idx]); }
-  };
-  return (
-    <div className="rg-combo rg-camino-campo">
-      <label htmlFor={id}>{etiqueta}</label>
-      <input
-        id={id}
-        type="text"
-        role="combobox"
-        autoComplete="off"
-        placeholder="Nodo o topic…"
-        aria-expanded={lista}
-        aria-controls={listaId}
-        aria-autocomplete="list"
-        aria-activedescendant={lista && res[idx] ? `${listaId}-${idx}` : undefined}
-        value={texto}
-        onChange={(e) => { setTexto(e.target.value); setAbierto(true); setIdx(0); }}
-        onKeyDown={tecla}
-        onBlur={() => { setAbierto(false); requestAnimationFrame(() => setTexto(valorRef.current)); }}
-      />
-      <ul className="rg-combo-lista" id={listaId} role="listbox" aria-label={`Resultados de ${etiqueta.toLowerCase()}`} hidden={!lista || res.length === 0}>
-        {res.map((it, i) => (
-          <li key={it.id} id={`${listaId}-${i}`} role="option" aria-selected={i === idx} className="rg-combo-op" onMouseDown={(e) => e.preventDefault()} onClick={() => elegir(it)}>
-            <span className="rg-combo-nombre">{it.label}</span>
-            <span className="rg-combo-meta">{it.tipo}{it.paquete ? ` · ${it.paquete}` : ""}</span>
-          </li>
-        ))}
-      </ul>
-      {lista && res.length === 0 && <p className="rg-combo-lista rg-combo-vacio">Sin resultados</p>}
-    </div>
-  );
-}
+const nuevoId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : Date.now().toString(36));
 
 export default function RoboticsGraph({ projectId, views, ramas, principalId = ramas?.find((r) => r.principal)?.id ?? null, mapasV02 = false }: Props) {
   const initial = useMemo(() => {
