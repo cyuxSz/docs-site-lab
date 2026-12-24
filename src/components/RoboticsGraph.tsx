@@ -223,6 +223,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     if (propio) for (const hacer of porGuardar.current.splice(0)) hacer(propio);
   }, [propio]);
   const estrenarRecorrido = useRef(false);
+  const noEstrenar = () => { estrenarRecorrido.current = false; }; // la persona ya eligió qué ver en el grafo
   const [mapaCircuito, setMapaCircuito] = useState(() => mapasV02 && new URLSearchParams(initial.search).get("mapa") === "circuito");
   const volverDeDetalleU5 = useRef<HTMLElement | null>(null);
   const [rama, setRama] = useState<string | null>(() =>
@@ -891,9 +892,9 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     saltarCentro.current = false;
   });
 
-  // Guarda el paso en cada cambio; así se puede retomar tras recargar.
+  // Guarda el paso en cada cambio; así se puede retomar tras recargar. Sin saber la cuenta queda en cola, en orden con endTour.
   useEffect(() => {
-    if (propio && data && stepIdx !== null && steps.length) guardarPaso(propio, recKey, stepIdx, steps.length);
+    if (data && stepIdx !== null && steps.length) conPropio((alm) => guardarPaso(alm, recKey, stepIdx, steps.length));
   }, [propio, data, stepIdx, steps.length, recKey]);
 
   // Paso a retomar del recorrido que ofrece la barra (global o de la sección); se lee tras hidratar.
@@ -1464,7 +1465,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   ) : null;
 
   return (
-    <div className={present ? "rg rg-presenting" : "rg"} ref={root} data-pagefind-ignore="all" data-tablero-grafo={projectId === "uuv" ? "" : undefined} onKeyDown={escapeDelMapa}>
+    <div className={present ? "rg rg-presenting" : "rg"} ref={root} data-pagefind-ignore="all" data-tablero-grafo={projectId === "uuv" ? "" : undefined} onKeyDown={escapeDelMapa} onChangeCapture={noEstrenar}>
       <div className="rg-toolbar" ref={barra} role="group" aria-label="Controles del grafo" tabIndex={-1}>
         {(views.length > 1 || (hidratado && view === "ros" && ramas && ramas.length > 0)) && (
           <div className="rg-bloque" role="group" aria-label="Datos del mapa">

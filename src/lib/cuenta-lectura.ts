@@ -69,6 +69,25 @@ export function conCuenta(doc: Document, alm: Almacen, usar: (propio: Almacen) =
   if (!intentar()) doc.addEventListener(EVENTO_USUARIO_COMPROBADO, intentar, { once: true });
 }
 
+// Capa de tutoriales sobre el almacén seguro: si escribir no queda (almacén bloqueado o sin cuota), recuerda
+// en memoria lo marcado durante esta visita. No cambia almacenSeguro.
+export function almacenConRespaldo(base: Almacen): Almacen {
+  const mem = new Map<string, string>();
+  return {
+    get: (k) => mem.get(k) ?? base.get(k),
+    set(k, v) {
+      base.set(k, v);
+      if (base.get(k) === v) mem.delete(k);
+      else mem.set(k, v);
+    },
+    remove(k) {
+      base.remove(k);
+      mem.delete(k);
+    },
+    claves: () => [...new Set([...(base.claves?.() ?? []), ...mem.keys()])],
+  };
+}
+
 /**
  * Almacén de la cuenta para páginas que ya se pueden usar mientras se comprueba la sesión. Hasta saber de quién es (o si no
  * hay cuenta) todo vive en memoria, solo en esta página. `cambiar` hace el cambio ya y, si aún no se sabía la cuenta, lo
@@ -85,7 +104,7 @@ export function almacenPersonal(doc: Document, base: Almacen, alSaber: () => voi
   };
   let pendientes: Array<() => void> | null = [];
   let creado = false;
-  conCuenta(doc, base, (propio) => {
+  conCuenta(doc, almacenConRespaldo(base), (propio) => {
     actual = propio;
     const repetir = pendientes ?? [];
     pendientes = null;

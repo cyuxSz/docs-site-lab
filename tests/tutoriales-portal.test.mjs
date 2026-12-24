@@ -132,6 +132,7 @@ test("página de tutorial: el índice lateral sale de los pasos válidos, no del
 });
 
 test("script: usa el respaldo en memoria del almacén; README aclara que el tutorial inválido sigue como página normal", () => {
-  assert.match(read(SCRIPT), /almacenConRespaldo\(almacenSeguro\(/);
+  assert.match(read(SCRIPT), /almacenPersonal\(document, almacenSeguro\(/);
+  assert.match(read("src/lib/cuenta-lectura.ts"), /conCuenta\(doc, almacenConRespaldo\(base\)/);
   assert.match(read("README.md"), /página normal de la wiki/);
 });
