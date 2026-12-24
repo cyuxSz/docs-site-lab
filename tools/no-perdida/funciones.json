@@ -508,7 +508,7 @@
   {
     "id": "grafo-todo-el-sistema",
     "nombre": "Grafo: selector de sección Todo el sistema",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1412",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1326",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -519,7 +519,7 @@
   {
     "id": "grafo-panorama",
     "nombre": "Grafo: botón Panorama",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1412",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1332",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -530,7 +530,7 @@
   {
     "id": "grafo-mostrar",
     "nombre": "Grafo: menú Mostrar",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1491",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1400",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -541,7 +541,7 @@
   {
     "id": "grafo-guardadas",
     "nombre": "Grafo: menú Guardadas (vistas guardadas)",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1497",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1421",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -552,7 +552,7 @@
   {
     "id": "grafo-mas",
     "nombre": "Grafo: menú Más (presentación, pantalla completa, PNG, enlace, limpieza)",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1567",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1488",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -563,7 +563,7 @@
   {
     "id": "grafo-leyenda",
     "nombre": "Grafo: botón Leyenda",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1589",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1499",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -574,7 +574,7 @@
   {
     "id": "grafo-recorrido-pasos",
     "nombre": "Grafo: recorrido guiado Paso N de M",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1830",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1257",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
