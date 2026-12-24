@@ -206,3 +206,26 @@ test("menú: al cerrar el diálogo (botón o Esc) el foco vuelve a quien lo abri
   assert.notEqual(await abrirY(riel, () => m.$("[data-menciones-lista] a").click()), riel, "no se quita el foco al comentario");
   assert.equal(await abrirY(riel, () => { dlg.close(); movil.click(); cerrarBtn.focus(); }), cerrarBtn, "si ya se reabrió, el cierre anterior no mueve el foco");
 });
+
+test("muchas menciones de un nombre parecido no tapan una anterior", async () => {
+  const m = montar();
+  const mia = await m.comentar("/uuv/quickstart/", "mira @ana");
+  for (let i = 0; i < 520; i++) await m.comentar("/uuv/quickstart/", "@anabel");
+  const r = await m.pedir("ana");
+  assert.deepEqual([r.json.menciones.map((x) => x.id), r.json.hayMas], [[mia], false]);
+});
+
+test("menú: el clic central también la marca y, al repintar, el foco sigue en la misma mención", async (t) => {
+  const m = await menu(t);
+  m.$("[data-menciones-abrir]").click();
+  await m.pausa();
+  const segunda = () => m.w.document.querySelectorAll("[data-menciones-lista] a")[1];
+  const antes = segunda();
+  antes.focus();
+  antes.dispatchEvent(new m.w.MouseEvent("auxclick", { button: 2, bubbles: true }));
+  assert.equal(m.numero(), 3, "el botón derecho no abre nada");
+  antes.dispatchEvent(new m.w.MouseEvent("auxclick", { button: 1, bubbles: true }));
+  assert.equal(m.numero(), 2);
+  assert.notEqual(segunda(), antes, "la lista se volvió a pintar");
+  assert.equal(m.w.document.activeElement, segunda());
+});

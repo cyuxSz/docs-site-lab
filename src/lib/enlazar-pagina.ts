@@ -31,6 +31,6 @@ export function buscarDestinos(lista: Destino[], consulta: string, max = MAX_RES
 
 // `texto`: lo que estaba seleccionado; si no hay, el título. Los signos de Markdown se escapan para que se lean tal cual.
 export function mdEnlace(d: Destino, texto = ""): string {
-  const visible = (texto.trim() || d.titulo).replace(/[\\`*_[\]<>~]/g, "\\$&");
+  const visible = (texto.trim() || d.titulo).replace(/[\\`*_[\]<>~&]/g, "\\$&");
   return `[${visible}](${d.href.replace(/[()\s<>]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`)})`;
 }

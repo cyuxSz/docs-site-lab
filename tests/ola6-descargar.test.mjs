@@ -9,7 +9,7 @@ import { almacenMemoria } from "./fixtures/almacen-memoria.mjs";
 import { DEMO } from "./fixtures/acceso-demo.mjs";
 import { crearHandler as crearHardware } from "../lib/hardware-core.mjs";
 import { crearHandler as crearArchivos } from "../lib/archivos-core.mjs";
-import { crearDescarga, nombrePagina } from "../src/lib/exportar-zip.ts";
+import { adjuntosDePagina, crearDescarga, mdParaZip, nombrePagina } from "../src/lib/exportar-zip.ts";
 import { leerZip } from "../src/lib/importar-zip.ts";
 import { analizar } from "../src/lib/importar-plan.ts";
 import { crearImportacion } from "../src/lib/importar-cola.ts";
@@ -233,4 +233,54 @@ test("nombrePagina: el número conserva el orden y un slug que acaba como un ide
   assert.equal(nombrePagina("placa", 0, 4), "01-placa.md");
   assert.equal(nombrePagina("placa", 9, 120), "010-placa.md");
   assert.equal(nombrePagina(`x-${"a".repeat(32)}`, 1, 4), "02-pagina.md");
+});
+
+test("enlaces por referencia: el adjunto va en el .zip y vuelve al importar; una nota al pie o el código no se tocan", async () => {
+  const p = portal();
+  const md = `# Placa\n\n![Vista][foto], [plano][p] y [otra][o].\n\n[foto]: ${url(FOTO)} "Vista"\n[p]: <${url(PLANO)}#page=2>\n[o]: /uuv/electronica/?p=otra\n[^1]: ${url(BORRADO)}\n\n\`\`\`sh\n[foto]: ${url(BORRADO)}\n\`\`\`\n`;
+  await p.pagina("placa", "Placa", md);
+  await p.pagina("otra", "Otra", "# Otra\n");
+  await p.archivo(FOTO, "vista.png", BYTES[FOTO]);
+  await p.archivo(PLANO, "placa.kicad_pcb", BYTES[PLANO]);
+  const d = descarga(p);
+  const e = await d.ejecutar();
+  assert.deepEqual([e.completa, e.adjuntos], [true, 2]);
+  const zip = await d.zip();
+  const texto = new TextDecoder().decode((await crudo(zip))["01-placa.md"]);
+  assert.ok(texto.includes(`[foto]: adjuntos/${FOTO}/vista.png "Vista"\n[p]: <adjuntos/${PLANO}/placa.kicad_pcb#page=2>\n[o]: 02-otra.md\n`), texto);
+  const r = await abrir(zip);
+  const plan = analizar({ entradas: r.entradas, existentes: [], avisos: r.avisos });
+  assert.deepEqual(plan.avisos.map((a) => a.ruta), ["manifiesto.json"]);
+  let n = 0;
+  const fin = await crearImportacion({ plan, proyecto: "vacio", disciplina: "electronica", fetch: p.fetchDe("edi"), esperar: async () => {}, uuid: () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}` }).ejecutar();
+  const id = Object.fromEntries(fin.imagenes.map((i) => [i.nombre, i.id]));
+  const slug = fin.paginas[0].slug ?? "placa";
+  const vuelta = (await (await p.fetchDe("ana")(`/api/hardware/?proyecto=vacio&disciplina=electronica&pagina=${slug}`)).json()).pagina.md;
+  assert.equal(vuelta, md.replace(url(FOTO), url(id["vista.png"], "vacio")).replace(url(PLANO), url(id["placa.kicad_pcb"], "vacio")).replace("/uuv/electronica/", "/vacio/electronica/"));
+});
+
+test("páginas con saltos de Windows: el adjunto de un bloque se incluye y una cabecera propia no se pierde", async () => {
+  const p = portal();
+  const bloque = `# Placa\r\n\r\n\`\`\`pdf\r\narchivo: ${PDF}\r\ntitulo: Manual\r\n\`\`\`\r\n`;
+  const cabecera = "---\r\ntitle: Otra\r\nnota: importante\r\n---\r\n\r\nTexto\r\n";
+  assert.deepEqual(adjuntosDePagina(bloque, "uuv"), [PDF]);
+  await p.archivo(PDF, "manual.pdf", BYTES[PDF]);
+  const ctx = { proyecto: "uuv", disciplina: "electronica", rutas: new Map(), paginas: new Map() };
+  assert.ok(mdParaZip({ titulo: "Otra", md: cabecera }, "otra.md", ctx).endsWith(`---\n\n${cabecera}`), "la cabecera del texto queda detrás de una propia");
+});
+
+test("descarga detenida: el manifiesto dice por qué y qué quedó pendiente", async () => {
+  const p = await lleno();
+  const corte = new AbortController();
+  const d = descarga(p, "ana", { alProgreso: (x) => x.tipo === "adjunto" && x.n === 2 && corte.abort() });
+  const e = await d.ejecutar(corte.signal);
+  assert.deepEqual([e.paginas, e.adjuntos], [4, 1]);
+  const m = await manifiesto(await d.zip());
+  assert.deepEqual([m.completo, m.detenida, m.faltan.length], [false, "Descarga cancelada.", 2]);
+  assert.ok(m.faltan.every((f) => f.motivo === "Descarga cancelada." && f.nombre.includes("Placa de potencia")));
+  const c2 = new AbortController();
+  const d2 = descarga(p, "ana", { alProgreso: (x) => x.n === 2 && c2.abort() });
+  await d2.ejecutar(c2.signal);
+  const faltan = (await manifiesto(await d2.zip())).faltan.map((f) => f.nombre);
+  assert.deepEqual(faltan.filter((f) => f.startsWith("Página")).length, 3);
 });

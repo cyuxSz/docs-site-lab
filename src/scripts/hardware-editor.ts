@@ -2102,6 +2102,9 @@ async function iniciar(root: HTMLElement) {
       else errorEditor(`${nombre}: ${motivo}`);
       return false;
     };
+    // Lo que se inserta en el texto es de esta edición: si se cierra, ni sigue subiendo ni entra en la siguiente. Un diagrama no,
+    // porque también se guarda desde la lectura.
+    const edicion = enFila?.corte ?? (bloque ? corteEdicion.signal : undefined);
     let temporizador: ReturnType<typeof setTimeout> | undefined;
     try {
       const v = validarArchivo(archivo);
@@ -2122,7 +2125,7 @@ async function iniciar(root: HTMLElement) {
         }, SIN_AVANCE_MS);
       };
       alAbortar(senal, () => corte.abort());
-      if (enFila) alAbortar(enFila.corte, () => corte.abort());
+      if (edicion) alAbortar(edicion, () => corte.abort());
       const enviar = async () => {
         armar();
         await subirDirecto(archivo, id, corte.signal, (cargado, total) => {
@@ -2143,10 +2146,8 @@ async function iniciar(root: HTMLElement) {
         if (sinAvance) throw new TypeError("sin avance");
         throw err;
       }
-      if (enFila) {
-        enFila.turno.subido = true;
-        if (enFila.corte.aborted) return false;
-      }
+      if (enFila) enFila.turno.subido = true;
+      if (edicion?.aborted) return false;
       if (bloque) bloque.alSubir(id);
       else if (!diagrama && !insertar(enlaceArchivo({ proyecto, id, nombre: archivo.name, imagen: v.imagen }))) {
         lblSubiendo.textContent = "";
@@ -2158,6 +2159,7 @@ async function iniciar(root: HTMLElement) {
       // Si el error no trae un estado HTTP conocido se da una causa general.
       const red = err instanceof TypeError;
       lblSubiendo.textContent = "";
+      if (bloque && edicion?.aborted) return false;
       const status = err instanceof ErrorSubida ? err.status : 0;
       // El 409 de mensajeError habla de páginas; aquí es un archivo.
       const motivo = status ? mensajeError(status === 409 ? 0 : status) : red ? mensajeError("red") : "No se pudo subir. Revisa el tipo y el tamaño.";
@@ -2179,6 +2181,8 @@ async function iniciar(root: HTMLElement) {
   }
 
   let retocadas = 0; // fotos de la tanda reducidas, convertidas o sin ubicación
+  // La foto que se envió en cada turno. Si pudo haber llegado, el reintento manda esa misma: su identificador ya es de esos bytes.
+  const enviadas = new WeakMap<Turno<File>, Awaited<ReturnType<typeof prepararFoto>>>();
   const fila = crearFila<File>({ uuid: () => crypto.randomUUID(), subir: subirTurno });
   async function subirTurno(turno: Turno<File>, n: number, de: number): Promise<ResultadoTurno> {
     const corte = corteEdicion.signal;
@@ -2186,7 +2190,9 @@ async function iniciar(root: HTMLElement) {
     lblSubiendo.textContent = `Preparando ${turno.archivo.name}…`;
     let foto: Awaited<ReturnType<typeof prepararFoto>>;
     try {
-      foto = await prepararFoto(turno.archivo, { original: chkOriginal.checked });
+      const enviada = turno.dudosa || turno.subido ? enviadas.get(turno) : undefined;
+      foto = enviada ?? (await prepararFoto(turno.archivo, { original: chkOriginal.checked }));
+      enviadas.set(turno, foto);
     } catch {
       return { ok: false, motivo: "no se pudo leer el archivo. Vuelve a elegirlo.", reintentable: false };
     }

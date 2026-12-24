@@ -322,7 +322,7 @@ function tramos(md: string): Tramo[] {
     lineas = [];
   };
   for (const linea of md.split("\n")) {
-    const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(linea);
+    const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(linea.replace(/\r$/, ""));
     if (cerca === null) {
       // Tras una cerca de ``` no puede haber más acentos graves: eso es código en línea, no un bloque.
       if (m && !(m[1][0] === "`" && m[2].includes("`"))) {
@@ -366,6 +366,7 @@ const TOPE_DESTINO = 2048;
 
 interface Enlace {
   imagen: boolean;
+  definicion?: boolean; // «[foto]: destino»: la usan enlaces e imágenes por referencia
   texto: string;
   destino: string;
   crudo: string; // tal como está escrito, con su título si lo lleva
@@ -444,10 +445,15 @@ function sustituir(texto: string, cambio: Cambio): string {
   return salida + texto.slice(copiado);
 }
 
-// Aplica `cambio` a los enlaces e imágenes del md, saltando los bloques de código.
+// Definición de un enlace por referencia, en su propia línea. Las notas al pie («[^1]: …») no lo son.
+const DEFINICION = /^( {0,3}\[(?!\^)([^\]\n]{1,1000})\]:[ \t]*)(?:<([^<>\n]{1,2048})>|([^\s<]\S{0,2047}))/gm;
+const sustituirDefiniciones = (texto: string, cambio: Cambio): string =>
+  texto.replace(DEFINICION, (crudo, _inicio, nombre, angulos, suelto) => cambio({ imagen: false, definicion: true, texto: nombre, destino: angulos ?? suelto, crudo }) ?? crudo);
+
+// Aplica `cambio` a los enlaces e imágenes del md, también por referencia, saltando los bloques de código.
 export function recorrer(md: string, cambio: Cambio): string {
   return tramos(md)
-    .map((t) => (t.codigo ? t.texto : sustituir(t.texto, cambio)))
+    .map((t) => (t.codigo ? t.texto : sustituirDefiniciones(sustituir(t.texto, cambio), cambio)))
     .join("\n");
 }
 
@@ -455,7 +461,7 @@ export function recorrer(md: string, cambio: Cambio): string {
 
 // Estos bloques nombran su archivo por identificador, no con un enlace. La descarga de una disciplina (exportar-zip.ts) guarda
 // cada adjunto en una carpeta con ese identificador: así se sabe cuál es de cada bloque al volver a importar.
-const BLOQUE_ADJUNTO = /^ {0,3}(?:`{3,}|~{3,})[ \t]*(?:pdf|kicad|modelo|diagrama)[ \t]*(?:\n|$)/;
+const BLOQUE_ADJUNTO = /^ {0,3}(?:`{3,}|~{3,})[ \t]*(?:pdf|kicad|modelo|diagrama)[ \t]*(?:\r?\n|$)/;
 const CAMPO_ADJUNTO = /^([ \t]*(?:archivo|respaldo|fuente|svg)[ \t]*:[ \t]*)([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?=[ \t]*$)/gim;
 
 // Cambia los identificadores de adjunto de esos bloques por lo que devuelva `cambio` (null: se queda). Lo demás no se toca.
@@ -616,11 +622,11 @@ export function analizar({ entradas, existentes, avisos: previos = [] }: { entra
       propias.add(hallado);
       usadas.add(hallado);
     }
-    recorrer(md, ({ imagen, destino }) => {
+    recorrer(md, ({ imagen, definicion, destino }) => {
       const archivo = imagen ? null : archivoEnlazado(destino);
       if (archivo !== null) {
         const resuelta = resolver(carpetaDe(ruta), archivo);
-        const hallado = buscarArchivo(resuelta);
+        const hallado = buscarArchivo(resuelta) ?? (definicion ? buscarImagen(resuelta) : null);
         if (hallado !== null) {
           propias.add(hallado);
           usadas.add(hallado);
@@ -656,6 +662,12 @@ export interface ContextoReescritura {
   subidas: Map<string, { id: string; nombre: string }>; // ruta de la imagen → adjunto ya subido
 }
 
+// En una definición solo cambia el destino, que es lo último; el nombre se queda.
+function cambiarDestino(crudo: string, destino: string, nuevo: string): string {
+  const i = crudo.lastIndexOf(destino);
+  return crudo.slice(0, i) + nuevo + crudo.slice(i + destino.length);
+}
+
 // Cambia las imágenes ya subidas por su enlace de /api/archivos/ y los enlaces a otros .md del lote por la URL de su
 // página. Lo demás (imágenes sin subir, externas, HTML, código) queda byte a byte como estaba.
 export function reescribirMd(md: string, { ruta, proyecto, disciplina, slugs, subidas }: ContextoReescritura): string {
@@ -663,7 +675,7 @@ export function reescribirMd(md: string, { ruta, proyecto, disciplina, slugs, su
   const buscarSubida = indiceDeRutas(subidas.keys());
   const buscarPagina = indiceDeRutas(slugs.keys());
   const nuevos = new Map([...subidas].flatMap(([r, s]) => (idDeCarpeta(r) ? [[idDeCarpeta(r)!, s.id] as const] : [])));
-  return recorrer(recorrerBloques(md, (id) => nuevos.get(id) ?? null), ({ imagen, texto, destino }) => {
+  return recorrer(recorrerBloques(md, (id) => nuevos.get(id) ?? null), ({ imagen, definicion, texto, destino, crudo }) => {
     if (!destino || esExterna(destino) || destino.startsWith("/") || destino.startsWith("#")) return null;
     if (imagen) {
       const hallada = buscarSubida(resolver(carpeta, destino));
@@ -678,6 +690,7 @@ export function reescribirMd(md: string, { ruta, proyecto, disciplina, slugs, su
     const subido = archivo === null ? null : buscarSubida(resolver(carpeta, archivo));
     if (subido !== null) {
       const ancla = /#[\w=&.,%:-]+$/.exec(destino)?.[0] ?? ""; // p. ej. #page=2 en un PDF
+      if (definicion) return cambiarDestino(crudo, destino, `/api/archivos/?proyecto=${encodeURIComponent(proyecto)}&id=${subidas.get(subido)!.id}${ancla}`);
       return enlaceArchivo({ proyecto, ...subidas.get(subido)!, imagen: false })
         .replace(/\[[^\]]*\]/, () => `[${texto || subidas.get(subido)!.nombre}]`)
         .replace(/\)$/, () => `${ancla})`);
@@ -685,7 +698,9 @@ export function reescribirMd(md: string, { ruta, proyecto, disciplina, slugs, su
     const sinAncla = destino.replace(/#.*$/, "");
     if (!/\.md$/i.test(sinAncla)) return null;
     const hallada = buscarPagina(resolver(carpeta, sinAncla));
-    return hallada === null ? null : `[${texto}](${urlPagina(proyecto, disciplina, slugs.get(hallada)!)})`;
+    if (hallada === null) return null;
+    const url = urlPagina(proyecto, disciplina, slugs.get(hallada)!);
+    return definicion ? cambiarDestino(crudo, destino, url) : `[${texto}](${url})`;
   });
 }
 
