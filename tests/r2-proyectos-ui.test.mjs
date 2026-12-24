@@ -481,6 +481,18 @@ test("DOM admin-proyectos.ts: crear con repo muestra checklist con kit-proyecto 
   colAccent.dispatchEvent(new w.Event("input"));
   assert.equal(hexAccent.value, "#445566");
 
+  // Paleta: rellena los tres colores, y tocar uno la deja como personalizada
+  const paleta = doc.querySelector("#proy-paleta");
+  assert.equal(paleta.value, "", "un color propio es una paleta personalizada");
+  const verde = [...paleta.options].find((o) => o.textContent === "Verde").value;
+  paleta.value = verde;
+  paleta.dispatchEvent(new w.Event("change"));
+  assert.equal(["accent", "deep", "warm"].map((c) => doc.querySelector(`#proy-hex-${c}`).value).join(" "), verde);
+  assert.equal(colAccent.value, verde.slice(0, 7).toLowerCase());
+  colAccent.value = "#445566";
+  colAccent.dispatchEvent(new w.Event("input"));
+  assert.equal(paleta.value, "");
+
   // Solo-hardware sin disciplinas → error local sin fetch
   doc.querySelector("#proy-id").value = "dron-hw";
   doc.querySelector("#proy-nombre").value = "Dron · mecánica";

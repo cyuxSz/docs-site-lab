@@ -183,6 +183,13 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
     },
   ];
 
+  // Paletas listas: el valor de cada opción son los tres colores, en el orden de colorCampos. Vacío: personalizada.
+  const selectPaleta = $<HTMLSelectElement>("#proy-paleta");
+  const marcarPaleta = () => {
+    const actual = colorCampos.map((c) => normalizarHex(c.hex.value) ?? "").join(" ");
+    selectPaleta.value = [...selectPaleta.options].some((o) => o.value === actual) ? actual : "";
+  };
+
   // Muestra de cada color: decorativa, con el último valor válido. Solo fija la propiedad CSS --muestra:
   // la CSP no admite style="" en el HTML.
   const pintarMuestra = (c: (typeof colorCampos)[number], hex: string) => {
@@ -289,6 +296,7 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
       c.color.value = hexParaColorInput(c.defecto);
       pintarMuestra(c, c.defecto);
     }
+    marcarPaleta();
     reiniciarSugerencias();
     sincronizarRepoRama();
     mostrarAlerta(errForm, "");
@@ -1097,11 +1105,21 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
     );
   }
 
+  selectPaleta.addEventListener("change", () => {
+    if (!selectPaleta.value) return colorCampos[0].hex.focus();
+    selectPaleta.value.split(" ").forEach((hex, i) => {
+      colorCampos[i].hex.value = hex;
+      colorCampos[i].color.value = hexParaColorInput(hex);
+      pintarMuestra(colorCampos[i], hex);
+    });
+    mostrarAlerta(errForm, "");
+  }, { signal });
   for (const c of colorCampos) {
     pintarMuestra(c, normalizarHex(c.hex.value) ?? c.defecto);
     const syncDesdeColor = () => {
       c.hex.value = c.color.value.toUpperCase();
       pintarMuestra(c, c.hex.value);
+      marcarPaleta();
       mostrarAlerta(errForm, "");
     };
     const syncDesdeHex = () => {
@@ -1110,6 +1128,7 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
         c.color.value = hexParaColorInput(norm, c.defecto);
         pintarMuestra(c, norm);
       }
+      marcarPaleta();
       mostrarAlerta(errForm, "");
     };
     c.color.addEventListener("input", syncDesdeColor, { signal });
