@@ -7,7 +7,9 @@
 // - con fallidos y sin otra completa: «parcial», la nueva se queda con su meta (fallidas > 0) y se borran las más antiguas.
 // Solo se borran copias más antiguas que la propia (por el <ms> del nombre): la de otra pestaña que empezó después se
 // queda. El service worker (public/sw.js) la sirve sin red y la borra con la purga, al salir y con un 401.
-// Las constantes y esLecturaHardware deben coincidir con public/sw.js. Nada aquí lanza.
+// Con `fotos: true` guarda además, después de todo el texto y en la misma caché, las fotos que usan las páginas de hardware
+// recién leídas. Una foto que falta no cuenta en `fallidas` sino en `fotos.fallidas`, y tampoco deja la descarga «lista».
+// Las constantes, esLecturaHardware y urlArchivo deben coincidir con public/sw.js. Nada aquí lanza.
 import { CLAVE_USUARIO, PREFIJO_PAGINAS } from "./pwa.ts";
 
 export const PREFIJO_DESCARGA = "vtdocs-descarga-";
@@ -21,21 +23,28 @@ const RUTAS_PUBLICAS = ["/sw.js", "/manifest.webmanifest", "/icono-192.png", "/i
 const ID_PROYECTO = /^[A-Za-z0-9_-]+$/;
 const DISCIPLINA = /^[a-z0-9-]{1,30}$/;
 const SLUG = /^[a-z0-9-]{1,60}$/;
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const TIPOS_FOTO = ["png", "jpg", "jpeg", "webp"];
 const VERSION_LISTA = /^[0-9a-f]{16}$/;
 
 export type Hardware = { proyecto: string; disciplina: string };
 export type Lista = { version: string; urls: string[]; hardware: Hardware[] };
 // `paginas`: cuántas de las guardadas son páginas (rutas con barra final y páginas de hardware). Una meta de O2a no lo trae.
-export type MetaDescarga = { version: string; fecha: string; bytes: number; guardadas: number; paginas?: number; omitidas: number; fallidas: number; persistente: boolean };
+export type MetaDescarga = { version: string; fecha: string; bytes: number; guardadas: number; paginas?: number; omitidas: number; fallidas: number; persistente: boolean; fotos?: Fotos };
+// `falta`: la página la nombra pero ya no existe. `pagina`: título de la página que la usa.
+export type FotoFallida = { nombre: string; pagina: string; motivo: "espacio" | "fallo" | "falta" };
+// Solo está si se pidieron las fotos; sus bytes también cuentan en los de la meta.
+export type Fotos = { guardadas: number; bytes: number; fallidas: FotoFallida[] };
+export type Medida = { estado: "lista"; cuantas: number; bytes: number; aproximado: boolean } | { estado: "red" | "sesion" | "fallo" };
 export type EstadoFallo = "fallo" | "sesion" | "red" | "espacio" | "cancelada";
 export type ResultadoDescarga =
   | ({ estado: "lista" } & MetaDescarga)
   | ({ estado: "parcial" } & MetaDescarga)
-  | { estado: "incompleta"; fallidas: number }
+  | { estado: "incompleta"; fallidas: number; fotos?: Fotos }
   | { estado: EstadoFallo };
 export const CANDADO_CIERRE = "vtdocs-descarga-commit";
 
-type CacheLike = { put(req: string, res: Response): Promise<void>; match(req: string): Promise<Response | undefined> };
+type CacheLike = { put(req: string, res: Response): Promise<void>; match(req: string): Promise<Response | undefined>; delete(req: string): Promise<boolean> };
 type CachesLike = { open(n: string): Promise<CacheLike>; keys(): Promise<string[]>; delete(n: string): Promise<boolean> };
 
 // Misma segmentación que public/sw.js (y lib/login-core.mjs): decodifica, separa por / y \, sin vacíos ni ".". Falla
@@ -94,6 +103,25 @@ export function urlHardware(proyecto: string, disciplina: string, pagina?: strin
   q.set("disciplina", disciplina);
   if (pagina !== undefined) q.set("pagina", pagina);
   return `/api/hardware/?${q.toString()}`;
+}
+
+// Dirección única de un archivo adjunto (/api/archivos/?proyecto=<id>&id=<uuid en minúsculas>), o null si la URL es otra
+// cosa. Acepta la ruta sin barra final y los dos parámetros en cualquier orden, sin nada más. Pura. Igual que en
+// public/sw.js.
+export function urlArchivo(entrada: string, origen: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(String(entrada));
+  } catch {
+    return null;
+  }
+  if (url.origin !== origen || (url.pathname !== "/api/archivos/" && url.pathname !== "/api/archivos")) return null;
+  const claves: string[] = [];
+  url.searchParams.forEach((_, k) => claves.push(k));
+  const proyecto = url.searchParams.get("proyecto");
+  const id = url.searchParams.get("id");
+  if (claves.length !== 2 || proyecto === null || id === null || !ID_PROYECTO.test(proyecto) || !UUID.test(id)) return null;
+  return `${origen}/api/archivos/?proyecto=${proyecto}&id=${id.toLowerCase()}`;
 }
 
 // ¿Se puede guardar esta URL en la descarga? Mismo origen y nada privado ni interno; de /api solo las lecturas exactas
@@ -188,6 +216,8 @@ type DepsDescarga = {
   ahora?: () => number;
   alAvanzar?: (avance: { hechas: number; total: number }) => void;
   concurrencia?: number;
+  // Incluir las fotos adjuntas de las páginas de hardware.
+  fotos?: boolean;
   // Web Locks (por defecto navigator.locks) para cerrar la descarga sin pisarse con otra pestaña.
   locks?: any;
 };
@@ -222,7 +252,200 @@ async function metaDe(caches: CachesLike, nombre: string): Promise<MetaDescarga 
   }
 }
 
-const esCompleta = (meta: MetaDescarga | null) => !!meta && !(typeof meta.fallidas === "number" && meta.fallidas > 0);
+const conTodoElTexto = (meta: MetaDescarga | null) => !!meta && !(typeof meta.fallidas === "number" && meta.fallidas > 0);
+const esCompleta = (meta: MetaDescarga | null) => conTodoElTexto(meta) && !(Array.isArray(meta!.fotos?.fallidas) && meta!.fotos.fallidas.length > 0);
+
+type Pedir = (entrada: string, init?: RequestInit) => Promise<Response>;
+
+// Peticiones de la descarga. `obtener` devuelve la respuesta utilizable, "fallida" (5xx) u "omitida" (sin acceso, ya no está,
+// redirigida). Todas lanzan Fatal con la sesión vencida o sin red.
+function crearLector(pedir: Pedir, origen: string, signal?: AbortSignal) {
+  const init: RequestInit = { credentials: "same-origin", redirect: "manual", cache: "no-store", headers: { [CABECERA_DESCARGA]: "1" }, ...(signal ? { signal } : {}) };
+
+  // opaqueredirect no dice adónde lleva: /auth/me se pregunta una sola vez por descarga; solo un 401 es sesión vencida.
+  let comprobacion: Promise<boolean> | null = null;
+  const sesionVencida = () => {
+    comprobacion ??= (async () => {
+      let res: Response;
+      try {
+        res = await pedir("/auth/me", { credentials: "same-origin", redirect: "manual", cache: "no-store" });
+      } catch {
+        throw new Fatal("red");
+      }
+      return res.type !== "opaqueredirect" && res.type !== "opaque" && res.status === 401;
+    })();
+    return comprobacion;
+  };
+
+  const pedirCon = async (url: string): Promise<Response> => {
+    let res: Response;
+    try {
+      res = await pedir(url, init);
+    } catch {
+      throw new Fatal("red");
+    }
+    if (res.status === 401 || (res.type === "opaqueredirect" && (await sesionVencida()))) throw new Fatal("sesion");
+    return res;
+  };
+  const utilizable = (res: Response) => res.status === 200 && res.type === "basic" && !res.redirected;
+
+  const obtener = async (url: string): Promise<Response | "omitida" | "fallida"> => {
+    const res = await pedirCon(url);
+    return utilizable(res) ? res : res.status >= 500 ? "fallida" : "omitida";
+  };
+
+  const leerLista = async (): Promise<Lista> => {
+    const res = await pedirCon(RUTA_LISTA);
+    if (!utilizable(res)) throw new Fatal("fallo");
+    let json: unknown = null;
+    try {
+      json = await res.json();
+    } catch {}
+    const lista = validarLista(json, origen);
+    if (!lista) throw new Fatal("fallo");
+    return lista;
+  };
+  return { pedirCon, utilizable, obtener, leerLista };
+}
+type Lector = ReturnType<typeof crearLector>;
+
+// Slugs válidos y sin repetir de un índice de hardware ya leído. Pura.
+function slugsDe(indice: any): Set<string> {
+  const slugs = new Set<string>();
+  for (const p of Array.isArray(indice.paginas) ? indice.paginas : []) {
+    if (p && typeof p.slug === "string" && SLUG.test(p.slug)) slugs.add(p.slug);
+  }
+  return slugs;
+}
+
+// Cola con `concurrencia` trabajadores; una tarea puede añadir otras. El primer fatal detiene a los demás, se espera a que
+// paren y se lanza.
+async function vaciarCola(cola: Array<() => Promise<void>>, concurrencia: number): Promise<void> {
+  let fatal: unknown = null;
+  const trabajador = async () => {
+    while (cola.length && fatal === null) {
+      const tarea = cola.shift()!;
+      try {
+        await tarea();
+      } catch (e) {
+        fatal ??= e;
+      }
+    }
+  };
+  while (cola.length && fatal === null) await Promise.all(Array.from({ length: concurrencia }, trabajador));
+  if (fatal !== null) throw fatal;
+}
+const concurrenciaDe = (deps: DepsDescarga) => Math.max(1, Math.floor(Number(deps.concurrencia ?? 4)) || 1);
+
+// ---------- fotos ----------
+
+type PaginaLeida = { proyecto: string; titulo: string; md: string };
+type Foto = { url: string; nombre: string; pagina: string; tamano: number | null };
+// Lee los enlaces del md (saltando los bloques de código). Pesa: solo se carga si se piden las fotos.
+const cargarMarkdown = () => import("./importar-plan.ts");
+type Markdown = Awaited<ReturnType<typeof cargarMarkdown>>;
+
+async function paginaLeida(proyecto: string, slug: string, res: Response): Promise<PaginaLeida | null> {
+  try {
+    const p = (await res.json())?.pagina;
+    return typeof p?.md === "string" ? { proyecto, titulo: typeof p.titulo === "string" && p.titulo ? p.titulo : slug, md: p.md } : null;
+  } catch {
+    return null;
+  }
+}
+
+// Fotos que usan las páginas, una sola vez cada una, según la lista de archivos de su proyecto (una petición por proyecto con
+// adjuntos). Lo que la lista dice que no es una foto se deja fuera. `sinLista`: alguna lista no se pudo leer; entonces no se
+// sabe el tipo y las imágenes de esas páginas salen como fallidas. Lanza Fatal solo con la sesión vencida.
+async function buscarFotos(paginas: PaginaLeida[], { recorrer, adjuntosDeBloques }: Markdown, lector: Lector, origen: string): Promise<{ fotos: Foto[]; fallidas: FotoFallida[]; sinLista: boolean }> {
+  type Uso = { pagina: string; imagen: boolean };
+  const usos = new Map<string, Map<string, Uso>>();
+  for (const { proyecto, titulo, md } of paginas) {
+    const delProyecto = usos.get(proyecto) ?? new Map<string, Uso>();
+    const usar = (id: string, imagen: boolean) => {
+      const previo = delProyecto.get(id);
+      if (!previo || (imagen && !previo.imagen)) delProyecto.set(id, { pagina: titulo, imagen });
+    };
+    for (const id of adjuntosDeBloques(md)) usar(id, false);
+    recorrer(md, ({ imagen, destino }) => {
+      const crudo = destino.replace(/&amp;/g, "&");
+      const url = urlArchivo(crudo.startsWith("/") ? origen + crudo : crudo, origen);
+      const q = url ? new URL(url).searchParams : null;
+      if (q?.get("proyecto") === proyecto) usar(q.get("id")!, imagen);
+      return null;
+    });
+    if (delProyecto.size) usos.set(proyecto, delProyecto);
+  }
+
+  const fotos: Foto[] = [];
+  const fallidas: FotoFallida[] = [];
+  let sinLista = false;
+  for (const [proyecto, delProyecto] of usos) {
+    let archivos: Map<string, any> | null = null;
+    try {
+      const res = await lector.obtener(`/api/archivos/?proyecto=${proyecto}&lista=1`);
+      const json: any = typeof res === "string" ? null : await res.json();
+      if (Array.isArray(json?.archivos)) archivos = new Map(json.archivos.filter((a: any) => typeof a?.id === "string").map((a: any) => [a.id.toLowerCase(), a]));
+    } catch (e) {
+      if (e instanceof Fatal && e.estado === "sesion") throw e;
+    }
+    if (!archivos) sinLista = true;
+    for (const [id, { pagina, imagen }] of delProyecto) {
+      const a = archivos?.get(id);
+      if (!a) {
+        if (imagen) fallidas.push({ nombre: "Foto", pagina, motivo: archivos ? "falta" : "fallo" });
+      } else if (TIPOS_FOTO.includes(String(a.tipo).toLowerCase())) {
+        const tamano = typeof a.tamano === "number" && Number.isFinite(a.tamano) && a.tamano >= 0 ? a.tamano : null;
+        fotos.push({ url: `/api/archivos/?proyecto=${proyecto}&id=${id}`, nombre: typeof a.nombre === "string" && a.nombre ? a.nombre : "Foto", pagina, tamano });
+      }
+    }
+  }
+  return { fotos, fallidas, sinLista };
+}
+
+// Cuántas fotos entrarían en la descarga y cuánto ocupan, sin bajar ninguna ni guardar nada. `aproximado`: alguna página no
+// se pudo leer o alguna foto no dice su tamaño. Con la sesión vencida purga igual que `descargar`. Nunca lanza.
+export async function medirFotos(deps: DepsDescarga & { signal?: AbortSignal } = {}): Promise<Medida> {
+  try {
+    const g: any = globalThis;
+    const pedir = "fetch" in deps ? deps.fetch : typeof g.fetch === "function" ? g.fetch.bind(g) : undefined;
+    const origen = deps.origen ?? g.location?.origin;
+    if (typeof pedir !== "function" || typeof origen !== "string") return { estado: "fallo" };
+    const markdown = await cargarMarkdown();
+    const lector = crearLector(pedir, origen, deps.signal);
+    const paginas: PaginaLeida[] = [];
+    let aproximado = false;
+    const cola: Array<() => Promise<void>> = [];
+    for (const { proyecto, disciplina } of (await lector.leerLista()).hardware) {
+      cola.push(async () => {
+        const res = await lector.obtener(urlHardware(proyecto, disciplina));
+        if (res === "omitida") return;
+        const indice: any = res === "fallida" ? null : await res.json().catch(() => null);
+        if (!indice || typeof indice !== "object") {
+          aproximado = true;
+          return;
+        }
+        for (const slug of slugsDe(indice)) {
+          cola.push(async () => {
+            const rp = await lector.obtener(urlHardware(proyecto, disciplina, slug));
+            if (rp === "omitida") return;
+            const p = rp === "fallida" ? null : await paginaLeida(proyecto, slug, rp);
+            if (p) paginas.push(p);
+            else aproximado = true;
+          });
+        }
+      });
+    }
+    await vaciarCola(cola, concurrenciaDe(deps));
+    const { fotos, sinLista } = await buscarFotos(paginas, markdown, lector, origen);
+    if (sinLista) return { estado: "fallo" };
+    return { estado: "lista", cuantas: fotos.length, bytes: fotos.reduce((n, f) => n + (f.tamano ?? 0), 0), aproximado: aproximado || fotos.some((f) => f.tamano === null) };
+  } catch (e) {
+    const estado = e instanceof Fatal && (e.estado === "red" || e.estado === "sesion") ? e.estado : "fallo";
+    if (estado === "sesion") await purgarSesion("caches" in deps ? deps.caches : (globalThis as any).caches);
+    return { estado };
+  }
+}
 
 export async function descargar(deps: DepsDescarga = {}): Promise<ResultadoDescarga> {
   let resultado: ResultadoDescarga;
@@ -273,26 +496,13 @@ async function descargarSinCapturar(deps: DepsDescarga): Promise<ResultadoDescar
   const marcadorPorDefecto = !("almacen" in deps);
   const marcador = () => leerMarcador(deps.almacen, marcadorPorDefecto);
   const usuarioInicial = marcador();
-  const concurrencia = Math.max(1, Math.floor(Number(deps.concurrencia ?? 4)) || 1);
+  const concurrencia = concurrenciaDe(deps);
   if (!caches || typeof caches.open !== "function" || typeof caches.keys !== "function" || typeof caches.delete !== "function") return { estado: "fallo" };
   if (typeof pedir !== "function" || typeof origen !== "string") return { estado: "fallo" };
 
-  const init: RequestInit = { credentials: "same-origin", redirect: "manual", cache: "no-store", headers: { [CABECERA_DESCARGA]: "1" } };
-
-  // opaqueredirect no dice adónde lleva: /auth/me se pregunta una sola vez por descarga; solo un 401 es sesión vencida.
-  let comprobacion: Promise<boolean> | null = null;
-  const sesionVencida = () => {
-    comprobacion ??= (async () => {
-      let res: Response;
-      try {
-        res = await pedir("/auth/me", { credentials: "same-origin", redirect: "manual", cache: "no-store" });
-      } catch {
-        throw new Fatal("red");
-      }
-      return res.type !== "opaqueredirect" && res.type !== "opaque" && res.status === 401;
-    })();
-    return comprobacion;
-  };
+  // Si no carga, se sabe antes de bajar nada.
+  const markdown = deps.fotos === true ? await cargarMarkdown() : null;
+  const lector = crearLector(pedir, origen);
 
   let guardadas = 0;
   let omitidas = 0;
@@ -302,47 +512,13 @@ async function descargarSinCapturar(deps: DepsDescarga): Promise<ResultadoDescar
 
   // null: se salta (omitida o fallida, ya contada). Lanza Fatal en sesión vencida o sin red.
   const obtener = async (url: string): Promise<Response | null> => {
-    let res: Response;
-    try {
-      res = await pedir(url, init);
-    } catch {
-      throw new Fatal("red");
-    }
-    if (res.status === 401) throw new Fatal("sesion");
-    if (res.type === "opaqueredirect") {
-      if (await sesionVencida()) throw new Fatal("sesion");
-      omitidas++;
-      return null;
-    }
-    if (res.status >= 500) {
-      fallidas++;
-      return null;
-    }
-    if (res.status !== 200 || res.type !== "basic" || res.redirected) {
-      omitidas++;
-      return null;
-    }
-    return res;
+    const res = await lector.obtener(url);
+    if (res === "omitida") omitidas++;
+    else if (res === "fallida") fallidas++;
+    return typeof res === "string" ? null : res;
   };
 
-  // Lista.
-  let resLista: Response;
-  try {
-    resLista = await pedir(RUTA_LISTA, init);
-  } catch {
-    return { estado: "red" };
-  }
-  if (resLista.status === 401) return { estado: "sesion" };
-  if (resLista.type === "opaqueredirect") return { estado: (await sesionVencida()) ? "sesion" : "fallo" };
-  if (resLista.status !== 200 || resLista.type !== "basic" || resLista.redirected) return { estado: "fallo" };
-  let json: unknown;
-  try {
-    json = await resLista.json();
-  } catch {
-    return { estado: "fallo" };
-  }
-  const lista = validarLista(json, origen);
-  if (!lista) return { estado: "fallo" };
+  const lista = await lector.leerLista();
 
   let persistente = false;
   try {
@@ -367,6 +543,7 @@ async function descargarSinCapturar(deps: DepsDescarga): Promise<ResultadoDescar
       if (esPagina(url, origen)) paginas++;
     };
 
+    const leidas: PaginaLeida[] = [];
     let hechas = 0;
     let total = lista.urls.length + lista.hardware.length;
     const avanzar = () => {
@@ -397,16 +574,18 @@ async function descargarSinCapturar(deps: DepsDescarga): Promise<ResultadoDescar
           }
           if (indice && typeof indice === "object") {
             await guardar(u, res);
-            const slugs = new Set<string>();
-            for (const p of Array.isArray(indice.paginas) ? indice.paginas : []) {
-              if (p && typeof p.slug === "string" && SLUG.test(p.slug)) slugs.add(p.slug);
-            }
+            const slugs = slugsDe(indice);
             total += slugs.size;
             for (const slug of slugs) {
               cola.push(async () => {
                 const up = urlHardware(proyecto, disciplina, slug);
                 const rp = await obtener(up);
-                if (rp) await guardar(up, rp);
+                if (rp) {
+                  const copia = markdown ? rp.clone() : null;
+                  await guardar(up, rp);
+                  const leida = copia && (await paginaLeida(proyecto, slug, copia));
+                  if (leida) leidas.push(leida);
+                }
                 avanzar();
               });
             }
@@ -418,20 +597,45 @@ async function descargarSinCapturar(deps: DepsDescarga): Promise<ResultadoDescar
       });
     }
 
-    // Cola con `concurrencia` trabajadores; el primer fatal detiene a los demás y se espera a que paren.
-    let fatal: unknown = null;
-    const trabajador = async () => {
-      while (cola.length && fatal === null) {
-        const tarea = cola.shift()!;
+    await vaciarCola(cola, concurrencia);
+
+    // Con todo el texto guardado, las fotos. Lo que falle aquí nunca tira el texto: se anota, salvo la sesión vencida.
+    let fotos: Fotos | undefined;
+    const enCache: Array<{ foto: Foto; bytes: number }> = [];
+    if (markdown) {
+      const encontradas = await buscarFotos(leidas, markdown, lector, origen);
+      const anotadas: Fotos = { guardadas: 0, bytes: 0, fallidas: encontradas.fallidas };
+      fotos = anotadas;
+      total += encontradas.fotos.length;
+      let lleno = false;
+      // Guarda una foto y devuelve null, o el motivo por el que falta.
+      const guardarFoto = async (foto: Foto): Promise<FotoFallida["motivo"] | null> => {
+        if (lleno) return "espacio";
         try {
-          await tarea();
-        } catch (e) {
-          fatal ??= e;
+          const res = await lector.pedirCon(foto.url);
+          if (!lector.utilizable(res)) return res.status === 404 ? "falta" : "fallo";
+          const recibidos = (await res.clone().arrayBuffer()).byteLength;
+          if (recibidos === 0 || (foto.tamano !== null && recibidos < foto.tamano)) return "fallo";
+          await cache.put(new URL(foto.url, origen).href, res);
+          enCache.push({ foto, bytes: recibidos });
+          anotadas.guardadas++;
+          anotadas.bytes += recibidos;
+          bytes += recibidos;
+          return null;
+        } catch (e: any) {
+          if (e instanceof Fatal && e.estado === "sesion") throw e;
+          if (e?.name !== "QuotaExceededError") return "fallo";
+          lleno = true;
+          return "espacio";
         }
-      }
-    };
-    while (cola.length && fatal === null) await Promise.all(Array.from({ length: concurrencia }, trabajador));
-    if (fatal !== null) throw fatal;
+      };
+      const tareas = encontradas.fotos.map((foto) => async () => {
+        const motivo = await guardarFoto(foto);
+        if (motivo) anotadas.fallidas.push({ nombre: foto.nombre, pagina: foto.pagina, motivo });
+        avanzar();
+      });
+      await vaciarCola(tareas, concurrencia);
+    }
 
     const cerrar = async (): Promise<ResultadoDescarga> => {
       // Si se salió durante la descarga, u otra pestaña más reciente la borró (la caché ya no está), no se vuelve a crear.
@@ -442,17 +646,36 @@ async function descargarSinCapturar(deps: DepsDescarga): Promise<ResultadoDescar
       if (typeof usuarioInicial === "string" && usuarioFinal === undefined) return { estado: "cancelada" };
       if (usuarioInicial !== undefined && usuarioFinal !== undefined && usuarioFinal !== usuarioInicial) return { estado: "cancelada" };
       const otras = (await nombresDescarga(caches)).filter((n) => n !== nombre);
-      if (fallidas > 0) {
-        if (paginas === 0) return { estado: "fallo" };
+      if (fallidas > 0 && paginas === 0) return { estado: "fallo" };
+      // ¿Alguna copia anterior es mejor que esta? Si aquí falta texto, una con todo el texto; si solo faltan fotos, una completa
+      // con fotos (si no las tenía, esta la mejora).
+      const anteriorMejor = async () => {
+        if (fallidas === 0 && !fotos?.fallidas.length) return false;
         for (const n of otras) {
-          if (esCompleta(await metaDe(caches, n))) return { estado: "incompleta", fallidas };
+          const m = await metaDe(caches, n);
+          if (fallidas > 0 ? conTodoElTexto(m) : esCompleta(m) && m!.fotos) return true;
         }
-      }
-      const meta: MetaDescarga = { version: lista.version, fecha: new Date(t).toISOString(), bytes, guardadas, paginas, omitidas, fallidas, persistente };
-      try {
-        await cache.put(CLAVE_META, new Response(JSON.stringify(meta), { headers: { "Content-Type": "application/json" } }));
-      } catch (e: any) {
-        throw new Fatal(e?.name === "QuotaExceededError" ? "espacio" : "fallo");
+        return false;
+      };
+      const conFotos = fotos ? { fotos } : {};
+      let meta: MetaDescarga;
+      for (;;) {
+        if (await anteriorMejor()) return { estado: "incompleta", fallidas, ...conFotos };
+        meta = { version: lista.version, fecha: new Date(t).toISOString(), bytes, guardadas, paginas, omitidas, fallidas, persistente, ...conFotos };
+        try {
+          await cache.put(CLAVE_META, new Response(JSON.stringify(meta), { headers: { "Content-Type": "application/json" } }));
+          break;
+        } catch (e: any) {
+          const sinEspacio = e?.name === "QuotaExceededError";
+          const ultima = sinEspacio ? enCache.pop() : undefined;
+          if (!ultima || !fotos) throw new Fatal(sinEspacio ? "espacio" : "fallo");
+          // No cabe la nota final: se deja sitio quitando la última foto.
+          await cache.delete(new URL(ultima.foto.url, origen).href);
+          bytes -= ultima.bytes;
+          fotos.guardadas--;
+          fotos.bytes -= ultima.bytes;
+          fotos.fallidas.push({ nombre: ultima.foto.nombre, pagina: ultima.foto.pagina, motivo: "espacio" });
+        }
       }
       if (!(await caches.keys()).includes(nombre)) return { estado: "cancelada" };
       exito = true;
@@ -463,7 +686,7 @@ async function descargarSinCapturar(deps: DepsDescarga): Promise<ResultadoDescar
           await caches.delete(n);
         } catch {}
       }
-      return fallidas > 0 ? { estado: "parcial", ...meta } : { estado: "lista", ...meta };
+      return { estado: esCompleta(meta) ? "lista" : "parcial", ...meta };
     };
     return await conCandado(locks, cerrar);
   } finally {

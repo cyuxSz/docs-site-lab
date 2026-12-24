@@ -134,7 +134,7 @@ async function iniciar(root: HTMLElement) {
   const btnPanelNueva = $<HTMLButtonElement>("[data-hw-panel-nueva]");
   const btnPanelOrganizar = $<HTMLButtonElement>("[data-hw-panel-organizar]");
   const btnPanelInicializar = $<HTMLButtonElement>("[data-hw-panel-inicializar]");
-  const tienePanel = proyecto === "uuv" && (disciplina === "electronica" || disciplina === "mecanica");
+  const tienePanel = disciplina === "electronica" || disciplina === "mecanica";
   const esTablero = () => tienePanel && !new URLSearchParams(location.search).has("p");
   const secNoEncontrada = $("[data-hw-no-encontrada]");
   const enlacePrimera = $<HTMLAnchorElement>("[data-hw-primera]");

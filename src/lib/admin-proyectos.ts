@@ -182,6 +182,13 @@ export function normalizarHex(hex: unknown): string | null {
   return limpio.toUpperCase();
 }
 
+/** Nombre en pantalla de cada color; las claves son las de los datos guardados. */
+const ETIQUETA_COLOR: Record<keyof ThemeProyecto, string> = {
+  accent: "color principal",
+  deep: "color de fondo de pestañas",
+  warm: "color de detalles",
+};
+
 /** Devuelve el color en minúsculas #rrggbb exigido por los inputs nativos de tipo color. */
 export function hexParaColorInput(hex: unknown, fallback = THEME_POR_DEFECTO.accent): string {
   const norm = normalizarHex(hex) ?? normalizarHex(fallback) ?? THEME_POR_DEFECTO.accent;
@@ -321,7 +328,7 @@ export function validarFormularioProyecto(
 
   const tagline = typeof datos.tagline === "string" ? datos.tagline.trim() : "";
   if (tagline.length > 100 || CONTROL.test(tagline)) {
-    return { ok: false, campo: "tagline", error: "El tagline no puede superar 100 caracteres ni incluir saltos de línea." };
+    return { ok: false, campo: "tagline", error: "La frase corta no puede superar 100 caracteres ni incluir saltos de línea." };
   }
 
   const themeIn = datos.theme ?? {};
@@ -335,7 +342,7 @@ export function validarFormularioProyecto(
     const valor = themeIn[clave] ?? defecto;
     const norm = normalizarHex(valor);
     if (!norm) {
-      return { ok: false, campo: clave, error: `El color ${clave} debe tener formato hexadecimal #RRGGBB.` };
+      return { ok: false, campo: clave, error: `El ${ETIQUETA_COLOR[clave]} debe tener formato hexadecimal #RRGGBB.` };
     }
     theme[clave] = norm;
   }

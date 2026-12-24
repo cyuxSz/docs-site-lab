@@ -116,33 +116,40 @@ try {
             </div>
 
             <div class="admin-campo">
-              <label for="proy-tagline">Tagline (opcional)</label>
-              <input type="text" id="proy-tagline" name="tagline" maxlength="100" autocomplete="off" placeholder="Vehículo submarino autónomo" />
+              <label for="proy-tagline">Frase corta (opcional)</label>
+              <input type="text" id="proy-tagline" name="tagline" maxlength="100" autocomplete="off" placeholder="Vehículo submarino autónomo" aria-describedby="proy-tagline-ayuda" />
+              <p class="hint admin-ayuda" id="proy-tagline-ayuda">Se ve en la portada y en las páginas del proyecto.</p>
             </div>
 
             <fieldset class="admin-fieldset admin-campo-ancho">
               <legend>Colores del tema</legend>
               <div class="admin-swatches">
                 <div class="admin-swatch">
-                  <label for="proy-hex-accent">Accent</label>
+                  <label for="proy-hex-accent">Color principal</label>
                   <div class="admin-swatch-fila">
-                    <input type="color" class="admin-swatch-color" id="proy-color-accent" value="#49c1d2" aria-label="Selector de color accent" />
-                    <input type="text" class="admin-swatch-hex" id="proy-hex-accent" name="accent" value="#49C1D2" maxlength="7" autocomplete="off" spellcheck="false" />
+                    <input type="color" class="admin-swatch-color" id="proy-color-accent" value="#49c1d2" aria-label="Elegir color principal" />
+                    <input type="text" class="admin-swatch-hex" id="proy-hex-accent" name="accent" value="#49C1D2" maxlength="7" autocomplete="off" spellcheck="false" aria-describedby="proy-accent-ayuda" />
+                    <span class="admin-muestra" data-muestra-color="accent" aria-hidden="true"></span>
                   </div>
+                  <p class="hint admin-ayuda" id="proy-accent-ayuda">Enlaces, bordes y elementos resaltados del proyecto.</p>
                 </div>
                 <div class="admin-swatch">
-                  <label for="proy-hex-deep">Deep</label>
+                  <label for="proy-hex-deep">Color de fondo de pestañas</label>
                   <div class="admin-swatch-fila">
-                    <input type="color" class="admin-swatch-color" id="proy-color-deep" value="#0491ad" aria-label="Selector de color deep" />
-                    <input type="text" class="admin-swatch-hex" id="proy-hex-deep" name="deep" value="#0491AD" maxlength="7" autocomplete="off" spellcheck="false" />
+                    <input type="color" class="admin-swatch-color" id="proy-color-deep" value="#0491ad" aria-label="Elegir color de fondo de pestañas" />
+                    <input type="text" class="admin-swatch-hex" id="proy-hex-deep" name="deep" value="#0491AD" maxlength="7" autocomplete="off" spellcheck="false" aria-describedby="proy-deep-ayuda" />
+                    <span class="admin-muestra" data-muestra-color="deep" aria-hidden="true"></span>
                   </div>
+                  <p class="hint admin-ayuda" id="proy-deep-ayuda">Fondo de la pestaña abierta y parte del dibujo del vehículo.</p>
                 </div>
                 <div class="admin-swatch">
-                  <label for="proy-hex-warm">Warm</label>
+                  <label for="proy-hex-warm">Color de detalles</label>
                   <div class="admin-swatch-fila">
-                    <input type="color" class="admin-swatch-color" id="proy-color-warm" value="#f0900d" aria-label="Selector de color warm" />
-                    <input type="text" class="admin-swatch-hex" id="proy-hex-warm" name="warm" value="#F0900D" maxlength="7" autocomplete="off" spellcheck="false" />
+                    <input type="color" class="admin-swatch-color" id="proy-color-warm" value="#f0900d" aria-label="Elegir color de detalles" />
+                    <input type="text" class="admin-swatch-hex" id="proy-hex-warm" name="warm" value="#F0900D" maxlength="7" autocomplete="off" spellcheck="false" aria-describedby="proy-warm-ayuda" />
+                    <span class="admin-muestra" data-muestra-color="warm" aria-hidden="true"></span>
                   </div>
+                  <p class="hint admin-ayuda" id="proy-warm-ayuda">Detalles del dibujo del vehículo y el hardware en el grafo.</p>
                 </div>
               </div>
             </fieldset>

@@ -13,7 +13,12 @@ import Base from "../layouts/Base.astro";
       <p class="notice" data-lsc-version hidden></p>
       <div class="lsc-progreso" data-lsc-progreso role="progressbar" tabindex="-1" aria-label="Avance de la descarga" aria-valuemin="0" aria-valuemax="100" hidden><span class="lsc-barra"></span></div>
       <p class="lsc-avance" data-lsc-avance hidden></p>
+      <ul class="lsc-fotos-faltan" data-lsc-fotos-faltan aria-label="Fotos que faltan" hidden></ul>
       <dl class="lsc-detalles" data-lsc-detalles hidden></dl>
+      <div class="lsc-fotos" data-lsc-fotos-opcion hidden>
+        <label class="admin-check" for="lsc-fotos"><input type="checkbox" id="lsc-fotos" data-lsc-fotos autocomplete="off" aria-describedby="lsc-fotos-tamano" /><span>Incluir fotos</span></label>
+        <p class="hint" id="lsc-fotos-tamano" role="status" data-lsc-fotos-tamano></p>
+      </div>
       <div class="lsc-acciones">
         <button type="button" class="btn btn-primary" data-lsc-descargar hidden>Descargar</button>
         <button type="button" class="btn" data-lsc-borrar hidden>Borrar la descarga</button>
@@ -25,7 +30,7 @@ import Base from "../layouts/Base.astro";
       <h2>Qué debes saber</h2>
       <ul>
         <li>Los proyectos restringidos no se descargan.</li>
-        <li>Los adjuntos de hardware (SVG, PDF y modelos 3D) necesitan conexión.</li>
+        <li>Las fotos de Electrónica y Mecánica solo se guardan si marcas «Incluir fotos». Los demás adjuntos (SVG, PDF y modelos 3D) necesitan conexión.</li>
         <li>Si pasan 30 días sin que entres con conexión, la descarga vence y se borra.</li>
         <li>Al salir (Salir) se borra todo lo guardado en este dispositivo.</li>
         <li>Los plazos usan el reloj de este dispositivo: si va atrasado, lo guardado puede durar más de 7 días (lo visitado) o 30 días (la descarga).</li>

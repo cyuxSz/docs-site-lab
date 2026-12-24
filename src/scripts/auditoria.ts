@@ -4,7 +4,19 @@
 import { pendientesHardware, revisionesAbiertas, type Pendiente, type RevisionAbierta } from "../lib/auditoria";
 import { avisoAuditoriaBorrado, normalizarEstadoBorrado, urlBorrado } from "../lib/borrado";
 import { fechaRelativa, urlProyecto } from "../lib/comentarios";
-import { URL_PUBLICAR, cuerpoPublicar, puedeMostrarPublicar, resultadoPublicar, urlPuedePublicar } from "../lib/publicar";
+import {
+  URL_PUBLICAR,
+  cuerpoPublicar,
+  pintarPublicacion,
+  publicacionDe,
+  publicacionRecordada,
+  puedeMostrarPublicar,
+  recordarPublicacion,
+  resultadoPublicar,
+  seguirPublicacion,
+  urlPuedePublicar,
+  type Publicacion,
+} from "../lib/publicar";
 
 const raiz = document.querySelector<HTMLElement>("[data-auditoria][data-proyecto]");
 if (raiz) void iniciar(raiz);
@@ -61,17 +73,39 @@ async function avisarBorrado(root: HTMLElement, proyecto: string) {
 // Botón «Publicar» ([data-auditoria-publicar]): el servidor decide si la sesión puede publicar; con cualquier otra
 // respuesta el bloque sigue oculto. El resultado se pinta con textContent en el aviso que toca. Mientras dura la
 // petición el botón queda con aria-disabled (no disabled) para que no pierda el foco; un segundo clic no reenvía.
+// Tras un despacho, [data-publicar-estado] dice si sigue en curso, terminó o falló; al recargar la pestaña se retoma.
 async function prepararPublicar(root: HTMLElement, proyecto: string) {
   const bloque = root.querySelector<HTMLElement>("[data-auditoria-publicar]");
   const btn = bloque?.querySelector<HTMLButtonElement>("[data-publicar-btn]");
   const aviso = bloque?.querySelector<HTMLElement>("[data-publicar-aviso]");
   const exito = bloque?.querySelector<HTMLElement>("[data-publicar-exito]");
   const fallo = bloque?.querySelector<HTMLElement>("[data-publicar-error]");
-  if (!bloque || !btn || !aviso || !exito || !fallo || !proyecto) return;
+  const estado = bloque?.querySelector<HTMLElement>("[data-publicar-estado]");
+  if (!bloque || !btn || !aviso || !exito || !fallo || !estado || !proyecto) return;
 
   const r = await pedirJson(urlPuedePublicar(proyecto));
   if (!puedeMostrarPublicar(r.status, r.json)) return;
   bloque.hidden = false;
+
+  const almacen = () => sessionStorage;
+  let detener = () => {};
+  const seguir = (publicacion: Publicacion, mensaje = "") => {
+    detener();
+    detener = seguirPublicacion({
+      proyecto,
+      publicacion,
+      nueva: mensaje !== "",
+      pedir: (url, init) => fetch(url, init),
+      pintar: (vista) => pintarPublicacion(estado, vista),
+      olvidar: () => recordarPublicacion(almacen, proyecto, null),
+      // «Despliegue solicitado…» ya no aplica cuando se sabe cómo acabó.
+      alTerminar: () => {
+        if (mensaje && aviso.textContent === mensaje) aviso.hidden = true;
+      },
+    });
+  };
+  const recordada = publicacionRecordada(almacen, proyecto);
+  if (recordada) seguir(recordada);
 
   const textoBoton = btn.textContent ?? "Publicar";
   let ocupado = false;
@@ -111,6 +145,11 @@ async function prepararPublicar(root: HTMLElement, proyecto: string) {
       const destino = resultado.tipo === "exito" ? exito : resultado.tipo === "aviso" ? aviso : fallo;
       destino.textContent = resultado.texto;
       destino.hidden = false;
+      const publicacion = resultado.tipo === "aviso" ? publicacionDe(data) : null;
+      if (publicacion) {
+        recordarPublicacion(almacen, proyecto, publicacion);
+        seguir(publicacion, resultado.texto);
+      }
     } finally {
       btn.removeAttribute("aria-disabled");
       btn.removeAttribute("aria-busy");

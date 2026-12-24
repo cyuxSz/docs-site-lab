@@ -325,7 +325,7 @@
   {
     "id": "leer-sin-conexion",
     "nombre": "Leer sin conexión (descarga local y borrado)",
-    "ubicacion": "src/pages/leer-sin-conexion.astro:18",
+    "ubicacion": "src/pages/leer-sin-conexion.astro:23",
     "codigo": [
       {
         "archivo": "src/pages/leer-sin-conexion.astro",
@@ -338,6 +338,14 @@
       {
         "archivo": "src/lib/leer-sin-conexion.ts",
         "patron": "conectarLeerSinConexion"
+      },
+      {
+        "archivo": "src/pages/leer-sin-conexion.astro",
+        "patron": "data-lsc-fotos"
+      },
+      {
+        "archivo": "src/lib/descarga.ts",
+        "patron": "export async function medirFotos("
       }
     ],
     "dist": [
@@ -348,6 +356,10 @@
       {
         "ruta": "leer-sin-conexion/index.html",
         "patron": "data-lsc-borrar"
+      },
+      {
+        "ruta": "leer-sin-conexion/index.html",
+        "patron": "data-lsc-fotos"
       }
     ]
   },
@@ -890,7 +902,7 @@
   {
     "id": "auditoria-proyecto",
     "nombre": "Panel de auditoría y publicación del proyecto",
-    "ubicacion": "src/pages/[project]/auditoria.astro:27",
+    "ubicacion": "src/pages/[project]/auditoria.astro:28",
     "codigo": [
       {
         "archivo": "src/pages/[project]/auditoria.astro",
@@ -899,12 +911,36 @@
       {
         "archivo": "src/pages/[project]/auditoria.astro",
         "patron": "data-publicar-btn"
+      },
+      {
+        "archivo": "src/pages/[project]/auditoria.astro",
+        "patron": "data-publicar-estado"
+      },
+      {
+        "archivo": "src/lib/publicar.ts",
+        "patron": "export function seguirPublicacion("
+      },
+      {
+        "archivo": "src/components/SideNav.astro",
+        "patron": "data-nav-auditoria"
+      },
+      {
+        "archivo": "src/scripts/nav-auditoria.ts",
+        "patron": "puedeMostrarAuditoria("
       }
     ],
     "dist": [
       {
         "ruta": "uuv/auditoria/index.html",
         "patron": "data-auditoria"
+      },
+      {
+        "ruta": "uuv/auditoria/index.html",
+        "patron": "data-publicar-estado"
+      },
+      {
+        "ruta": "uuv/comentarios/index.html",
+        "patron": "data-nav-auditoria"
       }
     ]
   },
