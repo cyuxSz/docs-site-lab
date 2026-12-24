@@ -70,7 +70,7 @@ test("[disciplina].astro: comentarios con clave por página que el script fija a
 
 // ---------- script ----------
 test("hardware-editor.ts: lógica en src/lib/hardware-editor.ts; fetch same-origin sin caché a /api/hardware/", () => {
-  const js = leer(SCRIPT);
+  const js = leer(SCRIPT) + leer("src/scripts/hardware-historial.ts");
   assert.match(js, /from\s+["']\.\.\/lib\/hardware-editor(\.ts)?["']/);
   assert.match(js, /\/api\/hardware\//);
   assert.match(js, /credentials:\s*["']same-origin["']/);
@@ -85,7 +85,7 @@ test("hardware-editor.ts: lógica en src/lib/hardware-editor.ts; fetch same-orig
 });
 
 test("hardware-editor.ts: DOM seguro; el HTML (renderizado y saneado en el navegador, M2b) entra en un único punto", () => {
-  const js = leer(SCRIPT);
+  const js = leer(SCRIPT) + leer("src/scripts/hardware-historial.ts");
   assert.doesNotMatch(js, /\.innerHTML\s*=|outerHTML|insertAdjacentHTML|document\.write|new DOMParser/);
   assert.equal((js.match(/\.fragmento\(/g) ?? []).length, 1, "un único punto de entrada de HTML");
   assert.match(js, /textContent/);
