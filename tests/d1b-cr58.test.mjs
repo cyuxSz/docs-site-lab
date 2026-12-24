@@ -210,7 +210,7 @@ test("C23 CSS: :root[data-vista-lector] también oculta .hw-diagrama-editar (sol
 });
 
 test("C23 editor: el clic en «Editar diagrama» de la lectura no abre el editor con data-vista-lector activo", () => {
-  const script = leer("src/scripts/hardware-editor.ts");
+  const script = leer("src/scripts/hardware-diagramas.ts");
   const i = script.indexOf('escuchar(lectura, "click"');
   assert.ok(i >= 0);
   const h = script.slice(i, script.indexOf("});", i));

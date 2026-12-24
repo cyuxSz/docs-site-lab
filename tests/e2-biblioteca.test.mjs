@@ -362,7 +362,7 @@ test("6. el editor carga las bibliotecas antes del iframe y solo pide configure=
   assert.match(dg, /credentials:\s*"same-origin"/);
   assert.match(dg, /proyecto:\s*string;/, "OpcionesEditor recibe el proyecto");
   assert.match(dg, /disciplina:\s*string;/, "OpcionesEditor recibe la disciplina");
-  const ed = leer("src/scripts/hardware-editor.ts");
+  const ed = leer("src/scripts/hardware-diagramas.ts");
   const llamada = /abrirEditorDiagrama\(\{([\s\S]*?)\}\);/.exec(ed);
   assert.ok(llamada);
   assert.match(llamada[1], /\bproyecto\b/);
