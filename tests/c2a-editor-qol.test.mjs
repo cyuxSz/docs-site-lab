@@ -179,7 +179,7 @@ test("hardware-editor.ts: aviso de cambios sin guardar al navegar dentro de la d
 });
 
 test("hardware-editor.ts: papelera por la API (listar y restaurar), DOM con textContent y foco devuelto al cerrar", () => {
-  const js = leer(SCRIPT);
+  const js = leer(SCRIPT) + leer("src/scripts/hardware-papelera.ts");
   assert.match(js, /papelera:\s*"1"/, "GET ?papelera=1");
   assert.match(js, /accion:\s*"restaurar-papelera"/);
   assert.match(js, /resultadoRestaurarPapelera\(/);

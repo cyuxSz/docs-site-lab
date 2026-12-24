@@ -36,7 +36,6 @@ import {
   porcentaje,
   resultadoBorrado,
   resultadoGuardado,
-  resultadoRestaurarPapelera,
   slugDeTitulo,
   slugUnico,
   TEXTO_SIN_GUARDAR,
@@ -53,6 +52,7 @@ import { conectarInsertarModelo } from "./hardware-insertar-modelo";
 import { altoAviso } from "../lib/cabecera";
 import { archivosKicad, bloqueKicad, bloquePdf, bomDeArchivo, bloqueBom, cambiarPieza, insertarBloqueTexto, parsearKicad, parsearModelo, tituloDeArchivo } from "../lib/visores";
 import { conectarImportar } from "./hardware-importar";
+import { conectarPapelera } from "./hardware-papelera";
 import { conectarEnlazar } from "./hardware-enlazar";
 import { mdEnlace } from "../lib/enlazar-pagina";
 import { prepararFoto } from "../lib/foto";
@@ -101,7 +101,7 @@ interface PaginaHw {
   actualizado: string;
   version: number;
 }
-interface Respuesta {
+export interface Respuesta {
   status: number;
   json: any;
   fallo?: "red" | "timeout";
@@ -157,10 +157,6 @@ async function iniciar(root: HTMLElement) {
   const cambioAuditoria = $("[data-hw-auditoria-cambio]");
   const selAuditoria = $<HTMLSelectElement>("[data-hw-auditoria]");
   const btnNueva = $<HTMLButtonElement>("[data-hw-nueva]");
-  const btnPapelera = $<HTMLButtonElement>("[data-hw-abrir-papelera]");
-  const dlgPapelera = $<HTMLDialogElement>("#hw-papelera");
-  const listaPapelera = dlgPapelera.querySelector<HTMLElement>("[data-hw-papelera-lista]")!;
-  const estadoPapelera = dlgPapelera.querySelector<HTMLElement>("[data-hw-papelera-estado]")!;
   const form = $<HTMLFormElement>("[data-hw-editor]");
   const inputTitulo = $<HTMLInputElement>("#hw-titulo");
   const textarea = $<HTMLTextAreaElement>("#hw-md");
@@ -2614,62 +2610,7 @@ async function iniciar(root: HTMLElement) {
   });
 
   // ---------- papelera ----------
-  function filaPapelera(e: { id: string; titulo: string; borradoPor: string; borrado: string }) {
-    const li = document.createElement("li");
-    li.className = "hw-papelera-item";
-    const info = document.createElement("span");
-    info.className = "hw-papelera-info";
-    const titulo = document.createElement("strong");
-    titulo.textContent = e.titulo;
-    const quien = document.createElement("span");
-    quien.className = "hw-papelera-meta";
-    quien.append(`Borrada por ${e.borradoPor} · `);
-    const t = document.createElement("time");
-    t.dateTime = e.borrado;
-    t.textContent = fechaRelativa(e.borrado) || e.borrado;
-    quien.append(t);
-    info.append(titulo, quien);
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "btn hw-papelera-restaurar";
-    b.dataset.id = e.id;
-    b.textContent = "Restaurar";
-    b.setAttribute("aria-label", `Restaurar «${e.titulo}»`);
-    li.append(info, b);
-    return li;
-  }
-  escuchar(btnPapelera, "click", async () => {
-    listaPapelera.replaceChildren();
-    estadoPapelera.textContent = "Cargando…";
-    if (!dlgPapelera.open) dlgPapelera.showModal();
-    const r = await api("GET", { query: { papelera: "1" } });
-    if (!dlgPapelera.open) return;
-    if (r.status !== 200 || !Array.isArray(r.json?.papelera)) {
-      estadoPapelera.textContent = msg(r);
-      return;
-    }
-    const entradas = r.json.papelera as { id: string; slug: string; titulo: string; borradoPor: string; borrado: string }[];
-    estadoPapelera.textContent = entradas.length ? "" : "La papelera está vacía";
-    listaPapelera.replaceChildren(...entradas.map(filaPapelera));
-  });
-  escuchar(listaPapelera, "click", async (e) => {
-    const b = (e.target as Element).closest<HTMLButtonElement>("button.hw-papelera-restaurar");
-    if (!b || b.disabled) return;
-    b.disabled = true;
-    estadoPapelera.textContent = "Restaurando…";
-    const r = await api("POST", { cuerpo: { accion: "restaurar-papelera", id: b.dataset.id } });
-    const res = resultadoRestaurarPapelera(r.status, r);
-    if (!res.ok || !r.json?.pagina) {
-      b.disabled = false;
-      estadoPapelera.textContent = res.mensaje || msg(r);
-      return;
-    }
-    estadoPapelera.textContent = "Página restaurada";
-    dlgPapelera.close();
-    location.assign(urlPagina(proyecto, disciplina, r.json.pagina.slug));
-  });
-  escuchar(dlgPapelera.querySelector("[data-hw-no]")!, "click", () => dlgPapelera.close());
-  escuchar(dlgPapelera, "close", () => btnPapelera.focus());
+  conectarPapelera({ proyecto, disciplina, senal, api, msg });
 
   // ---------- importar páginas ----------
   conectarImportar({ proyecto, disciplina, senal, slugs: () => indice.map((p) => p.slug), hayCambios, mostrarEstado, mostrarError, recargar: async () => (await cargarIndice()) && mostrar() });
