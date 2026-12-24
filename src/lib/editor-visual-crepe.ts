@@ -29,7 +29,7 @@ type Manejador = (node: any, parent: any, state: any, info: any) => string;
 // Milkdown escribe una barra invertida delante de cada & en las URLs de /api/archivos/?proyecto=...&id=..., y eso cambiaría
 // el Markdown guardado. Solo para esas URLs (caracteres seguros) se serializa con un marcador y se devuelve la URL tal cual;
 // el resto sigue con el manejador por defecto.
-const URL_ARCHIVO = /^\/api\/archivos\/\?[\w=&%.~-]*$/;
+const URL_ARCHIVO = /^\/api\/archivos\/\?[\w=&%.~-]*(?:#[\w=&%.~-]*)?$/;
 function manejadorConUrlIntacta(base: Manejador): Manejador {
   return (node, parent, state, info) => {
     const url = String(node?.url ?? "");

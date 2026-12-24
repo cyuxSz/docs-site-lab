@@ -156,6 +156,46 @@ test("autoguardado y «Descartar»: también deciden y escriben en una sola tran
   assert.equal(q.idb.datos.size, 1);
 });
 
+test("dos pestañas con el mismo borrador: lo que una confirma no lo cambia ni lo borra la otra", async () => {
+  const previo = base({ md: "viejo", estado: "local" });
+  for (const antes of [true, false]) {
+    const { a } = await pestanas(previo);
+    let n = 0;
+    const abrir = (leer) => {
+      const auto = crearAutoguardado({ almacen: a, usuario: "ana", proyecto: "uuv", disciplina: "electronica", nuevoId: () => `n${antes}${++n}`, intervalo: { iniciar: () => 1, parar() {} } });
+      auto.iniciar({ pagina: "pcb", version: 1, base: "base", leer, desde: previo });
+      return auto;
+    };
+    let mia = "viejo";
+    let otra = "viejo";
+    const A = abrir(() => mia);
+    const B = abrir(() => otra);
+    if (antes) {
+      otra = "otra uno";
+      assert.equal(await B.guardarYa(), true);
+    }
+    mia = "confirmado";
+    assert.equal(await A.marcarPendiente(), true);
+    otra = "sin confirmar";
+    assert.equal(await B.guardarYa(), true);
+    await A.terminar({ borrar: false });
+    assert.deepEqual((await a.listar()).map((b) => [b.md, b.estado]).sort(), [["confirmado", "pendiente"], ["sin confirmar", "local"]]);
+    otra = "base"; // deshacer y descartar en la otra pestaña solo quitan lo suyo
+    await B.guardarYa();
+    await B.terminar({ borrar: true });
+    const enviados = [];
+    await procesarCola({ almacen: a, usuario: "ana", fetch: async (_u, i) => (enviados.push(JSON.parse(i.body).md), resp(200, { pagina: { version: 2 } })) });
+    assert.deepEqual(enviados, ["confirmado"]);
+  }
+  // Descartar sin haber escrito nada desde que la otra confirmó.
+  const { a } = await pestanas(base({ md: "viejo", estado: "local" }));
+  const B = crearAutoguardado({ almacen: a, usuario: "ana", proyecto: "uuv", disciplina: "electronica", nuevoId: () => "x", intervalo: { iniciar: () => 1, parar() {} } });
+  B.iniciar({ pagina: "pcb", version: 1, base: "base", leer: () => "viejo", desde: previo });
+  await cambiarBorrador(a, "b1", (b) => ({ ...b, estado: "pendiente" }));
+  await B.terminar({ borrar: true });
+  assert.equal((await a.leer("b1")).estado, "pendiente");
+});
+
 test("cambiar: si la decisión falla se aborta y no cambia nada; undefined no toca nada; un id ausente llega como null", async () => {
   const { idb, a } = await pestanas(base());
   await assert.rejects(cambiarBorrador(a, "b1", () => { throw new Error("x"); }), /x/);

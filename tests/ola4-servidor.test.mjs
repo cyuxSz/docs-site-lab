@@ -72,7 +72,8 @@ test("versión anterior: contenido completo solo para editores; si alguien guard
   const lectora = await pedir("GET", { pagina: "placa", revision: "1", version: "2" }, "lectora");
   assert.equal(lectora.status, 403, "un texto retirado no vuelve a salir para quien solo lee");
   assert.doesNotMatch(JSON.stringify(lectora.json), /dos/);
-  assert.equal((await pedir("GET", { pagina: "placa", revisiones: "1" }, "lectora")).json.revisiones.length, 3, "sigue viendo quién cambió y cuándo");
+  const lista = (await pedir("GET", { pagina: "placa", revisiones: "1" }, "lectora")).json.revisiones;
+  assert.deepEqual(lista.map((x) => [x.autor, "titulo" in x]), Array(3).fill(["edi", false]), "sigue viendo quién cambió y cuándo, sin títulos retirados");
   assert.equal((await pedir("GET", { pagina: "placa", revisiones: "1" })).json.revisiones[0].md, undefined, "la lista sigue sin contenido");
 });
 

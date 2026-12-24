@@ -343,6 +343,8 @@ export function crearAutoguardado({
   const plazoCandado = typeof plazoOpcion === "number" && Number.isFinite(plazoOpcion) && plazoOpcion >= 0 ? plazoOpcion : PLAZO_CANDADO_MS;
   const login = normalizarUsuario(usuario);
   const usable = !!almacen && !!login;
+  // Esta sesión nunca escribe en un id ya congelado: si el suyo está así, lo confirmó otra pestaña que retomó el mismo borrador.
+  const deOtraPestana = (b: Borrador | null) => b?.estado === "pendiente" || b?.estado === "conflicto";
   let ses: Sesion | null = null;
   // Las escrituras van en serie: un tick del intervalo no se cruza con Guardar ni con terminar.
   let cadena: Promise<unknown> = Promise.resolve();
@@ -376,13 +378,17 @@ export function crearAutoguardado({
     }
   }
 
-  // Escribe el md de la sesión (conservando creado, versionOrigen y estado si ya existía) y aplica `cambios`.
+  // Escribe el md de la sesión (conservando creado, versionOrigen y estado si ya existía) y aplica `cambios`. Lo que confirmó otra
+  // pestaña no se toca: la sesión sigue en un id nuevo.
   async function escribir(s: Sesion, md: string, cambios: Partial<Borrador> = {}): Promise<boolean> {
     if (!usable || !almacen) return false;
     const titulo = leerTitulo(s);
     try {
       const t = ahora();
+      let ajeno = false;
       const escrito = await cambiarBorrador(almacen, s.id, (previo) => {
+        ajeno = deOtraPestana(previo);
+        if (ajeno) return undefined;
         let b: Borrador | null;
         if (previo && normalizarUsuario(previo.usuario) === login) {
           b = { ...previo, md, actualizado: t };
@@ -400,6 +406,13 @@ export function crearAutoguardado({
         }
         return { ...base, ...cambios };
       });
+      if (ajeno) {
+        const nuevo: unknown = nuevoId();
+        if (typeof nuevo !== "string" || !nuevo || idsDe(s).includes(nuevo)) return false;
+        s.id = nuevo;
+        s.retomado = false;
+        return escribir(s, md, cambios);
+      }
       if (!escrito) return false;
       s.ultimo = md;
       s.ultimoTitulo = titulo;
@@ -409,6 +422,8 @@ export function crearAutoguardado({
       return false;
     }
   }
+
+  const borrarPropio = (id: string) => cambiarBorrador(almacen!, id, (b) => (b && deOtraPestana(b) ? undefined : null));
 
   function guardarYa(): Promise<boolean> {
     const s = ses;
@@ -421,7 +436,7 @@ export function crearAutoguardado({
       if (md === s.base && titulo === undefined) {
         if (s.ultimo !== null) {
           try {
-            await almacen!.borrar(s.id);
+            await borrarPropio(s.id);
             s.ultimo = null;
             s.ultimoTitulo = undefined;
           } catch {
@@ -609,7 +624,8 @@ export function crearAutoguardado({
       return enSerie(async () => {
         for (const id of idsDe(s)) {
           try {
-            await almacen!.borrar(id);
+            if (s.congelados.some((c) => c.id === id)) await almacen!.borrar(id);
+            else await borrarPropio(id);
           } catch {
             // el borrador queda; los locales no se envían solos
           }
