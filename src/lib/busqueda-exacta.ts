@@ -23,7 +23,8 @@ export type ResultadoBusquedaExacta = EntradaBusquedaExacta & {
 // acaba en extensión. Con un solo segmento tampoco lleva barra final (eso es una carpeta o una página).
 const PATRON_TOPICO =
   /(?<![\p{L}\p{N}_.\/~<\\})\]-])(?<!(?<![\p{L}\p{N}_])[A-Za-z]:)\/(?!(?:bin|boot|dev|etc|home|media|mnt|opt|proc|root|sbin|srv|sys|tmp|usr|var|Users)(?![\p{L}\p{N}_-]))[A-Za-z][A-Za-z0-9_-]*(?:(?:\/[A-Za-z0-9_-]+)+(?!\/[\p{L}\p{N}_.-])|(?!\/))(?![\p{L}\p{N}_-]|\.[\p{L}\p{N}_])/gu;
-const PATRON_URL = /[a-z][a-z0-9+.-]*:\/\/[^\s<>"'`]+/gi;
+// Los paréntesis emparejados son de la URL; un «)» suelto cierra el enlace Markdown que la contiene.
+const PATRON_URL = /(?:[a-z][a-z0-9+.-]*:\/\/|(?<![\p{L}\p{N}_.-])www\.)(?:[^\s<>"'`()]|\([^\s<>"'`()]*\)|\()+/giu;
 // Cualquier ruta de varios segmentos, sea tópico o no: sus partes no son códigos sueltos.
 const PATRON_RUTA = /\/[A-Za-z][A-Za-z0-9_-]*(?:\/[A-Za-z0-9_.-]+)+/g;
 
@@ -143,8 +144,10 @@ export function buscarConPrecision(
       const candidatos = obtenerCandidatosTecnicos(entrada);
       let puntuacion = 0;
       let motivo: MotivoBusqueda = "texto";
+      // Un código declarado vale aunque en el texto no se reconocería como tal («/sys/status»).
+      const declarado = entrada.codigos.some((c) => normalizar(c) === consultaNormalizada);
 
-      for (const codigoConsulta of codigosConsulta) {
+      for (const codigoConsulta of declarado ? [...codigosConsulta, consulta] : codigosConsulta) {
         const consultaTecnica = normalizar(codigoConsulta);
 
         for (const candidato of candidatos) {

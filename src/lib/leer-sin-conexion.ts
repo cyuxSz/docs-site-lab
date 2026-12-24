@@ -401,7 +401,9 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
       try {
         medida = await a.medirFotos({ caches, fetch, origen, signal: esta.signal });
       } catch {}
-      if (midiendo !== esta) return;
+      // Una medida cancelada ya no cuenta, salvo que diga que la sesión venció: entonces lo guardado se borró de verdad.
+      if (midiendo !== esta && (medida?.estado !== "sesion" || enCurso)) return;
+      if (midiendo !== esta) midiendo?.abort();
       midiendo = null;
       if (medida?.estado !== "lista") el.fotos.checked = false;
       if (medida?.estado === "sesion") {

@@ -58,7 +58,7 @@ Si el daño es reciente, mira antes Time Travel de D1, que vuelve a un minuto co
 
 1. Avisa al equipo. En el panel, *Workers → docs → Settings → Domains & Routes*, desactiva `workers.dev`, las URL de vista previa y cualquier dominio o ruta. No lances despliegues hasta el final: podrían volver a activarlos. El diario y el de cada push a `main` salen solos, así que detenlos con `gh workflow disable deploy-cloudflare.yml` y espera a que acabe el que esté en curso. Confírmalo con «Comprobar que no hay despliegues».
 2. Abre el portal en una ventana privada y confirma que ninguna de sus direcciones responde. Si alguna responde, no sigas. Espera un par de minutos a que terminen los cambios en curso.
-3. Con el portal ya cerrado, guarda la lista de permisos actual con las dos consultas de «Quitar los accesos», sobre `docs-site`. Si la guardas antes, un permiso retirado entre medias volvería. Guarda también las bajas de adjuntos con el primer comando de «Quitar los adjuntos dados de baja».
+3. Con el portal ya cerrado, guarda la lista de permisos actual con las dos consultas de «Quitar los accesos», sobre `docs-site`. Si la guardas antes, un permiso retirado entre medias volvería. Guarda también las bajas de adjuntos con los dos comandos del primer bloque de «Quitar los adjuntos dados de baja»: el segundo escribe `bajas.sql`, que se aplica en el paso 5.
 4. Restaura con `npx wrangler d1 time-travel restore docs-site --timestamp <fecha>`.
 5. Haz en `docs-site` todo lo de «Quitar los accesos» y compara con la lista guardada. Aplica después las bajas de adjuntos guardadas, también sobre `docs-site`.
 6. Solo entonces vuelve a activar lo que desactivaste, incluido `gh workflow enable deploy-cloudflare.yml`.
@@ -81,7 +81,7 @@ Para volver a una copia de R2, restaura en una base nueva y cambia el Worker a e
 
 ```sh
 gh workflow list --all --json path,state > "$DESTINO/flujos.json"
-gh run list --all --workflow deploy-cloudflare.yml --json status > "$DESTINO/corridas.json"
+gh run list --all --limit 1000 --workflow deploy-cloudflare.yml --json status > "$DESTINO/corridas.json"
 node -e 'const [f, c] = process.argv.slice(1).map((a) => JSON.parse(require("node:fs").readFileSync(a, "utf8"))); const w = f.find((x) => x.path.endsWith("/deploy-cloudflare.yml")); const n = c.filter((x) => x.status !== "completed").length; if (!w || !w.state.startsWith("disabled_") || n) { console.error("NO SIGAS: workflow " + (w ? w.state : "no encontrado") + ", sin terminar: " + n); process.exit(1); } console.log("Despliegues detenidos");' "$DESTINO/flujos.json" "$DESTINO/corridas.json"
 ```
 

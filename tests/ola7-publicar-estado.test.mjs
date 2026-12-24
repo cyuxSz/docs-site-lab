@@ -130,7 +130,8 @@ async function auditoria({ post, estados, guardado, bloqueado = false }) {
   const listas = ["sin-auditar", "en-revision", "revisiones"].map((c) => `<ul data-auditoria-lista="${c}"></ul><p data-auditoria-vacio="${c}" hidden></p>`).join("");
   const w = new JSDOM(`<section data-auditoria data-proyecto="p-uno" data-disciplinas="[]">${bloque}<p data-auditoria-estado></p><p data-auditoria-error hidden></p>${listas}</section>`, { url: "https://docs.example/p-uno/auditoria/", runScripts: "outside-only" }).window;
   const esperas = [];
-  w.setTimeout = (fn, ms) => (esperas.push({ fn, ms }), esperas.length);
+  // El tope de 40 minutos va aparte: aquí solo se avanza de pregunta en pregunta.
+  w.setTimeout = (fn, ms) => { if (ms < 40 * 60_000) esperas.push({ fn, ms }); return esperas.length; };
   w.clearTimeout = () => {};
   if (guardado) w.sessionStorage.setItem(guardado[0], guardado[1]);
   if (bloqueado) for (const n of ["localStorage", "sessionStorage"]) Object.defineProperty(w, n, { get() { throw new Error("bloqueado"); } });
@@ -255,4 +256,32 @@ test("ola7 publicar · en /admin/proyectos/ «Publicar» también dice cómo ter
   assert.ok(visibles.some((x) => x.getAttribute("datetime") === "2026-12-03T12:03:00Z"), "con la hora");
   assert.ok(visibles.some((x) => x.getAttribute("href") === EJECUCIONES), "con el enlace");
   assert.match(root.textContent, /falló/i);
+});
+
+test("ola7 publicar · en /admin/proyectos/ dos publicaciones seguidas: la primera que termina no quita el aviso de la otra", async () => {
+  const { iniciarAdminProyectos } = await import("../src/scripts/admin-proyectos.ts");
+  const src = readFileSync(new URL("../src/pages/admin/proyectos.astro", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const w = new JSDOM(src.replace(/^---\n[^]*?\n---\n/, "").replace(/<\/?Base\b[^>]*>/g, "").replace(/<script>[^]*?<\/script>/g, "").replace(/=\{[^}]*\}/g, '=""')).window;
+  const root = w.document.querySelector("[data-admin-proyectos]");
+  root.dataset.proyectosBase = "[]";
+  const uno = { id: "p-uno", nombre: "Uno", resumen: "R", repo: "", rama: "", kind: "rover", tagline: "", theme: { accent: "#49C1D2", deep: "#0491AD", warm: "#F0900D" }, disciplinas: ["mecanica"], editores: [], estado: "activo" };
+  const items = [uno, { ...uno, id: "p-dos", nombre: "Dos" }];
+  let acabarUno;
+  await iniciarAdminProyectos(root, { fetchFn: async (u, init = {}) => {
+    if (init.method === "POST") return Response.json(POST);
+    if (String(u).includes("desde=")) return String(u).includes("p-uno") ? new Promise((r) => { acabarUno = () => r(Response.json(en("termino"))); }) : Response.json(en("en-curso"));
+    return Response.json({ yo: "jefe", proyectosRegistro: items, proyectosJson: [] });
+  } });
+  const turnos = async () => { for (let k = 0; k < 12; k++) await new Promise((r) => setImmediate(r)); };
+  const publicar = async (id) => (root.querySelector(`[data-admin-proy-id="${id}"] [data-admin-publicar-btn]`).click(), turnos());
+  await publicar("p-uno");
+  await publicar("p-dos");
+  const aviso = root.querySelector("[data-admin-aviso]");
+  assert.equal(aviso.textContent, POST.mensaje);
+  acabarUno();
+  await turnos();
+  assert.match(root.textContent, /La publicación terminó/);
+  assert.equal(aviso.textContent, POST.mensaje, "la segunda sigue en curso");
+  await iniciarAdminProyectos(root, { fetchFn: async () => Response.json({ yo: "jefe", proyectosRegistro: [], proyectosJson: [] }) }); // detiene lo anterior
+  w.close();
 });

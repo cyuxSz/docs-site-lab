@@ -593,6 +593,8 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
   const publicaciones = new Map<string, { caja: HTMLElement; detener: () => void }>();
   signal.addEventListener("abort", () => publicaciones.forEach((p) => p.detener()));
 
+  // De qué publicación es el aviso general: varias seguidas dicen lo mismo y solo la suya lo quita.
+  let avisoDe: Publicacion | null = null;
   const seguir = (id: string, publicacion: Publicacion, mensaje = "") => {
     const p = publicaciones.get(id);
     if (!p) return;
@@ -601,11 +603,11 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
       proyecto: id,
       publicacion,
       nueva: mensaje !== "",
-      pedir: (url, init) => pedir(url, { ...init, signal }),
+      pedir, // al salir de la página se detiene, y eso corta la consulta
       pintar: (vista) => pintarPublicacion(p.caja, vista),
       olvidar: () => recordarPublicacion(almacenPestana, id, null),
       alTerminar: () => {
-        if (mensaje && lblAviso.textContent === mensaje) mostrarAlerta(lblAviso, "");
+        if (avisoDe === publicacion && lblAviso.textContent === mensaje) mostrarAlerta(lblAviso, "");
       },
     });
   };
@@ -658,6 +660,7 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
             : "Se publicará en el próximo despliegue.";
         mostrarAlerta(lblAviso, msg);
         const publicacion = publicacionDe(data);
+        avisoDe = publicacion;
         if (publicacion) {
           recordarPublicacion(almacenPestana, item.id, publicacion);
           seguir(item.id, publicacion, msg);

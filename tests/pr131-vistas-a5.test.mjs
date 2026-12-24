@@ -257,3 +257,13 @@ test("al terminar no quedan metadatos de la revisión sustituida", () => {
   assert.equal(guardar(alm, [vista("p", "principal", "Dos", 2)]), true);
   assert.deepEqual(JSON.parse(alm.get(claveRamasVistas("p"))), [["p", 2, "principal"]]);
 });
+
+test("con más de 40 metadatos entre las dos claves, la última vista conserva su rama", () => {
+  const vistas = lote(MAX_VISTAS, "otra", "n");
+  vistas[MAX_VISTAS - 1].creada = 9;
+  const sinRama = vistas.map((v) => ({ ...v, estado: { ...v.estado, rama: undefined } }));
+  const viejas = Array.from({ length: 21 }, (_, i) => [`n${Math.min(i, 19)}`, 100 + i, "vieja"]);
+  const alm = memoria([[canon, JSON.stringify(sinRama)], [claveRamasVistas("p"), JSON.stringify(viejas)],
+    [claveVistas("rama-p"), JSON.stringify(vistas.map((v) => [v.id, v.creada, "otra"]))]]);
+  assert.deepEqual(leer(alm).map((v) => v.estado.rama), vistas.map(() => "otra"));
+});

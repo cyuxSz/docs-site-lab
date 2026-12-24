@@ -135,10 +135,11 @@ interface Seguimiento {
 /** Pregunta por la publicación hasta un estado final o el tope de tiempo. Devuelve cómo detenerlo. */
 export function seguirPublicacion({ proyecto, publicacion, nueva, pedir, pintar, olvidar, alTerminar }: Seguimiento): () => void {
   const url = urlEstadoPublicar(proyecto, publicacion.desde);
-  const inicio = Date.now();
   let vivo = true;
   let fallos = 0;
   let espera: ReturnType<typeof setTimeout> | undefined;
+  let tope: ReturnType<typeof setTimeout> | undefined;
+  const corte = new AbortController();
   let pintada = "";
   const mostrar = (v: VistaPublicacion | null) => {
     const clave = JSON.stringify(v);
@@ -146,8 +147,14 @@ export function seguirPublicacion({ proyecto, publicacion, nueva, pedir, pintar,
     pintada = clave;
     pintar(v);
   };
-  const acabar = (v: VistaPublicacion | null) => {
+  const parar = () => {
     vivo = false;
+    clearTimeout(espera);
+    clearTimeout(tope);
+    corte.abort();
+  };
+  const acabar = (v: VistaPublicacion | null) => {
+    parar();
     mostrar(v);
     alTerminar?.();
   };
@@ -155,7 +162,7 @@ export function seguirPublicacion({ proyecto, publicacion, nueva, pedir, pintar,
     let status = 0;
     let json: unknown = null;
     try {
-      const res = await pedir(url, { cache: "no-store", credentials: "same-origin" });
+      const res = await pedir(url, { cache: "no-store", credentials: "same-origin", signal: corte.signal });
       status = res.status;
       json = await res.json();
     } catch {
@@ -176,15 +183,13 @@ export function seguirPublicacion({ proyecto, publicacion, nueva, pedir, pintar,
     } else if (++fallos >= FALLOS_SEGUIDOS) {
       return acabar(sinComprobar(publicacion.ejecuciones));
     }
-    if (Date.now() - inicio >= TOPE_SEGUIMIENTO_MS) return acabar(sinComprobar(publicacion.ejecuciones));
     espera = setTimeout(() => void preguntar(), ESPERA_ESTADO_MS);
   };
   if (nueva) mostrar(vistaPublicacion({ estado: "en-curso", hora: publicacion.desde }, null));
+  // El tope corre aparte: vale también si una consulta se queda sin respuesta.
+  tope = setTimeout(() => acabar(sinComprobar(publicacion.ejecuciones)), TOPE_SEGUIMIENTO_MS);
   void preguntar();
-  return () => {
-    vivo = false;
-    clearTimeout(espera);
-  };
+  return parar;
 }
 
 const CLASE_TONO = { aviso: "admin-aviso", exito: "admin-exito", error: "admin-error" } as const;
