@@ -226,7 +226,7 @@ test("el script ignora Cancelar y abrirEditor durante el guardado y refleja el e
 });
 
 test("insertar y la inserción de diagramas repintan la vista previa tras asignar textarea.value", () => {
-  const s = leer(SCRIPT).replace(/\r\n/g, "\n");
+  const s = (leer(SCRIPT) + leer("src/scripts/hardware-diagramas.ts")).replace(/\r\n/g, "\n");
   const asign = [...s.matchAll(/textarea\.value = (?:res|r)\.texto;\n\s*textarea\.setSelectionRange[^\n]*\n\s*previaViva\(\);/g)];
   assert.equal(asign.length, 2);
 });

@@ -196,7 +196,7 @@ test("23: diagramaReemplazable: primer nivel y fuente única sí; en cita, en li
 });
 
 test("23: «Editar diagrama» en el editor visual comprueba que se puede reemplazar antes de descargar y antes de subir", () => {
-  const js = leer(SCRIPT);
+  const js = leer("src/scripts/hardware-diagramas.ts");
   const ed = funcion(js, "async function editarDiagramaDeBoton");
   assert.ok(ed.includes("diagramaReemplazable("), "editarDiagramaDeBoton usa diagramaReemplazable");
   assert.ok(ed.indexOf("diagramaReemplazable(") < ed.indexOf("fetch("), "antes del fetch");
@@ -239,7 +239,7 @@ test("24: el indicador visual no se anuncia (aria-hidden) y el script escribe y 
 // ---------- 25: sesión de edición ----------
 
 test("25: la descarga del diagrama queda ligada a la sesión de edición", () => {
-  const js = leer(SCRIPT);
+  const js = `${leer(SCRIPT)}\n${leer("src/scripts/hardware-diagramas.ts").replace(/\bed\./g, "")}`;
   assert.ok(/let sesionEdicion = 0;/.test(js), "let sesionEdicion = 0; en hardware-editor.ts");
   assert.match(funcion(js, "function abrirEditor"), /sesionEdicion\+\+|\+\+sesionEdicion/);
   assert.match(funcion(js, "function cerrarEditor"), /sesionEdicion\+\+|\+\+sesionEdicion/);

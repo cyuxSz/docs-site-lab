@@ -216,7 +216,7 @@ test("la lectura no enlaza el CSS de Excalidraw: se importa como ?url y se inyec
 });
 
 test("revisión de UX: mensajes claros, foco tras guardar, texto de reserva, sandbox del iframe y Escape en Excalidraw", () => {
-  const ed = readFileSync(resolve(raiz, "src/scripts/hardware-editor.ts"), "utf8");
+  const ed = ["editor", "diagramas"].map((x) => readFileSync(resolve(raiz, `src/scripts/hardware-${x}.ts`), "utf8")).join("\n");
   const dg = readFileSync(resolve(raiz, "src/scripts/diagramas.ts"), "utf8");
   assert.match(ed, /Diagrama insertado\. Guarda la página para publicarlo\./);
   assert.match(readFileSync(resolve(raiz, "src/scripts/hardware-subidas.ts"), "utf8"), /diagrama \? "" : `\$\{nombre\} subido`/, "un diagrama no anuncia nombres de archivo subidos");

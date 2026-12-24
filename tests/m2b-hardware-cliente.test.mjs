@@ -489,10 +489,11 @@ function archivosSrc(dir) {
   }
   return out;
 }
-test("cliente: solo hardware-editor.ts importa hardware-md, y nadie más en src/ importa marked ni dompurify (carga solo en Electrónica/Mecánica)", () => {
+test("cliente: solo el editor de hardware y sus diagramas importan hardware-md, y nadie más en src/ importa marked ni dompurify (carga solo en Electrónica/Mecánica)", () => {
   for (const f of archivosSrc("src")) {
     const src = readFileSync(join(raiz, f), "utf8");
-    if (f !== "src/scripts/hardware-editor.ts") assert.doesNotMatch(src, /lib\/hardware-md/, `${f} no debe importar hardware-md`);
+    if (f === "src/scripts/hardware-diagramas.ts") assert.doesNotMatch(src, /from\s+["'][^"']*lib\/hardware-md["']/, "los diagramas lo cargan solo al usarlo");
+    else if (f !== "src/scripts/hardware-editor.ts") assert.doesNotMatch(src, /lib\/hardware-md/, `${f} no debe importar hardware-md`);
     if (f !== "src/lib/hardware-md.ts") assert.doesNotMatch(src, /from\s+["']dompurify["']|import\(\s*["']dompurify["']/, `${f} no debe importar dompurify`);
     // G3: bloques-md.ts usa el lexer de marked para que el Worker localice bloques igual que la web.
     if (f !== "src/lib/hardware-md.ts" && f !== "src/lib/bloques-md.ts") assert.doesNotMatch(src, /from\s+["']marked["']|import\(\s*["']marked["']/, `${f} no debe importar marked`);

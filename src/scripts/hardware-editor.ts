@@ -5,7 +5,6 @@ import { fechaRelativa } from "../lib/comentarios";
 import { usoDePagina } from "../lib/hw-enlaces";
 import { cambioTrasAuditoria, claseEstado, cuerpoAuditoria, etiquetaEstado } from "../lib/auditoria";
 import { conectarMenuInsertar, conectarPlegable, tomarReferenciaVisual } from "../lib/editor-controles";
-import { bloqueDiagrama, esSvg, insertarBloque, limpiarTitulo, nombresArchivos, type EditorDiagrama } from "../lib/diagramas";
 import {
   actualizarTituloIndice,
   clavePagina,
@@ -38,7 +37,6 @@ import {
   TEXTO_SIN_GUARDAR,
   textoSinGuardar,
   urlPagina,
-  validarArchivo,
   type PaginaIndice,
 } from "../lib/hardware-editor";
 import { dibujarMermaidEn } from "./mermaid";
@@ -50,6 +48,7 @@ import { archivosKicad, bloqueKicad, bloquePdf, bomDeArchivo, bloqueBom, cambiar
 import { conectarHistorial } from "./hardware-historial";
 import { conectarImportar } from "./hardware-importar";
 import { conectarPapelera } from "./hardware-papelera";
+import { conectarDiagramas } from "./hardware-diagramas";
 import { conectarSubidas } from "./hardware-subidas";
 import { conectarEnlazar } from "./hardware-enlazar";
 import { mdEnlace } from "../lib/enlazar-pagina";
@@ -187,7 +186,6 @@ async function iniciar(root: HTMLElement) {
   const inputPdf = $<HTMLInputElement>("[data-hw-archivo-pdf]");
   const inputBom = $<HTMLInputElement>("[data-hw-archivo-bom]");
   const zonaDescargar = $("[data-hw-descargar-zona]");
-  const dlgDiagramaNuevo = $<HTMLDialogElement>("#hw-diagrama-nuevo");
   const btnModoMarkdown = $<HTMLButtonElement>("[data-hw-modo-markdown]");
   const contVisual = $("[data-hw-visual]");
   const ayudaVisual = $("[data-hw-ayuda-visual]");
@@ -293,6 +291,10 @@ async function iniciar(root: HTMLElement) {
   const enfocarActivo = () => (modoMarkdown || !visual ? textarea.focus() : visual.enfocar());
   // Borrador ofrecido al reabrir el editor (se oculta en cuanto hay cambios: ya no se puede recuperar sin pisarlos).
   let ofertaActual: Borrador | null = null;
+  function contarSubidas(n: number) {
+    subidasActivas += n;
+    actualizarGuardar();
+  }
   // «Cambios sin guardar» en la barra fija: solo se escribe si el texto cambia, para no repetir el anuncio de la región viva.
   function actualizarSinGuardar() {
     const t = textoSinGuardar({ editando, actual: contenidoActivo(), base: baseMd }) || (editando && tituloPendiente() !== undefined ? TEXTO_SIN_GUARDAR : "");
@@ -719,210 +721,48 @@ async function iniciar(root: HTMLElement) {
   }
 
   // ---------- diagramas (C1) ----------
-  // Cada figure.hw-diagrama de la lectura lleva debajo "Editar diagrama" (solo quien puede escribir). El orden de los bloques del
-  // Markdown es el de las figuras renderizadas.
-  async function anadirBotonesDiagrama(md: string) {
-    if (!editable) return;
-    const { diagramasDe } = await import("../lib/hardware-md");
-    const lista = diagramasDe(md);
-    const figuras = [...lectura.querySelectorAll<HTMLElement>("figure.hw-diagrama")];
-    figuras.forEach((fig, i) => {
-      const d = lista[i];
-      if (!d) return;
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "btn hw-diagrama-editar";
-      b.dataset.fuente = d.fuente;
-      b.dataset.editor = d.editor;
-      b.textContent = "Editar diagrama";
-      b.setAttribute("aria-label", d.titulo ? `Editar diagrama: ${d.titulo}` : "Editar diagrama");
-      fig.append(b);
-    });
-  }
-
-  let fuenteNueva = ""; // id de fuente del último diagrama guardado desde la lectura (para devolverle el foco)
-  // Si el SVG de un diagrama no carga, se muestra un texto en su lugar en vez de una tarjeta blanca vacía.
-  function vigilarImagenesDiagrama() {
-    for (const img of lectura.querySelectorAll<HTMLImageElement>("figure.hw-diagrama img")) {
-      const sustituir = () => {
-        const p = document.createElement("p");
-        p.className = "hw-diagrama-fallo";
-        p.textContent = "No se pudo mostrar el diagrama";
-        img.replaceWith(p);
-      };
-      if (img.complete && img.naturalWidth === 0 && img.currentSrc) sustituir();
-      else escuchar(img, "error", sustituir);
-    }
-  }
-
-  const TEXTO_CONFLICTO = resultadoGuardado(409).mensaje;
-  const TEXTO_DIAGRAMA_NO_EDITABLE = "Este diagrama no se puede editar desde aquí (está dentro de una cita o una lista). Edítalo en modo Markdown.";
-
-  // Sube la fuente y el SVG como archivos nuevos (UUID nuevos: /api/archivos no sobrescribe) y enlaza el bloque:
-  // al crear lo inserta en el cursor del textarea; al editar desde la lectura reemplaza el bloque y hace PUT con la versión vista.
-  async function guardarDiagrama(
-    ctx: { editor: EditorDiagrama; titulo: string; anterior: string | null; enTexto: boolean; sesion: number },
-    r: { fuente: string; svg: string },
-  ): Promise<{ ok: true } | { ok: false; error: string }> {
-    if (!esSvg(r.svg)) return { ok: false, error: "El SVG exportado no es válido: no se guardó nada." };
-    const nombres = nombresArchivos(ctx);
-    const fuente = new File([r.fuente], nombres.fuente, { type: "application/octet-stream" });
-    const svg = new File([r.svg], nombres.svg, { type: "image/svg+xml" });
-    for (const a of [fuente, svg]) {
-      const v = validarArchivo(a);
-      if (!v.ok) return { ok: false, error: `El diagrama no se puede guardar: ${v.error}` };
-    }
-    if (ctx.enTexto && ctx.anterior !== null) {
-      // Bloque dentro de una cita o lista, o con la fuente repetida: no se puede reemplazar, así que no se sube nada.
-      const { diagramaReemplazable } = await import("../lib/hardware-md");
-      const actual = !modoMarkdown && visual !== null ? visual.getMarkdown() : textarea.value;
-      if (!diagramaReemplazable(actual, ctx.anterior)) return { ok: false, error: TEXTO_DIAGRAMA_NO_EDITABLE };
-    }
-    const datos = { editor: ctx.editor, fuente: crypto.randomUUID(), svg: crypto.randomUUID(), titulo: limpiarTitulo(ctx.titulo) };
-    subidasActivas++;
-    actualizarGuardar();
-    let error = "";
-    const fallo = (texto: string) => (error = texto);
-    try {
-      if (!(await subir(fuente, { id: datos.fuente, fallo })) || !(await subir(svg, { id: datos.svg, fallo }))) return { ok: false, error };
-    } finally {
-      subidasActivas--;
-      actualizarGuardar();
-    }
-    if (ctx.enTexto) {
-      if (ctx.sesion !== sesionEdicion) return { ok: false, error: "Se cerró o se reabrió el editor mientras se guardaba el diagrama. No se aplicó el cambio." };
-      // Editor visual: el bloque nuevo entra en el cursor; si ya existía (segundo guardado o «Editar diagrama» de la tarjeta), se reemplaza.
-      const enVisual = !modoMarkdown && visual !== null;
-      const contenidoBuffer = () => (enVisual ? visual!.getMarkdown() : textarea.value);
-      let res: { texto: string; cursor: number } | null;
-      if (ctx.anterior === null) res = enVisual ? { texto: "", cursor: 0 } : insertarBloque(contenidoBuffer(), textarea.selectionStart, datos);
-      else {
-        // Segundo guardado sin cerrar el editor: reemplaza el bloque que se insertó antes, no lo duplica.
-        const { reemplazarDiagrama } = await import("../lib/hardware-md");
-        const t = reemplazarDiagrama(contenidoBuffer(), ctx.anterior, datos);
-        res = t === null ? null : { texto: t, cursor: textarea.selectionStart };
-      }
-      if (res === null) return { ok: false, error: "El bloque del diagrama ya no está en la página. Revisa el texto antes de guardar." };
-      if (enVisual) {
-        if (ctx.anterior === null) visual!.insertarMarkdown(bloqueDiagrama(datos));
-        else visual!.reemplazarTodo(res.texto);
-      } else {
-        textarea.value = res.texto;
-        textarea.setSelectionRange(res.cursor, res.cursor);
-        previaViva();
-        actualizarSinGuardar();
-      }
-      ctx.anterior = datos.fuente; // referencia vigente para el siguiente guardado
-      lblSubiendo.textContent = "Diagrama insertado. Guarda la página para publicarlo.";
-      return { ok: true };
-    }
-    if (ctx.anterior === null) return { ok: false, error: TEXTO_CONFLICTO };
-    if (!pagina) return { ok: false, error: TEXTO_CONFLICTO };
-    const { reemplazarDiagrama } = await import("../lib/hardware-md");
-    const nuevoMd = reemplazarDiagrama(pagina.md, ctx.anterior, datos);
-    if (nuevoMd === null) return { ok: false, error: TEXTO_CONFLICTO };
-    const res = await api("PUT", { cuerpo: { pagina: pagina.slug, md: nuevoMd, version: pagina.version } });
-    if (res.status !== 200 || !res.json?.pagina) return { ok: false, error: resultadoGuardado(res.status, res).mensaje };
-    indice = actualizarTituloIndice(indice, res.json.pagina);
-    ctx.anterior = datos.fuente; // referencia vigente para el siguiente guardado
-    fuenteNueva = datos.fuente;
-    await pintarPagina(res.json.pagina);
-    mostrarEstado("Diagrama guardado");
-    if (historial.open) void cargarHistorial();
-    return { ok: true };
-  }
-
-  async function abrirDiagrama(editor: EditorDiagrama, fuente: string | null, titulo: string, anterior: string | null, disparador: HTMLElement, enTexto = anterior === null) {
-    const ctx = { editor, titulo, anterior, enTexto, sesion: sesionEdicion };
-    try {
-      const { abrirEditorDiagrama } = await import("./diagramas");
-      await abrirEditorDiagrama({
-        editor,
-        fuente,
-        titulo,
-        proyecto,
-        disciplina,
-        disparador,
-        alGuardar: (r) => guardarDiagrama(ctx, r),
-        confirmarDescartar: () => preguntar(dlgDescartar),
-      });
-    } catch {
-      mostrarError(mensajeError("red"));
-    }
-  }
-
-  // «Editar diagrama»: desde la lectura reemplaza el bloque con un PUT; desde la tarjeta del editor visual lo reemplaza en el editor.
-  async function editarDiagramaDeBoton(b: HTMLButtonElement, enEditor: boolean) {
-    const fuenteId = b.dataset.fuente ?? "";
-    const editor = b.dataset.editor === "drawio" ? "drawio" : "excalidraw";
-    const titulo = b.closest("figure")?.querySelector("figcaption")?.textContent ?? "";
-    mostrarError("");
-    if (enEditor) {
-      const { diagramaReemplazable } = await import("../lib/hardware-md");
-      if (!visual || !diagramaReemplazable(visual.getMarkdown(), fuenteId)) {
-        errorEditor(TEXTO_DIAGRAMA_NO_EDITABLE);
-        return;
-      }
-    }
-    const sesion = sesionEdicion;
-    b.disabled = true;
-    mostrarEstado("Descargando diagrama…");
-    let texto: string | null = null;
-    try {
-      const r = await fetch(`/api/archivos/?${new URLSearchParams({ proyecto, id: fuenteId })}`, { credentials: "same-origin", cache: "no-store" });
-      if (r.ok) texto = await r.text();
-      else mostrarError(msg(r));
-    } catch {
-      mostrarError(msg(0));
-    }
-    b.disabled = false;
-    mostrarEstado("");
-    if (texto === null) return;
-    if (enEditor && sesion !== sesionEdicion) return;
-    fuenteNueva = "";
-    await abrirDiagrama(editor, texto, titulo, fuenteId, b, enEditor);
-    if (enEditor) {
-      if (!document.activeElement || document.activeElement === document.body) enfocarActivo();
-      return;
-    }
-    if (!document.activeElement || document.activeElement === document.body) {
-      // Tras guardar, la página se repinta y el botón de origen ya no existe: se enfoca el del mismo diagrama (id de fuente nuevo).
-      const botones = [...lectura.querySelectorAll<HTMLButtonElement>("button.hw-diagrama-editar")];
-      (botones.find((x) => x.dataset.fuente === fuenteNueva || x.dataset.fuente === fuenteId) ?? botones[0] ?? btnEditar).focus();
-    }
-  }
-  escuchar(lectura, "click", async (e) => {
-    const b = (e.target as Element).closest<HTMLButtonElement>("button.hw-diagrama-editar");
-    if (!b || !editable || !pagina) return;
-    if (document.documentElement.hasAttribute("data-vista-lector")) return;
-    await editarDiagramaDeBoton(b, false);
-  });
-  // Delegación en la raíz del editor visual: las tarjetas las pinta CodeMirror y se recrean.
-  escuchar(contVisual, "click", async (e) => {
-    const b = (e.target as Element).closest<HTMLButtonElement>("button.hw-diagrama-editar");
-    if (!b || !editable || !pagina || !visual || guardando) return;
-    e.preventDefault();
-    await editarDiagramaDeBoton(b, true);
-  });
-
-  // Insertar un diagrama nuevo desde el editor de la página: elegir editor y título, dibujar y guardar.
-  const formDiagramaNuevo = dlgDiagramaNuevo.querySelector<HTMLFormElement>("[data-hw-diag-form]")!;
-  escuchar(btnInsertarDiagrama, "click", () => {
-    if (guardando) return;
-    formDiagramaNuevo.reset();
-    dlgDiagramaNuevo.showModal();
-    formDiagramaNuevo.querySelector<HTMLInputElement>("input[name=editor]:checked")?.focus();
-  });
-  escuchar(dlgDiagramaNuevo.querySelector("[data-hw-no]")!, "click", () => {
-    dlgDiagramaNuevo.close();
-    btnMenuInsertar.focus();
-  });
-  escuchar(formDiagramaNuevo, "submit", async (e) => {
-    e.preventDefault();
-    const editor = new FormData(formDiagramaNuevo).get("editor") === "drawio" ? "drawio" : "excalidraw";
-    const titulo = limpiarTitulo(String(new FormData(formDiagramaNuevo).get("titulo") ?? ""));
-    dlgDiagramaNuevo.close();
-    await abrirDiagrama(editor, null, titulo, null, btnMenuInsertar);
+  const { anadirBotonesDiagrama, vigilarImagenesDiagrama } = conectarDiagramas({
+    proyecto,
+    disciplina,
+    senal,
+    ed: {
+      get visual() {
+        return visual;
+      },
+      get modoMarkdown() {
+        return modoMarkdown;
+      },
+      get pagina() {
+        return pagina;
+      },
+      get editable() {
+        return editable;
+      },
+      get sesionEdicion() {
+        return sesionEdicion;
+      },
+      get guardando() {
+        return guardando;
+      },
+    },
+    api,
+    msg,
+    subir: (archivo, diagrama) => subir(archivo, diagrama),
+    contar: contarSubidas,
+    previaViva: () => previaViva(),
+    actualizarSinGuardar,
+    actualizarIndice: (p) => {
+      indice = actualizarTituloIndice(indice, p);
+    },
+    pintarPagina,
+    refrescarHistorial: () => {
+      if (historial.open) void cargarHistorial();
+    },
+    confirmarDescartar: () => preguntar(dlgDescartar),
+    mostrarEstado,
+    mostrarError,
+    errorEditor,
+    enfocarActivo: () => enfocarActivo(),
   });
 
   // ---------- carga ----------
@@ -2064,10 +1904,7 @@ async function iniciar(root: HTMLElement) {
       return () => sesion === sesionEdicion && editando;
     },
     bloqueada: () => insercionBloqueada(guardando, cargandoVisual) || guardando,
-    contar: (n) => {
-      subidasActivas += n;
-      actualizarGuardar();
-    },
+    contar: contarSubidas,
     insertar,
     errorEditor,
     mostrarEstado,
