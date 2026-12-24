@@ -45,9 +45,11 @@ test("enviarConEspera: espera lo que pide el servidor, se rinde tras varias y un
 test("editor: 15 fotos suben de una en una y en orden aunque el servidor pida esperar", async (t) => {
   let vivas = 0;
   let maximo = 0;
+  let avance = "";
   const e = await abrirEditor(t, {
     subida: async (_e, n) => {
       maximo = Math.max(maximo, ++vivas);
+      if (n === 3) avance = e.$("[data-hw-subiendo]").textContent;
       await new Promise((r) => setTimeout(r, 1));
       vivas--;
       return n === 11 ? [429, { "retry-after": "30" }] : [201];
@@ -56,8 +58,8 @@ test("editor: 15 fotos suben de una en una y en orden aunque el servidor pida es
   await e.editar();
   e.elegir(fotos(15));
   assert.equal(e.$("[data-hw-guardar]").disabled, true);
-  await e.hasta(() => /3 de 15/.test(e.$("[data-hw-subiendo]").textContent), "el avance");
   await e.libre();
+  assert.match(avance, /3 de 15/);
   assert.deepEqual(enlaces(e), fotos(15));
   assert.equal(maximo, 1);
   assert.ok(e.esperas.includes(30_000));
