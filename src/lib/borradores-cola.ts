@@ -5,7 +5,7 @@
 // nada; con 403, 404 o datos inválidos queda no enviable; lo transitorio se reintenta con espera creciente (15 s a 5 min).
 // Sin respuesta (sin red, tiempo agotado) nunca agota los intentos; con respuesta transitoria del servidor sí (MAX_INTENTOS).
 // conReintento programa un solo temporizador mientras queden pendientes que fallaron de forma transitoria.
-import { borradoresDe, camposValidos, CANDADO_COLA, normalizarUsuario, type Almacen, type Borrador } from "./borradores.ts";
+import { borradoresDe, cambiarBorrador, camposValidos, CANDADO_COLA, normalizarUsuario, tituloValido, type Almacen, type Borrador } from "./borradores.ts";
 
 export { CANDADO_COLA };
 export const URL_ENVIO = "/api/hardware/";
@@ -17,7 +17,9 @@ export const PLAZO_ENVIO_MS = 20_000;
 export function peticionEnvio(b: unknown): { url: string; init: RequestInit & { headers: Record<string, string> } } | null {
   const c = camposValidos(b);
   if (!c) return null;
-  const cuerpo = { proyecto: c.proyecto, disciplina: c.disciplina, pagina: c.pagina, md: c.md, version: c.versionOrigen, usuario: c.usuario };
+  const titulo = c.titulo === undefined ? undefined : tituloValido(c.titulo);
+  if (titulo === null) return null;
+  const cuerpo = { proyecto: c.proyecto, disciplina: c.disciplina, pagina: c.pagina, md: c.md, version: c.versionOrigen, usuario: c.usuario, ...(titulo !== undefined ? { titulo } : {}) };
   return {
     url: URL_ENVIO,
     init: {
@@ -133,13 +135,27 @@ async function leerSeguro(almacen: Almacen, id: string): Promise<Borrador | null
   }
 }
 
-// Vuelve a leer el borrador y le aplica los cambios; si ya no está, no lo recrea.
+// Aplica los cambios sobre lo que haya guardado en ese momento; si ya no está, no lo recrea.
 async function actualizar(almacen: Almacen, id: string, cambios: Partial<Borrador>): Promise<void> {
   try {
-    const actual = await almacen.leer(id);
-    if (actual) await almacen.guardar({ ...actual, ...cambios });
+    await cambiarBorrador(almacen, id, (actual) => (actual ? { ...actual, ...cambios } : undefined));
   } catch {
     // se queda como estaba
+  }
+}
+
+const mismoTexto = (a: Pick<Borrador, "md" | "titulo">, b: Pick<Borrador, "md" | "titulo">) => a.md === b.md && a.titulo === b.titulo;
+
+// El servidor aceptó `enviado`: se borra solo si sigue siendo lo que se envió. Si otra pestaña lo retomó y escribió
+// mientras tanto, se conserva sobre la versión nueva.
+async function cerrarEnviado(almacen: Almacen, enviado: Borrador, version: number): Promise<void> {
+  try {
+    await cambiarBorrador(almacen, enviado.id, (actual) => {
+      if (!actual) return undefined;
+      return mismoTexto(actual, enviado) ? null : { ...actual, versionOrigen: version };
+    });
+  } catch {
+    // el borrador queda; si vuelve a enviarse dará 409 y quedará como conflicto
   }
 }
 
@@ -244,14 +260,7 @@ export async function procesarCola(deps: DepsCola): Promise<ResultadoCola> {
       const c = clasificarRespuesta(res, json);
       if (c.tipo === "enviado") {
         r.enviados++;
-        const actual = await leerSeguro(almacen, b.id);
-        if (!actual) continue;
-        try {
-          if (actual.md !== b.md) await almacen.guardar({ ...actual, versionOrigen: c.version });
-          else await almacen.borrar(b.id);
-        } catch {
-          // el borrador queda; si vuelve a enviarse dará 409 y quedará como conflicto
-        }
+        await cerrarEnviado(almacen, b, c.version);
       } else if (c.tipo === "conflicto") {
         r.conflictos++;
         await actualizar(almacen, b.id, c.versionServidor !== undefined ? { estado: "conflicto", versionServidor: c.versionServidor } : { estado: "conflicto" });
@@ -298,19 +307,22 @@ export type ResultadoConflicto =
   | { tipo: "enviado"; version: number; pagina: unknown }
   | { tipo: "conflicto"; versionServidor?: number }
   | { tipo: "sesion" }
+  | { tipo: "cambio" }
   | { tipo: "bloqueado"; motivo: string }
   | { tipo: "en-cola" };
 
 // La persona eligió en un conflicto (o al recuperar un borrador de una versión vieja). «servidor» borra el borrador sin
 // red. «mia» lo envía sobre `versionServidor`, la versión actual que acaba de ver (nunca a ciegas): si el servidor
 // cambió otra vez, es otro 409 y sigue en conflicto. Mismas reglas de envío que la cola (solo peticionEnvio arma la
-// petición). Nunca lanza; con datos inválidos, de otra cuenta, en cola o una elección desconocida no hace nada.
+// petición). Si el borrador ya no dice lo que la persona vio (`visto`) o cambia en otra pestaña antes de encolarlo o
+// borrarlo, no se toca y devuelve «cambio»: hay que volver a comparar. Nunca lanza; con datos inválidos, de otra cuenta, en cola o una elección desconocida no hace nada.
 export async function resolverConflicto(deps: {
   almacen: Almacen | null | undefined;
   usuario: unknown;
   id: unknown;
   eleccion: unknown;
   versionServidor?: unknown;
+  visto?: Pick<Borrador, "md" | "titulo">;
   fetch?: DepsCola["fetch"];
   enLinea?: () => boolean;
 }): Promise<ResultadoConflicto> {
@@ -325,26 +337,29 @@ export async function resolverConflicto(deps: {
     const b = await leerSeguro(almacen, id);
     if (!b || normalizarUsuario(b.usuario) !== login) return nada;
     if (b.estado !== "conflicto" && b.estado !== "local" && b.estado !== "no-enviable") return nada;
+    if (deps.visto && !mismoTexto(b, deps.visto)) return { tipo: "cambio" };
 
     if (eleccion === "servidor") {
-      try {
-        await almacen.borrar(id);
-      } catch {
-        return nada;
-      }
-      return { tipo: "descartado" };
+      // Si otra pestaña escribió en él entre medias, no se borra.
+      const r = await cambiarBorrador(almacen, id, (actual) => (!actual || mismoTexto(actual, b) ? null : undefined));
+      return r === null ? { tipo: "descartado" } : { tipo: "cambio" };
     }
 
     const version = versionServidor as number;
     const aCola = async (): Promise<ResultadoConflicto> => {
       try {
-        const actual = await almacen.leer(id);
-        if (!actual) return nada;
-        const nuevo: Borrador = { ...actual, estado: "pendiente", versionOrigen: version, intentos: 0, intentosServidor: 0, proximoIntento: 0 };
-        delete nuevo.versionServidor;
-        delete nuevo.motivo;
-        await almacen.guardar(nuevo);
-        return { tipo: "en-cola" };
+        let cambio = false;
+        const r = await cambiarBorrador(almacen, id, (actual) => {
+          if (!actual) return undefined;
+          cambio = !mismoTexto(actual, b);
+          if (cambio) return undefined;
+          const nuevo: Borrador = { ...actual, estado: "pendiente", versionOrigen: version, intentos: 0, intentosServidor: 0, proximoIntento: 0 };
+          delete nuevo.versionServidor;
+          delete nuevo.motivo;
+          return nuevo;
+        });
+        if (cambio) return { tipo: "cambio" };
+        return r ? { tipo: "en-cola" } : nada;
       } catch {
         return nada;
       }
@@ -360,16 +375,7 @@ export async function resolverConflicto(deps: {
     const { res, json } = await enviar(fetchFn, p.url, p.init);
     const c = clasificarRespuesta(res, json);
     if (c.tipo === "enviado") {
-      // Se vuelve a leer: si otra pestaña lo retomó y escribió mientras tanto, se conserva sobre la versión nueva.
-      const actual = await leerSeguro(almacen, id);
-      if (actual) {
-        try {
-          if (actual.md !== b.md) await almacen.guardar({ ...actual, versionOrigen: c.version });
-          else await almacen.borrar(id);
-        } catch {
-          // el borrador queda; si se vuelve a enviar dará 409
-        }
-      }
+      await cerrarEnviado(almacen, b, c.version);
       return { tipo: "enviado", version: c.version, pagina: json?.pagina };
     }
     if (c.tipo === "conflicto") {

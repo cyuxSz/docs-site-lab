@@ -2,6 +2,7 @@
 // sin arrastrar el editor. Aquí se fija qué funciones de Crepe se usan, el estilo de Markdown al serializar, los lenguajes de
 // CodeMirror, los textos en español, qué Markdown se guarda y las tarjetas de los bloques del portal (pdf, bom, diagrama).
 import { diagramasDe } from "./hardware-md.ts";
+import { etiquetaInsercion } from "./catalogo-insertar.ts";
 import { construirFlujo, parsearFlujo } from "./flujo.ts";
 
 // Funciones de Crepe que se montan. Cada una es una subruta `@milkdown/crepe/feature/<nombre>` (la entrada principal de Crepe
@@ -19,14 +20,14 @@ export const LENGUAJES_CODEMIRROR: string[] = ["C", "C++", "Python", "JSON", "YA
 export const ETIQUETA_EDITOR = "Contenido de la página";
 
 // Bloque ```flujo que inserta el menú «/».
-export const EJEMPLO_FLUJO = "Sensor -> Jetson: datos\nJetson -> Motores, Luces";
+export { EJEMPLO_FLUJO } from "./catalogo-insertar.ts";
 
 export const TEXTOS = {
   placeholder: { text: "Escribe, o teclea / para insertar…", mode: "block" as const },
   blockEdit: {
     textGroup: {
       label: "Texto",
-      text: { label: "Párrafo" },
+      text: { label: etiquetaInsercion("texto") },
       h1: { label: "Título 1" },
       h2: { label: "Título 2" },
       h3: { label: "Título 3" },
@@ -36,11 +37,12 @@ export const TEXTOS = {
       quote: { label: "Cita" },
       divider: { label: "Separador" },
     },
-    listGroup: { label: "Listas", bulletList: { label: "Lista" }, orderedList: { label: "Lista numerada" }, taskList: { label: "Tareas" } },
-    advancedGroup: { label: "Avanzado", codeBlock: { label: "Código" }, table: { label: "Tabla" } },
+    listGroup: { label: "Listas", bulletList: { label: etiquetaInsercion("lista") }, orderedList: { label: "Lista numerada" }, taskList: { label: "Tareas" } },
+    advancedGroup: { label: "Avanzado", codeBlock: { label: "Código" }, table: { label: etiquetaInsercion("tabla") } },
   },
-  flujo: { label: "Diagrama de flujo" },
-  mermaid: { label: "Diagrama Mermaid" },
+  flujo: { label: etiquetaInsercion("flujo") },
+  mermaid: { label: etiquetaInsercion("mermaid") },
+  portal: { label: "Archivos y diagramas" },
   codeMirror: {
     searchPlaceholder: "Buscar lenguaje",
     noResultText: "Sin resultados",
@@ -108,7 +110,7 @@ export function vistaBloque(html: (md: string) => string, lenguaje: string, cont
   }
   if (lenguaje !== "pdf" && lenguaje !== "kicad" && lenguaje !== "modelo" && lenguaje !== "bom" && lenguaje !== "diagrama") return null;
   // Un título con marcas HTML no se pinta como tarjeta (se ve como código): el saneado lo escaparía, pero así no entra ni como texto.
-  if (lenguaje !== "bom" && /^\s*titulo\s*:.*[<>]/im.test(contenido)) return null;
+  if (lenguaje !== "bom" && /^\s*(titulo|revision)\s*:.*[<>]/im.test(contenido)) return null;
   const corridas = String(contenido).match(/`+/g) ?? [];
   const valla = "`".repeat(Math.max(3, ...corridas.map((c) => c.length + 1)));
   const md = `${valla}${lenguaje}\n${contenido}\n${valla}\n`;

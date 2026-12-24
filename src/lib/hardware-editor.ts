@@ -105,7 +105,19 @@ export function estadoCancelar(guardando: boolean): { deshabilitado: boolean; ar
   return { deshabilitado: guardando, ariaDisabled: guardando ? "true" : "false" };
 }
 
+export const MENSAJE_TITULO = "El título debe tener entre 1 y 120 caracteres, en una sola línea. Tu texto sigue aquí.";
+
+// El título de la página también suele ser su primer encabezado. Si la primera línea con texto es «# <anterior>», pasa a
+// «# <nuevo>»; en cualquier otro caso el Markdown vuelve igual. Con cuatro espacios o un tabulador delante es código, no encabezado.
+export function cambiarEncabezado(md: string, anterior: string, nuevo: string): string {
+  const m = /^((?:[^\S\r\n]*\r?\n)*\uFEFF? {0,3})#[ \t]+([^\r\n]*)/.exec(md);
+  if (!m || m[2].trim() !== anterior.trim()) return md;
+  return `${m[1]}# ${nuevo}${md.slice(m[0].length)}`;
+}
+
 export const MENSAJE_CANDADO = "Hay otro guardado en curso. Tu texto sigue aquí; intenta guardar de nuevo en unos segundos.";
+
+export const MENSAJE_REVISION = "El historial cambió mientras lo veías. No se restauró nada: revisa la lista y vuelve a elegir la versión.";
 
 export interface RespuestaApi {
   status: number;
@@ -113,9 +125,12 @@ export interface RespuestaApi {
   fallo?: "red" | "timeout";
 }
 
-// Mensaje según el estado: el 409 por candado (codigo "candado") invita a reintentar; el de versión pide recargar.
+// Mensaje según el estado: el 409 por candado (codigo "candado") invita a reintentar; el de historial (codigo "revision"), a
+// elegir otra vez; el de versión pide recargar.
 export function mensajeRespuesta(status: number, extra?: { json?: any; fallo?: string }): string {
   if (status === 409 && extra?.json?.codigo === "candado") return MENSAJE_CANDADO;
+  if (status === 409 && extra?.json?.codigo === "revision") return MENSAJE_REVISION;
+  if (status === 400 && extra?.json?.codigo === "titulo") return MENSAJE_TITULO;
   if (status === 0) return mensajeError(extra?.fallo === "timeout" ? "timeout" : "red");
   return mensajeError(status);
 }

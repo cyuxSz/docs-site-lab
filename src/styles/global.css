@@ -304,6 +304,8 @@ a.badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .prose h3 { font-size: 1.0625em; margin: 22px 0 6px; }
 .prose table { width: 100%; border-collapse: collapse; font-size: .875em; display: block; overflow-x: auto; }
 .prose th, .prose td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+/* Palabras enteras: si no caben, la tabla se desliza de lado. */
+.prose :is(th, td) { overflow-wrap: break-word; }
 .prose th { color: var(--muted); font-weight: 600; }
 .prose pre { padding: 12px 14px; border-radius: 8px; overflow-x: auto; font-size: .875em; border: 1px solid var(--line); }
 .prose pre code { overflow-wrap: normal; }
@@ -845,6 +847,8 @@ tr[hidden] { display: none; }
 .hw-barra select[data-hw-auditoria] { min-height: 36px; min-width: 0; max-width: 100%; padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; }
 .hw-barra select[data-hw-auditoria]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hw-auditoria-insignia { margin-bottom: 12px; }
+.hw-auditoria-cambio { margin: 0 0 12px 6px; color: var(--warn); border-color: currentColor; white-space: normal; }
+.hw-auditoria-cambio[hidden] { display: none; }
 .hw-item { display: flex; align-items: center; gap: 4px; }
 .hw-item > a { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; padding-inline-end: 10px; }
 .hw-mover { display: inline-flex; flex: none; gap: 2px; }
@@ -853,6 +857,7 @@ tr[hidden] { display: none; }
 .hw-mover-btn[aria-disabled="true"] { opacity: .4; cursor: default; }
 .hw-mover-btn:focus-visible, .hw-nueva .btn:focus-visible, .hw-barra .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hw-nueva { margin: 16px 0 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.sidenav .hw-nueva .hw-tutorial { flex-basis: 100%; min-height: 44px; display: flex; align-items: center; }
 .hw-editor { display: grid; gap: 12px; min-width: 0; }
 .hw-modo { display: flex; justify-content: flex-end; }
 .hw-modo .btn[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
@@ -871,14 +876,26 @@ ul.hw-ayuda { padding-left: 1.2em; }
 .hw-subida { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .hw-archivo { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
 .hw-insertar { position: relative; }
-.hw-insertar-menu { position: absolute; top: auto; bottom: calc(100% + 6px); left: 0; z-index: 40; display: grid; min-width: 14rem; max-width: calc(100vw - 32px); max-height: min(60vh, 320px); overflow-y: auto; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+/* La barra de insertar queda a la mano al bajar por una página larga. */
+.hw-editor .hw-subida { position: sticky; top: var(--cabecera-fondo); z-index: 6; padding: 6px 0; background: var(--bg); }
+.hw-insertar > .btn { min-height: 44px; }
+@media (hover: none), (pointer: coarse) { .hw-insertar-menu [role="menuitem"] { min-height: 44px; } }
+.hw-titulo { display: grid; gap: 4px; min-width: 0; }
+.hw-titulo label { font-size: 14px; font-weight: 600; }
+.hw-titulo input { width: 100%; box-sizing: border-box; min-height: 44px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 18px; font-weight: 600; }
+.hw-titulo input[aria-invalid="true"] { border-color: var(--danger); }
+.hw-titulo input:focus-visible, .hw-dialogo-cuerpo select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hw-dialogo-cuerpo select { width: 100%; box-sizing: border-box; min-height: 44px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; }
+.hw-plantillas { margin: 8px 0 0; }
+.hw-plantillas label { min-height: 44px; font-weight: 400; }
+.hw-insertar-menu { position: absolute; top: calc(100% + 6px); bottom: auto; left: 0; z-index: 40; display: grid; min-width: 14rem; max-width: calc(100vw - 32px); max-height: min(60vh, 320px); overflow-y: auto; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .hw-insertar-menu[hidden] { display: none; }
 .hw-insertar-menu [role="menuitem"] { width: 100%; justify-content: flex-start; text-align: left; border: 0; background: transparent; box-shadow: none; white-space: normal; }
 .hw-insertar-menu [role="menuitem"]:hover { background: var(--accent-soft); }
 .hw-insertar-menu [role="menuitem"]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .hw-insertar-menu [role="menuitem"][hidden] { display: none; }
 .hw-insertar-menu [role="menuitem"]:disabled { opacity: .6; cursor: default; }
-html[data-hw-editando] { scroll-padding-bottom: 72px; }
+html[data-hw-editando] { scroll-padding-bottom: 72px; scroll-padding-top: calc(var(--cabecera-fondo) + 72px); }
 .hw-progreso { width: 12rem; max-width: 100%; height: 10px; accent-color: var(--accent); }
 .hw-subiendo { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .hw-acciones { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; position: sticky; bottom: 0; z-index: 5; padding: 10px 12px; background: var(--surface); border-top: 1px solid var(--line); }
@@ -886,6 +903,32 @@ html[data-hw-editando] { scroll-padding-bottom: 72px; }
 .hw-historial ol { margin-top: 8px; }
 .hw-historial li { gap: 6px; }
 .hw-restaurar { justify-self: start; padding: 3px 10px; font-size: 13px; }
+.hw-version-acciones { display: flex; flex-wrap: wrap; gap: 6px; }
+.hw-version-acciones .btn { min-height: 32px; padding: 3px 10px; font-size: 13px; }
+.hw-version-acciones .btn:focus-visible, .hw-version .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hw-version { width: min(60rem, calc(100vw - 2rem)); }
+.hw-version-modos { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.hw-version .btn { min-height: 44px; }
+.hw-version-modos .btn[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.hw-version-lectura { min-width: 0; overflow-wrap: anywhere; }
+.hw-version [data-hw-version-restaurar] { margin-top: 14px; }
+/* Comparación de dos versiones: signo y texto además del color. */
+.hw-dif { min-width: 0; max-height: 50dvh; overflow: auto; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
+.hw-dif[hidden], .hw-version-lectura[hidden] { display: none; }
+.hw-dif:focus-visible, .hw-version-lectura:focus-visible, .hw-conflicto-textos summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hw-dif p { margin: 0 0 8px; font-size: 14px; }
+.hw-dif-leyenda { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.hw-dif-leyenda .hw-dif-baja { color: var(--danger); }
+.hw-dif-leyenda .hw-dif-alta { color: var(--ok); }
+.hw-dif-linea { display: flex; gap: 8px; padding: 2px 6px; border-inline-start: 3px solid transparent; font: 13px/1.5 var(--mono); text-decoration: none; }
+.hw-dif-signo { flex: none; width: 1ch; font-weight: 700; }
+.hw-dif-texto { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.hw-dif-linea.hw-dif-alta { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.hw-dif-linea.hw-dif-baja { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, transparent); }
+.hw-dif .hw-dif-salto { margin: 4px 0; color: var(--muted); font-size: 13px; text-align: center; }
+.hw-conflicto > .hw-dif { margin: 0 14px 12px; }
+.hw-conflicto-textos { padding-bottom: 12px; }
+.hw-conflicto-textos summary { min-height: 44px; padding: 10px 14px; cursor: pointer; }
 .hw-comentarios { margin-top: 32px; }
 .hw-usado-por { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--line); min-width: 0; }
 .hw-usado-por h2 { font-size: 18px; margin: 0 0 8px; }
@@ -906,6 +949,8 @@ figure.hw-pdf iframe { display: block; width: 100%; height: min(70vh, 900px); mi
 figure.hw-pdf > a { display: inline-block; margin-top: 8px; }
 figure.hw-pdf iframe + a { margin-top: 10px; }
 figure.hw-pdf figcaption { margin-top: 6px; font-size: 13px; color: var(--muted); }
+.hw-tabla { max-width: 100%; overflow-x: auto; }
+.hw-tabla:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 figure.hw-bom { margin: 1.5em 0; min-width: 0; max-width: 100%; overflow-x: auto; }
 figure.hw-bom:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 figure.hw-bom table { display: table; overflow: visible; width: 100%; min-width: 36rem; margin: 0; }
@@ -1080,6 +1125,8 @@ figure.hw-kicad kicanvas-embed { display: block; width: 100%; max-width: 100%; h
 figure.hw-kicad > a { display: inline-block; margin: 8px 12px 0 0; }
 figure.hw-kicad figcaption { margin-top: 6px; font-size: 13px; color: var(--muted); }
 figure.hw-kicad [role="status"] { margin: 0 0 8px; color: var(--muted); }
+/* Revisión y estado de la pieza (KiCad y modelo 3D). */
+figure:is(.hw-kicad, .hw-modelo) > p:not([role]) { margin: 8px 0 0; font-size: 14px; overflow-wrap: anywhere; }
 /* Visor de modelos 3D (STL o GLB). El HTML saneado solo trae el enlace; montarVisores añade la región con el lienzo y el botón.
    El marcador de carga mide lo mismo que el lienzo para que la página no salte. Sin animaciones: el visor solo se mueve si lo mueve la persona. */
 figure.hw-modelo { margin: 1.5em 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--text); min-width: 0; max-width: 100%; }

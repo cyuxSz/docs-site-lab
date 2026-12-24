@@ -5,6 +5,8 @@ import Base from "../../layouts/Base.astro";
 import SideNav from "../../components/SideNav.astro";
 import RutasRol from "../../components/RutasRol.astro";
 import TutorialesLista from "../../components/TutorialesLista.astro";
+import { tutorialesEditar } from "../../lib/tutorial-editar.ts";
+import mdTutorialEditar from "../../../plantillas/tutoriales/editar-paginas.md?raw";
 import TutorialPasos from "../../components/TutorialPasos.astro";
 import Comentarios from "../../components/Comentarios.astro";
 import EnlacesPagina from "../../components/EnlacesPagina.astro";
@@ -71,7 +73,10 @@ const pageRef = { title: entry.data.title, route, path: entry.data.path };
 // Vista previa de las citas de esta página: solo las líneas ya extraídas en el build (tools/citas.mjs).
 const citas = p.repoUrl && p.sha ? citasDe(entry.body ?? "", p.repoUrl, p.sha).flatMap((c) => (p.citas?.[c.key] ? [{ ...c, ...p.citas[c.key] }] : [])) : [];
 // Rutas por rol: rutas.md se vuelve checklist si el proyecto tiene rutas válidas; las demás páginas muestran su paso al pie.
-const esRutas = entry.data.path === "rutas.md" && Boolean(p.rutas?.length || p.tutoriales?.length);
+// La lista incluye el tutorial de edición del portal si el proyecto tiene Electrónica o Mecánica.
+const tutorialesLista = [...tutorialesEditar(p, mdTutorialEditar), ...(p.tutoriales ?? [])];
+const esPaginaRutas = entry.data.path === "rutas.md";
+const esRutas = esPaginaRutas && Boolean(p.rutas?.length || p.tutoriales?.length);
 // Mini tutoriales: la página openwiki/rutas/<slug>.md de un tutorial válido se vuelve checklist.
 const tutorial = p.tutoriales?.find((t) => t.page === entry.data.path);
 // Índice lateral: en un tutorial, solo sus pasos válidos (el Markdown puede traer pasos que el parser descartó).
@@ -196,11 +201,17 @@ const estado = etiquetaEstado(entry.data.estado) ? entry.data.estado : null;
             {esRutas ? (
               <>
                 {p.rutas?.length ? <RutasRol projectId={p.id} rutas={p.rutas} /> : null}
-                {p.tutoriales?.length ? <TutorialesLista projectId={p.id} tutoriales={p.tutoriales} /> : null}
+                {tutorialesLista.length ? <TutorialesLista projectId={p.id} tutoriales={tutorialesLista} /> : null}
               </>
             ) : tutorial ? (
               <TutorialPasos projectId={p.id} tutorial={tutorial} rolNombre={p.rutas?.find((r) => r.id === tutorial.rol)?.nombre} />
-            ) : <Content />}
+            ) : (
+              <>
+                <Content />
+                {/* Sin rutas ni tutoriales propios, el texto de la página se conserva y la lista va debajo. */}
+                {esPaginaRutas && tutorialesLista.length ? <TutorialesLista projectId={p.id} tutoriales={tutorialesLista} /> : null}
+              </>
+            )}
           </WikiLectura>
         </article>
         <div class="resaltado-barra" data-resaltado role="status" data-pagefind-ignore="all" hidden>

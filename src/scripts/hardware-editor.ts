@@ -3,7 +3,7 @@
 // está en src/lib/hardware-editor.ts. El Markdown se renderiza en el navegador (marked + DOMPurify, carga diferida) y entra al DOM por un único punto.
 import { fechaRelativa } from "../lib/comentarios";
 import { usoDePagina } from "../lib/hw-enlaces";
-import { claseEstado, cuerpoAuditoria, etiquetaEstado } from "../lib/auditoria";
+import { cambioTrasAuditoria, claseEstado, cuerpoAuditoria, etiquetaEstado } from "../lib/auditoria";
 import { conectarMenuInsertar, conectarPlegable, tomarReferenciaVisual } from "../lib/editor-controles";
 import { bloqueDiagrama, esSvg, insertarBloque, limpiarTitulo, nombresArchivos, type EditorDiagrama } from "../lib/diagramas";
 import {
@@ -14,6 +14,7 @@ import {
   crearDebounce,
   debeAvisarSalida,
   DEBOUNCE_PREVIA_MS,
+  cambiarEncabezado,
   enlaceArchivo,
   esAtajoGuardar,
   esEnlaceDeLaDisciplina,
@@ -23,6 +24,7 @@ import {
   insercionBloqueada,
   MENSAJE_CARGANDO_EDITOR,
   MENSAJE_FALLO_VISUAL,
+  MENSAJE_TITULO,
   estadoCancelar,
   MEDIA_LADO_A_LADO,
   mensajeError,
@@ -36,6 +38,7 @@ import {
   resultadoRestaurarPapelera,
   slugDeTitulo,
   slugUnico,
+  TEXTO_SIN_GUARDAR,
   textoSinGuardar,
   urlPagina,
   urlSubidaDirecta,
@@ -43,12 +46,14 @@ import {
   type PaginaIndice,
 } from "../lib/hardware-editor";
 import { dibujarMermaidEn } from "./mermaid";
+import { CATALOGO_INSERTAR, selectorInsercion } from "../lib/catalogo-insertar";
+import { compararVersiones, pintarDiferencias } from "../lib/comparar-versiones";
 import { conectarInsertarModelo } from "./hardware-insertar-modelo";
 import { altoAviso } from "../lib/cabecera";
-import { archivosKicad, bloqueKicad, bloquePdf, bomDeArchivo, bloqueBom, insertarBloqueTexto, tituloDeArchivo } from "../lib/visores";
+import { archivosKicad, bloqueKicad, bloquePdf, bomDeArchivo, bloqueBom, cambiarPieza, insertarBloqueTexto, parsearKicad, parsearModelo, tituloDeArchivo } from "../lib/visores";
 import { conectarImportar } from "./hardware-importar";
 import { pintarPanelHardware } from "./hardware-panel";
-import { abrirAlmacen, borradoresDe, crearAutoguardado, descartarBorrador, MENSAJE_EN_COLA, MENSAJE_SESION, pintarTexto, type Almacen, type Borrador } from "../lib/borradores";
+import { abrirAlmacen, borradoresDe, crearAutoguardado, descartarBorrador, MENSAJE_EN_COLA, MENSAJE_SESION, pintarTexto, tituloValido, type Almacen, type Borrador } from "../lib/borradores";
 import { esperarUsuarioComprobado } from "../lib/pwa";
 import { marcarLeida, rutaParaMarcar } from "../lib/progreso-lectura";
 import { almacenSeguro } from "../lib/rutas";
@@ -68,6 +73,7 @@ import {
   MENSAJE_BORRADOR_PUBLICADO_EDITOR,
   MENSAJE_BORRADOR_PUBLICADO_LECTURA,
   MENSAJE_CARGANDO_SERVIDOR,
+  MENSAJE_BORRADOR_CAMBIO,
   MENSAJE_CONFLICTO,
   MENSAJE_RECONECTADO,
   MENSAJE_SERVIDOR_NO_CARGO,
@@ -142,6 +148,7 @@ async function iniciar(root: HTMLElement) {
   const btnVerLector = $<HTMLButtonElement>("[data-hw-ver-lector]");
   const btnSalirLector = $<HTMLButtonElement>("[data-hw-salir-lector]");
   const insigniaAuditoria = $("[data-hw-auditoria-insignia]");
+  const cambioAuditoria = $("[data-hw-auditoria-cambio]");
   const selAuditoria = $<HTMLSelectElement>("[data-hw-auditoria]");
   const btnNueva = $<HTMLButtonElement>("[data-hw-nueva]");
   const btnPapelera = $<HTMLButtonElement>("[data-hw-abrir-papelera]");
@@ -149,6 +156,7 @@ async function iniciar(root: HTMLElement) {
   const listaPapelera = dlgPapelera.querySelector<HTMLElement>("[data-hw-papelera-lista]")!;
   const estadoPapelera = dlgPapelera.querySelector<HTMLElement>("[data-hw-papelera-estado]")!;
   const form = $<HTMLFormElement>("[data-hw-editor]");
+  const inputTitulo = $<HTMLInputElement>("#hw-titulo");
   const textarea = $<HTMLTextAreaElement>("#hw-md");
   const previa = $("[data-hw-previa]");
   const panelEscribir = $("#hw-panel-escribir");
@@ -180,6 +188,7 @@ async function iniciar(root: HTMLElement) {
   const inputKicad = $<HTMLInputElement>("[data-hw-archivo-kicad]");
   const btnInsertarModelo = $<HTMLButtonElement>("[data-hw-insertar-modelo]");
   const inputModelo = $<HTMLInputElement>("[data-hw-archivo-modelo]");
+  const inputImagen = $<HTMLInputElement>("[data-hw-archivo-imagen]");
   const inputPdf = $<HTMLInputElement>("[data-hw-archivo-pdf]");
   const inputBom = $<HTMLInputElement>("[data-hw-archivo-bom]");
   const dlgDiagramaNuevo = $<HTMLDialogElement>("#hw-diagrama-nuevo");
@@ -206,6 +215,7 @@ async function iniciar(root: HTMLElement) {
   const conflictoNota = dlgConflicto.querySelector<HTMLElement>("[data-hw-conflicto-nota]")!;
   const conflictoMia = dlgConflicto.querySelector<HTMLElement>("[data-hw-conflicto-mia]")!;
   const conflictoServidor = dlgConflicto.querySelector<HTMLElement>("[data-hw-conflicto-servidor]")!;
+  const conflictoDif = dlgConflicto.querySelector<HTMLElement>("[data-hw-conflicto-dif]")!;
   const conflictoError = dlgConflicto.querySelector<HTMLElement>("[data-hw-conflicto-error]")!;
   const btnUsarMia = dlgConflicto.querySelector<HTMLButtonElement>("[data-hw-usar-mia]")!;
   const btnUsarServidor = dlgConflicto.querySelector<HTMLButtonElement>("[data-hw-usar-servidor]")!;
@@ -232,6 +242,9 @@ async function iniciar(root: HTMLElement) {
   let pagina: PaginaHw | null = null;
   let estadoAuditoria = "sin-auditar";
   let baseMd = "";
+  let baseTitulo = ""; // título guardado de la página que se edita
+  let tituloEncabezado = ""; // título que lleva ahora el primer encabezado del texto
+  let auditoriaPagina: unknown = null; // { estado, cambiado } de la página abierta
   let editando = false;
   let subidasActivas = 0;
   let guardando = false;
@@ -250,12 +263,46 @@ async function iniciar(root: HTMLElement) {
     if (!visual || !modVisual) return origen;
     return modVisual.markdownParaGuardar({ actual: visual.getMarkdown(), inicialEditor, origen });
   }
+  // Título escrito, tal cual, si no es el guardado; undefined si no hay cambio de nombre pendiente.
+  const tituloPendiente = (): string | undefined => (inputTitulo.value.trim() !== baseTitulo ? inputTitulo.value : undefined);
+  function ponerTitulo(titulo: string, pendiente?: string) {
+    baseTitulo = titulo;
+    inputTitulo.value = pendiente ?? titulo;
+    tituloEncabezado = tituloValido(inputTitulo.value) ?? titulo;
+    inputTitulo.removeAttribute("aria-invalid");
+  }
+  // Lo que guarda el borrador: el texto con el encabezado ya renombrado, aunque aún no se haya salido del campo de título.
+  function contenidoBorrador(): string {
+    const nuevo = tituloValido(inputTitulo.value);
+    return nuevo && nuevo !== tituloEncabezado ? cambiarEncabezado(contenidoActivo(), tituloEncabezado, nuevo) : contenidoActivo();
+  }
+  // Lleva el título nuevo al primer encabezado del texto, si ese encabezado era el título. Lo demás no se toca.
+  function sincronizarEncabezado() {
+    const nuevo = tituloValido(inputTitulo.value);
+    if (!nuevo || nuevo === tituloEncabezado) return;
+    if (modoMarkdown) textarea.value = cambiarEncabezado(textarea.value, tituloEncabezado, nuevo);
+    else if (visual) {
+      const intacto = visual.getMarkdown() === inicialEditor;
+      if (visual.cambiarEncabezado(tituloEncabezado, nuevo) && intacto) {
+        // Solo cambió el encabezado: el resto del original se guarda byte a byte. Si el original lo escribe de otra forma
+        // (# **PCB**), la referencia no avanza y se guarda lo que muestra el editor.
+        const renombrado = cambiarEncabezado(origen, tituloEncabezado, nuevo);
+        if (renombrado !== origen) {
+          origen = renombrado;
+          inicialEditor = visual.getMarkdown();
+        }
+      }
+    } else return; // el editor visual aún carga: se hace al salir del campo otra vez o al guardar
+    tituloEncabezado = nuevo;
+    previaViva();
+    actualizarSinGuardar();
+  }
   const enfocarActivo = () => (modoMarkdown || !visual ? textarea.focus() : visual.enfocar());
   // Borrador ofrecido al reabrir el editor (se oculta en cuanto hay cambios: ya no se puede recuperar sin pisarlos).
   let ofertaActual: Borrador | null = null;
   // «Cambios sin guardar» en la barra fija: solo se escribe si el texto cambia, para no repetir el anuncio de la región viva.
   function actualizarSinGuardar() {
-    const t = textoSinGuardar({ editando, actual: contenidoActivo(), base: baseMd });
+    const t = textoSinGuardar({ editando, actual: contenidoActivo(), base: baseMd }) || (editando && tituloPendiente() !== undefined ? TEXTO_SIN_GUARDAR : "");
     if (lblSinGuardar.textContent !== t) lblSinGuardar.textContent = t;
     if (t && ofertaActual) ocultarOferta();
   }
@@ -269,8 +316,10 @@ async function iniciar(root: HTMLElement) {
     const e = estadoGuardar(subidasActivas, guardando, cargandoVisual);
     btnGuardar.disabled = e.deshabilitado;
     textarea.disabled = guardando;
+    inputTitulo.readOnly = guardando;
     visual?.setSoloLectura(guardando);
     inputArchivo.disabled = insercionBloqueada(guardando, cargandoVisual);
+    inputImagen.disabled = insercionBloqueada(guardando, cargandoVisual);
     btnInsertarDiagrama.disabled = insercionBloqueada(guardando, cargandoVisual);
     btnInsertarPdf.disabled = insercionBloqueada(guardando, cargandoVisual);
     btnInsertarBom.disabled = insercionBloqueada(guardando, cargandoVisual);
@@ -630,6 +679,11 @@ async function iniciar(root: HTMLElement) {
     insigniaAuditoria.setAttribute("aria-label", `Estado de auditoría: ${etiquetaEstado(estadoAuditoria)}`);
     insigniaAuditoria.hidden = false;
     selAuditoria.value = estadoAuditoria;
+    pintarCambioAuditoria();
+  }
+  // El estado «Auditada» se conserva al editar; aquí se avisa de que el texto ya no es el que se auditó.
+  function pintarCambioAuditoria() {
+    cambioAuditoria.hidden = !cambioTrasAuditoria(auditoriaPagina, pagina?.actualizado);
   }
   let guardandoAuditoria = false;
   escuchar(selAuditoria, "change", async () => {
@@ -652,6 +706,7 @@ async function iniciar(root: HTMLElement) {
       mostrarError(msg(r));
       return;
     }
+    auditoriaPagina = r.json?.auditoria;
     pintarAuditoria(r.json?.auditoria?.estado ?? nuevo);
     mostrarEstado("Estado guardado");
   });
@@ -659,6 +714,7 @@ async function iniciar(root: HTMLElement) {
   // Devuelve si el documento quedó pintado (false si no cargó el renderizador).
   async function pintarPagina(p: PaginaHw): Promise<boolean> {
     pagina = p;
+    pintarCambioAuditoria();
     const pintada = await pintarMd(lectura, p.md, p.titulo);
     if (pintada) await anadirBotonesDiagrama(p.md);
     vigilarImagenesDiagrama();
@@ -1051,7 +1107,7 @@ async function iniciar(root: HTMLElement) {
   }
   function iniciarBorrador(p: PaginaHw | null = pagina) {
     if (!auto || !p) return;
-    auto.iniciar({ pagina: p.slug, version: p.version, base: p.md, leer: contenidoActivo });
+    auto.iniciar({ pagina: p.slug, version: p.version, base: p.md, leer: contenidoBorrador, leerTitulo: tituloPendiente });
   }
   // Al perder la red o al salir de la página, lo escrito se guarda al momento sin esperar al intervalo.
   escuchar(globalThis, "offline", () => {
@@ -1076,7 +1132,7 @@ async function iniciar(root: HTMLElement) {
     if (sesion !== sesionEdicion || !editando || !pagina || !auto) return;
     // Con cambios o con algo de la sesión en cola o en conflicto no se ofrece: «Recuperar» los pisaría.
     if (!puedeOfrecer({ hayCambios: hayCambios(), congelados: auto.congelados() })) return;
-    const b = borradorParaOfrecer(lista, { usuario: usuarioSesion, proyecto, disciplina, pagina: pagina.slug, excluir: auto.ids(), mdActual: pagina.md });
+    const b = borradorParaOfrecer(lista, { usuario: usuarioSesion, proyecto, disciplina, pagina: pagina.slug, excluir: auto.ids(), mdActual: pagina.md, tituloActual: pagina.titulo });
     if (!b) return;
     ofertaActual = b;
     btnOfertaRecuperar.textContent = textoBotonOferta(b);
@@ -1109,7 +1165,8 @@ async function iniciar(root: HTMLElement) {
       // Lo de la sesión actual queda guardado antes de retomar el borrador (y sus congelados se heredan).
       await auto.guardarYa();
       if (!auto || pagina !== p || sesion !== sesionEdicion || !editando || guardando) return;
-      auto.iniciar({ pagina: p.slug, version: p.version, base: p.md, leer: contenidoActivo, desde: b });
+      auto.iniciar({ pagina: p.slug, version: p.version, base: p.md, leer: contenidoBorrador, leerTitulo: tituloPendiente, desde: b });
+      ponerTitulo(p.titulo, b.titulo);
       ponerEnEditor(b.md);
       enfocarActivo();
     } else void abrirConflicto(b);
@@ -1136,6 +1193,12 @@ async function iniciar(root: HTMLElement) {
     btnUsarServidor.disabled = v;
     btnConflictoNo.disabled = v;
   }
+  function pintarDiferenciasConflicto(b: Borrador, servidor: PaginaHw | null) {
+    conflictoDif.hidden = !servidor;
+    conflictoDif.replaceChildren();
+    if (!servidor) return;
+    pintarDiferencias(conflictoDif, compararVersiones(servidor, { titulo: b.titulo?.trim() ?? servidor.titulo, md: b.md }), { antes: "la del servidor", despues: "la tuya" });
+  }
   async function cargarServidorConflicto(): Promise<boolean> {
     const c = conflicto;
     if (!c) return false;
@@ -1147,6 +1210,7 @@ async function iniciar(root: HTMLElement) {
     if (!p || typeof p.md !== "string" || !Number.isInteger(p.version) || p.version < 1) {
       c.version = 0;
       c.servidor = null;
+      pintarDiferenciasConflicto(c.b, null);
       pintarComparacion({ mia: conflictoMia, servidor: conflictoServidor }, c.b.md, MENSAJE_SERVIDOR_NO_CARGO);
       ocuparConflicto(false);
       pintarTexto(conflictoError, msg(r));
@@ -1155,6 +1219,7 @@ async function iniciar(root: HTMLElement) {
     c.version = p.version;
     c.servidor = p;
     pintarComparacion({ mia: conflictoMia, servidor: conflictoServidor }, c.b.md, p.md);
+    pintarDiferenciasConflicto(c.b, p);
     ocuparConflicto(false);
     return true;
   }
@@ -1162,6 +1227,7 @@ async function iniciar(root: HTMLElement) {
     conflicto = { b, version: 0, servidor: null };
     pintarTexto(conflictoError, "");
     pintarTexto(conflictoNota, b.estado === "conflicto" ? MENSAJE_CONFLICTO : "La página cambió desde tu borrador. Compara las dos versiones y elige cuál se queda.");
+    pintarDiferenciasConflicto(b, null);
     pintarComparacion({ mia: conflictoMia, servidor: conflictoServidor }, b.md, MENSAJE_CARGANDO_SERVIDOR);
     try {
       if (!dlgConflicto.open) dlgConflicto.showModal();
@@ -1202,6 +1268,7 @@ async function iniciar(root: HTMLElement) {
     origen = nueva.md;
     inicialEditor = nueva.md;
     textarea.value = nueva.md;
+    ponerTitulo(nueva.titulo);
     if (!modoMarkdown && visual) {
       visual.reemplazarTodo(nueva.md);
       tomarReferenciaVisual(visual, nueva.md, fijarReferencia, actualizarSinGuardar);
@@ -1211,9 +1278,21 @@ async function iniciar(root: HTMLElement) {
       previaViva();
       actualizarSinGuardar();
     }
-    if (editando) auto?.iniciar({ pagina: nueva.slug, version: nueva.version, base: nueva.md, leer: contenidoActivo });
+    if (editando) auto?.iniciar({ pagina: nueva.slug, version: nueva.version, base: nueva.md, leer: contenidoBorrador, leerTitulo: tituloPendiente });
     await pintarPagina(nueva);
     if (editando) enfocarActivo();
+  }
+  // Otra pestaña escribió en el borrador que se está comparando: se muestra lo que dice ahora antes de elegir.
+  async function recompararBorrador(c: NonNullable<typeof conflicto>) {
+    const b = await almacenBorradores?.leer(c.b.id).catch(() => null);
+    if (conflicto !== c) return;
+    if (b) {
+      c.b = b;
+      if (await cargarServidorConflicto()) pintarTexto(conflictoError, MENSAJE_BORRADOR_CAMBIO);
+      return;
+    }
+    ocuparConflicto(false);
+    pintarTexto(conflictoError, "Este borrador ya no existe. Cierra para continuar.");
   }
   escuchar(btnUsarMia, "click", async () => {
     const c = conflicto;
@@ -1226,6 +1305,7 @@ async function iniciar(root: HTMLElement) {
       id: c.b.id,
       eleccion: "mia",
       versionServidor: c.version,
+      visto: c.b,
       fetch: (url, init) => fetch(url, init),
       enLinea: () => navigator.onLine !== false,
     });
@@ -1254,6 +1334,8 @@ async function iniciar(root: HTMLElement) {
       avisar(avisoBorradores, MENSAJE_EN_COLA);
     } else if (conflicto !== c) {
       // El diálogo ya se cerró: no hay dónde pintar el error; el borrador queda como lo dejó resolverConflicto.
+    } else if (r.tipo === "cambio") {
+      await recompararBorrador(c);
     } else if (r.tipo === "conflicto") {
       c.b = { ...c.b, estado: "conflicto" };
       if (await cargarServidorConflicto()) pintarTexto(conflictoError, MENSAJE_CONFLICTO);
@@ -1269,11 +1351,12 @@ async function iniciar(root: HTMLElement) {
     if (!c || conflictoOcupado) return;
     pintarTexto(conflictoError, "");
     ocuparConflicto(true);
-    const r = await resolverConflicto({ almacen: almacenBorradores, usuario: usuarioSesion, id: c.b.id, eleccion: "servidor" });
+    const r = await resolverConflicto({ almacen: almacenBorradores, usuario: usuarioSesion, id: c.b.id, eleccion: "servidor", visto: c.b });
     // El resultado se aplica aunque el diálogo se haya cerrado mientras tanto.
     const ef = efectoConflicto({ id: c.b.id, idsSesion: auto?.ids() ?? [], resultado: r });
     if (r.tipo !== "descartado") {
-      if (conflicto === c) {
+      if (r.tipo === "cambio") await recompararBorrador(c);
+      else if (conflicto === c) {
         ocuparConflicto(false);
         pintarTexto(conflictoError, "No se pudo borrar tu borrador. Cierra y vuelve a intentarlo.");
       }
@@ -1301,6 +1384,7 @@ async function iniciar(root: HTMLElement) {
     mostrarError("");
     pagina = null;
     insigniaAuditoria.hidden = true;
+    cambioAuditoria.hidden = true;
     historial.open = false;
     historial.hidden = true;
     pintarMetadatos(null);
@@ -1346,6 +1430,7 @@ async function iniciar(root: HTMLElement) {
     pintarIndice();
     vista("pagina");
     mostrarEstado("");
+    auditoriaPagina = r.json.auditoria;
     pintarAuditoria(r.json.auditoria?.estado);
     const abierta = rutaParaMarcar(location.pathname, location.search);
     if ((await pintarPagina(r.json.pagina)) && abierta) marcarLeida(almacenSeguro(() => localStorage), abierta.proyecto, abierta.ruta);
@@ -1435,7 +1520,19 @@ async function iniciar(root: HTMLElement) {
   }
 
   // ---------- editor ----------
-  const hayCambios = () => debeAvisarSalida({ editando, actual: contenidoActivo(), base: baseMd });
+  const hayCambios = () => debeAvisarSalida({ editando, actual: contenidoActivo(), base: baseMd }) || (editando && tituloPendiente() !== undefined);
+  escuchar(inputTitulo, "input", () => {
+    inputTitulo.removeAttribute("aria-invalid");
+    actualizarSinGuardar();
+  });
+  escuchar(inputTitulo, "change", sincronizarEncabezado);
+  // Intro pasa al texto: no guarda ni cierra el editor sin querer.
+  escuchar(inputTitulo, "keydown", (e: KeyboardEvent) => {
+    if (e.key !== "Enter" || e.isComposing) return;
+    e.preventDefault();
+    sincronizarEncabezado();
+    enfocarActivo();
+  });
   escuchar(window, "online", () => {
     const mensaje = avisoAlReconectar({ editando, hayCambios: hayCambios(), congelados: auto ? auto.congelados() : [] });
     if (mensaje) avisar(avisoBorradores, mensaje);
@@ -1453,6 +1550,7 @@ async function iniciar(root: HTMLElement) {
     }
     const lado = mqLado.matches;
     panelEscribir.hidden = !lado && modo !== "escribir";
+    btnMenuInsertar.hidden = !lado && modo !== "escribir";
     btnInsertarDiagrama.hidden = !lado && modo !== "escribir";
     btnInsertarPdf.hidden = !lado && modo !== "escribir";
     btnInsertarBom.hidden = !lado && modo !== "escribir";
@@ -1491,7 +1589,7 @@ async function iniciar(root: HTMLElement) {
       hojaContenido.textContent = "Cargando vista de lectura…";
       hoja.showModal();
       cerrarHoja.focus();
-      void pintarMd(hojaContenido, contenidoActivo(), pagina?.titulo);
+      void pintarMd(hojaContenido, contenidoBorrador(), tituloValido(inputTitulo.value) ?? pagina?.titulo);
     });
     escuchar(cerrarHoja, "click", () => hoja.close());
     escuchar(hoja, "close", () => { if (editando) comprobarHoja.focus(); });
@@ -1517,7 +1615,7 @@ async function iniciar(root: HTMLElement) {
       modoEditor("escribir");
       if (mqLado.matches) void pintarMd(previa, textarea.value, pagina?.titulo);
     } else {
-      for (const x of [btnInsertarDiagrama, btnInsertarPdf, btnInsertarBom, btnInsertarKicad, btnInsertarModelo]) x.hidden = false;
+      for (const x of [btnMenuInsertar, btnInsertarDiagrama, btnInsertarPdf, btnInsertarBom, btnInsertarKicad, btnInsertarModelo]) x.hidden = false;
       previaViva.cancelar();
     }
     actualizarSinGuardar();
@@ -1543,6 +1641,9 @@ async function iniciar(root: HTMLElement) {
       const montado = await mod.montarCrepe(contVisual, md, {
         alCambiar: () => actualizarSinGuardar(),
         renderizarBloque: (lenguaje, contenido) => mod.vistaBloque(html, lenguaje, contenido, { editable }),
+        // El menú «/» usa las mismas acciones que el botón «Insertar».
+        insertar: (id) => menuInsertarEl.querySelector<HTMLButtonElement>(selectorInsercion(id))?.click(),
+        editarPieza,
       });
       if (generacion !== generacionEditor) {
         void montado.destruir();
@@ -1615,6 +1716,7 @@ async function iniciar(root: HTMLElement) {
     origen = pagina.md;
     inicialEditor = pagina.md;
     textarea.value = pagina.md;
+    ponerTitulo(pagina.titulo);
     modoMarkdown = false;
     errorEditor("");
     lectura.hidden = true;
@@ -1713,6 +1815,15 @@ async function iniciar(root: HTMLElement) {
       actualizarGuardar(true);
       return;
     }
+    const titulo = tituloPendiente();
+    if (titulo !== undefined && tituloValido(titulo) === null) {
+      errorEditor(MENSAJE_TITULO);
+      inputTitulo.setAttribute("aria-invalid", "true");
+      inputTitulo.focus();
+      return;
+    }
+    sincronizarEncabezado();
+    const enTitulo = document.activeElement === inputTitulo;
     let serializado = ""; // lo que se envía en el PUT, para tomarlo como referencia tras guardar
     const inicio = textarea.selectionStart;
     const fin = textarea.selectionEnd;
@@ -1727,7 +1838,7 @@ async function iniciar(root: HTMLElement) {
       actualizarGuardar();
       // Con el usuario de la sesión (si se conoce): si en otra pestaña se entró con otra cuenta, el servidor no escribe.
       // cuerpoGuardar decide si manda el usuario.
-      const r = await api("PUT", { cuerpo: cuerpoGuardar({ pagina: actual.slug, md, version: actual.version, usuario: usuarioSesion }) });
+      const r = await api("PUT", { cuerpo: cuerpoGuardar({ pagina: actual.slug, md, version: actual.version, usuario: usuarioSesion, titulo: titulo === undefined ? undefined : tituloValido(titulo) }) });
       guardando = false;
       actualizarGuardar();
       return r;
@@ -1772,6 +1883,7 @@ async function iniciar(root: HTMLElement) {
     // Guardado: el borrador de esta sesión ya no hace falta. Con el editor abierto (Ctrl+S) empieza otra sesión
     // sobre la versión recién guardada.
     void auto?.terminar({ borrar: true });
+    if (editando) ponerTitulo(r.json.pagina.titulo);
     if (!salir && editando) iniciarBorrador(r.json.pagina);
     indice = actualizarTituloIndice(indice, r.json.pagina);
     if (salir) {
@@ -1785,8 +1897,9 @@ async function iniciar(root: HTMLElement) {
       }
       actualizarSinGuardar();
       await pintarPagina(r.json.pagina);
-      enfocarActivo();
-      if (modoMarkdown) {
+      if (enTitulo) inputTitulo.focus();
+      else enfocarActivo();
+      if (modoMarkdown && !enTitulo) {
         textarea.setSelectionRange(inicio, fin);
         textarea.scrollTop = scroll;
       }
@@ -1835,7 +1948,7 @@ async function iniciar(root: HTMLElement) {
     if (!puedeEscribir() || dlgNueva.open) return;
     origenNueva = e.currentTarget as HTMLButtonElement;
     mostrarEstado("");
-    inputNueva.value = "";
+    formNueva.reset();
     errNueva.hidden = true;
     dlgNueva.showModal();
     inputNueva.focus();
@@ -1869,7 +1982,8 @@ async function iniciar(root: HTMLElement) {
       base,
       indice.map((p) => p.slug),
     );
-    const r = await api("POST", { cuerpo: { accion: "crear", pagina: slug, titulo } });
+    const plantilla = String(new FormData(formNueva).get("plantilla") ?? "blanco");
+    const r = await api("POST", { cuerpo: { accion: "crear", pagina: slug, titulo, ...(plantilla !== "blanco" ? { plantilla } : {}) } });
     if (r.status !== 201) {
       errNueva.textContent = msg(r);
       errNueva.hidden = false;
@@ -1923,16 +2037,22 @@ async function iniciar(root: HTMLElement) {
         t.dateTime = rev.actualizado;
         t.textContent = fechaRelativa(rev.actualizado) || rev.actualizado;
         linea.append(t);
-        li.append(linea);
-        if (editable) {
+        const acciones = document.createElement("span");
+        acciones.className = "hw-version-acciones";
+        const boton = (clase: string, texto: string, nombre: string) => {
           const b = document.createElement("button");
           b.type = "button";
-          b.className = "btn hw-restaurar";
+          b.className = `btn ${clase}`;
           b.dataset.n = String(rev.n);
-          b.textContent = "Restaurar";
-          b.setAttribute("aria-label", `Restaurar la versión ${rev.version}`);
-          li.append(b);
-        }
+          b.dataset.version = String(rev.version);
+          b.textContent = texto;
+          b.setAttribute("aria-label", nombre);
+          acciones.append(b);
+        };
+        boton("hw-version-abrir", "Ver", `Ver la versión ${rev.version}`);
+        boton("hw-version-dif", "Comparar", `Comparar la versión ${rev.version} con la actual`);
+        if (editable) boton("hw-restaurar", "Restaurar", `Restaurar la versión ${rev.version}`);
+        li.append(linea, acciones);
         return li;
       }),
     );
@@ -1940,16 +2060,27 @@ async function iniciar(root: HTMLElement) {
   escuchar(historial, "toggle", () => {
     if (historial.open) void cargarHistorial();
   });
-  escuchar(listaRevisiones, "click", async (e) => {
-    const b = (e.target as Element).closest<HTMLButtonElement>("button.hw-restaurar");
+  escuchar(listaRevisiones, "click", (e) => {
+    const b = (e.target as Element).closest<HTMLButtonElement>("button[data-n]");
     if (!b || !pagina) return;
+    if (b.classList.contains("hw-restaurar")) void restaurarVersion(b);
+    else void abrirVersion(b);
+  });
+  // Restaurar guarda la actual en el historial y crea una versión nueva: no borra nada.
+  async function restaurarVersion(b: HTMLButtonElement): Promise<void> {
+    if (!pagina) return;
+    if (editando) {
+      historialEstado.textContent = "Guarda o cancela lo que estás editando antes de restaurar una versión.";
+      return;
+    }
     b.disabled = true;
     mostrarEstado("");
     mostrarError("");
     historialEstado.textContent = "";
-    const r = await api("POST", { cuerpo: { accion: "restaurar", pagina: pagina.slug, revision: Number(b.dataset.n), version: pagina.version } });
+    const r = await api("POST", { cuerpo: { accion: "restaurar", pagina: pagina.slug, revision: Number(b.dataset.n), versionRevision: Number(b.dataset.version), version: pagina.version } });
     b.disabled = false;
     if (r.status !== 200 || !r.json?.pagina) {
+      if (r.status === 409 && r.json?.codigo === "revision") await cargarHistorial();
       historialEstado.textContent = msg(r);
       return;
     }
@@ -1957,6 +2088,66 @@ async function iniciar(root: HTMLElement) {
     await pintarPagina(r.json.pagina);
     mostrarEstado("Versión restaurada");
     await cargarHistorial();
+  }
+
+  // Ver y comparar una versión anterior, antes de decidir si se restaura.
+  const dlgVersion = $<HTMLDialogElement>("#hw-version");
+  const versionTitulo = $("#hw-version-titulo");
+  const versionNota = $("[data-hw-version-nota]");
+  const versionLectura = $("[data-hw-version-lectura]");
+  const versionDif = $("[data-hw-version-dif]");
+  const versionError = $("[data-hw-version-error]");
+  const btnVersionVer = $<HTMLButtonElement>("[data-hw-version-ver]");
+  const btnVersionComparar = $<HTMLButtonElement>("[data-hw-version-comparar]");
+  const btnVersionRestaurar = $<HTMLButtonElement>("[data-hw-version-restaurar]");
+  let origenVersion: HTMLButtonElement | null = null;
+  function modoVersion(comparar: boolean) {
+    versionLectura.hidden = comparar;
+    versionDif.hidden = !comparar;
+    btnVersionVer.setAttribute("aria-pressed", String(!comparar));
+    btnVersionComparar.setAttribute("aria-pressed", String(comparar));
+  }
+  async function abrirVersion(b: HTMLButtonElement) {
+    const actual = pagina;
+    if (!actual || dlgVersion.open) return;
+    origenVersion = b;
+    const version = Number(b.dataset.version);
+    versionTitulo.textContent = `Versión ${version}`;
+    versionNota.textContent = "Cargando versión…";
+    versionLectura.replaceChildren();
+    versionDif.replaceChildren();
+    pintarTexto(versionError, "");
+    btnVersionRestaurar.hidden = true;
+    modoVersion(b.classList.contains("hw-version-dif"));
+    dlgVersion.showModal();
+    versionTitulo.focus();
+    const r = await api("GET", { query: { pagina: actual.slug, revision: b.dataset.n ?? "", version: String(version) } });
+    if (!dlgVersion.open || origenVersion !== b) return;
+    const rev = r.status === 200 ? r.json?.revision : null;
+    if (!rev || typeof rev.md !== "string") {
+      versionNota.textContent = "";
+      pintarTexto(versionError, r.status === 404 ? "Esa versión ya no está en el historial. Cierra y vuelve a abrirlo." : msg(r));
+      return;
+    }
+    versionNota.textContent = `${rev.titulo} · ${rev.autor} · ${fechaRelativa(rev.actualizado) || rev.actualizado}`;
+    pintarDiferencias(versionDif, compararVersiones(rev, actual), { antes: `la versión ${version}`, despues: "la actual" });
+    btnVersionRestaurar.hidden = !editable;
+    await pintarMd(versionLectura, rev.md, rev.titulo);
+  }
+  escuchar(btnVersionVer, "click", () => modoVersion(false));
+  escuchar(btnVersionComparar, "click", () => modoVersion(true));
+  escuchar(dlgVersion.querySelector("[data-hw-no]")!, "click", () => dlgVersion.close());
+  escuchar(btnVersionRestaurar, "click", () => {
+    const b = listaRevisiones.querySelector<HTMLButtonElement>(`button.hw-restaurar[data-version="${origenVersion?.dataset.version}"]`);
+    dlgVersion.close();
+    if (b) void restaurarVersion(b);
+  });
+  escuchar(dlgVersion, "close", () => {
+    // Invalida una pintura en curso y suelta los visores de la versión cerrada.
+    generacionPintura.set(versionLectura, (generacionPintura.get(versionLectura) ?? 0) + 1);
+    versionLectura.replaceChildren();
+    (origenVersion?.isConnected ? origenVersion : historial.querySelector<HTMLElement>("summary"))?.focus();
+    origenVersion = null;
   });
 
   // ---------- subida de archivos ----------
@@ -2095,6 +2286,55 @@ async function iniciar(root: HTMLElement) {
     textarea.setSelectionRange(r.cursor, r.cursor);
     textarea.dispatchEvent(new Event("input"));
   }
+  // Acciones del catálogo que meten un texto fijo o abren el diseñador de Mermaid; las demás tienen su propio manejador.
+  escuchar(menuInsertarEl, "click", async (e) => {
+    const x = CATALOGO_INSERTAR.find(({ id }) => (e.target as Element).closest(selectorInsercion(id)));
+    if (!x || insercionBloqueada(guardando, cargandoVisual)) return;
+    if (x.id === "texto" && !modoMarkdown && visual) visual.nuevoParrafo();
+    else if ("md" in x) {
+      insertarBloqueEnTexto(x.md);
+      enfocarActivo();
+    } else if (x.id === "mermaid") {
+      const sesion = sesionEdicion;
+      try {
+        const [{ abrirDisenador }, { PLANTILLA_MERMAID }, { dibujarMermaidTexto }] = await Promise.all([import("../lib/mermaid-disenador-ui"), import("../lib/mermaid-disenador"), import("./mermaid")]);
+        const texto = await abrirDisenador({ texto: PLANTILLA_MERMAID, dibujar: dibujarMermaidTexto });
+        if (!texto?.trim() || sesion !== sesionEdicion || !editando) return;
+        insertarBloqueEnTexto(`\`\`\`mermaid\n${texto.trimEnd()}\n\`\`\`\n`);
+        enfocarActivo();
+      } catch {
+        errorEditor(mensajeError("red"));
+      }
+    }
+  });
+  const btnInsertarImagen = $<HTMLButtonElement>("[data-hw-insertar-imagen]");
+  escuchar(btnInsertarImagen, "click", () => {
+    if (!insercionBloqueada(guardando, cargandoVisual)) inputImagen.click();
+  });
+  escuchar(inputImagen, "change", async () => {
+    const archivos = [...(inputImagen.files ?? [])];
+    inputImagen.value = "";
+    await subirVarios(archivos);
+    enfocarActivo();
+  });
+
+  // «Estado y revisión» de una tarjeta de KiCad o modelo 3D: el diálogo cambia esas dos líneas del bloque y nada más.
+  const dlgPieza = $<HTMLDialogElement>("#hw-pieza");
+  const piezaEstado = $<HTMLSelectElement>("#hw-pieza-estado");
+  const piezaRevision = $<HTMLInputElement>("#hw-pieza-revision");
+  escuchar(dlgPieza.querySelector("[data-hw-pieza-form]")!, "submit", (e) => e.preventDefault());
+  async function editarPieza(texto: string): Promise<string | null> {
+    const datos = parsearKicad(texto) ?? parsearModelo(texto);
+    if (!datos || guardando || dlgPieza.open) return null;
+    piezaEstado.value = datos.estado ?? "";
+    piezaRevision.value = datos.revision ?? "";
+    if (!(await preguntar(dlgPieza))) return null;
+    const estado = piezaEstado.value;
+    const revision = piezaRevision.value.trim();
+    if (estado === (datos.estado ?? "") && revision === (datos.revision ?? "")) return null;
+    return cambiarPieza(texto, { revision, estado });
+  }
+
   escuchar(btnInsertarPdf, "click", () => {
     if (!guardando) inputPdf.click();
   });
@@ -2175,9 +2415,11 @@ async function iniciar(root: HTMLElement) {
     errorEditor("");
     mostrarEstado("");
     let texto = "";
+    let cabeBom: (typeof import("../lib/hardware-md"))["cabeBom"];
     subidasActivas++; // bloquea Guardar mientras se lee el archivo
     actualizarGuardar();
     try {
+      ({ cabeBom } = await import("../lib/hardware-md"));
       texto = archivo.size <= 64 * 1024 ? await archivo.text() : "";
     } catch {
       errorEditor(`${archivo.name}: no se pudo leer el archivo`);
@@ -2189,6 +2431,10 @@ async function iniciar(root: HTMLElement) {
     const r = bomDeArchivo(archivo, texto);
     if (!r.ok) {
       errorEditor(`${archivo.name}: ${r.error}`);
+      return;
+    }
+    if (!cabeBom(contenidoActivo(), r.bom)) {
+      errorEditor(`${archivo.name}: con esta lista la página tendría demasiadas celdas y alguna no se vería como tabla. Ponla en otra página o quítale columnas.`);
       return;
     }
     insertarBloqueEnTexto(bloqueBom(r.bom));

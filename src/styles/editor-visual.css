@@ -138,6 +138,8 @@ html .hw-visual .milkdown {
   flex-direction: column;
   z-index: 30;
   overflow: hidden;
+  /* Al abrirse se desplaza hasta quedar entre la cabecera y la barra inferior fijas. */
+  scroll-margin-block: 96px;
 }
 .hw-visual .milkdown .milkdown-slash-menu > div {
   display: flex;
@@ -154,9 +156,22 @@ html .hw-visual .milkdown {
   display: none;
 }
 
+/* En pantallas angostas ocupa el ancho del editor (Crepe lo coloca junto al cursor y se saldría por la derecha). */
+@media (max-width: 600px) {
+  .hw-visual .milkdown .milkdown-slash-menu {
+    left: 8px !important;
+    width: calc(100% - 16px);
+  }
+  .hw-visual .milkdown .milkdown-slash-menu .menu-groups { padding-inline: 8px; }
+  .hw-visual .milkdown .milkdown-slash-menu .tab-group { flex: none; overflow-x: auto; }
+  .hw-visual .milkdown .milkdown-slash-menu .tab-group :is(ul, li) { flex-shrink: 0; white-space: nowrap; }
+}
+
 /* Bordes de tabla con el color de borde del portal (el de Crepe, al 20 %, casi no se ve en el tema oscuro). */
 .hw-visual .milkdown .milkdown-table-block :is(th, td) {
   border-color: var(--line);
+  /* Palabras enteras: si no caben, la tabla se desliza de lado. */
+  overflow-wrap: break-word;
 }
 
 /* Tablas: se desplazan dentro de su caja, sin desbordar la página. */
@@ -174,6 +189,7 @@ html .hw-visual .milkdown {
 }
 
 /* El reinicio de Crepe quita borde y fondo a los botones del editor: el de «Editar diagrama» vuelve a verse como .btn. */
+.hw-visual .milkdown figure .hw-pieza-editar,
 .hw-visual .milkdown figure.hw-diagrama .hw-diagrama-editar {
   border: 1px solid var(--line);
   background: var(--surface);
@@ -184,9 +200,11 @@ html .hw-visual .milkdown {
   font-size: 14px;
   cursor: pointer;
 }
+.hw-visual .milkdown figure .hw-pieza-editar:hover,
 .hw-visual .milkdown figure.hw-diagrama .hw-diagrama-editar:hover {
   border-color: var(--accent);
 }
+.hw-visual .milkdown figure .hw-pieza-editar:focus-visible,
 .hw-visual .milkdown figure.hw-diagrama .hw-diagrama-editar:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -241,6 +259,11 @@ html .hw-visual .milkdown {
   outline-offset: 2px;
 }
 
+.hw-visual .milkdown figure .hw-pieza-editar {
+  display: block;
+  min-height: 44px;
+  margin-top: 10px;
+}
 @media (max-width: 720px) {
   .hw-visual .milkdown figure.hw-mermaid-previa .hw-mermaid-editar {
     min-height: 44px;

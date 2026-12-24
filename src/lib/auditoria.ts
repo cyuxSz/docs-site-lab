@@ -19,6 +19,15 @@ export function claseEstado(estado: unknown): string | null {
   return esEstadoAuditoria(estado) ? `badge badge-${estado}` : null;
 }
 
+export const TEXTO_CAMBIO_AUDITORIA = "Cambió después de auditarse";
+// Una página auditada conserva su estado aunque se edite; esto dice si se guardó algo después de auditarla.
+// Sin fechas válidas no se afirma nada.
+export function cambioTrasAuditoria(auditoria: unknown, actualizado: unknown): boolean {
+  const a = auditoria as { estado?: unknown; cambiado?: unknown } | null | undefined;
+  if (a?.estado !== "auditada" || typeof a.cambiado !== "string" || typeof actualizado !== "string") return false;
+  return Date.parse(actualizado) > Date.parse(a.cambiado);
+}
+
 export interface Pendiente {
   titulo: string;
   href: string;
