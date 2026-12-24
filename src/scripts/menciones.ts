@@ -40,6 +40,7 @@ function iniciar(dlg: HTMLDialogElement) {
     li.toggleAttribute("data-nueva", nueva);
     const a = document.createElement("a");
     a.href = m.href;
+    a.dataset.id = m.id;
     a.textContent = m.autor ? `${m.autor} te mencionó` : "Te mencionaron";
     if (nueva) {
       const s = document.createElement("span");
@@ -54,6 +55,8 @@ function iniciar(dlg: HTMLDialogElement) {
       origen = null; // el foco se va con el comentario, no vuelve al menú
       dlg.close();
     });
+    // El botón central abre otra pestaña y no da «click».
+    a.addEventListener("auxclick", (e) => e.button === 1 && marcar([m.id]));
     const extracto = document.createElement("p");
     extracto.textContent = m.extracto;
     const pie = document.createElement("p");
@@ -73,7 +76,10 @@ function iniciar(dlg: HTMLDialogElement) {
     ajustes?.setAttribute("aria-label", nuevas.length ? `Ajustes. ${etiquetaMenciones(nuevas.length)}` : "Ajustes");
     if (!dlg.open) return;
     const ids = new Set(nuevas.map((m) => m.id));
+    const enfocada = ul.querySelector<HTMLElement>("a:focus")?.dataset.id;
     ul.replaceChildren(...(lista?.menciones ?? []).map((m) => fila(m, ids.has(m.id))));
+    // Las filas son nuevas: el foco vuelve a la misma mención o, si ya no está, al botón de cerrar.
+    if (enfocada) ([...ul.querySelectorAll("a")].find((a) => a.dataset.id === enfocada) ?? cerrar).focus();
     todas.hidden = !nuevas.length;
     const texto = fallo
       ? "No se pudieron cargar tus menciones. Revisa tu conexión o vuelve a iniciar sesión."

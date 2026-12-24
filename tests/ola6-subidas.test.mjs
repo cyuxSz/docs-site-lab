@@ -121,3 +121,40 @@ test("importar: el tiempo previsto cuenta las imágenes con su propio límite", 
   assert.doesNotMatch(textoResumen(plan(5, 40)), /Tardará/);
   assert.match(textoResumen(plan(1, 130)), /unos 2 min/);
 });
+
+test("editor: un PDF a medio subir no entra en la edición siguiente", async (t) => {
+  let llega;
+  const e = await abrirEditor(t, { subida: () => new Promise((r) => { llega = () => r([201]); }) });
+  await e.editar();
+  e.$("#hw-md").value = "# PCB\n\nTexto\n";
+  e.elegir(["plano.pdf"], "[data-hw-archivo-pdf]");
+  await e.hasta(() => e.envios.length === 1, "la subida");
+  e.$("[data-hw-cancelar]").click();
+  await e.hasta(() => e.$("[data-hw-editor]").hidden, "el editor cerrado");
+  await e.editar();
+  llega();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(e.$("#hw-md").value, "");
+  assert.doesNotMatch(e.$("[data-hw-editor-error]").textContent, /plano/);
+  assert.equal(e.$("[data-hw-guardar]").disabled, false);
+});
+
+test("editor: el reintento de una foto que pudo haber llegado manda la misma, aunque cambie «Subir original»", async (t) => {
+  let n = 0;
+  const e = await abrirEditor(t, { subida: () => (++n === 1 ? "red" : [201]) });
+  await e.editar();
+  const u32 = (v) => [v >>> 24, (v >> 16) & 255, (v >> 8) & 255, v & 255];
+  const trozo = (tipo, datos) => [...u32(datos.length), ...Buffer.from(tipo), ...datos, 0, 0, 0, 0];
+  const bytes = Uint8Array.from([0x89, ...Buffer.from("PNG\r\n\x1a\n"), ...trozo("IHDR", [...u32(8), ...u32(8), 8, 6, 0, 0, 0]), ...trozo("tEXt", Buffer.from("Raw profile type exif\0GPS")), ...trozo("IDAT", [1]), ...trozo("IEND", [])]);
+  const foto = new e.w.File([bytes], "a.png", { type: "image/png" });
+  foto.arrayBuffer = async () => e.w.Uint8Array.from(bytes).buffer;
+  e.elegir([foto]);
+  await e.libre();
+  assert.ok(e.envios[0].archivo.size < foto.size, "la primera salió sin la ubicación");
+  e.$("[data-hw-original]").checked = true;
+  e.$("[data-hw-subida-reintentar]").click();
+  await e.libre();
+  assert.equal(e.envios.length, 2);
+  assert.equal(e.envios[1].id, e.envios[0].id);
+  assert.equal(e.envios[1].archivo, e.envios[0].archivo);
+});

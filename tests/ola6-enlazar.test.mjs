@@ -70,9 +70,9 @@ test("cancelar no cambia nada; sin conexión siguen las páginas de esta discipl
 });
 
 test("mdEnlace: el título se lee tal cual y la dirección no lleva nada del título, así que renombrar no rompe el enlace", () => {
-  for (const titulo of ["A [b] *c* `d` <e> \\ f_g_h", "Página"]) {
+  for (const titulo of ["A [b] *c* `d` <e> \\ f_g_h", "Página", "I&D &copy; &amp; &#35;"]) {
     const h = marked.parseInline(mdEnlace({ titulo, href: "/uuv/a/", area: "" }));
-    assert.equal(h.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">"), titulo);
+    assert.equal(h.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"), titulo);
   }
   assert.equal(mdEnlace({ titulo: "Nuevo", href: "/u/e/?p=x", area: "" }).split("](")[1], mdEnlace({ titulo: "Viejo", href: "/u/e/?p=x", area: "" }).split("](")[1]);
   assert.match(mdEnlace({ titulo: "x", href: "/u/a(b)/", area: "" }), /\(\/u\/a%28b%29\/\)$/);
@@ -101,5 +101,19 @@ test("editor visual: lo seleccionado en un párrafo es el texto; si abarca vario
   elegir(1, ed.vista.state.doc.content.size - 1);
   poner({ titulo: "T", href: "/a/", area: "" });
   assert.equal(ed.getMarkdown(), "uno [dos](/uuv/electronica/?p=x)\n\ntres[T](/a/)\n");
+  await ed.destruir();
+});
+
+test("editor visual: si lo seleccionado lleva una imagen, el enlace va después y la imagen se queda", async () => {
+  const dom = prepararDom();
+  const { montarCrepe } = await import("../src/lib/editor-visual-crepe.ts");
+  const { TextSelection } = await import("@milkdown/kit/prose/state");
+  const raiz = dom.window.document.createElement("div");
+  dom.window.document.body.append(raiz);
+  const ed = await montarCrepe(raiz, "uno ![foto](/a.png) dos\n");
+  const doc = ed.vista.state.doc;
+  ed.vista.dispatch(ed.vista.state.tr.setSelection(TextSelection.create(doc, 1, 1 + doc.firstChild.content.size)));
+  ed.insertarMarkdown(mdEnlace({ titulo: "T", href: "/a/", area: "" }, ed.textoSeleccionado()), { enLinea: true });
+  assert.match(ed.getMarkdown(), /^uno !\[foto\]\(\/a\.png\) dos\[T\]\(\/a\/\)\n$/);
   await ed.destruir();
 });

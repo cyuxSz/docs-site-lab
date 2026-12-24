@@ -112,3 +112,13 @@ test("analizarFoto: archivos cortados no lanzan", () => {
     for (let n = 0; n <= b.length; n++) assert.doesNotThrow(() => analizarFoto(b.slice(0, n)), `${n} bytes`);
   }
 });
+
+test("PNG: también pierde los datos de la cámara guardados como texto, y conserva el texto normal", async () => {
+  const normal = trozo("tEXt", txt("Title\0Placa"));
+  for (const [tipo, clave] of [["tEXt", "Raw profile type exif"], ["zTXt", "Raw profile type APP1"], ["iTXt", "Raw profile type xmp"], ["zTXt", "Raw profile type iptc"]]) {
+    const con = archivo(png({ extra: [...normal, ...trozo(tipo, txt(`${clave}\0\0GPS 25.65`))] }), "a.png");
+    const r = await prepararFoto(con, lienzo());
+    assert.deepEqual(await bytesDe(r.archivo), png({ extra: normal }), `${tipo} ${clave}`);
+    assert.equal((await prepararFoto(con, { ...lienzo(), original: true })).archivo, con, "«Subir original» no la toca");
+  }
+});

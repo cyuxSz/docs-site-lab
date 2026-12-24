@@ -27,6 +27,8 @@ const vacio = (formato: Formato): Analisis => ({ formato, ancho: 0, alto: 0, ani
 const ascii = (b: Uint8Array, i: number, n: number) => String.fromCharCode(...b.subarray(i, i + n));
 const vistaDe = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, b.byteLength);
 const EXIF = "Exif\0\0";
+// Texto de un PNG donde ImageMagick y otros guardan los datos de la cámara, a veces comprimidos.
+const PERFIL_PNG = /^Raw profile type (?:exif|app1|xmp|iptc)\0/i;
 
 // Orientación (1 a 8) de un bloque EXIF cuya cabecera TIFF empieza en `i`; 1 si no la dice.
 function orientacion(b: Uint8Array, i: number): number {
@@ -77,7 +79,8 @@ function analizarPng(b: Uint8Array): Analisis {
       r.alto = v.getUint32(i + 12);
     }
     if (tipo === "acTL") r.animada = true;
-    if (tipo === "eXIf" || (tipo === "iTXt" && ascii(b, i + 8, 17) === "XML:com.adobe.xmp")) {
+    const texto = tipo === "tEXt" || tipo === "zTXt" || tipo === "iTXt" ? ascii(b, i + 8, 26) : "";
+    if (tipo === "eXIf" || (tipo === "iTXt" && texto.startsWith("XML:com.adobe.xmp")) || PERFIL_PNG.test(texto)) {
       r.datos.push({ inicio: i, fin });
       if (tipo === "eXIf" && orientacion(b, i + 8) > 1) r.girada = true;
     }

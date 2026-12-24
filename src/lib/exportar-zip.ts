@@ -117,15 +117,16 @@ export function nombrePagina(slug: string, i: number, total: number): string {
 // por una cabecera que el importador quitaría), va delante en una cabecera propia, que es lo único que el importador retira.
 export function mdParaZip(p: { titulo: string; md: string }, archivo: string, ctx: { proyecto: string; disciplina: string; rutas: Map<string, string>; paginas: Map<string, string> }): string {
   const enlaces = new Map([...ctx.paginas].map(([slug, ruta]) => [urlPagina(ctx.proyecto, ctx.disciplina, slug), ruta]));
-  const md = recorrer(p.md, ({ imagen, destino, crudo }) => {
+  const md = recorrer(p.md, ({ imagen, definicion, destino, crudo }) => {
     const id = idDeEnlace(destino, ctx.proyecto);
     const ruta = id ? ctx.rutas.get(id) : imagen ? undefined : enlaces.get(destino);
     if (!ruta) return null;
-    const i = crudo.indexOf(destino, crudo.indexOf("](") + 2);
+    const i = crudo.indexOf(destino, crudo.indexOf(definicion ? "]:" : "](") + 2);
     const ancla = id ? /#.*$/.exec(destino)?.[0] ?? "" : ""; // «#page=2» de un PDF
     return crudo.slice(0, i) + ruta + ancla + crudo.slice(i + destino.length);
   });
-  if (separarFrontmatter(md).md === md && tituloDeMd(md, archivo) === p.titulo) return md;
+  const leido = md.replace(/\r\n/g, "\n"); // así lo lee el importador
+  if (separarFrontmatter(leido).md === leido && tituloDeMd(leido, archivo) === p.titulo) return md;
   return `---\ntitle: ${JSON.stringify(p.titulo)}\n---\n\n${md}`;
 }
 
@@ -275,6 +276,18 @@ export function crearDescarga({ proyecto, disciplina, fetch, alProgreso = () => 
     }
   }
 
+  // Lo que quedó sin intentar porque la descarga se detuvo.
+  function pendientes(): Fallo[] {
+    if (!detenida) return [];
+    const salida: Fallo[] = [];
+    const apuntar = (clave: string, nombre: string) => {
+      if (![...fallos, ...salida].some((f) => f.clave === clave)) salida.push({ clave, nombre, motivo: detenida });
+    };
+    for (const p of indice) if (!paginas.has(p.slug)) apuntar(`pagina:${p.slug}`, `Página «${p.titulo}»`);
+    for (const p of paginas.values()) for (const id of adjuntosDePagina(p.md, proyecto)) if (!adjuntos.has(id)) apuntar(`adjunto:${id}`, `Un archivo (en «${p.titulo}»)`);
+    return salida;
+  }
+
   const estado = (): EstadoDescarga => ({ completa: terminada && !detenida && !fallos.length, fallos: [...fallos], detenida, paginas: paginas.size, adjuntos: adjuntos.size });
 
   return {
@@ -315,7 +328,8 @@ export function crearDescarga({ proyecto, disciplina, fetch, alProgreso = () => 
         disciplina,
         fecha: cuando.toISOString(),
         completo: completa,
-        faltan: fallos.map(({ nombre, motivo }) => ({ nombre, motivo })),
+        ...(detenida ? { detenida } : {}),
+        faltan: [...fallos, ...pendientes()].map(({ nombre, motivo }) => ({ nombre, motivo })),
         paginas: listas.map((p) => ({ id: p.slug, titulo: p.titulo, estado: p.estado, revision: p.version, autor: p.autor, fecha: p.actualizado, archivo: nombres.get(p.slug) })),
         adjuntos: [...adjuntos].map(([id, a]) => ({ id, nombre: a.nombre, archivo: rutas.get(id) })),
       };

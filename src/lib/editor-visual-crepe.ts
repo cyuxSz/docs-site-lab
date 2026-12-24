@@ -475,11 +475,14 @@ export async function montarCrepe(raiz: HTMLElement, md: string, opciones: Opcio
         vista.dispatch(vista.state.tr.replaceSelection(new Slice(parrafo.content, 0, 0)).scrollIntoView());
         return true;
       }),
-    // Texto seleccionado dentro de un mismo párrafo. Si abarca varios, la selección se reduce a su final y no se pierde nada.
+    // Texto seleccionado dentro de un mismo párrafo. Si abarca varios o lleva algo que no es texto (una imagen), la selección se
+    // reduce a su final y no se pierde nada.
     textoSeleccionado: (): string => {
       const { selection, doc } = vista.state;
       if (selection.empty) return "";
-      if (selection.$from.sameParent(selection.$to) && selection.$from.parent.isTextblock) return doc.textBetween(selection.from, selection.to);
+      let soloTexto = selection.$from.sameParent(selection.$to) && selection.$from.parent.isTextblock;
+      doc.nodesBetween(selection.from, selection.to, (n) => void (n.isInline && !n.isText && (soloTexto = false)));
+      if (soloTexto) return doc.textBetween(selection.from, selection.to);
       vista.dispatch(vista.state.tr.setSelection(TextSelection.near(doc.resolve(selection.to), -1)));
       return "";
     },
