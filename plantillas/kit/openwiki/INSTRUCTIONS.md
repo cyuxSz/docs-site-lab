@@ -85,6 +85,7 @@ Aquí va el detalle.
 - Cada afirmación técnica sobre el código debe incluir al menos una cita relativa al archivo y línea exacta con ancla `#Lx` o `#Lx-Ly`, por ejemplo: `[`archivo.py:16`](../ruta/archivo.py#L16)` o `[`modulo.cpp:10-24`](../../src/modulo.cpp#L10-L24)`.
 - Si un dato no puede comprobarse leyendo el código de `{{RAMA}}`, no debe presentarse como hecho: se registra explícitamente como **Pregunta abierta**.
 - `python3 tools/wiki_claims.py check` verifica que cada cita siga apuntando al mismo bloque de código registrado en `openwiki/.claims/claims.json`.
+- Una cita nueva, o con la frase editada, no hace fallar a `check`, pero sale como aviso en el PR hasta que se registra con `stamp`. Mientras no se registre, nadie sabrá si su código cambia.
 - El workflow `.github/workflows/wiki-claims.yml` falla en CI si el código citado cambió y la wiki no se actualizó ni se volvió a registrar con `python3 tools/wiki_claims.py stamp`.
 - También falla si el encabezado YAML está mal escrito o un enlace apunta a una página de `openwiki/` que no existe.
 - Editar el texto de una línea con cita solo avisa (`NUEVA`) mientras el código citado siga igual: comprueba que la frase sigue siendo cierta y corre `stamp`.

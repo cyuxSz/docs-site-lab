@@ -21,6 +21,7 @@ import argparse
 import bisect
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -38,13 +39,16 @@ LINK = re.compile(
 )
 EXTERNAL_SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 BLOCKING = ("CAMBIADA", "FALTA", "FUERA", "ILEGIBLE", "MOVIDA", "SIN_CERRAR")
-FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+FENCE = re.compile(r"^ {0,3}(`{3,}(?!.*`)|~{3,})")  # con más acentos graves en la línea es código en línea
 SANGRADO = re.compile(r" {4}| {0,3}\t")  # bloque de código sin cerco
 TICKS = re.compile(r"`+")
 AVISAN = ("NUEVA",)  # se muestran, pero no hacen fallar a check
 ESTADOS = ("sin-auditar", "en-revision", "auditada")
 CAMPO = re.compile(r"^[\w-]+:(\s|$)")
-ENLACE = re.compile(r"\]\(\s*(?:<([^<>]*)>|([^)\s]+))(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)")
+BLANCO = re.compile(r"\s*")
+ANGULO = re.compile(r"<([^<>]*)>")
+FIN_DESTINO = re.compile(r"[)\s]")
+COLA = re.compile(r"(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)")
 DEFINICION = re.compile(r"^ {0,3}\[[^\]]+\]:\s*(?:<([^<>]*)>|(\S+))")
 IDEA = re.compile(r"^>\s*\*\*Idea:?\*\*:?\s*\S", re.IGNORECASE)
 
@@ -205,10 +209,15 @@ def encabezado(lines):
             continue
         name, value = line.split(":", 1)
         value = value.strip()
+        if value[:1] in ("\"", "'"):  # un valor entre comillas puede seguir en las líneas con sangría
+            stop = n
+            while stop < end and (lines[stop][:1] in (" ", "\t") or not lines[stop].strip()):
+                stop += 1
+            value = "\n".join([value, *lines[n:stop]]).strip()
         if name in seen:
             out.append((n, f"el campo «{name}» está repetido: deja solo uno", True))
         seen.add(name)
-        if value[:1] in ("\"", "'") and not re.match(r"""^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')\s*(?:#.*)?$""", value):
+        if value[:1] in ("\"", "'") and not re.match(r"""^(?:"(?:[^"\\]|\\[\s\S])*"|'(?:[^']|'')*')\s*(?:#.*)?$""", value):
             out.append((n, f"las comillas de «{name}» no se cierran bien", True))
         if name == "estado":
             state = re.sub(r"\s+#.*$", "", value).strip("\"'")
@@ -238,10 +247,30 @@ def prose(lines):
         yield n, "".join(out) + line[last:]
 
 
+def link_targets(line):
+    """Destinos de los enlaces [texto](destino "título"), sin volver a recorrer lo ya descartado."""
+    out, pos, end = [], line.find("]("), -1
+    while pos >= 0:
+        start, after = BLANCO.match(line, pos + 2).end(), pos + 1
+        angle = ANGULO.match(line, start)
+        tail = angle and COLA.match(line, angle.end())
+        if tail:
+            out.append(angle.group(1))
+        else:
+            if end < start:
+                m = FIN_DESTINO.search(line, start)
+                end = m.start() if m else len(line)
+            tail = COLA.match(line, end) if end > start else None
+            if tail:
+                out.append(line[start:end])
+        pos = line.find("](", tail.end() if tail else after)
+    return out
+
+
 def broken_links(page, lines, known):
     """Enlaces a páginas de openwiki/ que no existen, como (línea, destino, página buscada). Distingue mayúsculas."""
     for n, line in prose(lines):
-        found = [m.group(1) or m.group(2) or "" for m in ENLACE.finditer(line)]
+        found = link_targets(line)
         found += [m.group(1) or m.group(2) or "" for m in [DEFINICION.match(line)] if m]
         for raw in found:
             target = unquote(re.split(r"[#?]", raw, maxsplit=1)[0])
@@ -322,10 +351,15 @@ def audit():
         if src is None:
             problems.append(("FALTA", c, f'{where}  {c["path"]} ya no existe o no es legible', None))
             continue
+        old = stored.get((c["page"], c["path"], (a, b), c["statement"]))
         if b > len(src):
+            # Aunque el archivo sea más corto, el bloque puede seguir entero más arriba.
+            locs = relocate(src, old, b - a + 1) if old else []
+            if len(locs) == 1:
+                problems.append(("MOVIDA", c, f'{where}  {c["path"]}#L{a}-L{b} -> #L{locs[0][0]}-L{locs[0][1]}', locs[0]))
+                continue
             problems.append(("FUERA", c, f'{where}  {c["path"]}#L{a}-L{b} pasa del final del archivo ({len(src)} líneas)', None))
             continue
-        old = stored.get((c["page"], c["path"], (a, b), c["statement"]))
         if old is None:
             old = edited.get((c["page"], c["path"], (a, b)))
             c["edited"] = old is not None
@@ -369,7 +403,7 @@ def fix_moved(moved):
 
 def stamp(args):
     claims, problems = audit()
-    blocking = [p for p in problems if p[0] in BLOCKING and not (p[0] == "CAMBIADA" and (args.revisado or p[1].get("edited")))]
+    blocking = [p for p in problems if p[0] in BLOCKING and not (p[0] == "CAMBIADA" and args.revisado)]
     if blocking:
         for kind, _, msg, _ in blocking:
             print(f"{kind:<9} {msg}")
@@ -411,7 +445,10 @@ def check(args):
     failed = sum(1 for p in problems if p[0] not in AVISAN) + sum(1 for p in wiki if p[2])
     pending = sum(1 for p in problems if p[0] in AVISAN)
     if pending:
-        print(f"{pending} cita(s) nuevas o editadas: no hacen fallar la revisión. Compruébalas y corre stamp.")
+        note = f"{pending} cita(s) nuevas o editadas: no hacen fallar la revisión. Compruébalas y corre stamp."
+        print(note)
+        if os.environ.get("GITHUB_ACTIONS") == "true":  # a la vista en el PR: verde no quiere decir registrado
+            print(f"::warning title=Citas sin registrar::{note}")
     if failed:
         print(f"{failed} problema(s)")
     elif not pending:

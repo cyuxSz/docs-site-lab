@@ -177,7 +177,7 @@ test("red caída o envío a medias: se queda en la revisión, explica y repetir 
   await m.pulsar("enviar");
   assert.match(m.$("error").textContent, /portal\/wiki-x/);
   await m.pulsar("enviar");
-  assert.match(m.$("resultado").textContent, /ya se había enviado/);
+  assert.match(m.$("resultado").textContent, /Ya habías enviado este cambio .*compruébala en GitHub/);
   const envios = m.pedidos.filter((p) => p.cuerpo && !p.cuerpo.soloValidar).map((p) => JSON.stringify(p.cuerpo));
   assert.equal(new Set(envios).size, 1);
 });
@@ -195,6 +195,24 @@ test("si el editor visual no sirve para la página o no carga, se edita como tex
     await m.pulsar("revisar");
     assert.equal(m.pedidos.at(-1).cuerpo.md, MD.replace("dos", "tres").replace(/\n/g, "\r\n"), "se conservan los saltos de línea");
   }
+});
+
+test("no se pierde ni se envía sin revisar lo que se escribe mientras algo carga", async () => {
+  let listo;
+  const m = await montar({ montarEditor: () => new Promise((ok, mal) => (listo = mal)) });
+  await m.abrir();
+  assert.equal(m.$("texto").readOnly, true, "mientras carga el editor");
+  listo(new Error("no carga"));
+  for (let i = 0; i < 5; i++) await turno();
+  assert.equal(m.$("texto").readOnly, false);
+  m.$("texto").value += "uno\n";
+  m.$("revisar").click();
+  m.$("texto").value += "dos\n";
+  for (let i = 0; i < 5; i++) await turno();
+  assert.equal(m.paso(), "editar");
+  assert.match(m.$("error").textContent, /Cambiaste el texto/);
+  await m.pulsar("revisar");
+  assert.equal(m.paso(), "revisar");
 });
 
 test("pasar a texto y volver a visual no cambia nada", async () => {

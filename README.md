@@ -77,7 +77,7 @@ Para dejar listo el repo de un proyecto de software:
 - Proponen los editores de la documentación: `editoresDocs`, editor de todo el proyecto, editor global y administradores. El repo y la rama salen del registro de proyectos.
 - Solo cambia archivos `.md` que ya existen en `openwiki/`: no crea, renombra ni borra páginas. Máximo 200 KB por página, 5 envíos por minuto y 20 propuestas al día por persona.
 - Lo que no se toca queda byte por byte (`src/lib/conservar-md.ts`). Si el editor visual no sabe representar una página, se edita como texto.
-- Antes de enviar se revisan el encabezado, los enlaces entre páginas y las citas (`tools/validar-wiki.mjs`, con las mismas reglas que `wiki_claims.py`). Lo que ya estaba mal en la página solo avisa.
+- Antes de enviar se revisan el encabezado, los enlaces entre páginas y las citas (`tools/validar-wiki.mjs`, con las mismas reglas que `wiki_claims.py`). Lo que ya estaba mal en la página solo avisa, aunque la revisión del repositorio (`wiki_claims.py check`) sigue fallando hasta que se corrija.
 - Si la página cambió en GitHub, responde 409 y se comparan las dos versiones. Repetir el mismo envío no crea otro PR.
 
 **«Revisar» cuando cambia el código.** El build compara cada cita de `openwiki/.claims/claims.json` con las líneas de hoy (`tools/revision-citas.mjs`). La página dice «Revisar: 2 citas cambiaron» y cuáles, y sale en `/<id>/auditoria/`. Sin `claims.json` o sin acceso al repo dice que no se pudo comprobar.

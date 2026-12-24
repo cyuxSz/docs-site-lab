@@ -223,6 +223,14 @@ test("límites: 5 envíos por minuto y 20 propuestas al día por persona", async
   await n.DB.prepare("INSERT INTO claves (k, tipo, v) VALUES (?, 'string', '20')").bind(`wiki:dia:ana:${dia}`).run();
   assert.equal((await n.enviar()).status, 429);
   assert.equal(n.gh.ramas.size, 0);
+  assert.equal((await n.enviar()).status, 429, "rechazada: repetirla no se salta el límite");
+  // Completar la propuesta n.º 20, que quedó a medias, no gasta otra plaza.
+  const o = montar();
+  await o.DB.prepare("INSERT INTO claves (k, tipo, v) VALUES (?, 'string', '19')").bind(`wiki:dia:ana:${dia}`).run();
+  o.gh.fallar(/POST .*\/pulls$/, 500);
+  assert.equal((await o.enviar()).json.codigo, "a-medias");
+  assert.equal((await o.enviar()).status, 201);
+  assert.equal((await o.enviar({ md: `${o.base.md}otra\n` })).status, 429);
 });
 
 // ---------- 5. conflictos y reintentos ----------

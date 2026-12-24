@@ -546,6 +546,8 @@ const conservable = (p) => {
       !Object.values(alternativos).every((g) => grafoRosValido(g) && presupuestoRosAlternativo(g) && cabeRosAlternativo(g)))) return null;
     // No conservar manifiestos antiguos que lleven líneas adyacentes a la cita.
     if (Object.values(data.citas ?? {}).some((c) => c && ("contexto" in c || "desde" in c))) return null;
+    // Ni las anteriores a la revisión de citas: la auditoría diría que el repositorio no tiene registro.
+    if (typeof data.citasRegistradas !== "boolean") return null;
     if (!Array.isArray(data.pageList) || !Array.isArray(data.diagramList) || !Array.isArray(data.imagenes)) return null;
     for (const pg of data.pageList) if (typeof pg?.path !== "string" || !existsSync(join(OUT, "docs", p.id, pg.path))) return null;
     for (const d of data.diagramList) {
