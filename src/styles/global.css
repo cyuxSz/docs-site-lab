@@ -949,6 +949,8 @@ figure.hw-pdf iframe { display: block; width: 100%; height: min(70vh, 900px); mi
 figure.hw-pdf > a { display: inline-block; margin-top: 8px; }
 figure.hw-pdf iframe + a { margin-top: 10px; }
 figure.hw-pdf figcaption { margin-top: 6px; font-size: 13px; color: var(--muted); }
+.hw-tabla { max-width: 100%; overflow-x: auto; }
+.hw-tabla:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 figure.hw-bom { margin: 1.5em 0; min-width: 0; max-width: 100%; overflow-x: auto; }
 figure.hw-bom:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 figure.hw-bom table { display: table; overflow: visible; width: 100%; min-width: 36rem; margin: 0; }

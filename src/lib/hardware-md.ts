@@ -62,6 +62,22 @@ function datosPieza(d: DatosPieza): string {
   return partes.length ? `<p>${partes.join(" · ")}</p>` : "";
 }
 
+// Cada tabla del texto queda en una caja que se desliza de lado (también con el teclado): una palabra muy larga no ensancha la
+// página. Las de materiales ya van en su <figure>.
+function envolverTablas(frag: DocumentFragment): DocumentFragment {
+  for (const tabla of frag.querySelectorAll("table")) {
+    if (tabla.closest("figure")) continue;
+    const caja = tabla.ownerDocument.createElement("div");
+    caja.className = "hw-tabla";
+    caja.setAttribute("tabindex", "0");
+    caja.setAttribute("role", "group");
+    caja.setAttribute("aria-label", "Tabla");
+    tabla.replaceWith(caja);
+    caja.append(tabla);
+  }
+  return frag;
+}
+
 export function crearRenderizador(win: any, opciones: { proyecto?: string } = {}) {
   const proyecto = typeof opciones?.proyecto === "string" && PROYECTO.test(opciones.proyecto) ? opciones.proyecto : "";
   const figura = {
@@ -122,7 +138,7 @@ export function crearRenderizador(win: any, opciones: { proyecto?: string } = {}
   const conf = { ALLOWED_TAGS: TAGS, ALLOWED_ATTR: ATTR, ALLOW_DATA_ATTR: false, ALLOW_ARIA_ATTR: false };
   return {
     html: (md: string) => P.sanitize(convertir(md), conf) as string,
-    fragmento: (md: string) => P.sanitize(convertir(md), { ...conf, RETURN_DOM_FRAGMENT: true }) as DocumentFragment,
+    fragmento: (md: string) => envolverTablas(P.sanitize(convertir(md), { ...conf, RETURN_DOM_FRAGMENT: true }) as DocumentFragment),
   };
 }
 

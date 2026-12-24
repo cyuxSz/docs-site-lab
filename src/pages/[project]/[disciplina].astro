@@ -23,7 +23,7 @@ const etiqueta = projectNav(p).disciplinas.find((d) => d.id === disciplina)?.eti
 const descripcion = tarjetasCaratula(p).find((t) => t.id === disciplina)?.descripcion;
 const enlacesHw = enlacesHardware(p, p.ros?.nodes ?? []).enlaces;
 const usado = usadoPor(p.id, p.ros ?? null, enlacesHw, disciplina, principalPublicada(p));
-const tutorial = tutorialEditar(p, mdTutorial);
+const tutorial = tutorialEditar(p, mdTutorial, disciplina);
 const urlTablero = `/${p.id}/${disciplina}/`;
 ---
 <Base title={`${etiqueta} · ${p.name}`} description={`Documentación de ${etiqueta.toLowerCase()} de ${p.name}.`} project={projectNav(p)} current={disciplina}>

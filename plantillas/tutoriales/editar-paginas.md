@@ -11,16 +11,16 @@ Enlace: [Abrir el área y crear la página](hardware:{area}/{pagina})
 Hecho cuando: ves tu página nueva en la lista y se puede pulsar «Editar».
 
 ## Paso: Pega una foto
-Objetivo: mostrar cómo se ve la pieza. Pulsa «Editar», haz clic donde va la foto y pégala con Ctrl+V. En el celular usa «Insertar» y luego «Imagen».
-Enlace: [Volver a la página](hardware:{area}/{pagina})
+Objetivo: mostrar cómo se ve la pieza. Elige en la lista la página que creaste y pulsa «Editar», haz clic donde va la foto y pégala con Ctrl+V. En el celular usa «Insertar» y luego «Imagen».
+Enlace: [Volver al área y abrir tu página](hardware:{area})
 Hecho cuando: la foto aparece dentro del texto.
 
 ## Paso: Inserta una tabla
-Objetivo: ordenar datos en filas y columnas. En una línea vacía escribe / y elige «Tabla», o usa el botón «Insertar».
-Enlace: [Seguir editando](hardware:{area}/{pagina})
+Objetivo: ordenar datos en filas y columnas. En tu página, en una línea vacía escribe / y elige «Tabla», o usa el botón «Insertar».
+Enlace: [Volver al área y seguir en tu página](hardware:{area})
 Hecho cuando: escribiste algo en una celda y pasaste a la siguiente con Tab o tocándola.
 
 ## Paso: Guarda y revisa
 Objetivo: publicar tu cambio para el equipo. Pulsa «Guardar». Si te equivocas, en «Historial» puedes ver, comparar y restaurar versiones anteriores.
-Enlace: [Ver la página guardada](hardware:{area}/{pagina})
+Enlace: [Volver al área y ver tu página](hardware:{area})
 Hecho cuando: ves el mensaje «Guardado» y tu página se lee como esperabas.

@@ -2,11 +2,13 @@
 // y renombrar cambia solo el primer encabezado.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { prepararDom } from "./fixtures/dom-editor.mjs";
 
 const dom = prepararDom({ bloquesVisibles: true });
 const { montarCrepe } = await import("../src/lib/editor-visual-crepe.ts");
-const { vistaBloque } = await import("../src/lib/editor-visual.ts");
+const { vistaBloque, markdownParaGuardar } = await import("../src/lib/editor-visual.ts");
+const { cambiarEncabezado } = await import("../src/lib/hardware-editor.ts");
 const { CATALOGO_INSERTAR } = await import("../src/lib/catalogo-insertar.ts");
 const { mdDePlantilla, PLANTILLAS_PAGINA } = await import("../lib/plantillas-pagina.mjs");
 const { crearRenderizador } = await import("../src/lib/hardware-md.ts");
@@ -91,4 +93,30 @@ test("insertar con el cursor en el título (recién abierta la página) no lo pa
   assert.equal(e2.insertarMarkdown(foto, { enLinea: true }), true);
   assert.equal(e2.getMarkdown(), `# Placa\n\n${foto}\n\nTexto\n`);
   await e2.destruir();
+});
+
+test("un encabezado con formato (# **PCB**) no se da por renombrado en el original: se guarda lo que muestra el editor", async () => {
+  const codigo = readFileSync(new URL("../src/scripts/hardware-editor.ts", import.meta.url), "utf8");
+  const cuerpo = codigo.slice(codigo.indexOf("      const intacto = visual.getMarkdown()"), codigo.indexOf("    } else return; // el editor visual aún carga"));
+  const sincronizar = new Function("visual", "cambiarEncabezado", "tituloEncabezado", "nuevo", "origen", "inicialEditor", `${cuerpo}\nreturn { origen, inicialEditor };`);
+  for (const [md, guardado] of [["# **PCB**\n\nTexto\n", "# Placa\n\nTexto\n"], ["# PCB\n\n*  uno\n", "# Placa\n\n*  uno\n"]]) {
+    const { ed } = await montar(md);
+    const r = sincronizar(ed, cambiarEncabezado, "PCB", "Placa", md, ed.getMarkdown());
+    assert.equal(markdownParaGuardar({ actual: ed.getMarkdown(), ...r }), guardado);
+    await ed.destruir();
+  }
+});
+
+test("lectura: cada tabla va en una caja deslizable con teclado; la de materiales conserva la suya", () => {
+  const { fragmento } = crearRenderizador(dom.window, { proyecto: "uuv" });
+  const caja = dom.window.document.createElement("div");
+  caja.append(fragmento("| A | B |\n| - | - |\n| 1 | 2 |\n\n> | C |\n> | - |\n> | 3 |\n\n```bom\nref,cantidad\nR1,2\n```\n"));
+  const cajas = [...caja.querySelectorAll("div.hw-tabla")];
+  assert.equal(cajas.length, 2);
+  for (const c of cajas) {
+    assert.equal(c.getAttribute("tabindex"), "0");
+    assert.equal(c.children.length, 1);
+    assert.equal(c.firstElementChild.localName, "table");
+  }
+  assert.match(readFileSync(new URL("../src/styles/global.css", import.meta.url), "utf8"), /\.hw-tabla \{[^}]*overflow-x: auto/);
 });

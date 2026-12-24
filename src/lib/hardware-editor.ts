@@ -108,9 +108,9 @@ export function estadoCancelar(guardando: boolean): { deshabilitado: boolean; ar
 export const MENSAJE_TITULO = "El título debe tener entre 1 y 120 caracteres, en una sola línea. Tu texto sigue aquí.";
 
 // El título de la página también suele ser su primer encabezado. Si la primera línea con texto es «# <anterior>», pasa a
-// «# <nuevo>»; en cualquier otro caso el Markdown vuelve igual.
+// «# <nuevo>»; en cualquier otro caso el Markdown vuelve igual. Con cuatro espacios o un tabulador delante es código, no encabezado.
 export function cambiarEncabezado(md: string, anterior: string, nuevo: string): string {
-  const m = /^(\s*)# +([^\r\n]*)/.exec(md);
+  const m = /^((?:[^\S\r\n]*\r?\n)*\uFEFF? {0,3})#[ \t]+([^\r\n]*)/.exec(md);
   if (!m || m[2].trim() !== anterior.trim()) return md;
   return `${m[1]}# ${nuevo}${md.slice(m[0].length)}`;
 }
