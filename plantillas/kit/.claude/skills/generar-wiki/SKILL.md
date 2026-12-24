@@ -13,9 +13,12 @@ Genera la documentación inicial del proyecto **{{PROYECTO_NOMBRE}}** (`{{PROYEC
 2. **Solo hechos citables:** toda afirmación sobre el código debe incluir una cita verificable con enlace relativo y ancla de línea (`#Lx` o `#Lx-Ly`), por ejemplo `[`main.py:12-28`](../../src/main.py#L12-L28)`.
 3. **Incertidumbre explícita:** cualquier dato que no pueda comprobarse leyendo el repositorio actual se documenta como **Pregunta abierta** (no como afirmación).
 4. **Estado inicial obligatorio:** todas las páginas generadas o importadas deben llevar `estado: sin-auditar` en su frontmatter. Nunca marques `estado: auditada`.
+5. **Línea de idea:** justo debajo de cada título `##` escribe `> **Idea:** una frase`. Es una sola frase fiel a ese bloque, de 160 caracteres como máximo y sin datos que el bloque no diga. Es una propuesta: una persona la confirma al auditar. Las páginas de `openwiki/importado/` no la llevan.
+6. **Componentes:** antes de usar diagramas, tablas de estado, glosario o rutas de lectura, lee `openwiki/COMPONENTES.md` y usa solo lo que ahí funciona en la wiki.
+7. **Responsable:** si `openwiki/index.md` trae `owner`, consérvalo y úsalo en las páginas de `packages/` que no tengan responsable en CODEOWNERS.
 
 ## Paso 1 · Preservar documentación existente en `openwiki/importado/`
-Antes de redactar páginas nuevas, busca si ya existe documentación previa en el repositorio (`README.md`, carpeta `docs/`, archivos Markdown sueltos o páginas previas en `openwiki/` distintas de `index.md` e `INSTRUCTIONS.md` del kit):
+Antes de redactar páginas nuevas, busca si ya existe documentación previa en el repositorio (`README.md`, carpeta `docs/`, archivos Markdown sueltos o páginas previas en `openwiki/` distintas de `index.md`, `INSTRUCTIONS.md` y `COMPONENTES.md` del kit):
 - Copia o respalda los archivos existentes relevantes **tal cual** dentro de `openwiki/importado/` (manteniendo un nombre claro, sin borrar ni reescribir su contenido técnico original).
 - Asegúrate de que cada archivo `.md` colocado en `openwiki/importado/` tenga frontmatter YAML válido al inicio con:
   - `title`: título del documento
@@ -23,6 +26,7 @@ Antes de redactar páginas nuevas, busca si ya existe documentación previa en e
   - `description`: breve descripción del documento original
   - `estado: sin-auditar`
   - `origen`: ruta original dentro del repo (si aplica)
+- Si un enlace relativo se rompe al mover el archivo, corrige solo su ruta.
 - No descartes información útil de esos documentos; si contradice al código actual, regístralo en `openwiki/discrepancias/index.md`.
 
 ## Paso 2 · Inspección completa del repositorio (`{{REPO}}`)
@@ -76,5 +80,6 @@ python3 tools/ros_graph.py --check
 Al terminar, no hagas push ni cambies páginas a `auditada`. Entrega un resumen claro con:
 - Páginas creadas en `openwiki/` y documentos preservados en `openwiki/importado/`.
 - Total de citas verificables registradas en `openwiki/.claims/claims.json` (según salida real de `wiki_claims.py stamp`).
+- Las líneas `> **Idea:**` propuestas, para que una persona las confirme.
 - Principales discrepancias y preguntas abiertas detectadas.
 - Siguiente paso: revisar y aprobar las páginas en `/{{PROYECTO_ID}}/auditoria/` del portal de documentación.

@@ -41,10 +41,14 @@ Revisa específicamente:
 - **Afirmaciones negativas:** frases como "nadie usa X", "no se compila" o "solo corre en Y" pueden volverse falsas sin cambiar sus líneas citadas. Compruébalas buscando en todo el repositorio.
 - **Arquitectura y diagramas:** confirma que las tablas de interfaces/tópicos y los diagramas Mermaid de `openwiki/architecture/` coinciden con el código actual.
 
+- **Líneas de idea:** cada título `##` lleva justo debajo `> **Idea:** una frase`, de 160 caracteres como máximo y fiel a su bloque. Señala las que falten o ya no digan lo mismo que la sección.
+
 En modo `validar`, detente aquí y entrega el reporte agrupado por página usando las categorías (`Confirmada`, `Parcial`, `Falsa`, `No verificable`, `No documentado`).
 
 ## 4. Corregir y actualizar estado de auditoría
 - Edita únicamente las páginas afectadas. Toda afirmación nueva sobre código debe llevar cita `[`archivo:línea`](ruta/relativa#Lx-Ly)`.
+- Si cambias una sección o le falta su idea, propón la línea `> **Idea:** una frase` justo debajo del `##`: una sola frase fiel al bloque, de 160 caracteres como máximo. Una persona la confirma al auditar. No la agregues en `openwiki/importado/`.
+- Para diagramas, tablas de estado, glosario o rutas de lectura, sigue `openwiki/COMPONENTES.md`.
 - Lo que no pueda comprobarse en el código va como **Pregunta abierta**, nunca como hecho.
 - Si una página tenía cambios de contenido o fue creada/corregida en esta pasada, actualiza su frontmatter con:
   - `estado: en-revision` si modificaste o agregaste información técnica en una página existente (o en una página nueva generada para revisión).
@@ -79,4 +83,5 @@ El portal importa `openwiki/` y `docs/arch/*.html` desde la rama `{{RAMA}}` en c
 
 ## 6. Entregar
 - Propón los cambios en una rama `docs/wiki-<fecha>` para abrir PR hacia `{{RAMA}}`. No hagas push ni abras PR sin que el usuario lo pida.
+- Lista las líneas `> **Idea:**` nuevas o cambiadas para que una persona las confirme.
 - Resume en pocas líneas: cuántas afirmaciones se revisaron, cuántas resultaron Confirmada / Parcial / Falsa / No verificable / No documentado, qué páginas cambiaron a `estado: en-revision` y el resultado de `wiki_claims.py`.

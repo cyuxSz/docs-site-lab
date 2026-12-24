@@ -10,11 +10,15 @@ estado: sin-auditar
 Esta wiki documenta el repositorio `{{REPO}}` (rama principal `{{RAMA}}`, proyecto `{{PROYECTO_ID}}` en el portal de documentación de VantTEC) siguiendo el formato de OpenWiki.
 
 ## Alcance y prioridades
+> **Idea:** La wiki explica qué hay, qué funciona de verdad y cómo ejecutarlo.
+
 1. Qué componentes, paquetes o nodos existen, cómo se comunican entre sí y qué configuración se usa en operación real frente a simulación o pruebas.
 2. Qué partes están activas, cuáles están obsoletas, rotas o duplicadas, y qué depende de hardware o entorno específico.
 3. Cómo compilar, instalar, probar y ejecutar el proyecto paso a paso.
 
 ## Estructura de `openwiki/`
+> **Idea:** Cada tipo de información tiene su carpeta.
+
 - `openwiki/index.md`: portada principal con resumen del proyecto y enlaces a las secciones.
 - `openwiki/architecture/`: flujo general del sistema, módulos/nodos, interfaces, tópicos o servicios y diagramas.
 - `openwiki/packages/`: una página por paquete, módulo o componente relevante con su propósito, responsables y estado de uso.
@@ -23,6 +27,8 @@ Esta wiki documenta el repositorio `{{REPO}}` (rama principal `{{RAMA}}`, proyec
 - `openwiki/importado/`: documentación previa o exportada (por ejemplo desde Notion o Markdown existente) conservada tal cual para revisión antes de integrarla.
 
 ## Frontmatter obligatorio
+> **Idea:** Toda página empieza con título, tipo, descripción y estado de auditoría.
+
 Todas las páginas Markdown dentro de `openwiki/` deben incluir encabezado YAML válido al inicio:
 
 ```yaml
@@ -49,6 +55,9 @@ Campos admitidos:
 > Regla de auditoría: ninguna herramienta o agente automático debe marcar `estado: auditada` por su cuenta; el paso a `auditada` lo realiza un editor del equipo tras revisar la página.
 
 ## Bloques: idea, detalle y evidencia
+
+> **Idea:** cada título se muestra como un bloque cerrado con una frase que lo resume.
+
 El portal muestra cada `##` de una página como un bloque cerrado. Escribe la idea del bloque en una frase, justo debajo de su título:
 
 ```markdown
@@ -65,8 +74,14 @@ Aquí va el detalle.
 - **Idea:** una sola frase, escrita por el autor. Se lee con el bloque cerrado; si falta, sale solo el título. El portal no la genera ni la recorta, y en GitHub se ve como una cita.
 - **Evidencia:** si el bloque termina con una lista o un párrafo que solo tiene citas al código, el portal lo guarda en «Ver evidencia». El rótulo (`### Evidencia`) es opcional. Las citas que van dentro de una frase se quedan ahí.
 - `python3 tools/wiki_claims.py check` avisa de los bloques sin idea, sin fallar.
+- Usa 160 caracteres como máximo y no añadas datos ni promesas que el bloque no diga. La IA propone la idea; una persona la confirma al auditar la página.
+- Si cambia la sección, revisa también su idea. Las páginas de `openwiki/importado/` no la necesitan, porque se conservan como estaban.
+
+[COMPONENTES.md](COMPONENTES.md) explica qué más puede mostrar el portal: diagramas, tablas, glosario y rutas de lectura.
 
 ## Regla de citas verificables (`wiki_claims.py`)
+> **Idea:** Cada afirmación sobre el código enlaza las líneas exactas que la demuestran.
+
 - Cada afirmación técnica sobre el código debe incluir al menos una cita relativa al archivo y línea exacta con ancla `#Lx` o `#Lx-Ly`, por ejemplo: `[`archivo.py:16`](../ruta/archivo.py#L16)` o `[`modulo.cpp:10-24`](../../src/modulo.cpp#L10-L24)`.
 - Si un dato no puede comprobarse leyendo el código de `{{RAMA}}`, no debe presentarse como hecho: se registra explícitamente como **Pregunta abierta**.
 - `python3 tools/wiki_claims.py check` verifica que cada cita siga apuntando al mismo bloque de código registrado en `openwiki/.claims/claims.json`.

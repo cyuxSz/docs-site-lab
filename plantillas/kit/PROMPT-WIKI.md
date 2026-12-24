@@ -15,11 +15,14 @@ Tu objetivo es inspeccionar el repositorio completo en local y generar la wiki i
 3. Todo lo que no pueda comprobarse en el código actual de `{{RAMA}}` debe quedar registrado explícitamente como **Pregunta abierta**, nunca como un hecho confirmado.
 4. Todas las páginas generadas o importadas deben incluir frontmatter YAML válido con `title`, `type`, `description`, `estado: sin-auditar` (y `owner` cuando corresponda en `packages/`). Nunca marques `estado: auditada`.
 5. No hagas `git commit`, `git push` ni modifiques archivos de código fuente del proyecto; trabaja solo sobre `openwiki/` (y `openwiki/.claims/claims.json`, `openwiki/.last-update.json` y `openwiki/.graph/ros.json` si aplica).
-6. Debajo de cada `##` escribe `> **Idea:** …` con una sola frase (ver «Bloques» en `openwiki/INSTRUCTIONS.md`).
+6. Justo debajo de cada título `##` escribe una línea `> **Idea:** una frase`: una sola frase fiel a ese bloque, de 160 caracteres como máximo y sin datos que el bloque no diga. Es una propuesta: una persona la confirma al auditar. Las páginas de `openwiki/importado/` no la llevan.
+7. Antes de usar diagramas, tablas de estado, glosario o rutas de lectura, lee `openwiki/COMPONENTES.md` y usa solo lo que ahí funciona en la wiki.
+8. Si `openwiki/index.md` trae `owner`, consérvalo y úsalo en las páginas de `packages/` que no tengan responsable en CODEOWNERS.
 
 ## Paso 1 · Respaldar documentación previa en `openwiki/importado/`
-Antes de redactar las páginas nuevas, busca documentación existente en el repositorio (`README.md`, `docs/`, archivos Markdown en el árbol o en `openwiki/` distintos de `index.md` e `INSTRUCTIONS.md` del kit):
+Antes de redactar las páginas nuevas, busca documentación existente en el repositorio (`README.md`, `docs/`, archivos Markdown en el árbol o en `openwiki/` distintos de `index.md`, `INSTRUCTIONS.md` y `COMPONENTES.md` del kit):
 - Guarda copias tal cual de los documentos relevantes dentro de `openwiki/importado/`.
+- Si un enlace relativo se rompe al mover el archivo, corrige solo su ruta.
 - Agrega o conserva en cada `.md` dentro de `openwiki/importado/` un frontmatter YAML válido con `title`, `type: page`, `description`, `estado: sin-auditar` y `origen` (ruta original en el repo).
 
 ## Paso 2 · Inspección completa del repositorio
@@ -59,5 +62,6 @@ Al finalizar, presenta un resumen breve y verificado con:
 - Lista de archivos creados o actualizados en `openwiki/`.
 - Documentos preservados en `openwiki/importado/`.
 - Cantidad de citas registradas por `python3 tools/wiki_claims.py stamp`.
+- Las líneas `> **Idea:**` propuestas, para que una persona las confirme.
 - Discrepancias y preguntas abiertas prioritarias para revisar en `/{{PROYECTO_ID}}/auditoria/` del portal.
 ```

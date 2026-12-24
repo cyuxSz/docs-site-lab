@@ -32,7 +32,10 @@ ROOT = Path(__file__).resolve().parent.parent
 WIKI = ROOT / "openwiki"
 README = ROOT / "README.md"
 CLAIMS = WIKI / ".claims" / "claims.json"
-LINK = re.compile(r"\[([^\]]*)\]\(([^)#\s]+)#L(\d+)(?:-L(\d+))?\)")
+# Grupos: etiqueta, apertura, ruta, líneas y cierre. La ruta va entre < y > si tiene espacios; puede llevar título.
+LINK = re.compile(
+    r"""\[([^\]]*)\]\((\s*(?=<[^<>]*>|[^<])<?)((?<=<)[^<>#]+|(?<!<)[^)#\s<>]+)#L(\d+)(?:-L(\d+))?(>?(?:\s+["'][^)]*)?\s*)\)"""
+)
 EXTERNAL_SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 BLOCKING = ("CAMBIADA", "FALTA", "FUERA", "ILEGIBLE", "MOVIDA", "SIN_CERRAR")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
@@ -44,6 +47,15 @@ CAMPO = re.compile(r"^[\w-]+:(\s|$)")
 ENLACE = re.compile(r"\]\(\s*(?:<([^<>]*)>|([^)\s]+))(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)")
 DEFINICION = re.compile(r"^ {0,3}\[[^\]]+\]:\s*(?:<([^<>]*)>|(\S+))")
 IDEA = re.compile(r"^>\s*\*\*Idea:?\*\*:?\s*\S", re.IGNORECASE)
+
+
+def use_root(root):
+    """Revisa ese repositorio en vez del que contiene este script."""
+    global ROOT, WIKI, README, CLAIMS
+    ROOT = Path(root).resolve()
+    WIKI = ROOT / "openwiki"
+    README = ROOT / "README.md"
+    CLAIMS = WIKI / ".claims" / "claims.json"
 
 
 def read_text(path):
@@ -125,13 +137,13 @@ def scan():
                 k = bisect.bisect_right(starts, m.start()) - 1
                 if k >= 0 and m.start() < spans[k][1]:
                     continue
-                raw_target = m.group(2)
+                raw_target = m.group(3)
                 if EXTERNAL_SCHEME.match(raw_target):
                     continue
-                target = (md.parent / raw_target).resolve()
+                target = (md.parent / unquote(raw_target)).resolve()
                 inside = target.is_relative_to(ROOT)
-                start = int(m.group(3))
-                end = int(m.group(4) or start)
+                start = int(m.group(4))
+                end = int(m.group(5) or start)
                 found.append({
                     "page": md.relative_to(ROOT).as_posix(),
                     "page_line": n,
@@ -347,7 +359,7 @@ def fix_moved(moved):
             rng = f"{na}" if na == nb else f"{na}-{nb}"
             label = re.sub(r":\d+(?:-\d+)?(`?)$", rf":{rng}\1", m.group(1))
             anchor = f"#L{na}" if na == nb else f"#L{na}-L{nb}"
-            return f"[{label}]({m.group(2)}{anchor})"
+            return f"[{label}]({m.group(2)}{m.group(3)}{anchor}{m.group(6)})"
 
         lines = text.replace("\r\n", "\n").split("\n")
         lines = [LINK.sub(lambda m, n=n: rewrite(m, n), line) for n, line in enumerate(lines, 1)]
@@ -414,9 +426,12 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("check")
     c.add_argument("--fix-moved", action="store_true")
+    c.add_argument("--raiz", help="repositorio que se revisa (por defecto, el que contiene este script)")
     s = sub.add_parser("stamp")
     s.add_argument("--revisado", action="store_true", help="registra también las citas CAMBIADA ya revisadas")
     args = ap.parse_args()
+    if getattr(args, "raiz", None):
+        use_root(args.raiz)
     sys.exit(check(args) if args.cmd == "check" else stamp(args))
 
 
