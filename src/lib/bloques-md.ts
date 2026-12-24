@@ -2,7 +2,7 @@
 import { Marked } from "marked";
 import { bloqueDiagrama, parsearBloque } from "./diagramas.ts";
 import { parsearFlujo } from "./flujo.ts";
-import { celdasTablaBom, MAX_CELDAS_BOM_PAGINA, parsearBom, parsearKicad, parsearModelo, parsearPdf, type Bom } from "./visores.ts";
+import { celdasTablaBom, MAX_CELDAS_BOM_PAGINA, parsearBom, parsearKicad, parsearModelo, parsearPdf, type Bom, type EstadoPieza } from "./visores.ts";
 
 // Bloques ```diagrama, ```pdf, ```kicad, ```modelo y ```bom válidos de primer nivel (los de citas o listas siguen siendo código), con su posición en el texto.
 // Marked normaliza los saltos de línea a LF: las posiciones se calculan sobre ese texto y se devuelven sobre el original.
@@ -47,6 +47,21 @@ export function localizarBloques(md: string, tokens?: any[]): Hallado[] {
     pos = idx + raw.length;
   }
   return salida;
+}
+
+// Placas y piezas (KiCad y modelo 3D) de la página que dicen su revisión o su estado. La búsqueda previa evita leer el
+// Markdown de las páginas que no tienen ninguna.
+export interface PiezaPagina {
+  titulo: string;
+  tipo: "kicad" | "modelo";
+  estado: EstadoPieza | "";
+  revision: string;
+}
+export function piezasDe(md: string): PiezaPagina[] {
+  if (!/(?:`{3}|~{3})[ \t]*(?:kicad|modelo)/.test(md) || !/(?:estado|revision)[ \t]*:/.test(md)) return [];
+  return localizarBloques(md)
+    .filter((b) => (b.tipo === "kicad" || b.tipo === "modelo") && (b.datos.estado || b.datos.revision))
+    .map(({ tipo, datos }) => ({ titulo: datos.titulo, tipo: tipo as PiezaPagina["tipo"], estado: datos.estado ?? "", revision: datos.revision ?? "" }));
 }
 
 // true si la lista se puede añadir a la página sin que ninguna deje de verse como tabla.

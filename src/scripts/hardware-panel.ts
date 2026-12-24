@@ -1,4 +1,6 @@
 import { urlPagina, type PaginaIndice } from "../lib/hardware-editor";
+import { ESTADOS_PIEZA, ETIQUETAS_PIEZA } from "../lib/visores";
+import type { PiezaPagina } from "../lib/bloques-md";
 
 // Solo clasifica coincidencias con los slugs de las plantillas de esta área. No crea
 // páginas ni supone que existen: los únicos enlaces nacen del índice del Worker.
@@ -57,5 +59,33 @@ export function pintarPanelHardware(panel: HTMLElement, proyecto: string, discip
     }
     seccion.append(lista);
     return seccion;
+  }));
+}
+
+// Placas y piezas con su estado y su revisión, tal como las da ?piezas=1. Lo roto va primero; sin piezas no hay sección.
+const ORDEN_ESTADO = ["rota", "en uso", "repuesto", "obsoleta", ""];
+export function pintarPiezas(panel: HTMLElement, proyecto: string, disciplina: string, datos: unknown) {
+  const caja = panel.querySelector<HTMLElement>("[data-hw-panel-piezas]");
+  if (!caja) return;
+  const piezas = (Array.isArray(datos) ? (datos as (PiezaPagina & { slug: string; pagina: string })[]) : [])
+    .filter((p) => p && typeof p.slug === "string" && ORDEN_ESTADO.includes(p.estado))
+    .sort((a, b) => ORDEN_ESTADO.indexOf(a.estado) - ORDEN_ESTADO.indexOf(b.estado));
+  caja.hidden = !piezas.length;
+  const doc = panel.ownerDocument;
+  caja.querySelector("[data-hw-panel-piezas-resumen]")!.textContent = ESTADOS_PIEZA
+    .map((e) => ({ e, n: piezas.filter((p) => p.estado === e).length }))
+    .filter(({ n }) => n)
+    .map(({ e, n }) => `${ETIQUETAS_PIEZA[e]}: ${n}`)
+    .join(" · ");
+  caja.querySelector("[data-hw-panel-piezas-lista]")!.replaceChildren(...piezas.map((p) => {
+    const item = doc.createElement("li");
+    const enlace = doc.createElement("a");
+    enlace.href = urlPagina(proyecto, disciplina, p.slug);
+    enlace.textContent = p.titulo || (p.tipo === "kicad" ? "Archivo de KiCad" : "Modelo 3D");
+    const detalle = doc.createElement("span");
+    detalle.textContent = [p.estado && ETIQUETAS_PIEZA[p.estado], p.revision && `Revisión ${p.revision}`, `Página «${p.pagina}»`].filter(Boolean).join(" · ");
+    if (p.estado === "rota") detalle.className = "hw-pieza-rota";
+    item.append(enlace, detalle);
+    return item;
   }));
 }

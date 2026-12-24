@@ -34,7 +34,7 @@ function cliente() {
 
 async function entorno(t, {
   disciplina = "electronica", paginas = catalogo, indexStatus = 200, admin = false,
-  editable = false, paginaEditable = editable, query = "", postStatus = 403, proyecto = "uuv", paginaStatus = 200,
+  editable = false, paginaEditable = editable, query = "", postStatus = 403, proyecto = "uuv", paginaStatus = 200, piezas,
 } = {}) {
   const etiqueta = disciplina === "electronica" ? "Electrónica" : "Mecánica";
   const html = fuente("src/pages/[project]/[disciplina].astro")
@@ -67,6 +67,7 @@ async function entorno(t, {
     if (req.pathname === "/auth/me") return respuesta(200, { login: "sesion", admin });
     assert.equal(req.pathname, "/api/hardware/");
     if (method !== "GET") return respuesta(postStatus, {});
+    if (req.searchParams.get("piezas")) return piezas ? respuesta(200, { piezas }) : respuesta(503, {});
     const slug = req.searchParams.get("pagina");
     return slug
       ? respuesta(paginaStatus, paginaStatus === 200 ? { editable: paginaEditable, pagina: datos(slug) } : {})
@@ -205,4 +206,21 @@ test("una página de hardware cuenta como leída solo cuando el documento se pin
     assert.deepEqual(leidas({ w }), esperado, url);
     w.close();
   }
+});
+
+test("tablero: las placas y piezas salen con su estado, lo roto primero, y sin datos no hay sección", async (t) => {
+  const piezas = [
+    { slug: "pcb", pagina: "PCB actual", titulo: "Placa de potencia", tipo: "kicad", estado: "en uso", revision: "B2" },
+    { slug: "otra", pagina: "Otra", titulo: "<img src=x onerror=alert(1)>", tipo: "modelo", estado: "rota", revision: "" },
+    { slug: "otra", pagina: "Otra", titulo: "", tipo: "modelo", estado: "", revision: "C" },
+  ];
+  const f = await entorno(t, { piezas });
+  assert.equal(f.visible("[data-hw-panel-piezas]"), true);
+  assert.equal(f.$("[data-hw-panel-piezas-resumen]").textContent, "En uso: 1 · Rota: 1");
+  assert.deepEqual([...f.d.querySelectorAll("[data-hw-panel-piezas-lista] li")].map((li) => [li.querySelector("a").textContent, li.querySelector("a").getAttribute("href"), li.querySelector("span").textContent]), [
+    ["<img src=x onerror=alert(1)>", "/uuv/electronica/?p=otra", "Rota · Página «Otra»"],
+    ["Placa de potencia", "/uuv/electronica/?p=pcb", "En uso · Revisión B2 · Página «PCB actual»"],
+    ["Modelo 3D", "/uuv/electronica/?p=otra", "Revisión C · Página «Otra»"],
+  ]);
+  for (const opciones of [{ piezas: [] }, {}]) assert.equal((await entorno(t, opciones)).visible("[data-hw-panel-piezas]"), false);
 });
