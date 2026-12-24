@@ -41,25 +41,25 @@ import {
 } from "../lib/hardware-editor";
 import { dibujarMermaidEn } from "./mermaid";
 import { CATALOGO_INSERTAR, selectorInsercion } from "../lib/catalogo-insertar";
-import { compararVersiones, pintarDiferencias } from "../lib/comparar-versiones";
 import { conectarInsertarModelo } from "./hardware-insertar-modelo";
 import { altoAviso } from "../lib/cabecera";
 import { archivosKicad, bloqueKicad, bloquePdf, bomDeArchivo, bloqueBom, cambiarPieza, insertarBloqueTexto, parsearKicad, parsearModelo, tituloDeArchivo } from "../lib/visores";
 import { conectarHistorial } from "./hardware-historial";
 import { conectarImportar } from "./hardware-importar";
 import { conectarPapelera } from "./hardware-papelera";
+import { conectarConflicto } from "./hardware-conflicto";
 import { conectarDiagramas } from "./hardware-diagramas";
 import { conectarSubidas } from "./hardware-subidas";
 import { conectarEnlazar } from "./hardware-enlazar";
 import { mdEnlace } from "../lib/enlazar-pagina";
 import { pintarPanelHardware, pintarPiezas } from "./hardware-panel";
-import { abrirAlmacen, borradoresDe, crearAutoguardado, descartarBorrador, MENSAJE_EN_COLA, MENSAJE_SESION, pintarTexto, tituloValido, type Almacen, type Borrador } from "../lib/borradores";
+import { abrirAlmacen, borradoresDe, crearAutoguardado, descartarBorrador, pintarTexto, tituloValido, type Almacen, type Borrador } from "../lib/borradores";
 import { esperarUsuarioComprobado } from "../lib/pwa";
 import { conCuenta } from "../lib/cuenta-lectura";
 import { marcarLeida, rutaParaMarcar } from "../lib/progreso-lectura";
 import { almacenSeguro } from "../lib/rutas";
 import { abrirTrasComprobar, type ResultadoApertura } from "../lib/abrir-borradores";
-import { conectarCola, conReintento, crearCola, esperarSesion, resolverConflicto, type ResultadoConflicto } from "../lib/borradores-cola";
+import { conectarCola, conReintento, crearCola, esperarSesion } from "../lib/borradores-cola";
 import {
   accionRecuperar,
   avisoAlReconectar,
@@ -68,24 +68,13 @@ import {
   avisoTrasGuardar,
   borradorParaOfrecer,
   cuerpoGuardar,
-  efectoConflicto,
   mensajeCierreAlmacen,
-  MENSAJE_BORRADOR_PUBLICADO,
-  MENSAJE_BORRADOR_PUBLICADO_EDITOR,
-  MENSAJE_BORRADOR_PUBLICADO_LECTURA,
-  MENSAJE_CARGANDO_SERVIDOR,
-  MENSAJE_BORRADOR_CAMBIO,
-  MENSAJE_CONFLICTO,
   MENSAJE_RECONECTADO,
-  MENSAJE_SERVIDOR_NO_CARGO,
-  pintarComparacion,
   pintarContador,
   puedeOfrecer,
   resumenBorradores,
   textoBotonOferta,
-  textoMotivo,
   textoOferta,
-  trasUsarMia,
 } from "../lib/borradores-ui";
 
 export interface PaginaHw {
@@ -206,15 +195,6 @@ async function iniciar(root: HTMLElement) {
   const btnOfertaDescartar = $<HTMLButtonElement>("[data-hw-oferta-descartar]");
   const textoDescartar = $("[data-hw-descartar-texto]");
   const TEXTO_DESCARTAR = textoDescartar.textContent ?? "";
-  const dlgConflicto = $<HTMLDialogElement>("#hw-conflicto");
-  const conflictoNota = dlgConflicto.querySelector<HTMLElement>("[data-hw-conflicto-nota]")!;
-  const conflictoMia = dlgConflicto.querySelector<HTMLElement>("[data-hw-conflicto-mia]")!;
-  const conflictoServidor = dlgConflicto.querySelector<HTMLElement>("[data-hw-conflicto-servidor]")!;
-  const conflictoDif = dlgConflicto.querySelector<HTMLElement>("[data-hw-conflicto-dif]")!;
-  const conflictoError = dlgConflicto.querySelector<HTMLElement>("[data-hw-conflicto-error]")!;
-  const btnUsarMia = dlgConflicto.querySelector<HTMLButtonElement>("[data-hw-usar-mia]")!;
-  const btnUsarServidor = dlgConflicto.querySelector<HTMLButtonElement>("[data-hw-usar-servidor]")!;
-  const btnConflictoNo = dlgConflicto.querySelector<HTMLButtonElement>("[data-hw-no]")!;
   // Avisos en regiones que se anuncian: solo se escriben si el texto cambia (el lector lo dice una vez).
   const avisar = (el: HTMLElement, texto: string) => {
     if ((el.textContent ?? "") === texto && el.hidden === !texto) return;
@@ -1018,79 +998,38 @@ async function iniciar(root: HTMLElement) {
   });
 
   // ---------- borradores: conflicto (comparar y elegir) ----------
-  // Nada se publica sin que la persona elija. «Usar la mía» envía su texto sobre la versión del servidor que acaba de
-  // ver; «Usar la del servidor» borra el borrador; «Decidir después» o Escape cierran sin cambiar nada.
-  let conflicto: { b: Borrador; version: number; servidor: PaginaHw | null } | null = null;
-  let conflictoOcupado = false;
-  function ocuparConflicto(v: boolean) {
-    conflictoOcupado = v;
-    // El foco pasa a la nota antes de deshabilitar los botones: el lector de pantalla no lo pierde.
-    if (v && dlgConflicto.open) conflictoNota.focus();
-    btnUsarMia.disabled = v || !conflicto?.version;
-    btnUsarServidor.disabled = v;
-    btnConflictoNo.disabled = v;
-  }
-  function pintarDiferenciasConflicto(b: Borrador, servidor: PaginaHw | null) {
-    conflictoDif.hidden = !servidor;
-    conflictoDif.replaceChildren();
-    if (!servidor) return;
-    pintarDiferencias(conflictoDif, compararVersiones(servidor, { titulo: b.titulo?.trim() ?? servidor.titulo, md: b.md }), { antes: "la del servidor", despues: "la tuya" });
-  }
-  async function cargarServidorConflicto(): Promise<boolean> {
-    const c = conflicto;
-    if (!c) return false;
-    ocuparConflicto(true);
-    pintarComparacion({ mia: conflictoMia, servidor: conflictoServidor }, c.b.md, MENSAJE_CARGANDO_SERVIDOR);
-    const r = await api("GET", { query: { pagina: c.b.pagina } });
-    if (conflicto !== c) return false;
-    const p = r.status === 200 ? (r.json?.pagina as PaginaHw | undefined) : undefined;
-    if (!p || typeof p.md !== "string" || !Number.isInteger(p.version) || p.version < 1) {
-      c.version = 0;
-      c.servidor = null;
-      pintarDiferenciasConflicto(c.b, null);
-      pintarComparacion({ mia: conflictoMia, servidor: conflictoServidor }, c.b.md, MENSAJE_SERVIDOR_NO_CARGO);
-      ocuparConflicto(false);
-      pintarTexto(conflictoError, msg(r));
-      return false;
-    }
-    c.version = p.version;
-    c.servidor = p;
-    pintarComparacion({ mia: conflictoMia, servidor: conflictoServidor }, c.b.md, p.md);
-    pintarDiferenciasConflicto(c.b, p);
-    ocuparConflicto(false);
-    return true;
-  }
-  async function abrirConflicto(b: Borrador) {
-    conflicto = { b, version: 0, servidor: null };
-    pintarTexto(conflictoError, "");
-    pintarTexto(conflictoNota, b.estado === "conflicto" ? MENSAJE_CONFLICTO : "La página cambió desde tu borrador. Compara las dos versiones y elige cuál se queda.");
-    pintarDiferenciasConflicto(b, null);
-    pintarComparacion({ mia: conflictoMia, servidor: conflictoServidor }, b.md, MENSAJE_CARGANDO_SERVIDOR);
-    try {
-      if (!dlgConflicto.open) dlgConflicto.showModal();
-    } catch {
-      conflicto = null;
-      return;
-    }
-    await cargarServidorConflicto();
-  }
-  // Cierra el diálogo y el editor (si sigue abierto) tras una elección que termina la sesión.
-  async function cerrarConflictoYEditor() {
-    conflicto = null;
-    if (dlgConflicto.open) dlgConflicto.close();
-    if (editando) cerrarEditor();
-  }
-  // Aplica lo que decidió efectoConflicto: solo el conflicto de esta sesión la termina y cierra el editor; el de la
-  // oferta al reabrir cierra el diálogo y deja el editor y lo escrito como están.
-  async function aplicarEfectoConflicto(ef: ReturnType<typeof efectoConflicto>) {
-    if (ef.terminar === "borrar") await terminarSesion(true);
-    else if (ef.terminar === "conservar") await terminarSesion(false);
-    if (ef.cerrarEditor) await cerrarConflictoYEditor();
-    else if (ef.cerrarDialogo) {
-      conflicto = null;
-      if (dlgConflicto.open) dlgConflicto.close();
-    }
-  }
+  const { abrirConflicto } = conectarConflicto({
+    senal,
+    ed: {
+      get almacenBorradores() {
+        return almacenBorradores;
+      },
+      get usuarioSesion() {
+        return usuarioSesion;
+      },
+      get editando() {
+        return editando;
+      },
+      get pagina() {
+        return pagina;
+      },
+    },
+    api,
+    msg,
+    idsSesion: () => auto?.ids() ?? [],
+    hayCambios: () => hayCambios(),
+    terminarSesion,
+    cerrarEditor,
+    rebasarEditor,
+    aplicarPaginaServidor,
+    refrescarBorradores,
+    refrescarHistorial: () => {
+      if (historial.open) void cargarHistorial();
+    },
+    avisar: (texto) => avisar(avisoBorradores, texto),
+    mostrarEstado,
+    enfocarActivo: () => enfocarActivo(),
+  });
   async function aplicarPaginaServidor(p: unknown) {
     const nueva = p as PaginaHw | null;
     if (nueva && typeof nueva.md === "string" && nueva.slug === pagina?.slug) {
@@ -1119,103 +1058,6 @@ async function iniciar(root: HTMLElement) {
     await pintarPagina(nueva);
     if (editando) enfocarActivo();
   }
-  // Otra pestaña escribió en el borrador que se está comparando: se muestra lo que dice ahora antes de elegir.
-  async function recompararBorrador(c: NonNullable<typeof conflicto>) {
-    const b = await almacenBorradores?.leer(c.b.id).catch(() => null);
-    if (conflicto !== c) return;
-    if (b) {
-      c.b = b;
-      if (await cargarServidorConflicto()) pintarTexto(conflictoError, MENSAJE_BORRADOR_CAMBIO);
-      return;
-    }
-    ocuparConflicto(false);
-    pintarTexto(conflictoError, "Este borrador ya no existe. Cierra para continuar.");
-  }
-  escuchar(btnUsarMia, "click", async () => {
-    const c = conflicto;
-    if (!c || conflictoOcupado || !c.version) return;
-    pintarTexto(conflictoError, "");
-    ocuparConflicto(true);
-    const r: ResultadoConflicto = await resolverConflicto({
-      almacen: almacenBorradores,
-      usuario: usuarioSesion,
-      id: c.b.id,
-      eleccion: "mia",
-      versionServidor: c.version,
-      visto: c.b,
-      fetch: (url, init) => fetch(url, init),
-      enLinea: () => navigator.onLine !== false,
-    });
-    // El resultado se aplica aunque el diálogo se haya cerrado mientras tanto: un envío nunca se descarta.
-    const ef = efectoConflicto({ id: c.b.id, idsSesion: auto?.ids() ?? [], resultado: r });
-    void refrescarBorradores();
-    if (r.tipo === "enviado") {
-      await aplicarEfectoConflicto(ef);
-      const accion = trasUsarMia({ efecto: ef, resultado: r, slugActual: pagina?.slug, editando, hayCambios: hayCambios() });
-      if (accion === "rebasar") {
-        await rebasarEditor(r.pagina as PaginaHw);
-        avisar(avisoBorradores, MENSAJE_BORRADOR_PUBLICADO_EDITOR);
-      } else if (accion === "repintar") {
-        await aplicarPaginaServidor(r.pagina);
-        if (ef.cerrarEditor) mostrarEstado("Guardado");
-        else avisar(avisoBorradores, MENSAJE_BORRADOR_PUBLICADO_LECTURA);
-      } else {
-        if (ef.cerrarEditor) {
-          await aplicarPaginaServidor(r.pagina);
-          mostrarEstado("Guardado");
-        } else avisar(avisoBorradores, MENSAJE_BORRADOR_PUBLICADO);
-      }
-      if (historial.open) void cargarHistorial();
-    } else if (r.tipo === "en-cola") {
-      await aplicarEfectoConflicto(ef);
-      avisar(avisoBorradores, MENSAJE_EN_COLA);
-    } else if (conflicto !== c) {
-      // El diálogo ya se cerró: no hay dónde pintar el error; el borrador queda como lo dejó resolverConflicto.
-    } else if (r.tipo === "cambio") {
-      await recompararBorrador(c);
-    } else if (r.tipo === "conflicto") {
-      c.b = { ...c.b, estado: "conflicto" };
-      if (await cargarServidorConflicto()) pintarTexto(conflictoError, MENSAJE_CONFLICTO);
-    } else {
-      ocuparConflicto(false);
-      if (r.tipo === "sesion") pintarTexto(conflictoError, MENSAJE_SESION);
-      else if (r.tipo === "bloqueado") pintarTexto(conflictoError, textoMotivo(r.motivo));
-      else pintarTexto(conflictoError, "No se pudo usar tu versión. Cierra y vuelve a intentarlo.");
-    }
-  });
-  escuchar(btnUsarServidor, "click", async () => {
-    const c = conflicto;
-    if (!c || conflictoOcupado) return;
-    pintarTexto(conflictoError, "");
-    ocuparConflicto(true);
-    const r = await resolverConflicto({ almacen: almacenBorradores, usuario: usuarioSesion, id: c.b.id, eleccion: "servidor", visto: c.b });
-    // El resultado se aplica aunque el diálogo se haya cerrado mientras tanto.
-    const ef = efectoConflicto({ id: c.b.id, idsSesion: auto?.ids() ?? [], resultado: r });
-    if (r.tipo !== "descartado") {
-      if (r.tipo === "cambio") await recompararBorrador(c);
-      else if (conflicto === c) {
-        ocuparConflicto(false);
-        pintarTexto(conflictoError, "No se pudo borrar tu borrador. Cierra y vuelve a intentarlo.");
-      }
-      return;
-    }
-    const servidor = c.servidor;
-    await aplicarEfectoConflicto(ef);
-    void refrescarBorradores();
-    if (ef.cerrarEditor) await aplicarPaginaServidor(servidor);
-  });
-  escuchar(btnConflictoNo, "click", () => {
-    if (!conflictoOcupado) dlgConflicto.close();
-  });
-  // Escape equivale a «Decidir después», salvo con una petición en curso.
-  escuchar(dlgConflicto, "cancel", (e: Event) => {
-    if (conflictoOcupado) e.preventDefault();
-  });
-  escuchar(dlgConflicto, "close", () => {
-    conflicto = null;
-    ocuparConflicto(false);
-    if (editando) enfocarActivo();
-  });
 
   async function mostrar() {
     mostrarError("");

@@ -86,7 +86,7 @@ test("hardware-editor.ts: lógica en src/lib/hardware-editor.ts; fetch same-orig
 });
 
 test("hardware-editor.ts: DOM seguro; el HTML (renderizado y saneado en el navegador, M2b) entra en un único punto", () => {
-  const js = leer(SCRIPT) + leer("src/scripts/hardware-historial.ts") + leer(SUBIDAS) + leer("src/scripts/hardware-diagramas.ts");
+  const js = leer(SCRIPT) + leer("src/scripts/hardware-historial.ts") + leer(SUBIDAS) + leer("src/scripts/hardware-diagramas.ts") + leer("src/scripts/hardware-conflicto.ts");
   assert.doesNotMatch(js, /\.innerHTML\s*=|outerHTML|insertAdjacentHTML|document\.write|new DOMParser/);
   assert.equal((js.match(/\.fragmento\(/g) ?? []).length, 1, "un único punto de entrada de HTML");
   assert.match(js, /textContent/);
