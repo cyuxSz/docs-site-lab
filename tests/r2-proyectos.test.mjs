@@ -513,7 +513,8 @@ test("API /api/admin/proyectos/publicar: sin token, con token (204/2xx) y fallo 
   const envTok = { ...env, DEPLOY_DISPATCH_TOKEN: "ghp_SECRETO_DISPATCH_999" };
   const conTok = await publicar({ proyecto: "asv-pub" }, envTok);
   assert.equal(conTok.status, 200);
-  assert.deepEqual(await conTok.json(), { publicado: false, despachado: true, mensaje: "Despliegue solicitado: GitHub Actions lo valida y lo publica en unos minutos" });
+  const { desde: _d, ejecuciones: _e, ...resto } = await conTok.json(); // los comprueba ola7-publicar-estado
+  assert.deepEqual(resto, { publicado: false, despachado: true, mensaje: "Despliegue solicitado: GitHub Actions lo valida y lo publica en unos minutos" });
   assert.equal(llamadasGh.length, 1);
   assert.equal(llamadasGh[0].url, "https://api.github.com/repos/cyuxSz/docs-site-lab/actions/workflows/deploy-cloudflare.yml/dispatches");
   assert.equal(llamadasGh[0].init.method, "POST");

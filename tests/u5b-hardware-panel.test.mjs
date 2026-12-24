@@ -159,9 +159,35 @@ test("enlace profundo intacto; volver abre tablero y el editor de creación pide
     assert.equal(f.$("[data-hw-volver-panel]").getAttribute("href"), "/uuv/electronica/");
     assert.equal(f.$("[data-hw-volver-panel]").textContent.trim(), "Volver al tablero");
   }
-  const otroProyecto = await entorno(t, { proyecto: "otro" });
-  assert.equal(otroProyecto.visible("[data-hw-panel]"), false);
-  assert.equal(otroProyecto.visible("[data-hw-pagina]"), true);
+});
+
+// Ola 7: el tablero depende de tener Electrónica o Mecánica, no de llamarse uuv.
+test("cualquier proyecto con Electrónica o Mecánica abre en el tablero, con sus propios enlaces", async (t) => {
+  for (const disciplina of ["electronica", "mecanica"]) {
+    const f = await entorno(t, { proyecto: "otro", disciplina });
+    assert.equal(f.visible("[data-hw-panel]"), true, disciplina);
+    assert.equal(f.visible("[data-hw-pagina]"), false);
+    assert.equal(f.links()[0].getAttribute("href"), "/otro/" + disciplina + "/?p=pcb");
+    assert.ok(f.peticiones.every((r) => !r.req.searchParams.has("pagina")));
+  }
+  const pagina = await entorno(t, { proyecto: "otro", query: "?p=pcb&editar=1", editable: true });
+  assert.equal(pagina.visible("[data-hw-editor]"), true, "al crear una página se abre el editor");
+  assert.equal(pagina.visible("[data-hw-volver-panel]"), true);
+  const lector = await entorno(t, { proyecto: "otro", query: "?p=pcb&editar=1" });
+  assert.equal(lector.visible("[data-hw-editor]"), false, "la dirección no da permiso");
+});
+
+test("un proyecto sin páginas ve un vacío claro; quien edita puede empezar y quien lee no ve botones", async (t) => {
+  for (const editable of [true, false]) {
+    const f = await entorno(t, { proyecto: "otro", disciplina: "mecanica", paginas: [], editable });
+    assert.equal(f.visible("[data-hw-panel]"), true);
+    assert.match(f.$("[data-hw-panel-aviso]").textContent, /Todavía no hay páginas/);
+    assert.equal(f.visible("[data-hw-panel-aviso]"), true);
+    assert.equal(f.links().length, 0);
+    assert.equal(f.visible("[data-hw-panel-nueva]"), editable);
+    assert.equal(f.visible("[data-hw-panel-inicializar]"), editable);
+    assert.equal(f.visible("[data-hw-error]"), false);
+  }
 });
 
 test("una página de hardware cuenta como leída solo cuando el documento se pinta", async (t) => {

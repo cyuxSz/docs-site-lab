@@ -47,6 +47,14 @@ import {
   type SolicitudBorrado,
 } from "../lib/borrado.ts";
 import { conCuenta } from "../lib/cuenta-lectura.ts";
+import {
+  pintarPublicacion,
+  publicacionDe,
+  publicacionRecordada,
+  recordarPublicacion,
+  seguirPublicacion,
+  type Publicacion,
+} from "../lib/publicar.ts";
 import { almacenSeguro } from "../lib/rutas.ts";
 import { crearDialogoBorrado } from "./borrado-dialogo.ts";
 
@@ -175,6 +183,13 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
     },
   ];
 
+  // Muestra de cada color: decorativa, con el último valor válido. Solo fija la propiedad CSS --muestra:
+  // la CSP no admite style="" en el HTML.
+  const pintarMuestra = (c: (typeof colorCampos)[number], hex: string) => {
+    const { style } = $(`[data-muestra-color="${c.clave}"]`);
+    style.setProperty("--muestra", hex);
+  };
+
   const checklistZona = $("[data-admin-checklist-zona]");
   const checklistTitulo = $("[data-admin-checklist-titulo]");
   const checklistResumen = $("[data-admin-checklist-resumen]");
@@ -272,6 +287,7 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
     for (const c of colorCampos) {
       c.hex.value = c.defecto;
       c.color.value = hexParaColorInput(c.defecto);
+      pintarMuestra(c, c.defecto);
     }
     reiniciarSugerencias();
     sincronizarRepoRama();
@@ -564,6 +580,44 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
     }
   };
 
+  // Estado de la última publicación de cada proyecto. La caja vive fuera de las tarjetas, que se rehacen al recargar la lista.
+  const almacenPestana = () => doc.defaultView!.sessionStorage;
+  const publicaciones = new Map<string, { caja: HTMLElement; detener: () => void }>();
+  signal.addEventListener("abort", () => publicaciones.forEach((p) => p.detener()));
+
+  const seguir = (id: string, publicacion: Publicacion, mensaje = "") => {
+    const p = publicaciones.get(id);
+    if (!p) return;
+    p.detener();
+    p.detener = seguirPublicacion({
+      proyecto: id,
+      publicacion,
+      nueva: mensaje !== "",
+      pedir: (url, init) => pedir(url, { ...init, signal }),
+      pintar: (vista) => pintarPublicacion(p.caja, vista),
+      olvidar: () => recordarPublicacion(almacenPestana, id, null),
+      alTerminar: () => {
+        if (mensaje && lblAviso.textContent === mensaje) mostrarAlerta(lblAviso, "");
+      },
+    });
+  };
+
+  // La primera vez que se pinta la tarjeta se retoma lo que esta pestaña recordaba.
+  const cajaPublicacion = (id: string): HTMLElement => {
+    const previa = publicaciones.get(id);
+    if (previa) return previa.caja;
+    const caja = doc.createElement("p");
+    caja.className = "admin-aviso";
+    caja.dataset.adminPublicarEstado = "";
+    caja.setAttribute("role", "status");
+    caja.setAttribute("aria-atomic", "true");
+    caja.hidden = true;
+    publicaciones.set(id, { caja, detener: () => {} });
+    const recordada = publicacionRecordada(almacenPestana, id);
+    if (recordada) seguir(id, recordada);
+    return caja;
+  };
+
   const publicarProyecto = async (item: ProyectoRegistro, btn: HTMLButtonElement) => {
     if (ocupados.has(item.id)) return;
     ocupados.add(item.id);
@@ -595,6 +649,11 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
             ? data.mensaje.trim()
             : "Se publicará en el próximo despliegue.";
         mostrarAlerta(lblAviso, msg);
+        const publicacion = publicacionDe(data);
+        if (publicacion) {
+          recordarPublicacion(almacenPestana, item.id, publicacion);
+          seguir(item.id, publicacion, msg);
+        }
       } else {
         const msg =
           typeof data?.mensaje === "string" && data.mensaje.trim()
@@ -685,9 +744,9 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
     }
 
     const detalles: string[] = [];
-    if (item.tagline) detalles.push(`Tagline: ${item.tagline}`);
+    if (item.tagline) detalles.push(`Frase corta: ${item.tagline}`);
     if (item.editores.length > 0) detalles.push(`Editores: ${item.editores.map((e) => `@${e}`).join(", ")}`);
-    detalles.push(`Tema: ${item.theme.accent} · ${item.theme.deep} · ${item.theme.warm}`);
+    detalles.push(`Colores: ${item.theme.accent} · ${item.theme.deep} · ${item.theme.warm}`);
 
     const pMeta = doc.createElement("p");
     pMeta.className = "admin-meta";
@@ -770,6 +829,7 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
       btnPublicar.textContent = "Publicar";
       btnPublicar.addEventListener("click", () => void publicarProyecto(item, btnPublicar), { signal });
       acciones.append(btnPublicar);
+      cuerpo.append(cajaPublicacion(item.id));
     }
 
     if (ofrece.mandar) {
@@ -1038,13 +1098,18 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
   }
 
   for (const c of colorCampos) {
+    pintarMuestra(c, normalizarHex(c.hex.value) ?? c.defecto);
     const syncDesdeColor = () => {
       c.hex.value = c.color.value.toUpperCase();
+      pintarMuestra(c, c.hex.value);
       mostrarAlerta(errForm, "");
     };
     const syncDesdeHex = () => {
       const norm = normalizarHex(c.hex.value);
-      if (norm) c.color.value = hexParaColorInput(norm, c.defecto);
+      if (norm) {
+        c.color.value = hexParaColorInput(norm, c.defecto);
+        pintarMuestra(c, norm);
+      }
       mostrarAlerta(errForm, "");
     };
     c.color.addEventListener("input", syncDesdeColor, { signal });

@@ -1,8 +1,8 @@
 // Service worker del portal. Script clásico y autocontenido (sin import/export). Guarda en el dispositivo las páginas ya
 // visitadas para abrirlas sin red y sirve sin red la descarga que hace la página (src/lib/descarga.ts). Nunca intercepta
 // /auth, /api, /admin*, peticiones con Authorization, de otro origen ni que no sean GET: esas van a la red tal cual. La
-// única excepción son las lecturas exactas de /api/hardware/ (esLecturaHardware), que nunca se guardan aquí: sin red
-// salen solo de la descarga. Las copias caducan: sin red solo se sirven si la marca de la última comprobación de sesión
+// única excepción son las lecturas exactas de /api/hardware/ (esLecturaHardware) y los archivos de /api/archivos/ por id
+// (urlArchivo), que nunca se guardan aquí: sin red salen solo de la descarga. Las copias caducan: sin red solo se sirven si la marca de la última comprobación de sesión
 // (que escribe la página, src/lib/caducidad.ts) sigue vigente. Una versión nueva espera hasta que el usuario acepte «Recargar» en el aviso.
 const VERSION = "4";
 const PREFIJO = "vtdocs-";
@@ -26,6 +26,7 @@ const PREFIJO_PAGINAS = PREFIJO + "paginas-";
 const ID_PROYECTO = /^[A-Za-z0-9_-]+$/;
 const DISCIPLINA = /^[a-z0-9-]{1,30}$/;
 const SLUG = /^[a-z0-9-]{1,60}$/;
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const RUTA_SIN_CONEXION = "/sin-conexion/";
 // Rutas públicas de la PWA (comparación exacta): no se interceptan ni se guardan.
 const RUTAS_PUBLICAS = ["/sw.js", "/manifest.webmanifest", "/icono-192.png", "/icono-512.png", "/icono-maskable-512.png"];
@@ -82,6 +83,25 @@ function esLecturaHardware(entrada, origen) {
   return url.search === exacta;
 }
 
+// Dirección única de un archivo adjunto (/api/archivos/?proyecto=<id>&id=<uuid en minúsculas>), o null si la URL es otra
+// cosa. Acepta la ruta sin barra final y los dos parámetros en cualquier orden, sin nada más. Pura.
+// Igual que en src/lib/descarga.ts.
+function urlArchivo(entrada, origen) {
+  let url;
+  try {
+    url = new URL(String(entrada));
+  } catch (e) {
+    return null;
+  }
+  if (url.origin !== origen || (url.pathname !== "/api/archivos/" && url.pathname !== "/api/archivos")) return null;
+  const claves = [];
+  url.searchParams.forEach((_, k) => claves.push(k));
+  const proyecto = url.searchParams.get("proyecto");
+  const id = url.searchParams.get("id");
+  if (claves.length !== 2 || proyecto === null || id === null || !ID_PROYECTO.test(proyecto) || !UUID.test(id)) return null;
+  return origen + "/api/archivos/?proyecto=" + proyecto + "&id=" + id.toLowerCase();
+}
+
 function estrategiaPara(peticion, origen) {
   if (String(peticion.method).toUpperCase() !== "GET") return "red";
   let url;
@@ -95,7 +115,7 @@ function estrategiaPara(peticion, origen) {
   if (peticion.headers && peticion.headers.get(CABECERA_DESCARGA) !== null) return "red";
   if (url.pathname === RUTA_LISTA || url.pathname.startsWith(PREFIJO_INTERNO)) return "red";
   if (RUTAS_PUBLICAS.indexOf(url.pathname) !== -1) return "red";
-  if (peticion.mode !== "navigate" && esLecturaHardware(url.href, origen)) return "hardware";
+  if (peticion.mode !== "navigate" && (esLecturaHardware(url.href, origen) || urlArchivo(url.href, origen))) return "hardware";
   if (esRutaPrivada(url.pathname)) return "red";
   if (peticion.mode === "navigate") return "navegacion";
   if (url.pathname.startsWith("/_astro/") || url.pathname.startsWith("/vendor/")) return "estatico";
@@ -105,7 +125,7 @@ function estrategiaPara(peticion, origen) {
 function sePuedeGuardar(peticion, respuesta, origen) {
   if (!respuesta) return false;
   const estrategia = estrategiaPara(peticion, origen);
-  // Las lecturas de hardware nunca se guardan aquí: solo las guarda la descarga.
+  // Las lecturas de hardware y los adjuntos nunca se guardan aquí: solo las guarda la descarga.
   if (estrategia === "red" || estrategia === "hardware") return false;
   return respuesta.status === 200 && respuesta.type === "basic" && !respuesta.redirected;
 }
@@ -294,7 +314,8 @@ function aplicarPurga(event, peticion, purga) {
 }
 
 // "todo": las páginas guardadas y todas las descargas (nunca la base ni cachés ajenas). "url": esa URL de las páginas y de
-// cada descarga; si es el índice de hardware de una disciplina, también sus páginas (&pagina=) de cada descarga.
+// cada descarga; si es el índice de hardware de una disciplina, también sus páginas (&pagina=) y las fotos de ese proyecto de
+// cada descarga (la foto no dice de qué disciplina es: ante la duda se borran todas).
 async function purgar(peticion, decision) {
   if (decision === "todo") {
     const descargas = await cachesDescarga();
@@ -303,7 +324,7 @@ async function purgar(peticion, decision) {
     const descargas = await cachesDescarga();
     for (const nombre of [CACHE_PAGINAS].concat(descargas)) {
       const cache = await caches.open(nombre);
-      await cache.delete(peticion.url);
+      await cache.delete(urlArchivo(peticion.url, self.location.origin) || peticion.url);
     }
     const indice = indiceHardware(peticion.url);
     if (!indice) return;
@@ -311,7 +332,7 @@ async function purgar(peticion, decision) {
       const cache = await caches.open(nombre);
       for (const clave of await cache.keys()) {
         const url = typeof clave === "string" ? clave : clave && clave.url;
-        if (esPaginaDeIndice(url, indice)) await cache.delete(url);
+        if (esPaginaDeIndice(url, indice) || esFotoDe(url, indice.proyecto)) await cache.delete(url);
       }
     }
   }
@@ -331,6 +352,12 @@ function esPaginaDeIndice(entrada, indice) {
   if (typeof entrada !== "string" || !esLecturaHardware(entrada, self.location.origin)) return false;
   const url = new URL(entrada);
   return url.searchParams.has("pagina") && url.searchParams.get("proyecto") === indice.proyecto && url.searchParams.get("disciplina") === indice.disciplina;
+}
+
+// ¿Es un archivo adjunto de ese proyecto exacto? Pura.
+function esFotoDe(entrada, proyecto) {
+  const archivo = typeof entrada === "string" ? urlArchivo(entrada, self.location.origin) : null;
+  return archivo !== null && new URL(archivo).searchParams.get("proyecto") === proyecto;
 }
 
 function atributo(etiqueta, nombre) {
@@ -455,7 +482,7 @@ async function redPrimero(event) {
   }
 }
 
-// Lectura de hardware: con red, la respuesta tal cual y sin guardar (401 o login purgan todo; 403/404 esa URL). Sin red,
+// Lectura de hardware o foto adjunta: con red, la respuesta tal cual y sin guardar (401 o login purgan todo; 403/404 esa URL). Sin red,
 // solo la copia de la descarga.
 async function hardware(event) {
   const peticion = event.request;
@@ -465,7 +492,7 @@ async function hardware(event) {
   } catch (e) {
     const vig = await vigenciaActual();
     await atenderVencidas(event, vig);
-    return (vig.descarga && (await copiaDeDescarga(peticion.url))) || Response.error();
+    return (vig.descarga && (await copiaDeDescarga(urlArchivo(peticion.url, self.location.origin) || peticion.url))) || Response.error();
   }
   const purga = purgaPara(res);
   if (purga !== "nada") aplicarPurga(event, peticion, purga);
