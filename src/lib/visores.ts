@@ -402,7 +402,8 @@ export function detectarSeparador(texto: string): "," | ";" | "\t" {
       inicioCampo = true;
     } else inicioCampo = false;
   }
-  if (tabuladores > Math.max(comas, puntos)) return "\t";
+  // En un empate gana el tabulador: una coma puede ser parte de un nombre de columna; un tabulador, no.
+  if (tabuladores && tabuladores >= Math.max(comas, puntos)) return "\t";
   return puntos > comas ? ";" : ",";
 }
 

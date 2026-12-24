@@ -194,3 +194,31 @@ test("un archivo puede pasar de los 10 MB de una imagen, pero no de su propio to
   assert.equal((await pedir(12 * 1024 * 1024)).byteLength, 11 * 1024 * 1024);
   await assert.rejects(pedir(undefined), { code: "IMAGEN_GRANDE" });
 });
+
+test("csvDeBase: tampoco hay fórmulas si la hoja separa con «;» y parte la celda", () => {
+  const nota = (t) => csvDeBase({ properties: { Nota: { type: "rich_text" } } }, [{ properties: { Nota: { type: "rich_text", rich_text: [rt(t)] } } }]).split("\r\n").slice(1).join("\r\n");
+  assert.equal(nota("x;=1+1; +2;y"), `"x;'=1+1;' +2;y"\r\n`);
+  assert.equal(nota("x\n=1+1\t@a"), `"x\n'=1+1\t'@a"\r\n`);
+  assert.equal(nota("a;b = c - d"), '"a;b = c - d"\r\n');
+});
+
+test("una descarga que no deja de gotear o un DNS que no responde se cortan al cumplirse el plazo", { timeout: 20_000 }, async (t) => {
+  let abiertas = 0;
+  const servidor = createServer((_req, res) => {
+    abiertas++;
+    res.writeHead(200, { "content-type": "application/pdf" });
+    const goteo = setInterval(() => res.write("%PDF-"), 20);
+    res.on("close", () => { clearInterval(goteo); abiertas--; });
+  });
+  await new Promise((listo) => servidor.listen(0, "127.0.0.1", listo));
+  t.after(() => { servidor.closeAllConnections(); servidor.close(); });
+  const { port } = servidor.address();
+  const gotear = (_url, opciones) => pedirImagenFijada(`http://goteo.example:${port}/a.pdf`, { ...opciones, direcciones: [{ address: "127.0.0.1", family: 4 }] });
+  const fila = pagina(P1, "Placa", { Hoja: { type: "files", files: [alojado("a.pdf")] } });
+  for (const red of [{ resolverFn: publico, pedirImagenFn: gotear }, { resolverFn: () => new Promise(() => {}), pedirImagenFn: gotear }]) {
+    const res = await exportarNotion({ dbs: [DB], token: TOKEN, salidaDir: carpeta(t), fetchFn: api({ filas: [fila] }), plazoDescargaMs: 300, ...red });
+    assert.deepEqual(res.faltantes.map((f) => f.motivo), ["la descarga tardó demasiado"]);
+  }
+  for (let i = 0; abiertas && i < 50; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(abiertas, 0, "la conexión queda cerrada");
+});

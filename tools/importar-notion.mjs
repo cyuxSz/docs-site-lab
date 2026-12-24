@@ -48,6 +48,7 @@ const MIME_A_EXT = new Map([
 const ESTADOS_REDIRECCION = new Set([301, 302, 303, 307, 308]);
 const MAX_REDIRECCIONES_IMAGEN = 20; // el mismo tope que aplicaba fetch al seguirlas por su cuenta
 const ESPERA_IMAGEN_MS = 300_000; // el mismo margen de inactividad que daba fetch
+const PLAZO_DESCARGA_MS = 600_000; // tope de una descarga entera, con el DNS y las redirecciones, aunque no deje de llegar algo
 // Redes IPv4 que no son de alcance global (loopback, privadas, enlace local, CGNAT, documentación, multidifusión…).
 const REDES_IPV4_NO_PUBLICAS = [
   ["0.0.0.0", 8],
@@ -876,7 +877,8 @@ export function csvDeBase(db, paginas, titulos = new Map()) {
   }
   const columnas = [...tipos.keys()].sort((a, b) => (tipos.get(b) === "title") - (tipos.get(a) === "title"));
   // Un texto que empieza por = + - @ sería una fórmula al abrirlo en una hoja de cálculo: lleva un apóstrofo delante.
-  const celda = (t, numero = false) => `"${(!numero && /^\s*[=+\-@]/.test(t) ? `'${t}` : t).replace(/"/g, '""')}"`;
+  // También tras «;», tabulador o salto: una hoja que separa con «;» parte ahí la celda, aunque vaya entre comillas.
+  const celda = (t, numero = false) => `"${(numero ? t : t.replace(/(^|[;\t\r\n])(?=\s*[=+\-@])/g, "$1'")).replace(/"/g, '""')}"`;
   const filas = paginas.map((p) =>
     columnas.map((c) => celda(valorPropiedad(p?.properties?.[c], titulos) ?? "", p?.properties?.[c]?.type === "number")).join(","));
   return `\ufeff${[columnas.map((c) => celda(c)).join(","), ...filas].join("\r\n")}\r\n`;
@@ -1227,6 +1229,14 @@ export async function pedirImagenFijada(url, { direcciones, signal, maximo = LIM
   });
 }
 
+// Rechaza en cuanto se aborta `signal`, aunque `promesa` (una consulta al DNS) no se pueda cancelar.
+const hastaAbortar = (promesa, signal) => new Promise((resolver, rechazar) => {
+  const cortar = () => rechazar(new Error("Descarga interrumpida."));
+  if (signal?.aborted) cortar();
+  signal?.addEventListener("abort", cortar, { once: true });
+  promesa.then(resolver, rechazar);
+});
+
 /**
  * Pide una imagen validando cada salto: resuelve el host una vez, exige que la dirección sea pública, fija la
  * conexión a esa dirección y repite lo mismo con cada redirección en lugar de dejar que el cliente las siga solo.
@@ -1234,7 +1244,7 @@ export async function pedirImagenFijada(url, { direcciones, signal, maximo = LIM
 async function pedirImagenValidada(urlInicial, { resolverFn, pedirImagenFn, signal, maximo }) {
   let actual = new URL(urlInicial);
   for (let saltos = 0; ; saltos++) {
-    const direcciones = await direccionesPublicasDe(actual, resolverFn);
+    const direcciones = await hastaAbortar(direccionesPublicasDe(actual, resolverFn), signal);
     const resp = await pedirImagenFn(actual.toString(), { direcciones, signal, ...(maximo ? { maximo } : {}) });
     const destino = ESTADOS_REDIRECCION.has(resp.status) ? resp.headers?.get?.("location") : null;
     if (!destino) return resp;
@@ -1432,6 +1442,7 @@ export async function exportarNotion(opciones = {}) {
   const descargarImagenes = opciones.descargarImagenes !== undefined ? Boolean(opciones.descargarImagenes) : !seco;
 
   const descargarArchivos = !seco && opciones.descargarArchivos !== false;
+  const plazoDescarga = opciones.plazoDescargaMs ?? PLAZO_DESCARGA_MS;
 
   const cliente = crearClienteNotion({ token, fetchFn, esperarFn, apiBase });
   const avisos = [];
@@ -1551,6 +1562,7 @@ export async function exportarNotion(opciones = {}) {
           break;
         }
         const descarga = new AbortController();
+        const reloj = setTimeout(() => descarga.abort(), plazoDescarga);
         try {
           // Nunca enviar Authorization ni cabeceras de Notion al descargar imágenes externas / S3.
           const resp = await pedirImagenValidada(segura, { resolverFn, pedirImagenFn, signal: descarga.signal });
@@ -1621,6 +1633,7 @@ export async function exportarNotion(opciones = {}) {
           }
         } finally {
           // Suelta las conexiones de esta imagen que hayan quedado sin leer.
+          clearTimeout(reloj);
           descarga.abort();
         }
       }
@@ -1649,6 +1662,7 @@ export async function exportarNotion(opciones = {}) {
     const sinSitio = "no cabe en el .zip; usa --salida";
     if (opciones.rutaZip && adjuntos.length + imagenes.length + registros.length + csvs.length >= LIMITES.entradasZip) return sinSitio;
     const descarga = new AbortController();
+    const reloj = setTimeout(() => descarga.abort(), plazoDescarga);
     try {
       const resp = await pedirImagenValidada(segura, { resolverFn, pedirImagenFn, signal: descarga.signal, maximo });
       if (!resp.ok) return `la descarga respondió ${resp.status}`;
@@ -1671,8 +1685,10 @@ export async function exportarNotion(opciones = {}) {
       return "";
     } catch (err) {
       if (err?.code === "IMAGEN_GRANDE") return grande;
+      if (descarga.signal.aborted) return "la descarga tardó demasiado";
       return err instanceof ImagenRechazadaError ? "su dirección no está permitida" : "falló la descarga o el guardado";
     } finally {
+      clearTimeout(reloj);
       descarga.abort();
     }
   };
