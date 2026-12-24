@@ -429,7 +429,7 @@
   {
     "id": "editor-usar-la-mia",
     "nombre": "Editor de hardware: resolución de conflictos con Usar la mía",
-    "ubicacion": "src/pages/[project]/[disciplina].astro:237",
+    "ubicacion": "src/pages/[project]/[disciplina].astro:242",
     "codigo": [
       {
         "archivo": "src/pages/[project]/[disciplina].astro",
@@ -831,7 +831,7 @@
   {
     "id": "editor-hw-insertar",
     "nombre": "Editor de hardware: menú Insertar (archivo, diagrama, PDF, BOM, KiCad, 3D)",
-    "ubicacion": "src/pages/[project]/[disciplina].astro:130",
+    "ubicacion": "src/pages/[project]/[disciplina].astro:135",
     "codigo": [
       {
         "archivo": "src/pages/[project]/[disciplina].astro",
