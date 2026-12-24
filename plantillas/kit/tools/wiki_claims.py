@@ -21,6 +21,7 @@ import argparse
 import bisect
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -32,18 +33,35 @@ ROOT = Path(__file__).resolve().parent.parent
 WIKI = ROOT / "openwiki"
 README = ROOT / "README.md"
 CLAIMS = WIKI / ".claims" / "claims.json"
-LINK = re.compile(r"\[([^\]]*)\]\(([^)#\s]+)#L(\d+)(?:-L(\d+))?\)")
+# Grupos: etiqueta, apertura, ruta, líneas y cierre. La ruta va entre < y > si tiene espacios; puede llevar título.
+LINK = re.compile(
+    r"""\[([^\]]*)\]\((\s*(?=<[^<>]*>|[^<])<?)((?<=<)[^<>#]+|(?<!<)[^)#\s<>]+)#L(\d+)(?:-L(\d+))?(>?(?:\s+["'][^)]*)?\s*)\)"""
+)
 EXTERNAL_SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 BLOCKING = ("CAMBIADA", "FALTA", "FUERA", "ILEGIBLE", "MOVIDA", "SIN_CERRAR")
-FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+FENCE = re.compile(r"^ {0,3}(`{3,}(?!.*`)|~{3,})")  # con más acentos graves en la línea es código en línea
 SANGRADO = re.compile(r" {4}| {0,3}\t")  # bloque de código sin cerco
+VINETA = re.compile(r"( {0,3})([-+*]|\d{1,9}[.)])([ \t]+|$)")
+RAYA = re.compile(r" {0,3}([-*])(?:[ \t]*\1){2,}[ \t]*$")  # «- - -» es una raya, no una lista
 TICKS = re.compile(r"`+")
 AVISAN = ("NUEVA",)  # se muestran, pero no hacen fallar a check
 ESTADOS = ("sin-auditar", "en-revision", "auditada")
 CAMPO = re.compile(r"^[\w-]+:(\s|$)")
-ENLACE = re.compile(r"\]\(\s*(?:<([^<>]*)>|([^)\s]+))(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)")
+BLANCO = re.compile(r"\s*")
+ANGULO = re.compile(r"<([^<>]*)>")
+FIN_DESTINO = re.compile(r"[)\s]")
+COLA = re.compile(r"(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)")
 DEFINICION = re.compile(r"^ {0,3}\[[^\]]+\]:\s*(?:<([^<>]*)>|(\S+))")
 IDEA = re.compile(r"^>\s*\*\*Idea:?\*\*:?\s*\S", re.IGNORECASE)
+
+
+def use_root(root):
+    """Revisa ese repositorio en vez del que contiene este script."""
+    global ROOT, WIKI, README, CLAIMS
+    ROOT = Path(root).resolve()
+    WIKI = ROOT / "openwiki"
+    README = ROOT / "README.md"
+    CLAIMS = WIKI / ".claims" / "claims.json"
 
 
 def read_text(path):
@@ -125,13 +143,13 @@ def scan():
                 k = bisect.bisect_right(starts, m.start()) - 1
                 if k >= 0 and m.start() < spans[k][1]:
                     continue
-                raw_target = m.group(2)
+                raw_target = m.group(3)
                 if EXTERNAL_SCHEME.match(raw_target):
                     continue
-                target = (md.parent / raw_target).resolve()
+                target = (md.parent / unquote(raw_target)).resolve()
                 inside = target.is_relative_to(ROOT)
-                start = int(m.group(3))
-                end = int(m.group(4) or start)
+                start = int(m.group(4))
+                end = int(m.group(5) or start)
                 found.append({
                     "page": md.relative_to(ROOT).as_posix(),
                     "page_line": n,
@@ -154,15 +172,23 @@ def without_idea():
         if md == README or re.search(r"openwiki/(index|INSTRUCTIONS|rutas)\.md$|openwiki/rutas/", rel):
             continue
         fence, text = None, []
+        lista = 0  # columna donde empieza el contenido de la lista abierta; 0 fuera de una lista
         for n, line in enumerate(read_lines(md) or [], 1):
             fm = FENCE.match(line)
-            inside = bool(fence or fm or SANGRADO.match(line))
+            sangria = len(re.match(r"\s*", line).group().replace("\t", "    "))
+            en_lista = lista > 0 and sangria >= lista
+            if line.strip() and not en_lista:
+                v = None if fence or RAYA.match(line) else VINETA.match(line)
+                hueco = len(v.group(3)) if v and re.fullmatch(r" {1,4}", v.group(3)) else 1
+                lista = v.end(2) + hueco if v else 0
+            # Lo que va dentro de una lista o de un bloque de código es contenido: ni título ni idea.
+            inside = bool(fence or fm or en_lista or SANGRADO.match(line))
             if fence:
                 fence = None if closes(fm, line, fence) else fence
             elif fm:
                 fence = fm.group(1)
             if line.strip():
-                text.append((n, "código" if inside else line.strip()))
+                text.append((n, "contenido" if inside else line.strip()))
         for (n, line), (_, following) in zip(text, text[1:]):
             if re.match(r"##\s", line) and not re.match(r"##?\s", following) and not IDEA.match(following):
                 out.append(f"{rel}:{n}  {line[2:].strip()}")
@@ -193,10 +219,15 @@ def encabezado(lines):
             continue
         name, value = line.split(":", 1)
         value = value.strip()
+        if value[:1] in ("\"", "'"):  # un valor entre comillas puede seguir en las líneas con sangría
+            stop = n
+            while stop < end and (lines[stop][:1] in (" ", "\t") or not lines[stop].strip()):
+                stop += 1
+            value = "\n".join([value, *lines[n:stop]]).strip()
         if name in seen:
             out.append((n, f"el campo «{name}» está repetido: deja solo uno", True))
         seen.add(name)
-        if value[:1] in ("\"", "'") and not re.match(r"""^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')\s*(?:#.*)?$""", value):
+        if value[:1] in ("\"", "'") and not re.match(r"""^(?:"(?:[^"\\]|\\[\s\S])*"|'(?:[^']|'')*')\s*(?:#.*)?$""", value):
             out.append((n, f"las comillas de «{name}» no se cierran bien", True))
         if name == "estado":
             state = re.sub(r"\s+#.*$", "", value).strip("\"'")
@@ -226,10 +257,30 @@ def prose(lines):
         yield n, "".join(out) + line[last:]
 
 
+def link_targets(line):
+    """Destinos de los enlaces [texto](destino "título"), sin volver a recorrer lo ya descartado."""
+    out, pos, end = [], line.find("]("), -1
+    while pos >= 0:
+        start, after = BLANCO.match(line, pos + 2).end(), pos + 1
+        angle = ANGULO.match(line, start)
+        tail = angle and COLA.match(line, angle.end())
+        if tail:
+            out.append(angle.group(1))
+        else:
+            if end < start:
+                m = FIN_DESTINO.search(line, start)
+                end = m.start() if m else len(line)
+            tail = COLA.match(line, end) if end > start else None
+            if tail:
+                out.append(line[start:end])
+        pos = line.find("](", tail.end() if tail else after)
+    return out
+
+
 def broken_links(page, lines, known):
     """Enlaces a páginas de openwiki/ que no existen, como (línea, destino, página buscada). Distingue mayúsculas."""
     for n, line in prose(lines):
-        found = [m.group(1) or m.group(2) or "" for m in ENLACE.finditer(line)]
+        found = link_targets(line)
         found += [m.group(1) or m.group(2) or "" for m in [DEFINICION.match(line)] if m]
         for raw in found:
             target = unquote(re.split(r"[#?]", raw, maxsplit=1)[0])
@@ -310,10 +361,15 @@ def audit():
         if src is None:
             problems.append(("FALTA", c, f'{where}  {c["path"]} ya no existe o no es legible', None))
             continue
+        old = stored.get((c["page"], c["path"], (a, b), c["statement"]))
         if b > len(src):
+            # Aunque el archivo sea más corto, el bloque puede seguir entero más arriba.
+            locs = relocate(src, old, b - a + 1) if old else []
+            if len(locs) == 1:
+                problems.append(("MOVIDA", c, f'{where}  {c["path"]}#L{a}-L{b} -> #L{locs[0][0]}-L{locs[0][1]}', locs[0]))
+                continue
             problems.append(("FUERA", c, f'{where}  {c["path"]}#L{a}-L{b} pasa del final del archivo ({len(src)} líneas)', None))
             continue
-        old = stored.get((c["page"], c["path"], (a, b), c["statement"]))
         if old is None:
             old = edited.get((c["page"], c["path"], (a, b)))
             c["edited"] = old is not None
@@ -347,7 +403,7 @@ def fix_moved(moved):
             rng = f"{na}" if na == nb else f"{na}-{nb}"
             label = re.sub(r":\d+(?:-\d+)?(`?)$", rf":{rng}\1", m.group(1))
             anchor = f"#L{na}" if na == nb else f"#L{na}-L{nb}"
-            return f"[{label}]({m.group(2)}{anchor})"
+            return f"[{label}]({m.group(2)}{m.group(3)}{anchor}{m.group(6)})"
 
         lines = text.replace("\r\n", "\n").split("\n")
         lines = [LINK.sub(lambda m, n=n: rewrite(m, n), line) for n, line in enumerate(lines, 1)]
@@ -357,7 +413,7 @@ def fix_moved(moved):
 
 def stamp(args):
     claims, problems = audit()
-    blocking = [p for p in problems if p[0] in BLOCKING and not (p[0] == "CAMBIADA" and (args.revisado or p[1].get("edited")))]
+    blocking = [p for p in problems if p[0] in BLOCKING and not (p[0] == "CAMBIADA" and args.revisado)]
     if blocking:
         for kind, _, msg, _ in blocking:
             print(f"{kind:<9} {msg}")
@@ -399,7 +455,10 @@ def check(args):
     failed = sum(1 for p in problems if p[0] not in AVISAN) + sum(1 for p in wiki if p[2])
     pending = sum(1 for p in problems if p[0] in AVISAN)
     if pending:
-        print(f"{pending} cita(s) nuevas o editadas: no hacen fallar la revisión. Compruébalas y corre stamp.")
+        note = f"{pending} cita(s) nuevas o editadas: no hacen fallar la revisión. Compruébalas y corre stamp."
+        print(note)
+        if os.environ.get("GITHUB_ACTIONS") == "true":  # a la vista en el PR: verde no quiere decir registrado
+            print(f"::warning title=Citas sin registrar::{note}")
     if failed:
         print(f"{failed} problema(s)")
     elif not pending:
@@ -414,9 +473,12 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("check")
     c.add_argument("--fix-moved", action="store_true")
+    c.add_argument("--raiz", help="repositorio que se revisa (por defecto, el que contiene este script)")
     s = sub.add_parser("stamp")
     s.add_argument("--revisado", action="store_true", help="registra también las citas CAMBIADA ya revisadas")
     args = ap.parse_args()
+    if getattr(args, "raiz", None):
+        use_root(args.raiz)
     sys.exit(check(args) if args.cmd == "check" else stamp(args))
 
 

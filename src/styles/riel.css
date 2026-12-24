@@ -590,9 +590,14 @@
   .riel-nav button {
     width: 100%;
     min-height: 52px;
-    padding: 4px 2px;
+    padding: 4px 0;
     border-radius: 10px;
-    font-size: .6875rem;
+    font-size: min(.6875rem, 2.85vw);
+  }
+
+  /* En negrita, «Electrónica» no cabe a 360 px: el fondo ya señala la página actual. */
+  .riel-nav a[aria-current="page"] {
+    font-weight: 600;
   }
 
   .cabecera-btn {

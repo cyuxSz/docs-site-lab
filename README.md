@@ -19,6 +19,7 @@ plantillas/kit/              kit que se copia al repo de un proyecto: PROMPT-WIK
 tools/fetch.mjs              paso 1: clona solo openwiki/ y docs/arch/ de cada repo y deja todo en .content/
 tools/registro-proyectos.mjs une los proyectos activos de D1 a projects.json
 tools/kit-proyecto.mjs       instala el kit en un repo mediante un PR
+tools/vanttec-wiki.mjs       comando para crear, actualizar, revisar y ver la wiki de un repo (lógica en tools/wiki/)
 tools/importar-notion.mjs    exporta páginas de Notion a Markdown o a un .zip de hardware
 src/                         paso 2: sitio Astro estático (páginas ya renderizadas, sin fetch en el navegador)
   pages/index.astro          portada multi-proyecto
@@ -76,7 +77,7 @@ Para dejar listo el repo de un proyecto de software:
 - Proponen los editores de la documentación: `editoresDocs`, editor de todo el proyecto, editor global y administradores. El repo y la rama salen del registro de proyectos.
 - Solo cambia archivos `.md` que ya existen en `openwiki/`: no crea, renombra ni borra páginas. Máximo 200 KB por página, 5 envíos por minuto y 20 propuestas al día por persona.
 - Lo que no se toca queda byte por byte (`src/lib/conservar-md.ts`). Si el editor visual no sabe representar una página, se edita como texto.
-- Antes de enviar se revisan el encabezado, los enlaces entre páginas y las citas (`tools/validar-wiki.mjs`, con las mismas reglas que `wiki_claims.py`). Lo que ya estaba mal en la página solo avisa.
+- Antes de enviar se revisan el encabezado, los enlaces entre páginas y las citas (`tools/validar-wiki.mjs`, con las mismas reglas que `wiki_claims.py`). Lo que ya estaba mal en la página solo avisa, aunque la revisión del repositorio (`wiki_claims.py check`) sigue fallando hasta que se corrija.
 - Si la página cambió en GitHub, responde 409 y se comparan las dos versiones. Repetir el mismo envío no crea otro PR.
 
 **«Revisar» cuando cambia el código.** El build compara cada cita de `openwiki/.claims/claims.json` con las líneas de hoy (`tools/revision-citas.mjs`). La página dice «Revisar: 2 citas cambiaron» y cuáles, y sale en `/<id>/auditoria/`. Sin `claims.json` o sin acceso al repo dice que no se pudo comprobar.
@@ -86,6 +87,19 @@ Para dejar listo el repo de un proyecto de software:
 **Buscador.** Pagefind busca en la wiki; `GET /api/hardware?buscar=<texto>` busca en Electrónica y Mecánica (D1), solo en los proyectos que la persona puede leer, con un tope de páginas revisadas, de 8 resultados y de 30 búsquedas por minuto y login (`lib/buscar-hardware.mjs`).
 
 Los comentarios de tipo `revision` los crean y los resuelven solo los editores; cualquiera con acceso responde.
+
+## Comando `vanttec-wiki`
+Prepara la wiki de un proyecto desde la carpeta de su clon. En el portal, una vez: `npm ci` y `npm link`. Después, dentro del proyecto:
+
+```bash
+vanttec-wiki              # menú
+vanttec-wiki crear        # copia el kit, abre Claude Code o Codex y revisa el resultado
+vanttec-wiki actualizar   # pone la wiki al día con el código
+vanttec-wiki revisar      # informe de citas, frontmatter, enlaces e ideas; código 1 si hay errores
+vanttec-wiki ver          # muestra la wiki en local, con los cambios sin commit
+```
+
+Sin `npm link` también funciona `node <portal>/tools/vanttec-wiki.mjs`. `revisar` necesita Python 3 para comprobar las citas. `crear` y `actualizar` no hacen commit. Si la wiki está escrita y la revisión no tiene errores, ofrecen abrir un PR, que solo lleva `openwiki/` y archivos del kit y necesita `gh` con sesión. No lo ofrecen si entrarían cambios ajenos a la wiki, y explican por qué.
 
 ## Acceso
 Todo pasa por el login del Worker (`lib/login-core.mjs`); los contenidos nunca se sirven sin sesión. Entra quien está en `ALLOWED_USERS` o pertenece a la org `ALLOWED_ORG`.

@@ -35,13 +35,14 @@ export function leerRegistro(texto) {
 const MAX_BUSQUEDA = 2_000_000; // líneas que se recorren para saber si el código citado solo se movió
 
 function motivoCambio(lineas, inicio, fin, hash) {
-  if (fin > lineas.length) return `el archivo ahora tiene ${lineas.length} ${lineas.length === 1 ? "línea" : "líneas"}`;
-  if (hashLineas(lineas.slice(inicio - 1, fin)) === hash) return null;
+  // Aunque el archivo sea más corto, el bloque puede seguir entero más arriba.
+  const perdido = fin > lineas.length ? `el archivo ahora tiene ${lineas.length} ${lineas.length === 1 ? "línea" : "líneas"}` : "el código cambió";
+  if (fin <= lineas.length && hashLineas(lineas.slice(inicio - 1, fin)) === hash) return null;
   const largo = fin - inicio + 1;
-  if (largo * lineas.length > MAX_BUSQUEDA) return "el código cambió";
+  if (largo * lineas.length > MAX_BUSQUEDA) return perdido;
   const sitios = [];
   for (let i = 0; i + largo <= lineas.length && sitios.length < 2; i++) if (hashLineas(lineas.slice(i, i + largo)) === hash) sitios.push(i + 1);
-  if (sitios.length !== 1) return "el código cambió";
+  if (sitios.length !== 1) return perdido;
   return largo === 1 ? `el código se movió a la línea ${sitios[0]}` : `el código se movió a las líneas ${sitios[0]}-${sitios[0] + largo - 1}`;
 }
 

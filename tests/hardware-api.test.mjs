@@ -364,8 +364,10 @@ test("cada PUT guarda la versión anterior en hw:rev:<proy>:<disc>:<slug> (LPUSH
   for (const r of revisiones) {
     assert.equal(typeof r.autor, "string");
     assert.equal(typeof r.actualizado, "string");
-    assert.equal(typeof r.titulo, "string");
+    assert.equal("titulo" in r, false, "quien solo lee no recibe títulos retirados");
   }
+  const deEditor = await (await pagina(handler, "pcb", "edi", { revisiones: "1" })).json();
+  assert.ok(deEditor.revisiones.every((r) => typeof r.titulo === "string"));
 });
 
 test("restaurar revision n: el md vuelve, la versión sube y el estado anterior pasa a revisiones", async () => {

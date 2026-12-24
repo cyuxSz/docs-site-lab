@@ -88,7 +88,7 @@ const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 // Identificador del adjunto de este proyecto al que apunta un enlace; null si es otra cosa.
 export function idDeEnlace(destino: string, proyecto: string): string | null {
-  const m = /^\/api\/archivos\/?\?([^#]*)$/.exec(destino);
+  const m = /^\/api\/archivos\/?\?([^#]*)(?:#.*)?$/.exec(destino);
   if (!m) return null;
   const q = new URLSearchParams(m[1].replace(/&amp;/g, "&"));
   const id = q.get("id") ?? "";
@@ -122,7 +122,8 @@ export function mdParaZip(p: { titulo: string; md: string }, archivo: string, ct
     const ruta = id ? ctx.rutas.get(id) : imagen ? undefined : enlaces.get(destino);
     if (!ruta) return null;
     const i = crudo.indexOf(destino, crudo.indexOf("](") + 2);
-    return crudo.slice(0, i) + ruta + crudo.slice(i + destino.length);
+    const ancla = id ? /#.*$/.exec(destino)?.[0] ?? "" : ""; // «#page=2» de un PDF
+    return crudo.slice(0, i) + ruta + ancla + crudo.slice(i + destino.length);
   });
   if (separarFrontmatter(md).md === md && tituloDeMd(md, archivo) === p.titulo) return md;
   return `---\ntitle: ${JSON.stringify(p.titulo)}\n---\n\n${md}`;

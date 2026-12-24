@@ -220,9 +220,24 @@ test("límites: 5 envíos por minuto y 20 propuestas al día por persona", async
   assert.ok(Number(r.headers.get("retry-after")) > 0);
   const n = montar();
   const dia = new Date().toISOString().slice(0, 10);
-  await n.DB.prepare("INSERT INTO claves (k, tipo, v) VALUES (?, 'string', '20')").bind(`wiki:dia:ana:${dia}`).run();
+  const gastar = async (DB, cuantas) => {
+    const k = `wiki:propuestas:ana:${dia}`;
+    await DB.prepare("INSERT INTO claves (k, tipo) VALUES (?, 'set')").bind(k).run();
+    for (let i = 0; i < cuantas; i++) await DB.prepare("INSERT INTO conjunto (k, m) VALUES (?, ?)").bind(k, `rama-${i}`).run();
+  };
+  await gastar(n.DB, 20);
   assert.equal((await n.enviar()).status, 429);
   assert.equal(n.gh.ramas.size, 0);
+  assert.equal((await n.enviar()).status, 429, "rechazada: repetirla no se salta el límite");
+  assert.deepEqual((await Promise.all([n.enviar(), n.enviar()])).map((r) => r.status), [429, 429], "dos iguales a la vez tampoco");
+  assert.equal(n.gh.ramas.size, 0);
+  // Completar la propuesta n.º 20, que quedó a medias, no gasta otra plaza.
+  const o = montar();
+  await gastar(o.DB, 19);
+  o.gh.fallar(/POST .*\/pulls$/, 500);
+  assert.equal((await o.enviar()).json.codigo, "a-medias");
+  assert.equal((await o.enviar()).status, 201);
+  assert.equal((await o.enviar({ md: `${o.base.md}otra\n` })).status, 429);
 });
 
 // ---------- 5. conflictos y reintentos ----------

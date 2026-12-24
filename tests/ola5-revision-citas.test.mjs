@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { hashLineas, leerRegistro, lineasDeBytes, revisarPagina } from "../tools/revision-citas.mjs";
+import { splitFrontmatter } from "../tools/frontmatter.mjs";
 import { citasWiki, validarWiki } from "../tools/validar-wiki.mjs";
 import { avisoRevision, revisionSoftware } from "../src/lib/auditoria.ts";
 import { textoEstadoWiki } from "../src/lib/admin-wiki.ts";
@@ -154,6 +155,7 @@ test("revisar una página: igual, cambiada, movida, corta, borrada, ilegible, si
   assert.equal(revisar(reg, ["z", "a", "b"]).cambiadas[0].motivo, "el código se movió a las líneas 2-3");
   assert.equal(revisar(reg, ["z", "a", "b", "a", "b"]).cambiadas[0].motivo, "el código cambió", "dos sitios posibles: no se afirma cuál");
   assert.match(revisar(reg, ["a"]).cambiadas[0].motivo, /tiene 1 línea$/);
+  assert.equal(revisarPagina({ md: "- Vale [`x:3`](../src/x.py#L3-L4)", pagina: "openwiki/a.md", registro: [{ page: "openwiki/a.md", statement: "Vale `x:3`", evidence: { path: "src/x.py", lines: [3, 4], sha256: hashLineas(["a", "b"]) } }], leer: () => ["a", "b"] }).cambiadas[0].motivo, "el código se movió a las líneas 1-2", "archivo más corto, bloque intacto");
   assert.match(revisar(reg, null).cambiadas[0].motivo, /ya no existe/);
   assert.deepEqual(revisar(reg, undefined), { cambiadas: [], sinComprobar: 1 });
   assert.deepEqual(revisar([], v1), { cambiadas: [], sinComprobar: 1 });
@@ -322,12 +324,35 @@ test("wiki_claims.py: editar una línea con cita avisa (NUEVA) y no falla; una c
   escribir(dir, { "src/x.py": "x = 2\n" });
   assert.equal(correr("check").status, 1);
   assert.match(correr("check").out, /CAMBIADA/);
-  assert.equal(correr("stamp").status, 0, "quien reescribió la frase puede registrarla, como antes");
+  assert.equal(correr("stamp").status, 1, "editar la frase no confirma el código nuevo");
+  assert.equal(correr("stamp", "--revisado").status, 0);
   escribir(dir, { "openwiki/a.md": `${md}- Rota [\`no.py:1\`](../src/no.py#L1)\n` });
   assert.equal(correr("check").status, 1);
   escribir(dir, { "openwiki/.claims/claims.json": "{" });
   const roto = correr("check");
   assert.ok(roto.status === 1 && /no es un JSON válido/.test(roto.out) && !/Traceback/.test(roto.out), roto.out);
+});
+
+test("validar y wiki_claims.py: comillas de varias líneas, código en línea con ``` y enlaces sin cerrar", async (t) => {
+  const cab = '---\ntitle: A\ndescription: "Primera línea\n  segunda \\\"línea\\\"\n\n  tercera" # nota\n---\n';
+  const bien = `${cab}\n\`\`\`hola\`\`\`\n\n[x](a.md)\n`;
+  const probar = (md) => validarWiki({ md, original: "---\ntitle: A\n---\n", pagina: "openwiki/a.md", existe: (p) => p === "openwiki/a.md", leerLineas: async () => null });
+  assert.deepEqual((await probar(bien)).errores, []);
+  const mal = bien.replace('tercera"', "tercera");
+  assert.match((await probar(mal)).errores[0].mensaje, /comillas de «description»/);
+  assert.equal((await probar(bien.replace("a.md", "no.md"))).errores.length, 1, "la línea con ``` no esconde lo que sigue");
+  const campos = splitFrontmatter('---\ntitle: "A"\nd: "uno\n  dos"\ne: \'it\'\'s\n\n  tres\'\nestado: auditada\n---\n').fields;
+  assert.deepEqual(campos, { title: "A", d: "uno dos", e: "it''s tres", estado: "auditada" }, "el portal publica el valor entero");
+  if (!PY) return t.skip("sin Python");
+  const { dir, correr } = kit("comillas", { "openwiki/a.md": bien });
+  assert.equal(correr("check").status, 0, correr("check").out);
+  escribir(dir, { "openwiki/a.md": mal });
+  assert.match(correr("check").out, /comillas de «description»/);
+  escribir(dir, { "openwiki/a.md": `${bien}\n${"](a".repeat(60_000)}\n\n[y](<no hay.md> "t") [z](no.md 't') [w](a.md)\n` });
+  const antes = Date.now();
+  const r = correr("check");
+  assert.ok(Date.now() - antes < 8000, "no se repite el recorrido");
+  assert.deepEqual([...r.out.matchAll(/ENLACE\s+\S+\s+(.+) no existe/g)].map((m) => m[1]), ["no hay.md", "no.md"]);
 });
 
 test("wiki_claims.py: encabezado y enlaces rotos fallan con su línea y cómo arreglarlo; las trampas válidas no", (t) => {

@@ -39,9 +39,11 @@ export function mensajeProponer(r: RespuestaApi): string {
 
 export function mensajeEnviada(json: { propuesta: { numero: number; estado: string }; repetida?: boolean }): string {
   const n = `n.º ${json.propuesta.numero}`;
-  if (json.propuesta.estado === "fusionada") return `Este mismo cambio ya se había aceptado (propuesta ${n}).`;
-  if (json.propuesta.estado === "cerrada") return `Este mismo cambio ya se había enviado y se cerró sin aceptarse (propuesta ${n}). Mira en GitHub por qué.`;
-  if (json.repetida) return `Esta propuesta ya se había enviado (${n}). No se creó otra.`;
+  // Se encontró la propuesta de este envío, pero alguien del repositorio pudo cambiarla después: no se afirma qué contiene.
+  const mira = "Alguien del equipo pudo cambiarla después: compruébala en GitHub.";
+  if (json.propuesta.estado === "fusionada") return `Ya habías enviado este cambio y la propuesta ${n} se aceptó. ${mira}`;
+  if (json.propuesta.estado === "cerrada") return `Ya habías enviado este cambio y la propuesta ${n} se cerró sin aceptarse. Mira en GitHub por qué.`;
+  if (json.repetida) return `Ya habías enviado este cambio en la propuesta ${n}. No se creó otra. ${mira}`;
   return `Propuesta enviada (${n}). La página cambiará cuando alguien del equipo la revise y la acepte.`;
 }
 
@@ -116,6 +118,7 @@ export function conectarProponer({ raiz, articulo, boton, fetch, montar }: Depen
     const partes = partir(md);
     texto.value = partes.cabecera + partes.cuerpo;
     let motivo = "";
+    texto.readOnly = true; // lo que se escriba mientras carga el editor no llegaría a él
     try {
       cajaVisual.hidden = false;
       const e = await montar(cajaVisual, partes.cuerpo);
@@ -132,6 +135,8 @@ export function conectarProponer({ raiz, articulo, boton, fetch, montar }: Depen
       if (propia !== sesion) return;
       motivo = NOTA_SIN_EDITOR;
       await soltarEditor();
+    } finally {
+      if (propia === sesion) texto.readOnly = false;
     }
     anotar(motivo || (partes.cabecera ? NOTA_ENCABEZADO : ""));
     pintarModo();
@@ -261,6 +266,8 @@ export function conectarProponer({ raiz, articulo, boton, fetch, montar }: Depen
       const r = await enviarCuerpo({ soloValidar: true });
       if (propia !== sesion || atender(r)) return;
       if (r.status !== 200) return fallar(r.status === 0 ? mensajeError(r.fallo ?? "red") : mensajeProponer(r));
+      // Lo que se revisa tiene que ser lo que se envía.
+      if (propuesta() !== md) return fallar("Cambiaste el texto mientras se comprobaba. Pulsa «Revisar cambios» otra vez.");
       pintarDiferencias($("dif"), compararVersiones({ md: original }, { md }), { antes: "la página publicada", despues: "tu propuesta" });
       mostrar("revisar", "Revisa tu propuesta");
       pintarRevision(r.json);

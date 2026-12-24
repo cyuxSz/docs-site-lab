@@ -3,7 +3,8 @@
 // usan el Worker (lib/wiki-core.mjs) antes de proponer un cambio y el build (tools/revision-citas.mjs).
 import { ESTADOS_AUDITORIA } from "./auditoria.mjs";
 
-const CERCA = /^ {0,3}(`{3,}|~{3,})/;
+// Tras una apertura con ``` no puede haber más acentos graves en la línea: eso es código en línea.
+const CERCA = /^ {0,3}(`{3,}(?!.*`)|~{3,})/;
 const ESQUEMA = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 const CAMPO = /^[\w-]+:(\s|$)/;
 const DEFINICION = /^ {0,3}\[[^\]]+\]:\s*(?:<([^<>]*)>|(\S+))/;
@@ -230,10 +231,16 @@ function problemasEncabezado(md) {
       continue;
     }
     const nombre = l.slice(0, l.indexOf(":"));
-    const valor = l.slice(nombre.length + 1).trim();
+    let valor = l.slice(nombre.length + 1).trim();
+    if (/^["']/.test(valor)) {
+      // Un valor entre comillas puede seguir en las líneas con sangría.
+      let j = i + 1;
+      while (j < fin && (/^[ \t]/.test(lineas[j]) || !lineas[j].trim())) j++;
+      valor = lineas.slice(i, j).join("\n").slice(nombre.length + 1).trim();
+    }
     if (vistos.has(nombre)) falla(i + 1, `El campo «${nombre}» está repetido. Deja solo uno.`);
     vistos.add(nombre);
-    if (/^["']/.test(valor) && !/^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')\s*(?:#.*)?$/.test(valor)) falla(i + 1, `Las comillas de «${nombre}» no se cierran bien.`);
+    if (/^["']/.test(valor) && !/^(?:"(?:[^"\\]|\\[^])*"|'(?:[^']|'')*')\s*(?:#.*)?$/.test(valor)) falla(i + 1, `Las comillas de «${nombre}» no se cierran bien.`);
     if (nombre === "estado") {
       const estado = valor.replace(/\s#.*$/, "").trimEnd().replace(/^["']|["']$/g, "");
       if (estado && !ESTADOS_AUDITORIA.includes(estado)) falla(i + 1, `El estado «${estado.slice(0, 40)}» no es válido. Usa ${ESTADOS_AUDITORIA.join(", ")}.`);

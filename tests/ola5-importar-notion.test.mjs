@@ -54,7 +54,7 @@ test("los adjuntos se suben y sus enlaces apuntan al portal con el mismo texto",
   const eventos = [];
   await crearImportacion({ plan: p, proyecto: "sub", disciplina: "mecanica", fetch, esperar: async () => {}, uuid: () => "id-1", alProgreso: (e) => eventos.push(e) }).ejecutar();
   assert.equal(subidas.length, 1);
-  assert.equal(md[0], "# A\n\n[Ver *plano*](/api/archivos/?proyecto=sub&id=id-1) `[x](d/plano.pdf)`\n");
+  assert.equal(md[0], "# A\n\n[Ver *plano*](/api/archivos/?proyecto=sub&id=id-1#page=2) `[x](d/plano.pdf)`\n");
   assert.equal(eventos[0].archivo, true);
   // Sin subir, el enlace queda como estaba.
   assert.equal(reescribirMd(p.paginas[0].md, { ruta: "a.md", proyecto: "sub", disciplina: "mecanica", slugs: new Map(), subidas: new Map() }), p.paginas[0].md);
@@ -99,6 +99,12 @@ test("exportación grande: un zip con partes .zip dentro se lee entero, un solo 
   assert.deepEqual(p.paginas.map((x) => x.titulo), ["A", "B"]);
   assert.equal(p.imagenes.length, 1);
   assert.ok(aviso(p, "rota.zip", /dañado/) && aviso(p, "c.zip", /ninguna lo enlaza/));
+  // La página y su adjunto pueden venir en partes distintas, en cualquier orden.
+  for (const [uno, dos] of [["1.zip", "2.zip"], ["2.zip", "1.zip"]]) {
+    const q = await plan({ [uno]: parte({ "a.md": "# A\n\n[p](p.pdf)\n" }), [dos]: parte({ "p.pdf": "x", "q.pdf": "y" }) });
+    assert.deepEqual([q.paginas[0].imagenes, q.imagenes.length], [["p.pdf"], 1]);
+    assert.ok(aviso(q, "q.pdf", /ninguna lo enlaza/));
+  }
   // Partir una bomba en varios zips no da más margen.
   const ceros = "0".repeat(60_000);
   const bomba = zip({ "1.zip": parte({ "a.md": ceros }), "2.zip": parte({ "b.md": ceros }) });

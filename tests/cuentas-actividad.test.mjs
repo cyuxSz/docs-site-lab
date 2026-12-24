@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
 import { JSDOM } from "jsdom";
 import { textoPlano } from "../lib/buscar-hardware.mjs";
-import { almacenDeCuenta, almacenPersonal, claveDeCuenta, claveSinCuenta, fijarCuenta } from "../src/lib/cuenta-lectura.ts";
+import { almacenDeCuenta, almacenPersonal, claveDeCuenta, claveSinCuenta, conCuenta, fijarCuenta, hayTextoEscrito, invalidarCuenta } from "../src/lib/cuenta-lectura.ts";
 import { alCargarUsuario, CLAVE_USUARIO } from "../src/lib/pwa.ts";
 import { almacenSeguro, reiniciar } from "../src/lib/rutas.ts";
 import { leerVistas } from "../src/lib/vistas.ts";
@@ -44,9 +44,10 @@ function pestana(datos, nombre, html, { url = "https://docs.ejemplo/uuv/", prepa
   preparar?.(w);
   w.eval(guion(nombre));
   const d = w.document;
+  const alAbrir = datos?.get(CLAVE_USUARIO) ?? null;
   return {
     w, d, $: (s) => d.querySelector(s),
-    entrar: (login, rechazada = false) => alCargarUsuario(login && { login }, { doc: d, caches: undefined, almacen: () => w.localStorage, rechazada: () => rechazada }),
+    entrar: (login, rechazada = false) => alCargarUsuario(login && { login }, { doc: d, caches: undefined, almacen: () => w.localStorage, sesion: () => (login || rechazada ? login : undefined), alAbrir }),
     pulsar: (s) => d.querySelector(s).click(),
   };
 }
@@ -273,6 +274,49 @@ test("almacén bloqueado: los tutoriales siguen en memoria al saberse la cuenta"
   assert.equal(p.$("[data-contador]").textContent, "2 de 2 pasos hechos");
 });
 
+test("almacén bloqueado: favoritos, búsquedas y pasos hechos antes de saber la cuenta siguen a la vista", async () => {
+  const pagina = pestana(null, "personal", HTML_PAGINA);
+  pagina.pulsar("[data-favorito]");
+  await pagina.entrar("ana");
+  assert.deepEqual(favoritos(pagina), ["A"]);
+  const buscador = pestana(null, "busqueda", HTML_BUSCAR);
+  buscarYAbrir(buscador, "motor");
+  await buscador.entrar("ana");
+  assert.deepEqual(recientes(buscador), ["motor"]);
+  const rutas = pestana(null, "rutas", HTML_RUTAS);
+  rutas.pulsar(casilla("control", 1));
+  await rutas.entrar("ana");
+  assert.equal(rutas.$(casilla("control", 1)).checked, true);
+  invalidarCuenta(pagina.d, null);
+  pagina.pulsar("[data-favorito]");
+  assert.deepEqual(favoritos(pagina), [], "lo que estaba en memoria tampoco se usa si la cuenta se invalida");
+});
+
+test("editor de bloques: guardar no reemplaza sin preguntar un borrador que no se llegó a mostrar", async () => {
+  const clave = claveDeCuenta("ana", "vanttec:demo-bloques:v1:tablero");
+  const previo = JSON.stringify([{ id: "mio", titulo: "Mío", texto: "de antes" }]);
+  const HTML = `<main data-editor-demo><select data-contexto><option value="tablero"></option><option value="pagina"></option></select><button data-vista></button>
+    <button data-guardar></button><p data-estado></p><section data-edicion><ol data-fichas></ol><button data-agregar></button></section>
+    <section data-hoja hidden><h2 data-titulo></h2><div data-cuerpo></div></section></main>`;
+  for (const [editar, aceptar] of [[false, null], [true, false], [true, true]]) {
+    const datos = new Map([[CLAVE_USUARIO, "ana"], [clave, previo]]);
+    const preguntas = [];
+    const p = pestana(datos, "bloques-editor-demo", HTML, { preparar: (w) => { w.confirm = (t) => { preguntas.push(t); return aceptar; }; } });
+    const titulo = () => p.$("[data-fichas] input");
+    if (editar) {
+      titulo().value = "Nuevo";
+      titulo().dispatchEvent(new p.w.Event("input"));
+    }
+    await p.entrar("ana");
+    assert.equal(titulo().value, editar ? "Nuevo" : "Mío");
+    p.pulsar("[data-guardar]");
+    assert.equal(preguntas.length, editar ? 1 : 0);
+    assert.equal(JSON.parse(datos.get(clave))[0].titulo, aceptar ? "Nuevo" : "Mío");
+    if (aceptar) p.pulsar("[data-guardar]");
+    assert.equal(preguntas.length, editar ? 1 : 0, "una vez decidido no se vuelve a preguntar");
+  }
+});
+
 test("almacenPersonal: si la cuenta ya se conoce no pasa por memoria; claveSinCuenta solo reconoce la propia", () => {
   const { window: w } = new JSDOM("");
   ventanas.push(w);
@@ -286,6 +330,35 @@ test("almacenPersonal: si la cuenta ya se conoce no pasa por memoria; claveSinCu
   assert.equal(claveSinCuenta(w.document, "cuenta:ana:x"), "x");
   assert.equal(claveSinCuenta(w.document, "cuenta:beto:x"), null);
   assert.equal(claveSinCuenta(w.document, "x"), null);
+});
+
+test("cuenta invalidada: los almacenes ya entregados no leen ni guardan; con la misma cuenta no cambia nada", () => {
+  const { window: w } = new JSDOM("<textarea>a</textarea><input type=checkbox>");
+  ventanas.push(w);
+  const d = w.document;
+  const datos = new Map([[claveDeCuenta("ana", "x"), "1"]]);
+  const base = almacenSeguro(() => almacenLocal(datos));
+  assert.equal(invalidarCuenta(d, null), false, "la página no era de nadie");
+  fijarCuenta(d, "Ana");
+  let propio;
+  conCuenta(d, base, (alm) => { propio = alm; });
+  const { alm } = almacenPersonal(d, base);
+  assert.equal(invalidarCuenta(d, "ana"), false);
+  assert.deepEqual([propio.get("x"), alm.get("x"), propio.claves()], ["1", "1", ["x"]]);
+  assert.equal(invalidarCuenta(d, "beto"), true);
+  for (const a of [propio, alm]) {
+    a.set("y", "2");
+    a.remove("x");
+    assert.deepEqual([a.get("x"), a.claves()], [null, []]);
+  }
+  assert.deepEqual([...datos], [[claveDeCuenta("ana", "x"), "1"]]);
+  assert.equal(hayTextoEscrito(d), false);
+  d.querySelector("input").checked = true;
+  assert.equal(hayTextoEscrito(d), false);
+  d.querySelector("textarea").value = "ab";
+  assert.equal(hayTextoEscrito(d), true);
+  d.body.innerHTML = '<div contenteditable="true"></div>';
+  assert.equal(hayTextoEscrito(d), true, "editor visual abierto");
 });
 
 test("vistas guardadas y recorridos del grafo van por cuenta; rama y minimapa son del aparato", () => {
@@ -329,6 +402,12 @@ const CASOS = {
   "sin cerrar: lo de antes se conserva": ["a\n```\nx\nb", "a"],
   "dos marcas no son un bloque": ["a\n``\nb", "a b"],
   "vacío": ["", ""],
+  "código sangrado, también si parece un cerco": ["    ```js\n    identificador\n    ```", ""],
+  "código sangrado tras un título o una línea en blanco": ["# T\n    x\n\n\ty\n\nb", "T b"],
+  "línea sangrada que continúa un párrafo": ["a\n    b", "a b"],
+  "lista anidada y texto sangrado de una lista": ["- a\n    - b\n\n    c\n\nd\n\n    x", "- a - b c d"],
+  "un cerco al margen termina la lista": ["- a\n```\nx\n    ```\ny\n```\nb", "- a b"],
+  "cerco dentro de una lista": ["1. a\n\n    ```\n    x\n    ```\n\n    b", "1. a b"],
 };
 test("textoPlano cierra los bloques de código con la misma regla que la auditoría", () => {
   for (const [caso, [md, esperado]] of Object.entries(CASOS)) assert.equal(textoPlano(md), esperado, caso);

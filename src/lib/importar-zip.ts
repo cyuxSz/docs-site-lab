@@ -60,8 +60,12 @@ function buscarFin(vista: DataView): number {
 // Lee el zip y devuelve los .md y las imágenes ya descomprimidos, más los avisos de lo que se omitió. Nunca lanza.
 // Los adjuntos (PDF, CSV…) solo se descomprimen si una página los enlaza, o si son el CSV de una base de Notion.
 export async function leerZip(bytes: Uint8Array, fflate: Fflate, limites: Partial<Limites> = {}): Promise<ResultadoZip> {
-  return leerNivel(bytes, fflate, { ...LIMITES, ...limites }, { total: 0, entradas: 0, vistas: new Set() }, true);
+  const r = await leerNivel(bytes, fflate, { ...LIMITES, ...limites }, { total: 0, entradas: 0, vistas: new Set() }, true);
+  return r.ok ? { ok: true, entradas: r.entradas, avisos: r.avisos } : r;
 }
+
+// Un zip de dentro entrega sus adjuntos sin abrir: la página que los enlaza puede venir en otra parte.
+type Nivel = { ok: true; entradas: EntradaZip[]; avisos: Aviso[]; pendientes: Pendiente[] } | { ok: false; error: string };
 
 // Lo que se lleva gastado, común al zip y a los que trae dentro: partirlo en varios no da más margen.
 interface Gasto {
@@ -75,7 +79,7 @@ interface Pendiente {
   abrir: (limite: number) => Promise<Uint8Array | string>;
 }
 
-async function leerNivel(bytes: Uint8Array, fflate: Fflate, L: Limites, gasto: Gasto, primero: boolean): Promise<ResultadoZip> {
+async function leerNivel(bytes: Uint8Array, fflate: Fflate, L: Limites, gasto: Gasto, primero: boolean): Promise<Nivel> {
   try {
     if (bytes.length > L.zip) return { ok: false, error: `El zip pasa de ${tamano(L.zip)}.` };
     const vista = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -214,9 +218,11 @@ async function leerNivel(bytes: Uint8Array, fflate: Fflate, L: Limites, gasto: G
       else entradas.push({ ruta, tipo, bytes: datos });
     }
 
+    if (!primero) return { ok: true, entradas, avisos, pendientes };
+
     // Notion parte las exportaciones grandes en varios .zip dentro de uno: si este no trae páginas, se abren esos (un nivel).
-    const paginas = entradas.filter((e) => e.tipo === "md");
-    const partes = primero && !paginas.length ? pendientes.filter((p) => /\.zip$/i.test(p.ruta)) : [];
+    const partes = !entradas.some((e) => e.tipo === "md") ? pendientes.filter((p) => /\.zip$/i.test(p.ruta)) : [];
+    const adjuntos = pendientes.filter((p) => !partes.includes(p));
     for (const parte of partes) {
       const datos = await parte.abrir(L.zip);
       const r = typeof datos === "string" ? null : await leerNivel(datos, fflate, L, gasto, false);
@@ -224,21 +230,22 @@ async function leerNivel(bytes: Uint8Array, fflate: Fflate, L: Limites, gasto: G
       else if (r!.ok) {
         entradas.push(...r!.entradas);
         avisos.push(...r!.avisos);
+        adjuntos.push(...r!.pendientes);
       } else if (gasto.agotado || gasto.entradas > L.entradas) return r!;
       else avisos.push({ ruta: parte.ruta, motivo: (r as { error: string }).error });
     }
 
+    const paginas = entradas.filter((e) => e.tipo === "md");
     const enlazados = new Set(paginas.flatMap((p) => archivosEnlazados(p.ruta, p.bytes)));
     const deBloques = new Set(paginas.flatMap((p) => idsDeBloques(p.bytes)));
     const carpetas = new Set(paginas.map((p) => carpetaDe(p.ruta)));
-    for (const { ruta, abrir } of pendientes) {
-      if (partes.some((p) => p.ruta === ruta)) continue;
+    for (const { ruta, abrir } of adjuntos) {
       const usado = enlazados.has(ruta.toLowerCase()) || deBloques.has(idDeCarpeta(ruta) ?? "") || esCsvDeBase(ruta, carpetas);
       const datos = usado ? await abrir(topeAdjunto(ruta)!) : MOTIVO.suelto;
       if (typeof datos === "string") avisos.push({ ruta, motivo: datos });
       else entradas.push({ ruta, tipo: "adjunto", bytes: datos });
     }
-    return { ok: true, entradas, avisos };
+    return { ok: true, entradas, avisos, pendientes: [] };
   } catch (e) {
     gasto.agotado ||= e instanceof ZipRechazado;
     return { ok: false, error: e instanceof ZipRechazado ? e.message : ERROR_DANADO };

@@ -81,7 +81,7 @@ const manifiesto = async (zip) => JSON.parse(new TextDecoder().decode((await cru
 
 const BYTES = { [FOTO]: Uint8Array.from({ length: 5000 }, (_, i) => i % 251), [PDF]: new TextEncoder().encode("%PDF-1.4 ñ"), [PLANO]: new Uint8Array([1, 2, 3]) };
 const PAGINAS = [
-  ["placa", "Placa de potencia", `# Placa de potencia\n\n![Vista](${url(FOTO)}) y [plano](${url(PLANO)}).\n\n\`\`\`pdf\narchivo: ${PDF}\ntitulo: Manual\n\`\`\`\n\nVer [conexiones](/uuv/electronica/?p=conexiones).\n\n\`\`\`sh\n# ![no](${url(FOTO)})\n\`\`\`\n`],
+  ["placa", "Placa de potencia", `# Placa de potencia\n\n![Vista](${url(FOTO)}) y [plano](${url(PLANO)}#page=2).\n\n\`\`\`pdf\narchivo: ${PDF}\ntitulo: Manual\n\`\`\`\n\nVer [conexiones](/uuv/electronica/?p=conexiones).\n\n\`\`\`sh\n# ![no](${url(FOTO)})\n\`\`\`\n`],
   ["conexiones", "Conexiones «A: B» \"x\" \\ fin", "Sin encabezado.\n\n- uno\n"],
   ["cabecera", "Otra", "---\ntitle: No es esto\n---\n\n# Dentro\n"],
   ["vacia", "Vacía", ""],
