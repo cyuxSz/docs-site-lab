@@ -41,7 +41,8 @@ test("menú Más: presentación, pantalla completa, exportar PNG y copiar enlace
   assert.match(TSX, /Exportar PNG/);
   assert.match(TSX, /Copiar enlace/);
   // Copiar enlace desde el menú no depende de tener un nodo abierto.
-  assert.ok((TSX.match(/onClick=\{copyLink\}|copyLink\(\)/g) ?? []).length >= 2, "copiar enlace en el panel y en el menú Más");
+  assert.match(read("src/components/DetalleNodo.tsx"), /onClick=\{onCopiar\}/);
+  assert.ok((TSX.match(/onCopiar=\{copyLink\}|copyLink\(\)/g) ?? []).length >= 2, "copiar enlace en el panel y en el menú Más");
 });
 
 test("menús: Esc para la propagación y devuelve el foco al botón; clic fuera cierra con listener que se limpia", () => {

@@ -47,8 +47,9 @@ test("grafo: estilo por estado en el lienzo y chips de leyenda separados", () =>
 });
 
 test("insignias agrupadas: panel del nodo y tabla usan insignias() dentro de un contenedor .insignias", () => {
-  assert.match(TSX, /insignias\(/);
-  assert.match(TSX, /className="insignias"/);
+  const detalle = read("src/components/DetalleNodo.tsx");
+  assert.match(detalle, /insignias\(/);
+  assert.match(detalle, /className="insignias"/);
   assert.match(GRAFO, /<GrafoInventario\s/);
   const inventario = read("src/components/GrafoInventario.astro");
   assert.match(inventario, /insignias\(/);
