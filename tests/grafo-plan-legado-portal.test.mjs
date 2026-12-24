@@ -21,7 +21,7 @@ test("plan: toggle accesible, apagado por defecto y lógica de src/lib/plan", ()
   assert.match(TSX, /claveLayout\(/);
   assert.match(TSX, /planFlowEdges/);
   assert.match(TSX, /etiquetaPlan\(/);
-  assert.match(TSX, /notaPlan\(/);
+  assert.match(read("src/components/DetalleNodo.tsx"), /notaPlan\(/);
   assert.match(TSX, /LEYENDA_PLAN/);
 });
 
