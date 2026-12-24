@@ -3,11 +3,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { leerZip } from "../src/lib/importar-zip.ts";
 import { analizar } from "../src/lib/importar-plan.ts";
-import { csvDeBase, exportarNotion, main, valorPropiedad } from "../tools/importar-notion.mjs";
+import { csvDeBase, exportarNotion, main, pedirImagenFijada, valorPropiedad } from "../tools/importar-notion.mjs";
 
 const TOKEN = "secret_TokenDePruebaQueNoSeFiltra123456";
 const DB = "dddddddd-dddd-dddd-dddd-dddddddddddd";
@@ -91,4 +92,105 @@ test("una base dentro de una página enlaza a su CSV si se exportó; si no, se a
   const res = await exportarNotion({ paginas: [P1], dbs: [DB], token: TOKEN, seco: true, fetchFn: api({ paginas: [pagina(P1, "Taller")], bloques }) });
   assert.ok(res.paginas[0].md.includes("- Base de datos: [Inventario](inventario.csv)"), res.paginas[0].md);
   assert.deepEqual(res.avisos, [`La base «Compras» de «Taller» no se exportó: añade --db ${OTRA_DB}.`]);
+});
+
+// ---------- archivos ----------
+
+const S3 = "https://archivos.example/firmado";
+const FIRMA = "?X-Amz-Signature=clave-secreta";
+const alojado = (nombre, extra = {}) => ({ type: "file", name: nombre, file: { url: `${S3}/${encodeURIComponent(nombre)}${FIRMA}` }, ...extra });
+const PDF = new TextEncoder().encode("%PDF-1.7\ncontenido");
+const publico = async () => [{ address: "93.184.216.34", family: 4 }];
+// Descargas falsas: `respuestas[nombre]` es una Response (o una función que la crea).
+const descargas = (respuestas, pedidas = []) => async (url, opciones) => {
+  const nombre = decodeURIComponent(new URL(url).pathname.split("/").pop());
+  pedidas.push({ nombre, maximo: opciones.maximo });
+  return respuestas[nombre]?.() ?? new Response("no", { status: 403 });
+};
+const archivoOk = (bytes = PDF, headers = {}) => () => new Response(bytes, { status: 200, headers });
+
+test("los PDF y archivos de Notion se descargan, se enlazan y el importador del portal los sube", async (t) => {
+  const dir = carpeta(t);
+  const filas = [pagina(P1, "Placa", { Planos: { type: "files", files: [alojado("caja.step"), { type: "external", name: "https://ejemplo.org/guia", external: { url: "https://ejemplo.org/guia" } }] } })];
+  const bloques = { [P1]: [
+    { id: "a", type: "pdf", pdf: alojado("Hoja de datos.pdf", { caption: [rt("Hoja del regulador")] }) },
+    { id: "b", type: "toggle", toggle: { rich_text: [] }, has_children: false, children: [{ id: "c", type: "file", file: alojado("../../fuera.csv") }] },
+  ] };
+  const pedidas = [];
+  const pedirImagenFn = descargas({ "caja.step": archivoOk(), "Hoja de datos.pdf": archivoOk(), "../../fuera.csv": archivoOk(), "fuera.csv": archivoOk() }, pedidas);
+  const res = await exportarNotion({ dbs: [DB], token: TOKEN, rutaZip: join(dir, "i.zip"), fetchFn: api({ filas, bloques }), resolverFn: publico, pedirImagenFn });
+  assert.deepEqual(res.faltantes, []);
+  assert.deepEqual(res.adjuntos.map((a) => a.ruta), ["archivos/caja.step", "archivos/Hoja-de-datos.pdf", "archivos/fuera.csv"]);
+  assert.ok(pedidas.every((p) => p.maximo === 50 * 1024 * 1024), "con el tope del portal para cada tipo");
+  const md = res.paginas[0].md;
+  assert.ok(md.includes("| Planos | [caja.step](../archivos/caja.step), [guia](https://ejemplo.org/guia) |"), md);
+  assert.ok(md.includes("[Hoja del regulador](../archivos/Hoja-de-datos.pdf)"), md);
+  assert.ok(!md.includes("Signature"), "la dirección firmada no se publica");
+
+  const leido = await leerZip(new Uint8Array(readFileSync(join(dir, "i.zip"))), await import("../public/vendor/fflate/fflate.js"));
+  const plan = analizar({ entradas: leido.entradas, existentes: [], avisos: leido.avisos });
+  assert.deepEqual(plan.avisos, []);
+  assert.deepEqual(plan.imagenes.map((i) => i.nombre).sort(), ["Hoja-de-datos.pdf", "caja.step", "fuera.csv", "inventario.csv"]);
+});
+
+test("lo que no se puede traer se lista con su motivo y enlaza a la página de Notion, nunca a la dirección firmada", async (t) => {
+  const dir = carpeta(t);
+  const nombres = ["video.mp4", "vencido.pdf", "login.pdf", "roto.pdf", "vacio.csv", "enorme.pdf"];
+  const bloques = { [P1]: nombres.map((n, i) => ({ id: `b${i}`, type: n.endsWith("mp4") ? "video" : "file", [n.endsWith("mp4") ? "video" : "file"]: alojado(n) })) };
+  const pedirImagenFn = descargas({
+    "login.pdf": archivoOk("<html>", { "content-type": "text/html; charset=utf-8" }),
+    "roto.pdf": archivoOk("no soy un pdf"),
+    "vacio.csv": archivoOk(new Uint8Array(0)),
+    "enorme.pdf": archivoOk(PDF, { "content-length": String(51 * 1024 * 1024) }),
+  });
+  const salida = [];
+  const errores = [];
+  const codigo = await main(["--pagina", P1, "--salida", dir], {
+    env: { NOTION_TOKEN: TOKEN }, stdout: (s) => salida.push(s), stderr: (s) => errores.push(s),
+    fetchFn: api({ paginas: [pagina(P1, "Pruebas")], bloques }), resolverFn: publico, pedirImagenFn,
+  });
+  assert.equal(codigo, 0);
+  assert.deepEqual(errores, [
+    "Faltan 6 archivo(s). Descárgalos a mano desde Notion:",
+    "  - «video.mp4» en «Pruebas»: el portal no admite este tipo de archivo",
+    "  - «vencido.pdf» en «Pruebas»: la descarga respondió 403",
+    "  - «login.pdf» en «Pruebas»: en su lugar llegó una página web",
+    "  - «roto.pdf» en «Pruebas»: no es un PDF válido",
+    "  - «vacio.csv» en «Pruebas»: está vacío",
+    "  - «enorme.pdf» en «Pruebas»: pasa de 50 MB",
+  ]);
+  const md = readFileSync(join(dir, "pruebas.md"), "utf8");
+  assert.equal(md.match(/\]\(https:\/\/www\.notion\.so\/1{32}\) \(sigue en Notion\)/g).length, 6, md);
+  assert.ok(!/Signature|archivos\.example/.test(md + salida.join() + errores.join()));
+  assert.ok(!existsSync(join(dir, "archivos")));
+});
+
+test("una dirección interna no se pide, --seco y --sin-archivos no descargan y lo que no cabe en el .zip se lista", async (t) => {
+  const dir = carpeta(t);
+  const base = { paginas: [P1], token: TOKEN, resolverFn: publico };
+  const montar = (bloque) => api({ paginas: [pagina(P1, "Placa")], bloques: { [P1]: [].concat(bloque).map((f, i) => ({ id: `b${i}`, type: "file", file: f })) } });
+  const pedidas = [];
+  const pedirImagenFn = descargas({ "a.pdf": archivoOk(), "b.pdf": archivoOk() }, pedidas);
+
+  const interna = await exportarNotion({ ...base, salidaDir: dir, pedirImagenFn, fetchFn: montar({ type: "external", name: "a.pdf", external: { url: "http://169.254.169.254/a.pdf" } }) });
+  assert.deepEqual(interna.faltantes, [{ pagina: "Placa", nombre: "a.pdf", motivo: "su dirección no está permitida" }]);
+  assert.equal((await exportarNotion({ ...base, seco: true, pedirImagenFn, fetchFn: montar(alojado("a.pdf")) })).adjuntos.length, 0);
+  assert.equal((await exportarNotion({ ...base, salidaDir: dir, descargarArchivos: false, pedirImagenFn, fetchFn: montar(alojado("a.pdf")) })).faltantes.length, 1);
+  assert.deepEqual(pedidas, []);
+
+  const grande = new Uint8Array(30 * 1024 * 1024);
+  grande.set(PDF);
+  const lleno = await exportarNotion({ ...base, rutaZip: join(dir, "i.zip"), fetchFn: montar([alojado("a.pdf"), alojado("b.pdf")]), pedirImagenFn: descargas({ "a.pdf": archivoOk(grande), "b.pdf": archivoOk(grande) }) });
+  assert.deepEqual(lleno.adjuntos.map((a) => a.ruta), ["archivos/a.pdf"]);
+  assert.deepEqual(lleno.faltantes.map((f) => [f.nombre, f.motivo]), [["b.pdf", "no cabe en el .zip; usa --salida"]]);
+  assert.ok(existsSync(join(dir, "i.zip")));
+});
+
+test("un archivo puede pasar de los 10 MB de una imagen, pero no de su propio tope", async (t) => {
+  const servidor = createServer((_req, res) => res.end(Buffer.alloc(11 * 1024 * 1024)));
+  await new Promise((r) => servidor.listen(0, "127.0.0.1", r));
+  t.after(() => servidor.close());
+  const pedir = (maximo) => pedirImagenFijada(`http://notion.invalid:${servidor.address().port}/a.pdf`, { direcciones: [{ address: "127.0.0.1", family: 4 }], maximo }).then((r) => r.arrayBuffer());
+  assert.equal((await pedir(12 * 1024 * 1024)).byteLength, 11 * 1024 * 1024);
+  await assert.rejects(pedir(undefined), { code: "IMAGEN_GRANDE" });
 });
