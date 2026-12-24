@@ -70,7 +70,7 @@ test("[disciplina].astro: comentarios con clave por página que el script fija a
 
 // ---------- script ----------
 test("hardware-editor.ts: lógica en src/lib/hardware-editor.ts; fetch same-origin sin caché a /api/hardware/", () => {
-  const js = leer(SCRIPT);
+  const js = leer(SCRIPT) + leer("src/scripts/hardware-historial.ts");
   assert.match(js, /from\s+["']\.\.\/lib\/hardware-editor(\.ts)?["']/);
   assert.match(js, /\/api\/hardware\//);
   assert.match(js, /credentials:\s*["']same-origin["']/);

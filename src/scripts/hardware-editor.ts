@@ -51,6 +51,7 @@ import { compararVersiones, pintarDiferencias } from "../lib/comparar-versiones"
 import { conectarInsertarModelo } from "./hardware-insertar-modelo";
 import { altoAviso } from "../lib/cabecera";
 import { archivosKicad, bloqueKicad, bloquePdf, bomDeArchivo, bloqueBom, cambiarPieza, insertarBloqueTexto, parsearKicad, parsearModelo, tituloDeArchivo } from "../lib/visores";
+import { conectarHistorial } from "./hardware-historial";
 import { conectarImportar } from "./hardware-importar";
 import { conectarPapelera } from "./hardware-papelera";
 import { conectarEnlazar } from "./hardware-enlazar";
@@ -93,7 +94,7 @@ import {
   trasUsarMia,
 } from "../lib/borradores-ui";
 
-interface PaginaHw {
+export interface PaginaHw {
   slug: string;
   titulo: string;
   md: string;
@@ -173,8 +174,6 @@ async function iniciar(root: HTMLElement) {
   const metaFecha = $<HTMLTimeElement>("[data-hw-actualizado]");
   const metaVersion = $("[data-hw-version]");
   const historial = $<HTMLDetailsElement>("[data-hw-historial]");
-  const historialEstado = $("[data-hw-historial-estado]");
-  const listaRevisiones = $("[data-hw-revisiones]");
   const dlgNueva = $<HTMLDialogElement>("#hw-nueva");
   const dlgBorrar = $<HTMLDialogElement>("#hw-borrar");
   const dlgDescartar = $<HTMLDialogElement>("#hw-descartar");
@@ -2033,140 +2032,21 @@ async function iniciar(root: HTMLElement) {
   });
 
   // ---------- historial ----------
-  async function cargarHistorial() {
-    if (!pagina) return;
-    historialEstado.textContent = "Cargando historial…";
-    listaRevisiones.replaceChildren();
-    const r = await api("GET", { query: { pagina: pagina.slug, revisiones: "1" } });
-    if (r.status !== 200 || !Array.isArray(r.json?.revisiones)) {
-      historialEstado.textContent = msg(r);
-      return;
-    }
-    const revs = r.json.revisiones as { n: number; titulo: string; autor: string; actualizado: string; version: number }[];
-    historialEstado.textContent = revs.length ? "" : "Todavía no hay versiones anteriores.";
-    listaRevisiones.replaceChildren(
-      ...revs.map((rev) => {
-        const li = document.createElement("li");
-        const linea = document.createElement("span");
-        linea.textContent = `Versión ${rev.version} · ${rev.autor} · `;
-        const t = document.createElement("time");
-        t.dateTime = rev.actualizado;
-        t.textContent = fechaRelativa(rev.actualizado) || rev.actualizado;
-        linea.append(t);
-        const acciones = document.createElement("span");
-        acciones.className = "hw-version-acciones";
-        const boton = (clase: string, texto: string, nombre: string) => {
-          const b = document.createElement("button");
-          b.type = "button";
-          b.className = `btn ${clase}`;
-          b.dataset.n = String(rev.n);
-          b.dataset.version = String(rev.version);
-          b.textContent = texto;
-          b.setAttribute("aria-label", nombre);
-          acciones.append(b);
-        };
-        // El servidor solo entrega el contenido de una versión anterior a quien edita.
-        if (editable) {
-          boton("hw-version-abrir", "Ver", `Ver la versión ${rev.version}`);
-          boton("hw-version-dif", "Comparar", `Comparar la versión ${rev.version} con la actual`);
-          boton("hw-restaurar", "Restaurar", `Restaurar la versión ${rev.version}`);
-        }
-        li.append(linea, ...(editable ? [acciones] : []));
-        return li;
-      }),
-    );
-  }
-  escuchar(historial, "toggle", () => {
-    if (historial.open) void cargarHistorial();
-  });
-  escuchar(listaRevisiones, "click", (e) => {
-    const b = (e.target as Element).closest<HTMLButtonElement>("button[data-n]");
-    if (!b || !pagina) return;
-    if (b.classList.contains("hw-restaurar")) void restaurarVersion(b);
-    else void abrirVersion(b);
-  });
-  // Restaurar guarda la actual en el historial y crea una versión nueva: no borra nada.
-  async function restaurarVersion(b: HTMLButtonElement): Promise<void> {
-    if (!pagina) return;
-    if (editando) {
-      historialEstado.textContent = "Guarda o cancela lo que estás editando antes de restaurar una versión.";
-      return;
-    }
-    b.disabled = true;
-    mostrarEstado("");
-    mostrarError("");
-    historialEstado.textContent = "";
-    const r = await api("POST", { cuerpo: { accion: "restaurar", pagina: pagina.slug, revision: Number(b.dataset.n), versionRevision: Number(b.dataset.version), version: pagina.version } });
-    b.disabled = false;
-    if (r.status !== 200 || !r.json?.pagina) {
-      if (r.status === 409 && r.json?.codigo === "revision") await cargarHistorial();
-      historialEstado.textContent = msg(r);
-      return;
-    }
-    indice = actualizarTituloIndice(indice, r.json.pagina);
-    await pintarPagina(r.json.pagina);
-    mostrarEstado("Versión restaurada");
-    await cargarHistorial();
-  }
-
-  // Ver y comparar una versión anterior, antes de decidir si se restaura.
-  const dlgVersion = $<HTMLDialogElement>("#hw-version");
-  const versionTitulo = $("#hw-version-titulo");
-  const versionNota = $("[data-hw-version-nota]");
-  const versionLectura = $("[data-hw-version-lectura]");
-  const versionDif = $("[data-hw-version-dif]");
-  const versionError = $("[data-hw-version-error]");
-  const btnVersionVer = $<HTMLButtonElement>("[data-hw-version-ver]");
-  const btnVersionComparar = $<HTMLButtonElement>("[data-hw-version-comparar]");
-  const btnVersionRestaurar = $<HTMLButtonElement>("[data-hw-version-restaurar]");
-  let origenVersion: HTMLButtonElement | null = null;
-  function modoVersion(comparar: boolean) {
-    versionLectura.hidden = comparar;
-    versionDif.hidden = !comparar;
-    btnVersionVer.setAttribute("aria-pressed", String(!comparar));
-    btnVersionComparar.setAttribute("aria-pressed", String(comparar));
-  }
-  async function abrirVersion(b: HTMLButtonElement) {
-    const actual = pagina;
-    if (!actual || dlgVersion.open) return;
-    origenVersion = b;
-    const version = Number(b.dataset.version);
-    versionTitulo.textContent = `Versión ${version}`;
-    versionNota.textContent = "Cargando versión…";
-    versionLectura.replaceChildren();
-    versionDif.replaceChildren();
-    pintarTexto(versionError, "");
-    btnVersionRestaurar.hidden = true;
-    modoVersion(b.classList.contains("hw-version-dif"));
-    dlgVersion.showModal();
-    versionTitulo.focus();
-    const r = await api("GET", { query: { pagina: actual.slug, revision: b.dataset.n ?? "", version: String(version) } });
-    if (!dlgVersion.open || origenVersion !== b) return;
-    const rev = r.status === 200 ? r.json?.revision : null;
-    if (!rev || typeof rev.md !== "string") {
-      versionNota.textContent = "";
-      pintarTexto(versionError, r.status === 404 ? "Esa versión ya no está en el historial. Cierra y vuelve a abrirlo." : msg(r));
-      return;
-    }
-    versionNota.textContent = `${rev.titulo} · ${rev.autor} · ${fechaRelativa(rev.actualizado) || rev.actualizado}`;
-    pintarDiferencias(versionDif, compararVersiones(rev, actual), { antes: `la versión ${version}`, despues: "la actual" });
-    btnVersionRestaurar.hidden = !editable;
-    await pintarMd(versionLectura, rev.md, rev.titulo);
-  }
-  escuchar(btnVersionVer, "click", () => modoVersion(false));
-  escuchar(btnVersionComparar, "click", () => modoVersion(true));
-  escuchar(dlgVersion.querySelector("[data-hw-no]")!, "click", () => dlgVersion.close());
-  escuchar(btnVersionRestaurar, "click", () => {
-    const b = listaRevisiones.querySelector<HTMLButtonElement>(`button.hw-restaurar[data-version="${origenVersion?.dataset.version}"]`);
-    dlgVersion.close();
-    if (b) void restaurarVersion(b);
-  });
-  escuchar(dlgVersion, "close", () => {
-    // Invalida una pintura en curso y suelta los visores de la versión cerrada.
-    generacionPintura.set(versionLectura, (generacionPintura.get(versionLectura) ?? 0) + 1);
-    versionLectura.replaceChildren();
-    (origenVersion?.isConnected ? origenVersion : historial.querySelector<HTMLElement>("summary"))?.focus();
-    origenVersion = null;
+  const { cargarHistorial } = conectarHistorial({
+    senal,
+    api,
+    msg,
+    pintarMd,
+    mostrarEstado,
+    mostrarError,
+    paginaActual: () => pagina,
+    estaEditando: () => editando,
+    esEditable: () => editable,
+    alRestaurar: async (p) => {
+      indice = actualizarTituloIndice(indice, p);
+      await pintarPagina(p);
+    },
+    anularPintura: (destino) => generacionPintura.set(destino, (generacionPintura.get(destino) ?? 0) + 1),
   });
 
   // ---------- subida de archivos ----------
