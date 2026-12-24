@@ -66,7 +66,7 @@ test("ola7 · mientras nada cambia no se repinta, y a los 40 minutos deja de pre
     for (let i = 0; i < 200; i++) await f.avanzar();
     assert.match(f.pintadas.at(-1).texto, /No se pudo comprobar/);
     assert.equal(f.pintadas.length, 2);
-    assert.equal(f.preguntas, 161);
+    assert.equal(f.preguntas, 160);
   } finally {
     mock.timers.reset();
   }
@@ -178,4 +178,26 @@ test("ola7 fotos · si falla texto, se queda la copia anterior con todo el texto
   const { r } = await bajar("texto", { "/api/hardware/?proyecto=uuv&disciplina=mecanica&pagina=a": () => basica("", 500) }, c);
   assert.equal(r.estado, "incompleta");
   assert.deepEqual([...c.datos.keys()], [previa]);
+});
+
+test("ola7 · una consulta que se queda sin respuesta también termina a los 40 minutos, y detenerlo la corta", async () => {
+  try {
+    let senal;
+    let fin = 0;
+    const colgada = { pedir: (_u, init) => ((senal = init.signal), new Promise(() => {})), alTerminar: () => fin++ };
+    const f = seguimiento([], colgada);
+    await turnos();
+    await f.avanzar(39 * 60_000);
+    assert.deepEqual([fin, senal.aborted], [0, false]);
+    await f.avanzar(60_000);
+    assert.match(f.pintadas.at(-1).texto, /No se pudo comprobar/);
+    assert.deepEqual([fin, senal.aborted], [1, true]);
+    mock.timers.reset();
+    const g = seguimiento([], colgada);
+    await turnos();
+    g.detener();
+    assert.equal(senal.aborted, true);
+  } finally {
+    mock.timers.reset();
+  }
 });

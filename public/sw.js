@@ -115,7 +115,8 @@ function estrategiaPara(peticion, origen) {
   if (peticion.headers && peticion.headers.get(CABECERA_DESCARGA) !== null) return "red";
   if (url.pathname === RUTA_LISTA || url.pathname.startsWith(PREFIJO_INTERNO)) return "red";
   if (RUTAS_PUBLICAS.indexOf(url.pathname) !== -1) return "red";
-  if (peticion.mode !== "navigate" && (esLecturaHardware(url.href, origen) || urlArchivo(url.href, origen))) return "hardware";
+  // Un adjunto también se abre como página, desde un enlace.
+  if (urlArchivo(url.href, origen) || (peticion.mode !== "navigate" && esLecturaHardware(url.href, origen))) return "hardware";
   if (esRutaPrivada(url.pathname)) return "red";
   if (peticion.mode === "navigate") return "navegacion";
   if (url.pathname.startsWith("/_astro/") || url.pathname.startsWith("/vendor/")) return "estatico";
@@ -315,11 +316,20 @@ function aplicarPurga(event, peticion, purga) {
 
 // "todo": las páginas guardadas y todas las descargas (nunca la base ni cachés ajenas). "url": esa URL de las páginas y de
 // cada descarga; si es el índice de hardware de una disciplina, también sus páginas (&pagina=) y las fotos de ese proyecto de
-// cada descarga (la foto no dice de qué disciplina es: ante la duda se borran todas).
+// cada descarga (la foto no dice de qué disciplina es: ante la duda se borran todas). "fotos": todas las del proyecto de esa foto.
 async function purgar(peticion, decision) {
   if (decision === "todo") {
     const descargas = await cachesDescarga();
     await Promise.all([CACHE_PAGINAS].concat(descargas).map((n) => caches.delete(n)));
+  } else if (decision === "fotos") {
+    const proyecto = new URL(peticion.url).searchParams.get("proyecto");
+    for (const nombre of await cachesDescarga()) {
+      const cache = await caches.open(nombre);
+      for (const clave of await cache.keys()) {
+        const url = typeof clave === "string" ? clave : clave && clave.url;
+        if (esFotoDe(url, proyecto)) await cache.delete(url);
+      }
+    }
   } else if (decision === "url") {
     const descargas = await cachesDescarga();
     for (const nombre of [CACHE_PAGINAS].concat(descargas)) {
@@ -482,8 +492,8 @@ async function redPrimero(event) {
   }
 }
 
-// Lectura de hardware o foto adjunta: con red, la respuesta tal cual y sin guardar (401 o login purgan todo; 403/404 esa URL). Sin red,
-// solo la copia de la descarga.
+// Lectura de hardware o foto adjunta: con red, la respuesta tal cual y sin guardar (401 o login purgan todo; 403/404 esa URL, y un
+// 403 en una foto, las de su proyecto). Sin red, solo la copia de la descarga.
 async function hardware(event) {
   const peticion = event.request;
   let res;
@@ -491,10 +501,14 @@ async function hardware(event) {
     res = await fetch(peticion);
   } catch (e) {
     const vig = await vigenciaActual();
-    await atenderVencidas(event, vig);
-    return (vig.descarga && (await copiaDeDescarga(urlArchivo(peticion.url, self.location.origin) || peticion.url))) || Response.error();
+    const hayVencida = await atenderVencidas(event, vig);
+    const copia = vig.descarga && (await copiaDeDescarga(urlArchivo(peticion.url, self.location.origin) || peticion.url));
+    if (copia) return copia;
+    if (peticion.mode !== "navigate") return Response.error();
+    return hayVencida ? copiaVencida() : (await deLaBase(RUTA_SIN_CONEXION)) || sinConexionMinima();
   }
-  const purga = purgaPara(res);
+  // Un 403 en una foto es de todo el proyecto: se van sus demás fotos. Un 404 es solo de esa.
+  const purga = res.status === 403 && urlArchivo(peticion.url, self.location.origin) ? "fotos" : purgaPara(res);
   if (purga !== "nada") aplicarPurga(event, peticion, purga);
   return res;
 }

@@ -393,3 +393,14 @@ test("auditoría: cercos y código sangrado, igual en el portal y en la herramie
     assert.deepEqual(titulos, esperado, `Python: ${caso}\n${r.stdout}${r.stderr}`);
   });
 });
+
+test("búsqueda técnica: tópico declarado, enlace Markdown seguido de un tópico y dirección con www", async () => {
+  const { buscarConPrecision, extraerCodigosTecnicos } = await import("../src/lib/busqueda-exacta.ts");
+  const entrada = (codigos, texto = "Estado") => ({ id: "a", titulo: "Estado", ruta: "a", texto, codigos });
+  const [r] = buscarConPrecision([entrada(["/sys/status"])], "/sys/status", { habilitada: true });
+  assert.equal(r.motivo, "topico");
+  assert.deepEqual(extraerCodigosTecnicos("mira /etc/hosts"), [], "una ruta del sistema en el texto sigue sin contar");
+  assert.deepEqual(extraerCodigosTecnicos("[guía](https://docs.example),/uuv/cmd_vel"), ["/uuv/cmd_vel"]);
+  for (const url of ["https://docs.example/a_(b)?t=/cmd_vel", "www.docs.example/?t=/cmd_vel"]) assert.ok(!extraerCodigosTecnicos(`ver ${url}`).includes("/cmd_vel"), url);
+  assert.deepEqual(extraerCodigosTecnicos("www.docs.example y /cmd_vel"), ["/cmd_vel"]);
+});

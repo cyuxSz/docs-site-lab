@@ -356,17 +356,18 @@ async function paginaLeida(proyecto: string, slug: string, res: Response): Promi
 
 // Fotos que usan las páginas, una sola vez cada una, según la lista de archivos de su proyecto (una petición por proyecto con
 // adjuntos). Lo que la lista dice que no es una foto se deja fuera. `sinLista`: alguna lista no se pudo leer; entonces no se
-// sabe el tipo y las imágenes de esas páginas salen como fallidas. Lanza Fatal solo con la sesión vencida.
+// sabe el tipo y las imágenes y enlaces a archivos de esas páginas salen como fallidos. Lanza Fatal solo con la sesión vencida.
 async function buscarFotos(paginas: PaginaLeida[], { recorrer, adjuntosDeBloques }: Markdown, lector: Lector, origen: string): Promise<{ fotos: Foto[]; fallidas: FotoFallida[]; sinLista: boolean }> {
-  type Uso = { pagina: string; imagen: boolean };
+  // `quiza`: puede ser una foto (imagen o enlace). Lo que solo usa un bloque ```pdf, ```kicad… no lo es.
+  type Uso = { pagina: string; imagen: boolean; quiza: boolean };
   const usos = new Map<string, Map<string, Uso>>();
   for (const { proyecto, titulo, md } of paginas) {
     const delProyecto = usos.get(proyecto) ?? new Map<string, Uso>();
-    const usar = (id: string, imagen: boolean) => {
+    const usar = (id: string, imagen: boolean, quiza = true) => {
       const previo = delProyecto.get(id);
-      if (!previo || (imagen && !previo.imagen)) delProyecto.set(id, { pagina: titulo, imagen });
+      if (!previo || (imagen && !previo.imagen) || (quiza && !previo.quiza)) delProyecto.set(id, { pagina: titulo, imagen, quiza });
     };
-    for (const id of adjuntosDeBloques(md)) usar(id, false);
+    for (const id of adjuntosDeBloques(md)) usar(id, false, false);
     recorrer(md, ({ imagen, destino }) => {
       const crudo = destino.replace(/&amp;/g, "&");
       const url = urlArchivo(crudo.startsWith("/") ? origen + crudo : crudo, origen);
@@ -390,10 +391,10 @@ async function buscarFotos(paginas: PaginaLeida[], { recorrer, adjuntosDeBloques
       if (e instanceof Fatal && e.estado === "sesion") throw e;
     }
     if (!archivos) sinLista = true;
-    for (const [id, { pagina, imagen }] of delProyecto) {
+    for (const [id, { pagina, imagen, quiza }] of delProyecto) {
       const a = archivos?.get(id);
       if (!a) {
-        if (imagen) fallidas.push({ nombre: "Foto", pagina, motivo: archivos ? "falta" : "fallo" });
+        if (archivos ? imagen : quiza) fallidas.push({ nombre: imagen ? "Foto" : "Archivo enlazado", pagina, motivo: archivos ? "falta" : "fallo" });
       } else if (TIPOS_FOTO.includes(String(a.tipo).toLowerCase())) {
         const tamano = typeof a.tamano === "number" && Number.isFinite(a.tamano) && a.tamano >= 0 ? a.tamano : null;
         fotos.push({ url: `/api/archivos/?proyecto=${proyecto}&id=${id}`, nombre: typeof a.nombre === "string" && a.nombre ? a.nombre : "Foto", pagina, tamano });

@@ -329,13 +329,20 @@ test("una copia con las tablas de siempre pero sin una columna o una restricció
   assert.throws(() => abrirCopia(sinCheck), /no son como en las migraciones: proyectos_registro/);
 });
 
+// Las dos frases están y la primera va antes.
+const enOrden = (texto, a, b) => {
+  const [i, j] = [texto.indexOf(a), texto.indexOf(b)];
+  assert.ok(i >= 0 && j >= 0, `falta «${i < 0 ? a : b}»`);
+  assert.ok(i < j, `«${a}» va antes de «${b}»`);
+};
+
 test("docs/respaldo.md: la base saliente deja de recibir escrituras antes de comparar y hasta conectar la nueva", () => {
   const d = leer("docs/respaldo.md");
   const r2 = d.slice(d.indexOf("Para volver a una copia de R2"));
   const pasos = ["se detienen las escrituras en la base saliente", "6. Con el portal cerrado", "«Quitar los adjuntos dados de baja»", "7. Fusiona el PR"].map((t) => r2.indexOf(t));
   assert.ok(pasos.every((p, i) => p > (pasos[i - 1] ?? 0)), pasos.join());
   // El despliegue diario reabriría el portal: se detiene al cerrar y se reactiva justo antes de conectar la base nueva.
-  assert.ok(d.indexOf("gh workflow disable deploy-cloudflare.yml") < d.indexOf("ninguna de sus direcciones responde"));
+  enOrden(d, "gh workflow disable deploy-cloudflare.yml", "ninguna de sus direcciones responde");
   assert.match(r2, /7\. Fusiona el PR[^\n]*gh workflow enable deploy-cloudflare\.yml/);
 });
 
@@ -373,7 +380,7 @@ test("docs/respaldo.md: congelada, la base saliente rechaza toda escritura y se 
   const d = leer("docs/respaldo.md");
   // El paso que cierra el portal lleva a los dos cierres, antes de comparar permisos.
   const r2 = d.slice(d.indexOf("Para volver a una copia de R2"));
-  assert.ok(r2.indexOf("Congélala como dice «Congelar la base saliente»") < r2.indexOf("6. Con el portal cerrado"));
+  enOrden(r2, "Congélala como dice «Congelar la base saliente»", "6. Con el portal cerrado");
   const generar = (db, nombre) => {
     const consulta = d.match(new RegExp(`docs-site --remote --json --command "([^"]+)" > "\\$DESTINO/${nombre}\\.json"`))[1];
     const script = d.match(new RegExp(`node -e '([^']+)' < "\\$DESTINO/${nombre}\\.json"`))[1];
@@ -441,4 +448,10 @@ test("docs/respaldo.md: las bajas de adjuntos posteriores a la copia se aplican 
   copia.exec(sql); // repetirlo no cambia nada
   assert.deepEqual(copia.prepare("SELECT k, campo FROM hash ORDER BY k, campo").all().map((f) => [f.k, f.campo]), [["hw:arch:p", "vivo"], ["hw:arch:q", "baja"]], "el mismo id en otro proyecto no se toca");
   assert.deepEqual(copia.prepare("SELECT m FROM conjunto ORDER BY m").all().map((f) => f.m), ["antigua", "baja"]);
+});
+
+test("docs/respaldo.md: las bajas se convierten antes de restaurar y se miran todas las ejecuciones", () => {
+  const d = leer("docs/respaldo.md");
+  assert.match(d, /3\. Con el portal ya cerrado[^\n]*los dos comandos del primer bloque de «Quitar los adjuntos dados de baja»[^\n]*bajas\.sql/);
+  assert.match(d, /gh run list --all --limit 1000 --workflow deploy-cloudflare\.yml/);
 });

@@ -87,7 +87,7 @@ function leerRamas(raw: string | null): MetaRama[] {
   try {
     const datos: unknown = JSON.parse(raw);
     return Array.isArray(datos) ? datos.filter((m): m is MetaRama =>
-      Array.isArray(m) && m.length === 3 && texto(m[0]) && num(m[1]) && ramaValida(m[2])).slice(0, 2 * MAX_VISTAS) : []; // Dos revisiones por vista.
+      Array.isArray(m) && m.length === 3 && texto(m[0]) && num(m[1]) && ramaValida(m[2])) : []; // Sin tope: las que sobran no corresponden a ninguna revisión.
   } catch { return []; } // Una copia auxiliar ilegible no invalida las vistas.
 }
 

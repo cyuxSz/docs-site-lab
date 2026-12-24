@@ -293,10 +293,14 @@ test("ola7 fotos · sin conexión la foto sale de la descarga, escrita de cualqu
   assert.equal((await s.pedir(foto(2)))?.type, "error");
   assert.equal(await s.pedir(`${foto(1)}&x=1`), undefined, "otra consulta no se intercepta");
   assert.equal(await s.pedir(LISTA_FOTOS), undefined);
-  assert.equal(await s.pedir(foto(1), "navigate"), undefined);
+  assert.equal(await (await s.pedir(foto(1), "navigate")).text(), `copia ${foto(1)}`, "abierta desde un enlace");
+  assert.match(await (await s.pedir(foto(2), "navigate")).text(), /Sin conexión/);
   const v = sw(sinRed);
   await sembrar(v.caches, [foto(1)], Date.now() - 31 * 864e5);
   assert.equal((await v.pedir(foto(1)))?.type, "error");
+  const v2 = sw(sinRed);
+  await sembrar(v2.caches, [foto(1)], Date.now() - 31 * 864e5);
+  assert.match(await (await v2.pedir(foto(1), "navigate")).text(), /venció/);
 });
 
 test("ola7 fotos · con conexión responde la red y no guarda nada", async () => {
@@ -437,4 +441,33 @@ test("ola7 fotos · con una copia completa se ven cuántas fotos tiene y se avis
   assert.equal(f.casilla.checked, false);
   assert.match(f.tamano(), /12 fotos/);
   assert.match(f.tamano(), /marca|casilla/i);
+});
+
+test("ola7 fotos · un 403 en una foto borra las demás de su proyecto; un 404, solo esa", async () => {
+  const urls = [foto(1), foto(2), foto(1, "usv"), PAGINA("pcb")];
+  for (const [status, quedan] of [[403, [foto(1, "usv"), PAGINA("pcb")]], [404, [foto(2), foto(1, "usv"), PAGINA("pcb")]]]) {
+    const s = sw(() => basica("", status));
+    await sembrar(s.caches, urls);
+    await s.pedir(foto(1));
+    assert.deepEqual(guardadas(s.caches, COPIA).map(abs).sort(), quedan.map(abs).sort(), String(status));
+  }
+});
+
+test("ola7 fotos · sin la lista, un enlace que quizá sea una foto cuenta como fallido; el PDF de un bloque no", async () => {
+  const { descargar } = await cargar();
+  const pedir = (md) => descargar(deps(almacen(), red({ a: md }, { [LISTA_FOTOS]: () => basica("", 503) })));
+  const enlace = await pedir(`# A\n\n[Ver](${foto(1)})\n`);
+  assert.deepEqual([enlace.estado, enlace.fotos.fallidas.length], ["parcial", 1]);
+  const bloque = await pedir(`# A\n\n\`\`\`pdf\narchivo: ${id(3)}\n\`\`\`\n`);
+  assert.deepEqual([bloque.estado, bloque.fotos.fallidas.length], ["lista", 0]);
+});
+
+test("ola7 fotos · si al quitar la casilla la medida descubre que la sesión venció, la página lo dice", async () => {
+  let soltar;
+  const f = await pagina({ medir: () => new Promise((r) => (soltar = r)) });
+  await f.marcar();
+  await f.marcar(false);
+  soltar({ estado: "sesion" });
+  await f.turno();
+  assert.match(f.doc.body.textContent, /Sesión vencida/);
 });
