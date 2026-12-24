@@ -280,7 +280,7 @@ test("f1a · A9 · el editor aplica trasUsarMia: al «rebasar» repinta la pági
   const { MENSAJE_BORRADOR_PUBLICADO_EDITOR } = await ui();
   assert.equal(typeof MENSAJE_BORRADOR_PUBLICADO_EDITOR, "string");
   assert.ok(MENSAJE_BORRADOR_PUBLICADO_EDITOR.length > 0);
-  const src = sinComentarios(leer("../src/scripts/hardware-editor.ts"));
+  const src = sinComentarios(`${leer("../src/scripts/hardware-editor.ts")}\n${leer("../src/scripts/hardware-conflicto.ts")}`);
   const i = src.indexOf("escuchar(btnUsarMia");
   const j = src.indexOf("escuchar(btnUsarServidor", i);
   assert.ok(i >= 0 && j > i);
@@ -300,7 +300,7 @@ test("f1a · A9 · el editor aplica trasUsarMia: al «rebasar» repinta la pági
 test("f1a · A9 · trasUsarMia en «repintar» con el editor cerrado usa MENSAJE_BORRADOR_PUBLICADO_LECTURA", async () => {
   const { MENSAJE_BORRADOR_PUBLICADO_LECTURA } = await ui();
   assert.equal(MENSAJE_BORRADOR_PUBLICADO_LECTURA, "Se publicó tu versión.");
-  const src = sinComentarios(leer("../src/scripts/hardware-editor.ts"));
+  const src = sinComentarios(leer("../src/scripts/hardware-conflicto.ts"));
   const i = src.indexOf("escuchar(btnUsarMia");
   const j = src.indexOf("escuchar(btnUsarServidor", i);
   assert.ok(i >= 0 && j > i);

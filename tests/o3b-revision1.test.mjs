@@ -241,7 +241,7 @@ test("o3b r1 · de punta a punta: el 409 al guardar sí termina la sesión con �
 });
 
 test("o3b r1 · el editor decide con efectoConflicto y auto.ids(), y oculta la oferta con puedeOfrecer (guarda documental)", () => {
-  const src = editor();
+  const src = `${editor()}\n${sinComentarios(leer("../src/scripts/hardware-conflicto.ts"))}`;
   const tramo = (desde, hasta) => {
     const i = src.indexOf(desde);
     assert.ok(i >= 0, desde);
@@ -253,7 +253,8 @@ test("o3b r1 · el editor decide con efectoConflicto y auto.ids(), y oculta la o
     ["Usar la del servidor", tramo("escuchar(btnUsarServidor", "escuchar(btnConflictoNo")],
   ]) {
     assert.match(h, /\befectoConflicto\(/, `${nombre} decide con efectoConflicto`);
-    assert.match(h, /auto\??\.ids\(\)/, `${nombre} mira si el borrador es de la sesión`);
+    assert.match(src, /idsSesion: \(\) => auto\?\.ids\(\) \?\? \[\]/);
+    assert.match(h, /idsSesion: idsSesion\(\)/, `${nombre} mira si el borrador es de la sesión`);
     assert.doesNotMatch(h, /^\s*await terminarSesion\(true\);\s*$/m, `${nombre} no termina la sesión sin mirar de dónde viene el borrador`);
   }
   assert.match(tramo("async function ofrecerBorrador", "function ponerEnEditor"), /\bpuedeOfrecer\(/, "ofrecerBorrador no ofrece con cambios o congelados");
@@ -388,7 +389,7 @@ test("o3b r5 · textos del diálogo: cargando la versión del servidor y qué ha
 });
 
 test("o3b r5 · diálogo: el foco va a una región con tabindex=-1 antes de deshabilitar, «Cargando…» mientras llega y el resultado se aplica aunque se cierre (guarda documental)", () => {
-  const src = editor();
+  const src = sinComentarios(leer("../src/scripts/hardware-conflicto.ts"));
   const pag = leer("../src/pages/[project]/[disciplina].astro");
   assert.match(pag, /<p[^>]*(data-hw-conflicto-error|data-hw-conflicto-nota)[^>]*tabindex="-1"|<p[^>]*tabindex="-1"[^>]*(data-hw-conflicto-error|data-hw-conflicto-nota)/, "región del diálogo que recibe el foco");
   const i = src.indexOf("function ocuparConflicto(");
