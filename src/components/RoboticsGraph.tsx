@@ -685,12 +685,14 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     if (action === "reset") c.animatedReset({ duration });
   };
 
-  const toggleGroup = (id: string) =>
+  const toggleGroup = (id: string) => {
+    noEstrenar();
     setHiddenGroups((prev) => {
       const next = new Set(prev);
       next.has(id) ? next.delete(id) : next.add(id);
       return next;
     });
+  };
 
   const startTour = (from = 0) => {
     setComparar(null);
@@ -713,6 +715,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   };
   // Elegir una sección vuelve a "todas" las configuraciones; elegir una configuración quita la sección.
   const pickSection = (id: string) => {
+    noEstrenar();
     if (id) { setComparar(null); setCamino(null); }
     setSelected(null);
     setTourStep(null);

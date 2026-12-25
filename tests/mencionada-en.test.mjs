@@ -60,3 +60,8 @@ test("enlacesMencionada: arma la dirección y descarta lo que no tenga la forma 
   assert.deepEqual(enlacesMencionada("uuv", [{ disciplina: "mecanica", slug: "a b", titulo: "A" }, { disciplina: "../x", slug: "a", titulo: "B" }, null]), [{ titulo: "A", href: "/uuv/mecanica/?p=a%20b" }]);
   assert.deepEqual(enlacesMencionada("uuv", undefined), []);
 });
+
+test("enlazaA: la dirección puede ir escrita en %xx, y un bloque de código dentro de una lista no se come lo que sigue", () => {
+  for (const md of ["[p](/uuv/electronica/?p=%70laca)", "[p](/uuv/%65lectronica/?p=placa)", "- paso\n\n  ```\n  x\n  ```\n\n[p](/uuv/electronica/?p=placa)"]) assert.equal(enlazaA(md, destino), true, md);
+  for (const md of ["- paso\n\n  ```\n  [p](/uuv/electronica/?p=placa)\n  ```", "[p](/uuv/electronica/?p=%E0%A4%A)"]) assert.equal(enlazaA(md, destino), false, md);
+});

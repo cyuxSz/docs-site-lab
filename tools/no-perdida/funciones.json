@@ -508,7 +508,7 @@
   {
     "id": "grafo-todo-el-sistema",
     "nombre": "Grafo: selector de sección Todo el sistema",
-    "ubicacion": "src/components/RoboticsGraph.tsx:993",
+    "ubicacion": "src/components/RoboticsGraph.tsx:996",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -519,7 +519,7 @@
   {
     "id": "grafo-panorama",
     "nombre": "Grafo: botón Panorama",
-    "ubicacion": "src/components/RoboticsGraph.tsx:999",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1002",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -530,7 +530,7 @@
   {
     "id": "grafo-mostrar",
     "nombre": "Grafo: menú Mostrar",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1066",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1069",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -552,7 +552,7 @@
   {
     "id": "grafo-mas",
     "nombre": "Grafo: menú Más (presentación, pantalla completa, PNG, enlace, limpieza)",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1087",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1090",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -563,7 +563,7 @@
   {
     "id": "grafo-leyenda",
     "nombre": "Grafo: botón Leyenda",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1096",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1099",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -574,7 +574,7 @@
   {
     "id": "grafo-recorrido-pasos",
     "nombre": "Grafo: recorrido guiado Paso N de M",
-    "ubicacion": "src/components/RoboticsGraph.tsx:924",
+    "ubicacion": "src/components/RoboticsGraph.tsx:927",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -1127,7 +1127,7 @@
   {
     "id": "wiki-paso-a-paso",
     "nombre": "Enfoque: un bloque a la vez, con «Anterior» y «Revisado, siguiente» guardado en el dispositivo",
-    "ubicacion": "src/scripts/bloques.ts:69",
+    "ubicacion": "src/scripts/bloques.ts:70",
     "codigo": [
       {
         "archivo": "src/scripts/bloques.ts",
@@ -1146,7 +1146,7 @@
   {
     "id": "buscar-hardware",
     "nombre": "El buscador incluye Electrónica y Mecánica, solo con lo que la persona puede leer",
-    "ubicacion": "lib/buscar-hardware.mjs:90",
+    "ubicacion": "lib/buscar-hardware.mjs:70",
     "codigo": [
       {
         "archivo": "lib/buscar-hardware.mjs",

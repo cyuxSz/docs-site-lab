@@ -20,11 +20,11 @@ const PROYECTOS = [
   { id: "usv", disciplinas: { electronica: { editores: ["edi"] } } },
 ];
 
-async function montar() {
+async function montar({ alSubir } = {}) {
   const DB = crearD1();
   const redis = clienteD1(DB);
   const objetos = new Set();
-  const nube = { subir: async (c, s) => void (await new Response(s).arrayBuffer(), objetos.add(c)), leer: async () => null, borrar: async (c) => void objetos.delete(c) };
+  const nube = { subir: async (c, s) => void (await new Response(s).arrayBuffer(), await alSubir?.(), objetos.add(c)), leer: async () => null, borrar: async (c) => void objetos.delete(c) };
   const h = crearHandler({ env: { SESSION_SECRET: SECRET, DB }, redis, blob: nube, proyectos: PROYECTOS, restringidos: {}, ahora: () => HOY });
   const guardar = async (n, extra = {}) => {
     objetos.add(`o/${n}`);
@@ -148,4 +148,34 @@ test("textos: tamaño, nota y qué hacer con cada respuesta", () => {
   assert.equal(avisoSinUsar("a", 409, "historial").confirmarHistorial, true);
   assert.equal(avisoSinUsar("a", 409, "reciente").quitar, undefined);
   assert.deepEqual(avisoSinUsar("a", 503), {});
+});
+
+const subirPng = (h, n) => h(req("POST", "edi", { query: { proyecto: "uuv", disciplina: "electronica", id: n, nombre: "a.png" }, body: new Uint8Array([137, 80, 78, 71]), headers: { "content-type": "application/octet-stream", "content-length": "4" } }));
+
+test("dos subidas a la vez que caben por separado pero no juntas: entra una, la otra da 507 y no deja nada", async () => {
+  let llegaron = 0, abrir;
+  const juntas = new Promise((r) => (abrir = r));
+  const { h, redis, objetos, guardar } = await montar({ alSubir: () => (++llegaron === 2 && abrir(), juntas) });
+  await guardar(id(21), { tamano: MAX_PROYECTO_BYTES - 7 * 2048 - 6 });
+  const antes = objetos.size;
+  const estados = (await Promise.all([subirPng(h, id(22)), subirPng(h, id(23))])).map((r) => r.status);
+  assert.equal(llegaron, 2, "las dos pasaron la primera comprobación");
+  assert.deepEqual(estados.sort(), [201, 507]);
+  assert.equal(objetos.size, antes + 1);
+  const [metas] = await redis.exec([["HGETALL", "hw:arch:uuv"]]);
+  assert.ok(metas.filter((_, i) => i % 2).reduce((n, m) => n + JSON.parse(m).tamano, 0) <= MAX_PROYECTO_BYTES);
+});
+
+test("un enlace con el id escrito en %xx cuenta como uso: no se lista como sin usar ni se borra", async () => {
+  for (const escrito of [LIBRE.replace(/^3f/, "%33%66"), LIBRE.replace(/-/g, "%2D"), [...LIBRE].map((c) => `%${c.charCodeAt(0).toString(16)}`).join("")]) {
+    const { h, redis, objetos } = await montar();
+    await redis.exec([["HSET", "hw:pag:uuv:mecanica:codigos", "md", `100 %25 [x](/api/archivos/?proyecto=uuv&id=${escrito})`]]);
+    assert.ok(!(await (await listar(h)).json()).archivos.some((a) => a.id === LIBRE), escrito);
+    const r = await borrar(h, LIBRE, { historial: true });
+    assert.equal(r.status, 409, escrito);
+    assert.ok(objetos.has(`o/${LIBRE}`));
+  }
+  const { h, redis } = await montar();
+  await redis.exec([["LPUSH", "hw:rev:uuv:electronica:placa", JSON.stringify({ md: `id=${LIBRE.replace(/^3f/, "%33%66")}` })]]);
+  assert.equal((await (await borrar(h, LIBRE)).json()).codigo, "historial", "también en versiones anteriores");
 });

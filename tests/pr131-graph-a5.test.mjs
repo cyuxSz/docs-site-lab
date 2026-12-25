@@ -23,7 +23,7 @@ const bundle = build({
       api.onResolve({ filter: /^sigma$/ }, () => ({ path: "sigma", namespace: "stub" }));
       api.onLoad({ filter: /.*/, namespace: "stub" }, () => ({
         contents: `export default class {
-          on() {} kill() {} resize() {} refresh() {} setSetting() {} setCustomBBox() {}
+          graphToViewport(p) { return p; } on() {} kill() {} resize() {} refresh() {} setSetting() {} setCustomBBox() {}
           getCamera() { return { setState() {}, getState() { return { x: 0.5, y: 0.5, ratio: 1 }; }, on() {}, off() {}, animate() {} }; }
           getNodeDisplayData() { return null; }
         }`,

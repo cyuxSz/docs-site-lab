@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { exportarPng, montarMinimapa, moverDesdeMinimapa } from "../src/lib/grafo-lienzo.ts";
-import { aMinimapa } from "../src/lib/minimapa.ts";
+import { aMinimapa, esquinaLibre } from "../src/lib/minimapa.ts";
 
 function entorno(t) {
   const puestos = [];
@@ -18,10 +18,10 @@ function entorno(t) {
 const lienzo = (extra = {}) => {
   const trazos = [];
   const ctx = new Proxy({}, { get: (o, k) => o[k] ?? ((...a) => trazos.push([k, ...a])), set: (o, k, v) => ((o[k] = v), true) });
-  return { trazos, ctx, width: 0, height: 0, getContext: () => ctx, ...extra };
+  return { trazos, ctx, width: 0, height: 0, getContext: () => ctx, dataset: {}, offsetWidth: 160, offsetHeight: 110, ...extra };
 };
 
-const GRAFO = { forEachNode: (f) => [["a", 0, 0], ["b", 100, 50], ["oculto", 900, 900]].forEach(([id, x, y]) => f(id, { x, y, color: "#123456" })) };
+const GRAFO = { forEachNode: (f) => [["a", 0, 0], ["b", 100, 50], ["oculto", 900, 900]].forEach(([id, x, y]) => f(id, { x, y, size: 4, color: "#123456" })) };
 
 test("minimapa: pinta solo lo visible, junta los avisos de la cámara en un cuadro y al limpiar deja de escuchar", (t) => {
   const poner = entorno(t);
@@ -78,4 +78,15 @@ test("PNG: redibuja antes de copiar, junta las capas sin la del ratón y descarg
   assert.deepEqual(pasos, ["refresh", "capas", "image/png", "clic uuv-grafo.png blob:prueba", "quitar", "soltar blob:prueba"]);
   assert.deepEqual([salida.width, salida.height, salida.ctx.fillStyle], [300, 200, "#ffffff"]);
   assert.deepEqual(salida.trazos.map(([k, c]) => (k === "drawImage" ? c : k)), ["fillRect", nodos, etiquetas]);
+});
+
+test("minimapa: va a la esquina donde tapa menos nodos y, si empatan, abajo a la derecha", () => {
+  const lienzo = { ancho: 800, alto: 500 }, mini = { ancho: 160, alto: 110 };
+  const nodo = (x, y) => ({ x, y, radio: 5 });
+  const abajo = nodo(700, 450), arriba = nodo(700, 50), izquierda = nodo(50, 50);
+  assert.equal(esquinaLibre([nodo(400, 250)], lienzo, mini), "");
+  assert.equal(esquinaLibre([abajo], lienzo, mini), "arriba");
+  assert.equal(esquinaLibre([abajo, arriba], lienzo, mini), "izquierda");
+  assert.equal(esquinaLibre([abajo, arriba, izquierda], lienzo, mini), "", "empate");
+  assert.equal(esquinaLibre([nodo(627, 450)], lienzo, mini), "arriba", "basta con que tape el borde del nodo");
 });
