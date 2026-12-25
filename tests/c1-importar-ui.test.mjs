@@ -27,7 +27,7 @@ test("barra lateral: botón «Importar» en p.hw-nueva, junto a «Nueva página�
   const d = dom(PAGINA);
   const p = d.querySelector("p.hw-nueva");
   assert.ok(p.hasAttribute("data-hw-solo-editor") && p.hasAttribute("hidden"));
-  assert.deepEqual([...p.querySelectorAll("button")].map(txt), ["Nueva página", "Importar", "Papelera"]);
+  assert.deepEqual([...p.querySelectorAll("button")].map(txt), ["Nueva página", "Importar", "Papelera", "Archivos sin usar"]);
   const b = p.querySelector("button[data-hw-importar]");
   assert.equal(txt(b), "Importar");
   assert.equal(b.getAttribute("type"), "button");
