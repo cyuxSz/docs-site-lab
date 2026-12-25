@@ -36,6 +36,7 @@ import {
   slugUnico,
   TEXTO_SIN_GUARDAR,
   textoSinGuardar,
+  enlacesMencionada,
   urlPagina,
   type PaginaIndice,
 } from "../lib/hardware-editor";
@@ -127,6 +128,8 @@ async function iniciar(root: HTMLElement) {
   const secPagina = $("[data-hw-pagina]");
   const secUsado = $("[data-hw-usado-por-seccion]");
   const listaUsado = $("[data-hw-usado-por-lista]");
+  const secMencionada = $("[data-hw-mencionada]");
+  const listaMencionada = $("[data-hw-mencionada-lista]");
   const lectura = $("[data-hw-lectura]");
   const listaIndice = $("[data-hw-indice]");
   const btnOrganizar = $<HTMLButtonElement>("[data-hw-organizar]");
@@ -398,7 +401,7 @@ async function iniciar(root: HTMLElement) {
     secVacio.hidden = cual !== "vacio";
     secNoEncontrada.hidden = cual !== "no-encontrada";
     secPagina.hidden = cual !== "pagina";
-    if (cual !== "pagina") secUsado.hidden = true;
+    if (cual !== "pagina") secUsado.hidden = secMencionada.hidden = true;
   }
 
   // «Usado por»: nodos ROS que usan las piezas enlazadas a esta página (datos del build, solo createElement/textContent).
@@ -431,6 +434,24 @@ async function iniciar(root: HTMLElement) {
       }),
     );
     secUsado.hidden = editando || !usos.length;
+  }
+  // «Mencionada en»: páginas del proyecto que enlazan a esta. Es un extra: si la consulta falla, no se muestra nada.
+  async function pintarMencionada(slug: string) {
+    secMencionada.hidden = true;
+    const r = await api("GET", { query: { menciona: slug } });
+    if (pagina?.slug !== slug) return;
+    const enlaces = enlacesMencionada(proyecto, r.json?.mencionada);
+    listaMencionada.replaceChildren(
+      ...enlaces.map((e) => {
+        const li = document.createElement("li");
+        const a = document.createElement("a");
+        a.href = e.href;
+        a.textContent = e.titulo;
+        li.append(a);
+        return li;
+      }),
+    );
+    secMencionada.hidden = editando || !enlaces.length;
   }
   const primera = () => (indice[0] ? urlPagina(proyecto, disciplina, indice[0].slug) : `/${proyecto}/${disciplina}/`);
 
@@ -1117,6 +1138,7 @@ async function iniciar(root: HTMLElement) {
       conCuenta(document, almacenSeguro(() => localStorage), (alm) => marcarLeida(alm, abierta.proyecto, abierta.ruta));
     }
     pintarUsadoPor(r.json.pagina.slug);
+    void pintarMencionada(r.json.pagina.slug);
     historial.hidden = false;
     const url = new URL(location.href);
     if (tienePanel && url.searchParams.get("editar") === "1") {
@@ -1403,7 +1425,7 @@ async function iniciar(root: HTMLElement) {
     modoMarkdown = false;
     errorEditor("");
     lectura.hidden = true;
-    secUsado.hidden = true;
+    secUsado.hidden = secMencionada.hidden = true;
     form.hidden = false;
     for (const el of soloEditor) if (el.closest("[data-hw-pagina]")) el.hidden = true;
     mostrarModo();
@@ -1454,7 +1476,10 @@ async function iniciar(root: HTMLElement) {
     actualizarSinGuardar();
     form.hidden = true;
     lectura.hidden = false;
-    if (pagina) pintarUsadoPor(pagina.slug);
+    if (pagina) {
+      pintarUsadoPor(pagina.slug);
+      void pintarMencionada(pagina.slug);
+    }
     previa.textContent = "";
     errorEditor("");
     limpiarAvisoReconexion();
