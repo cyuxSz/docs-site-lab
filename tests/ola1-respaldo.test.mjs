@@ -244,6 +244,26 @@ test("sqlRestaurable: mismas filas, orden y contadores, con todas las sentencias
   assert.equal(b.prepare("SELECT v FROM hash WHERE campo='z'").get().v, LARGO);
 });
 
+test("sqlRestaurable: con filas en todas las tablas del esquema, la base restaurada es igual y sigue aceptando escrituras", () => {
+  const sql = exportacion({ datos: false, cambio: leer("tests/fixtures/base-completa.sql") });
+  const a = abrirCopia(sql);
+  const b = new DatabaseSync(":memory:");
+  b.exec(`BEGIN;${sqlRestaurable(sql)}COMMIT;`);
+  const tablas = a.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((f) => f.name);
+  for (const t of tablas) {
+    const filas = (db) => db.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all();
+    // Una tabla nueva sin datos aquí no estaría probada: añádele una fila a la fixture.
+    assert.ok(filas(a).length > 0, `${t} no tiene filas en tests/fixtures/base-completa.sql`);
+    assert.deepEqual(filas(b), filas(a), t);
+  }
+  // Los contadores siguen donde iban y las restricciones siguen activas.
+  b.exec("INSERT INTO roles(login,rol,otorgado_por,creado) VALUES ('persona-cinco','admin','x',1)");
+  assert.equal(b.prepare("SELECT id FROM roles WHERE login='persona-cinco'").get().id, 10);
+  assert.throws(() => b.exec("INSERT INTO roles(login,rol,otorgado_por,creado) VALUES ('PERSONA-TRES','admin','x',1)"), /UNIQUE/);
+  b.exec("DELETE FROM claves WHERE k='ensayo:hash'");
+  assert.equal(b.prepare("SELECT COUNT(*) AS n FROM hash").get().n, 0, "borrar una clave borra lo suyo");
+});
+
 test("sqlRestaurable: un texto con NUL, corto o largo, se restaura igual y sin NUL en el SQL", () => {
   const textos = ["a\0b", "it''s\0'", "\0", `${"€'\0".repeat(20_000)}fin`];
   const cambio = textos.map((t, i) => `INSERT INTO hash(k,campo,v) VALUES ('h','nul${i}',CAST(X'${Buffer.from(t).toString("hex")}' AS TEXT))`).join(";");
