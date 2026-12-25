@@ -16,7 +16,7 @@ import Graph from "graphology";
 import type Sigma from "sigma";
 import type { GraphData, GraphNode } from "../lib/graph";
 import { almacenSeguro, type Almacen } from "../lib/rutas";
-import { claveSinCuenta, conCuenta } from "../lib/cuenta-lectura";
+import { conCuenta } from "../lib/cuenta-lectura";
 import { altoPocos, cambiaElAncho, encuadrarPocos, fueraDeVista, LETRA_POCOS, POCOS_NODOS } from "../lib/encuadre-pocos";
 import { ocultoPorEstado, estiloEstado, GRIS_SIN_USO, type FiltrosEstado } from "../lib/estados";
 import { minimapaVisible, claveMinimapa, type Encuadre } from "../lib/minimapa";
@@ -27,7 +27,7 @@ import { navegarLista } from "../lib/menu";
 import { compararConfigs, miembrosConfig, textoResumen, estiloComparar, leerCompararUrl } from "../lib/comparar";
 import { caminoMasCorto, aristasCamino, textoCamino, leerCaminoUrl, modoInicialUrl } from "../lib/camino";
 import { candidatosBusqueda, filtrarBusqueda, destinoBusqueda, type ItemBusqueda } from "../lib/busqueda";
-import { MAX_VISTAS, leerVistasProyecto, guardarVistasProyectoSerializado, esClaveVistasProyecto, agregarVista, renombrarVista, borrarVista, destinoVistaGuardada, urlVistaGrafo, vistaAplicable, type EstadoVista, type VistaGuardada } from "../lib/vistas";
+import { destinoVistaGuardada, urlVistaGrafo, vistaAplicable, type EstadoVista, type VistaGuardada } from "../lib/vistas";
 import { avisoRama, AVISO_RAMA_NO_DISPONIBLE, buscarConRamaExplicita, claveRama, conteoDeGrafo, ramaElegida, ramaExplicitaNoDisponible, sinContextoRama } from "../lib/rama-elegida";
 import { elegirRama } from "../scripts/rama";
 import { compartenConfiguracion } from "../lib/u5-dot";
@@ -40,6 +40,7 @@ import DetalleNodo from "./DetalleNodo";
 import MenuGrafo, { useMenus } from "./MenuGrafo";
 import U5Map from "./U5Map";
 import U5CircuitPreview from "./U5CircuitPreview";
+import VistasGrafo, { useVistasGuardadas } from "./VistasGrafo";
 import "./RoboticsGraph.css";
 
 interface View {
@@ -70,7 +71,6 @@ const isNarrow = (el: HTMLElement) => el.clientWidth < 600;
 // Preferencias del aparato (rama, minimapa). Las vistas guardadas y los recorridos van por cuenta: `propio`, en el componente.
 const storage = almacenSeguro(() => localStorage);
 const AVISO_COPIAR_RETIRADA = "Elige una rama disponible antes de copiar el enlace.";
-const nuevoId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : Date.now().toString(36));
 
 export default function RoboticsGraph({ projectId, views, ramas, principalId = ramas?.find((r) => r.principal)?.id ?? null, mapasV02 = false }: Props) {
   const initial = useMemo(() => {
@@ -139,10 +139,6 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   const [showPlan, setShowPlan] = useState(false);
   const [panoramaOn, setPanoramaOn] = useState(false);
   const [leyendaOn, setLeyendaOn] = useState(false);
-  const [vistas, setVistas] = useState<VistaGuardada[]>([]);
-  const [guardando, setGuardando] = useState<string | null>(null);
-  const [renombrando, setRenombrando] = useState<{ id: string; texto: string } | null>(null);
-  const [avisoVistas, setAvisoVistas] = useState("");
   const [comboOpen, setComboOpen] = useState(false);
   const [comboIdx, setComboIdx] = useState(0);
   const [camTick, setCamTick] = useState(0);
@@ -157,7 +153,6 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   const camaraPend = useRef<EstadoVista["camara"]>(undefined);
   const saltarCentro = useRef(false);
   const vistaPend = useRef<{ estado: EstadoVista; url: string } | null>(null);
-  const vistasPend = useRef(false);
   const mini = useRef<HTMLCanvasElement>(null);
   const miniT = useRef<Encuadre | null>(null);
   const miniDrag = useRef(false);
@@ -1004,11 +999,8 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     }
   };
 
-  const menus = useMenus(root, projectId, () => {
-    setGuardando(null);
-    setRenombrando(null);
-    setAvisoVistas("");
-  });
+  const guardadas = useVistasGuardadas(propio, projectId, principalId);
+  const menus = useMenus(root, projectId, guardadas.limpiar);
   const { rv, accion } = menus;
 
   // Panorama: al abrirlo el foco pasa a la primera caja (Esc lo cierra y devuelve el foco a su botón).
@@ -1016,48 +1008,11 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     if (panoramaOn) root.current?.querySelector<HTMLElement>(".rg-panorama-caja")?.focus();
   }, [panoramaOn]);
 
-  // Sincronización en vivo entre pestañas del mismo proyecto cuando cambia localStorage.
-  useEffect(() => {
-    if (!propio) return;
-    setVistas(leerVistasProyecto(propio, projectId, principalId));
-    const onStorage = (ev: StorageEvent) => {
-      const clave = ev.key === null ? null : claveSinCuenta(document, ev.key) ?? "";
-      if (esClaveVistasProyecto(projectId, clave)) setVistas(leerVistasProyecto(propio, projectId, principalId));
-    };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, [propio, projectId, principalId]);
-
-  // Vistas guardadas (localStorage vía almacenSeguro; lo leído ya viene validado).
-  // Mientras se espera el candado del proyecto se ignora otra orden: partiría de la misma base y se rechazaría.
-  const persistirVistas = async (lista: VistaGuardada[]) => {
-    if (vistasPend.current) return false;
-    if (!propio) {
-      setAvisoVistas("No se pudo guardar el cambio: todavía no se ha comprobado tu sesión. Inténtalo de nuevo en un momento.");
-      return false;
-    }
-    vistasPend.current = true;
-    let ok = false;
-    try {
-      ({ ok } = await guardarVistasProyectoSerializado(propio, projectId, principalId ?? null, lista, vistas));
-    } catch {
-      // Sin candado no se escribe: se avisa igual que con una base obsoleta.
-    } finally {
-      vistasPend.current = false;
-    }
-    // Se relee: otra pestaña pudo escribir entre la liberación del candado y este punto.
-    setVistas(leerVistasProyecto(propio, projectId, principalId));
-    if (!ok) {
-      setAvisoVistas("No se pudo guardar el cambio. Revisa si la lista cambió en otra pestaña o si el almacenamiento está lleno e inténtalo de nuevo.");
-      return false;
-    }
-    return true;
-  };
-  const guardarVista = async () => {
-    if (guardando === null) return;
+  // Lo que se guarda al dar nombre a una vista: filtros, nodo y cámara de este momento.
+  const estadoActual = (): EstadoVista => {
     const cam = sigma.current?.getCamera().getState();
     const ramaVista = view === "ros" ? rama ?? principalId : null;
-    const estado: EstadoVista = {
+    return {
       vista: view,
       ...(ramaVista ? { rama: ramaVista } : {}),
       config,
@@ -1069,15 +1024,6 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
       nodo: selected,
       ...(cam ? { camara: { x: cam.x, y: cam.y, ratio: cam.ratio } } : {}),
     };
-    const r = agregarVista(vistas, guardando, estado, nuevoId(), Date.now(), principalId);
-    if (!r.ok) {
-      setAvisoVistas(r.motivo === "otra-rama" ? "Ya existe una vista con ese nombre en otra rama. Elige otro nombre." : r.motivo === "lleno" ? `Máximo ${MAX_VISTAS} vistas: borra una para guardar otra` : "Escribe un nombre para la vista");
-      return;
-    }
-    if (!(await persistirVistas(r.lista))) return;
-    setGuardando(null);
-    setAvisoVistas("Vista guardada");
-    requestAnimationFrame(() => menus.items("vistas")[0]?.focus());
   };
   const aplicarEstado = (e: EstadoVista) => {
     if (!data) return;
@@ -1105,7 +1051,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   const aplicarVista = (v: VistaGuardada) => {
     const destino = destinoVistaGuardada(v.estado, { vista: view, rama }, views, ramas ?? [], principalId);
     if (!destino) {
-      setAvisoVistas("La rama de esta vista guardada ya no está disponible.");
+      guardadas.avisar("La rama de esta vista guardada ya no está disponible.");
       return;
     }
     vistaPend.current = null;
@@ -1339,68 +1285,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
               </MenuGrafo>
             )}
             {data && (
-              <MenuGrafo id="vistas" menus={menus} etiqueta="Guardadas" clase="rg-vistas">
-                <button type="button" role="menuitem" className="rg-menu-item" {...rv("guardar")} onClick={() => { setGuardando(""); setAvisoVistas(vistas.length >= MAX_VISTAS ? `Máximo ${MAX_VISTAS} vistas: borra una para guardar otra` : ""); }}>Guardar vista…</button>
-                {guardando !== null && (
-                  <form className="rg-vistas-form" onSubmit={(e) => { e.preventDefault(); void guardarVista(); }}>
-                    <input
-                      type="text"
-                      maxLength={60}
-                      autoFocus
-                      aria-label="Nombre de la vista"
-                      placeholder="Nombre de la vista"
-                      value={guardando}
-                      onChange={(e) => setGuardando(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key !== "Escape") return;
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setGuardando(null);
-                        setAvisoVistas("");
-                        menus.items("vistas")[0]?.focus();
-                      }}
-                    />
-                    <button type="submit" className="rg-tool">Guardar</button>
-                  </form>
-                )}
-                <p className="rg-vistas-aviso" role="status">{avisoVistas}</p>
-                {vistas.length === 0 && <p className="rg-vistas-vacio">Aún no hay vistas guardadas.</p>}
-                <ul className="rg-vistas-lista" role="none">
-                  {vistas.map((v) => (
-                    <li key={v.id} role="none">
-                      {renombrando?.id === v.id ? (
-                        <input
-                          type="text"
-                          maxLength={60}
-                          autoFocus
-                          aria-label={`Nuevo nombre de ${v.nombre}`}
-                          value={renombrando.texto}
-                          onChange={(e) => setRenombrando({ id: v.id, texto: e.target.value })}
-                          onKeyDown={async (e) => {
-                            if (e.key === "Enter") {
-                              e.preventDefault();
-                              if (!(await persistirVistas(renombrarVista(vistas, v.id, renombrando.texto)))) return;
-                              setRenombrando(null);
-                              requestAnimationFrame(() => menus.items("vistas")[0]?.focus());
-                            } else if (e.key === "Escape") {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              setRenombrando(null);
-                              requestAnimationFrame(() => menus.items("vistas")[0]?.focus());
-                            }
-                          }}
-                        />
-                      ) : (
-                        <>
-                          <button type="button" role="menuitem" className="rg-menu-item rg-vistas-nombre" {...rv(`aplicar-${v.id}`)} onClick={() => aplicarVista(v)}>{v.nombre}</button>
-                          <button type="button" role="menuitem" className="rg-menu-item rg-vistas-op" aria-label={`Renombrar ${v.nombre}`} {...rv(`ren-${v.id}`)} onClick={() => setRenombrando({ id: v.id, texto: v.nombre })}>Renombrar</button>
-                          <button type="button" role="menuitem" className="rg-menu-item rg-vistas-op" aria-label={`Borrar ${v.nombre}`} {...rv(`del-${v.id}`)} onClick={async () => { if (!(await persistirVistas(borrarVista(vistas, v.id)))) return; setAvisoVistas("Vista borrada"); requestAnimationFrame(() => menus.items("vistas")[0]?.focus()); }}>Borrar</button>
-                        </>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </MenuGrafo>
+              <VistasGrafo guardadas={guardadas} menus={menus} estadoActual={estadoActual} onAplicar={aplicarVista} />
             )}
             {data && (
               <MenuGrafo id="mas" menus={menus} etiqueta="Más">
