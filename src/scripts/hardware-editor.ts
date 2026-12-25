@@ -266,9 +266,13 @@ async function iniciar(root: HTMLElement) {
     else if (visual) {
       const intacto = visual.getMarkdown() === inicialEditor;
       if (visual.cambiarEncabezado(tituloEncabezado, nuevo) && intacto) {
-        // Solo cambió el encabezado: el resto del original se guarda byte a byte.
-        origen = reemplazarEncabezado(origen, nuevo);
-        inicialEditor = visual.getMarkdown();
+        // Solo cambió el encabezado: el resto del original se guarda byte a byte. Si en el original no se encuentra, la
+        // referencia no avanza y se guarda lo que muestra el editor.
+        const renombrado = reemplazarEncabezado(origen, nuevo);
+        if (renombrado !== origen) {
+          origen = renombrado;
+          inicialEditor = visual.getMarkdown();
+        }
       }
     } else return; // el editor visual aún carga: se hace al salir del campo otra vez o al guardar
     tituloEncabezado = nuevo;

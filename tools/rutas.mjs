@@ -108,10 +108,11 @@ function resolverEnlace(texto, opts) {
     return { enlace: { tipo: "grafo", href: `/${project}/grafo/?${out.toString()}`, texto: etiqueta } };
   }
   if (/^hardware:/i.test(dest)) {
-    const m2 = dest.slice("hardware:".length).match(/^([a-z0-9-]+)\/([^/?#]+)$/);
-    if (!m2) return { error: "el enlace hardware: debe ser hardware:<disciplina>/<slug>" };
+    const m2 = dest.slice("hardware:".length).match(/^([a-z0-9-]+)(?:\/([^/?#]+))?$/);
+    if (!m2) return { error: "el enlace hardware: debe ser hardware:<disciplina> o hardware:<disciplina>/<slug>" };
     const [, disc, slug] = m2;
     if (!(opts.disciplinas ?? []).includes(disc)) return { error: `la disciplina ${disc} no está configurada en el proyecto` };
+    if (slug === undefined) return { enlace: { tipo: "hardware", href: `/${project}/${disc}/`, texto: etiqueta } };
     if (!SLUG_HARDWARE.test(slug)) return { error: "el slug de hardware no es válido" };
     return { enlace: { tipo: "hardware", href: `/${project}/${disc}/?p=${slug}`, texto: etiqueta } };
   }
