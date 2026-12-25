@@ -238,8 +238,8 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
   let almacen: AlmacenAvance = null;
   // Avance tocado en esta sesión, por proyecto: manda sobre lo guardado y sirve cuando no se puede guardar.
   const avanceEnMemoria = new Map<string, string[]>();
-  // Pasos de cada checklist tocada antes de saber la cuenta: al saberla se suman a lo guardado.
-  const sinGuardar = new Map<string, string[]>();
+  // Lo último que se hizo con cada paso antes de saber la cuenta (true: hecho): al saberla se aplica sobre lo guardado.
+  const sinGuardar = new Map<string, { claves: string[]; cambios: Map<string, boolean> }>();
   let refrescarChecklist = () => {};
 
   // Campos que el formulario propone a partir del repositorio, con su seguimiento.
@@ -354,7 +354,7 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
           hechas = claves.filter((c) => (c === paso.clave ? casilla.checked : hechas.includes(c)));
           avanceEnMemoria.set(chk.id, hechas);
           if (almacen) guardarAvance(almacen, chk.id, hechas, claves);
-          else sinGuardar.set(chk.id, claves);
+          else sinGuardar.set(chk.id, { claves, cambios: new Map(sinGuardar.get(chk.id)?.cambios).set(paso.clave, casilla.checked) });
           lblCopiarEstado.textContent = pintarResumen();
         },
         { signal },
@@ -448,8 +448,9 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
 
   conCuenta(doc, almacenSeguro(() => doc.defaultView?.localStorage), (propio) => {
     almacen = { getItem: propio.get, setItem: propio.set, removeItem: propio.remove };
-    for (const [id, claves] of sinGuardar) {
-      const hechas = [...new Set([...leerAvance(almacen, id, claves), ...(avanceEnMemoria.get(id) ?? [])])];
+    for (const [id, { claves, cambios }] of sinGuardar) {
+      const guardadas = leerAvance(almacen, id, claves);
+      const hechas = claves.filter((c) => cambios.get(c) ?? guardadas.includes(c));
       avanceEnMemoria.set(id, hechas);
       guardarAvance(almacen, id, hechas, claves);
     }

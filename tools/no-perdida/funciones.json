@@ -156,7 +156,7 @@
   {
     "id": "tutoriales-reanudar",
     "nombre": "Mini tutoriales con botón Reanudar y enlace al paso",
-    "ubicacion": "src/lib/tutoriales.ts:58",
+    "ubicacion": "src/lib/tutoriales.ts:39",
     "codigo": [
       {
         "archivo": "src/lib/tutoriales.ts",
@@ -366,7 +366,7 @@
   {
     "id": "salir-conserva-preferencias",
     "nombre": "Salir borra sesión/caché/borradores conservando personal:* y vt:kicad-fondo",
-    "ubicacion": "src/lib/pwa.ts:187",
+    "ubicacion": "src/lib/pwa.ts:188",
     "codigo": [
       {
         "archivo": "src/lib/kicad-fondo.ts",
@@ -508,7 +508,7 @@
   {
     "id": "grafo-todo-el-sistema",
     "nombre": "Grafo: selector de sección Todo el sistema",
-    "ubicacion": "src/components/RoboticsGraph.tsx:992",
+    "ubicacion": "src/components/RoboticsGraph.tsx:993",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -519,7 +519,7 @@
   {
     "id": "grafo-panorama",
     "nombre": "Grafo: botón Panorama",
-    "ubicacion": "src/components/RoboticsGraph.tsx:998",
+    "ubicacion": "src/components/RoboticsGraph.tsx:999",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -530,7 +530,7 @@
   {
     "id": "grafo-mostrar",
     "nombre": "Grafo: menú Mostrar",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1065",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1066",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -552,7 +552,7 @@
   {
     "id": "grafo-mas",
     "nombre": "Grafo: menú Más (presentación, pantalla completa, PNG, enlace, limpieza)",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1086",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1087",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -563,7 +563,7 @@
   {
     "id": "grafo-leyenda",
     "nombre": "Grafo: botón Leyenda",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1095",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1096",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -574,7 +574,7 @@
   {
     "id": "grafo-recorrido-pasos",
     "nombre": "Grafo: recorrido guiado Paso N de M",
-    "ubicacion": "src/components/RoboticsGraph.tsx:923",
+    "ubicacion": "src/components/RoboticsGraph.tsx:924",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -1021,7 +1021,7 @@
   {
     "id": "chip-sin-conexion",
     "nombre": "Indicador de estado Sin conexión en la cabecera",
-    "ubicacion": "src/lib/pwa.ts:519",
+    "ubicacion": "src/lib/pwa.ts:527",
     "codigo": [
       {
         "archivo": "src/lib/pwa.ts",
@@ -1042,7 +1042,7 @@
   {
     "id": "aviso-version-nueva",
     "nombre": "Aviso discreto de versión nueva de la PWA con botón Recargar",
-    "ubicacion": "src/lib/pwa.ts:558",
+    "ubicacion": "src/lib/pwa.ts:566",
     "codigo": [
       {
         "archivo": "src/lib/pwa.ts",
@@ -1146,7 +1146,7 @@
   {
     "id": "buscar-hardware",
     "nombre": "El buscador incluye Electrónica y Mecánica, solo con lo que la persona puede leer",
-    "ubicacion": "lib/buscar-hardware.mjs:64",
+    "ubicacion": "lib/buscar-hardware.mjs:90",
     "codigo": [
       {
         "archivo": "lib/buscar-hardware.mjs",

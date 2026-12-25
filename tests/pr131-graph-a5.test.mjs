@@ -658,6 +658,42 @@ test("vistas guardadas y recorrido: son de cada cuenta, y hasta saber cuál es n
   }
 });
 
+test("antes de saber la cuenta: elegir configuración cancela el estreno del recorrido y los pasos vistos se guardan", async () => {
+  const conTour = (url) => ({ ...data(url), tour: ["Uno", "Dos", "Tres"].map((title) => ({ node: "regular", title, text: "x" })) });
+  const CLAVE = claveDeCuenta("ana", "recorrido-paso:uuv:ros:-");
+  const preparar = async ({ win, montar }) => {
+    win.localStorage.clear();
+    delete win.document.documentElement.dataset.cuentaLectura;
+    await montar();
+    return () => act(async () => {
+      win.document.documentElement.dataset.cuentaLectura = "ana";
+      win.document.dispatchEvent(new win.Event("vtdocs-usuario-comprobado"));
+    });
+  };
+  const elegirTodo = (app, win) => act(async () => {
+    const lista = [...app.querySelectorAll("select")].find((s) => [...s.options].some((o) => o.textContent === "Todo el repo"));
+    lista.value = "all";
+    lista.dispatchEvent(new win.Event("change", { bubbles: true }));
+  });
+  const boton = (app, texto) => [...app.querySelectorAll("button")].find((b) => texto.test(b.textContent));
+  await conGrafo("", { ramas }, async (ctx) => {
+    const entrar = await preparar(ctx);
+    await elegirTodo(ctx.app, ctx.win);
+    await entrar();
+    assert.equal(ctx.win.localStorage.getItem(CLAVE), null);
+    assert.equal(boton(ctx.app, /^Saltar$/), undefined);
+  }, conTour);
+  await conGrafo("", { ramas }, async (ctx) => {
+    const entrar = await preparar(ctx);
+    await ctx.click(boton(ctx.app, /recorrido/i));
+    await ctx.click(boton(ctx.app, /^Siguiente/));
+    await elegirTodo(ctx.app, ctx.win); // deja el recorrido sin terminarlo
+    assert.equal(ctx.win.localStorage.getItem(CLAVE), null);
+    await entrar();
+    assert.deepEqual(JSON.parse(ctx.win.localStorage.getItem(CLAVE)), { paso: 1, total: 3 });
+  }, conTour);
+});
+
 test("elegir una rama disponible quita el aviso de copiar un enlace retirado", async () => {
   for (const id of ["a", "b"]) {
     await conGrafo("?rama=retirada", { ramas }, async ({ app, click, copiados }) => {
