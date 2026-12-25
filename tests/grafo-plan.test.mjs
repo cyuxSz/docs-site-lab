@@ -138,6 +138,6 @@ test("ninguna arista plan lleva forceLabel y el reducer solo etiqueta las enfoca
   assert.ok(todas.length > 0);
   assert.ok(todas.every((e) => !("forceLabel" in e)));
   const { readFileSync } = await import("node:fs");
-  const src = readFileSync(new URL("../src/components/RoboticsGraph.tsx", import.meta.url), "utf8");
+  const src = readFileSync(new URL("../src/lib/grafo-dibujo.ts", import.meta.url), "utf8");
   assert.match(src, /label: enfocada \? etiquetaPlan\(attrs\.label\) : undefined/);
 });

@@ -2,13 +2,14 @@
 // aviso, 375 px, temas) se verifica en el navegador.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { FUENTE_GRAFO } from "./fuente-grafo.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const read = (p) => readFileSync(join(ROOT, p), "utf8");
-const TSX = read("src/components/RoboticsGraph.tsx");
+const TSX = FUENTE_GRAFO;
 const CSS = read("src/components/RoboticsGraph.css");
 const ASTRO = read("src/pages/[project]/grafo.astro");
 

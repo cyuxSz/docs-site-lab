@@ -7,6 +7,7 @@ const PIEZAS = [
   "components/DetalleNodo.tsx",
   "components/MenuGrafo.tsx",
   "components/VistasGrafo.tsx",
+  "lib/grafo-dibujo.ts",
   "lib/grafo-url.ts",
 ];
 

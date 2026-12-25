@@ -1,6 +1,7 @@
 // Ola 3 · Grafo con pocos nodos bien encuadrado y portada con menos ruido (anillo solo de lectura, vehículos sin documentar).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { FUENTE_GRAFO } from "./fuente-grafo.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -58,10 +59,10 @@ test("grafo: con muchos nodos o sin lienzo no cambia el encuadre de siempre", ()
 });
 
 test("RoboticsGraph: aplica la vista de pocos nodos, muestra todas las etiquetas y no mueve la cámara al elegir uno que ya se ve", () => {
-  const s = leer("src/components/RoboticsGraph.tsx");
+  const s = FUENTE_GRAFO;
   assert.match(s, /r\.setCustomBBox\(vista\.caja\)/);
-  assert.match(s, /pocosRef\.current \? \{ \.\.\.base, forceLabel: true \} : base/);
-  assert.match(s, /if \(pocosRef\.current && !fueraDeVista\([^\n]*\) return;/);
+  assert.match(s, /vivo\(\)\.pocos \? \{ \.\.\.base, forceLabel: true \} : base/);
+  assert.match(s, /if \(vivo\.current\.pocos && !fueraDeVista\([^\n]*\) return;/);
 });
 
 // ---------- Portada ----------

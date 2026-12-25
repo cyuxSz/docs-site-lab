@@ -12,16 +12,16 @@
 // - Vista ROS por capas: columnas en el sentido del dato (de arriba abajo en teléfono), topics como etiqueta de la flecha,
 //   abre en la configuración del recorrido guiado y lo muestra la primera vez.
 import { useEffect, useMemo, useRef, useState } from "react";
-import Graph from "graphology";
+import type Graph from "graphology";
 import type Sigma from "sigma";
 import type { GraphData, GraphNode } from "../lib/graph";
 import { almacenSeguro, type Almacen } from "../lib/rutas";
 import { conCuenta } from "../lib/cuenta-lectura";
-import { altoPocos, cambiaElAncho, encuadrarPocos, fueraDeVista, LETRA_POCOS, POCOS_NODOS } from "../lib/encuadre-pocos";
-import { ocultoPorEstado, estiloEstado, GRIS_SIN_USO, type FiltrosEstado } from "../lib/estados";
+import { cambiaElAncho, fueraDeVista, LETRA_POCOS, POCOS_NODOS } from "../lib/encuadre-pocos";
+import { ocultoPorEstado, GRIS_SIN_USO, type FiltrosEstado } from "../lib/estados";
 import { minimapaVisible, claveMinimapa, type Encuadre } from "../lib/minimapa";
 import { claveRecorrido, claveRecorridoVisto, guardarPaso, pasoGuardado, borrarPaso, textoRetomar, accionTecla } from "../lib/recorrido";
-import { idsConPlan, planDisponible, planInicialParaNodo, claveLayout, etiquetaPlan, LEYENDA_PLAN } from "../lib/plan";
+import { idsConPlan, planDisponible, planInicialParaNodo, claveLayout, LEYENDA_PLAN } from "../lib/plan";
 import { AVISO_LEGADO, configDelRecorrido, configInicial, recorridoActivo } from "../lib/legado";
 import { navegarLista } from "../lib/menu";
 import { compararConfigs, miembrosConfig, textoResumen, estiloComparar, leerCompararUrl } from "../lib/comparar";
@@ -32,7 +32,7 @@ import { avisoRama, AVISO_RAMA_NO_DISPONIBLE, buscarConRamaExplicita, claveRama,
 import { elegirRama } from "../scripts/rama";
 import { compartenConfiguracion } from "../lib/u5-dot";
 import { escapeDeselecciona } from "../lib/u6-escape";
-import { drawHover } from "../lib/grafo-etiqueta";
+import { BROKEN, CONTEXT, encuadrarDibujo, isNarrow, montarDibujo, reducedMotion, type EstadoDibujo } from "../lib/grafo-dibujo";
 import { cssVar, exportarPng, isDark, montarMinimapa, moverDesdeMinimapa } from "../lib/grafo-lienzo";
 import { readParams, reemplazarParametros, writeParams, type CaminoSel, type ParConfigs } from "../lib/grafo-url";
 import ComboNodo from "./ComboNodo";
@@ -57,16 +57,8 @@ interface Props {
   principalId?: string | null;
 }
 
-const BROKEN = "#EF4444";
 const OWNERS = new Set(["node", "hardware", "page"]);
 const TIPO_PASO: Record<string, string> = { node: "nodo", topic: "topic", service: "servicio", action: "acción", hardware: "hardware", page: "página" };
-
-const FLOW = { light: "#16a34a", dark: "#4ade80" };
-// Nodos de contexto de una sección: más chicos y en gris, para que el núcleo destaque.
-const CONTEXT = { light: "#a3aebf", dark: "#5b6b9a" };
-
-const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-const isNarrow = (el: HTMLElement) => el.clientWidth < 600;
 
 // Preferencias del aparato (rama, minimapa). Las vistas guardadas y los recorridos van por cuenta: `propio`, en el componente.
 const storage = almacenSeguro(() => localStorage);
@@ -148,8 +140,6 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   const inicioAplicado = useRef(false);
   const planInicialAplicado = useRef(false);
   const enfocarModo = useRef(false);
-  const resalteRef = useRef<{ nodos: Set<string>; aristas: Set<string> } | null>(null);
-  const ladosRef = useRef<Map<string, "a" | "b" | "ambas"> | null>(null);
   const camaraPend = useRef<EstadoVista["camara"]>(undefined);
   const saltarCentro = useRef(false);
   const vistaPend = useRef<{ estado: EstadoVista; url: string } | null>(null);
@@ -179,8 +169,6 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   const steps = activo.pasos;
   const planFlow = data?.planFlowEdges ?? [];
   const planOn = showPlan && planDisponible({ planFlow: planFlow.length, seccion: sec?.id ?? null, config: configObj });
-  const planRef = useRef(planOn);
-  planRef.current = planOn;
   // Guard: nunca un índice fuera del recorrido activo (p. ej. al cambiar de configuración, sección o vista).
   const rawIdx = secStep !== null ? secStep : tourStep;
   const stepIdx = rawIdx !== null && steps.length ? Math.min(Math.max(rawIdx, 0), steps.length - 1) : null;
@@ -189,8 +177,6 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   useEffect(() => {
     if (rawIdx !== null && !steps.length) { setTourStep(null); setSecStep(null); }
   }, [rawIdx, steps.length]);
-  const state = useRef({ selected, hovered, tourNode });
-  state.current = { selected, hovered, tourNode };
   const ramaRecorrido = view === "ros" ? ramas?.find((r) => r.id === rama && !r.principal)?.id : undefined;
   const recKey = claveRecorrido(projectId, view, activo.claveSeccion, ramaRecorrido);
   const tourSeen = claveRecorridoVisto(projectId, ramaRecorrido);
@@ -338,7 +324,6 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     () => (data?.view === "ros" && comparar ? compararConfigs(data.nodes, data.edges, comparar[0], comparar[1]) : null),
     [data, comparar],
   );
-  ladosRef.current = comparacion?.lado ?? null;
 
   // Qué se ve con los filtros actuales. Un topic o servicio solo se muestra si algún nodo visible lo usa,
   // para que al ocultar el legado no queden topics sueltos. En el diseño A los topics no son nodos.
@@ -395,12 +380,8 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
       edgeCircuito: flujo.filter(reales),
     };
   }, [mapasV02, data, visibleIds, visiblesReales, capas, planOn, comparacion]);
-  const visibleRef = useRef(visibleIds);
-  visibleRef.current = visibleIds;
   // Con pocos nodos se ven todas las etiquetas y más grandes.
   const pocos = visibleIds.size > 0 && visibleIds.size <= POCOS_NODOS;
-  const pocosRef = useRef(pocos);
-  pocosRef.current = pocos;
   const letra = present ? 18 : pocos ? LETRA_POCOS : 12;
   // Camino entre nodos: solo por lo que existe en la configuración y los filtros actuales.
   const ruta = useMemo(() => {
@@ -419,199 +400,41 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     for (let i = 0; i + 1 < duenos.length; i++) for (const k of [`${duenos[i]}>${duenos[i + 1]}`, `${duenos[i + 1]}>${duenos[i]}`]) if (flechas.has(k)) aristas.add(k);
     return { nodos, aristas };
   }, [data, ruta, capas, nodeById]);
-  resalteRef.current = resalte;
-  const contextRef = useRef(new Set<string>());
-  contextRef.current = new Set(secVariant?.context ?? []);
-  const visible = (n: GraphNode | undefined) => Boolean(n && visibleRef.current.has(n.id));
+  const contexto = useMemo(() => new Set(secVariant?.context ?? []), [secVariant]);
+  // Lo que el dibujo consulta en cada cuadro: se actualiza al pintar, sin volver a crear Sigma.
+  const vivo = useRef<EstadoDibujo>(null!);
+  vivo.current = { visibles: visibleIds, pocos, plan: planOn, lados: comparacion?.lado ?? null, resalte, contexto, foco: hovered ?? selected ?? tourNode };
 
-  // Crea el renderer una vez por vista; los filtros solo cambian los reducers y hacen refresh().
+  // Crea el renderer una vez por vista; los filtros solo cambian lo que leen los reducers y hacen refresh().
   useEffect(() => {
     if (!data || !container.current) return;
-    const g = new Graph({ multi: true, type: "directed" });
-    for (const n of data.nodes) {
-      const est = estiloEstado(n.status, groupColor.get(n.group) ?? "#888");
-      g.addNode(n.id, { x: n.x, y: n.y, size: n.size, label: est.prefijo + n.label, color: n.status === "roto" ? BROKEN : est.color });
-    }
-    const edgeList = capas ? data.flowEdges! : data.edges;
-    edgeList.forEach((e, i) => {
-      if (g.hasNode(e.source) && g.hasNode(e.target)) g.addEdgeWithKey(`e${i}`, e.source, e.target, { size: capas ? 1 : 0.8, label: e.label ?? undefined });
-    });
-    // Aristas de la capa plan: están en el grafo, pero el reducer las oculta mientras el plan no esté activo.
-    if (capas) {
-      (data.planFlowEdges ?? []).forEach((e, i) => {
-        if (g.hasNode(e.source) && g.hasNode(e.target)) g.addEdgeWithKey(`p${i}`, e.source, e.target, { size: 1.6, label: e.label ?? undefined, plan: true });
-      });
-    }
-    graph.current = g;
-
-    const dark = isDark();
-    const el = container.current;
-    const narrow = isNarrow(el);
-    const faded = dark ? "#1b2a63" : "#e3e8ee";
-    // Colores sólidos ya mezclados con el fondo: Sigma pinta las líneas sin respetar bien el alfa.
-    const edgeColor = projectId === "uuv" ? (dark ? "#283863" : "#cfd8e4") : capas ? (dark ? "#344a86" : "#c3ccd7") : dark ? "#26397a" : "#d3dbe4";
-    const edgeFaded = dark ? "#121d55" : "#eef2f6";
-    const accent = cssVar("--accent", dark ? "#49c1d2" : "#0b7a8a");
-    const edgeFocus = accent;
-    const planColor = cssVar("--plan", dark ? "#b69cf0" : "#6d3fc0");
-    const flow = overlay.current;
-    let cancelled = false;
-    let renderer: Sigma | null = null;
-    let raf = 0;
-    let onScreen = true;
-    let io: IntersectionObserver | null = null;
-    // Fase al azar por conexión para que los puntos no salgan todos a la vez.
-    const phase = new Map<string, number>();
-    g.forEachEdge((id) => phase.set(id, Math.random()));
-    const focusOf = () => state.current.hovered ?? state.current.selected ?? state.current.tourNode;
-
-    const tick = (now: number) => {
-      raf = 0;
-      const r = renderer;
-      const ctx = flow?.getContext("2d");
-      if (cancelled || !r || !flow || !ctx || !onScreen) return;
-      const dpr = devicePixelRatio || 1;
-      const w = el.clientWidth;
-      const h = el.clientHeight;
-      if (flow.width !== Math.round(w * dpr) || flow.height !== Math.round(h * dpr)) {
-        flow.width = Math.round(w * dpr);
-        flow.height = Math.round(h * dpr);
-      }
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, w, h);
-      const focus = focusOf();
-      const color = dark ? FLOW.dark : FLOW.light;
-      ctx.fillStyle = color;
-      ctx.shadowColor = color;
-      const t = now / 1000;
-      g.forEachEdge((id, attrs, s, tg) => {
-        if (attrs.plan) return;
-        if (!visible(nodeById.get(s)) || !visible(nodeById.get(tg))) return;
-        const on = Boolean(focus && (s === focus || tg === focus));
-        if (focus && !on) return;
-        const a = r.getNodeDisplayData(s);
-        const b = r.getNodeDisplayData(tg);
-        if (!a || !b) return;
-        const p = r.framedGraphToViewport(a);
-        const q = r.framedGraphToViewport(b);
-        const len = Math.hypot(q.x - p.x, q.y - p.y);
-        if (len < 4) return;
-        // Velocidad constante en pantalla: las conexiones largas tardan más.
-        const duration = Math.max(0.9, len / (on ? 110 : 60));
-        const count = on ? Math.min(4, 1 + Math.floor(len / 120)) : 1;
-        ctx.globalAlpha = on ? 1 : 0.8;
-        ctx.shadowBlur = on ? 10 : 4;
-        for (let k = 0; k < count; k++) {
-          const f = (t / duration + phase.get(id)! + k / count) % 1;
-          ctx.beginPath();
-          ctx.arc(p.x + (q.x - p.x) * f, p.y + (q.y - p.y) * f, on ? 3.2 : 2.2, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      });
-      raf = requestAnimationFrame(tick);
-    };
-    const start = () => {
-      if (!raf && !reducedMotion()) raf = requestAnimationFrame(tick);
-    };
-    // Sigma usa WebGL al importarse: se carga solo en el navegador.
-    import("sigma").then(({ default: Sigma }) => {
-      if (cancelled) return;
-      renderer = new Sigma(g, el, {
-        defaultEdgeType: capas ? "arrow" : "line",
-        renderEdgeLabels: capas,
-        edgeLabelColor: { color: dark ? "#a8b6d3" : "#5a6878" },
-        edgeLabelSize: 11,
-        edgeLabelFont: "ui-monospace, monospace",
-        labelColor: { color: dark ? "#eef3fb" : "#0f1b2a" },
-        labelFont: "system-ui, sans-serif",
-        labelSize: 12,
-        // A tiene pocos nodos: todas las etiquetas. B en teléfono: solo las de los nodos grandes.
-        labelDensity: capas ? 1 : narrow ? 0.5 : 1,
-        labelGridCellSize: capas ? 60 : 100,
-        labelRenderedSizeThreshold: capas ? 0 : narrow ? 9 : 4,
-        zIndex: true,
-        // Margen para que la etiqueta del último nodo (a su derecha) no se corte en el borde.
-        stagePadding: capas ? 70 : 30,
-        defaultDrawNodeHover: drawHover(dark, accent),
-        minCameraRatio: 0.08,
-        maxCameraRatio: 4,
-        nodeReducer: (id, base) => {
-          const raw = pocosRef.current ? { ...base, forceLabel: true } : base;
-          const n = nodeById.get(id);
-          if (!visible(n)) return { ...raw, hidden: true };
-          // Nodo que solo existe en el plan: color de aviso y "(plan)" en la etiqueta, para no depender del color.
-          let attrs = n?.soloPlan ? { ...raw, color: planColor, label: `${raw.label} (plan)`, forceLabel: true } : raw;
-          // Comparar: color y ícono por lado (el ícono se antepone a la etiqueta: no depende solo del color).
-          const lado = ladosRef.current?.get(id);
-          if (lado) {
-            const est = estiloComparar(lado);
-            attrs = { ...attrs, color: est.color, label: `${est.icono} ${raw.label}`, forceLabel: true };
-          }
-          // Camino: sus nodos resaltados y el resto atenuado.
-          const res = resalteRef.current;
-          if (res) {
-            if (res.nodos.has(id)) return { ...attrs, highlighted: true, zIndex: 2, forceLabel: true };
-            return { ...attrs, color: faded, label: capas ? attrs.label : "", forceLabel: false, zIndex: 0 };
-          }
-          // Contexto de la sección: chico, gris y sin etiqueta salvo que esté enfocado o junto al nodo enfocado.
-          const ctx = contextRef.current.has(id);
-          const estilo = ctx ? { ...attrs, size: attrs.size * 0.7, color: dark ? CONTEXT.dark : CONTEXT.light, label: "" } : attrs;
-          const focus = focusOf();
-          if (!focus || !g.hasNode(focus)) return estilo;
-          if (id === focus) return { ...estilo, label: attrs.label, highlighted: true, zIndex: 2, forceLabel: true };
-          if (g.areNeighbors(id, focus)) return { ...estilo, label: attrs.label, zIndex: 1, forceLabel: true };
-          return { ...estilo, color: faded, label: capas ? estilo.label : "", zIndex: 0 };
-        },
-        edgeReducer: (id, attrs) => {
-          const [s, t] = g.extremities(id);
-          if (!visible(nodeById.get(s)) || !visible(nodeById.get(t))) return { ...attrs, hidden: true };
-          if (attrs.plan) {
-            if (!planRef.current) return { ...attrs, hidden: true };
-            // Etiqueta solo al enfocar (como el resto de aristas); el "plan · " distingue por texto, no solo por color.
-            const f = focusOf();
-            const enfocada = Boolean(f && (s === f || t === f));
-            return { ...attrs, type: "arrow", color: planColor, size: 1.6, label: enfocada ? etiquetaPlan(attrs.label) : undefined, zIndex: 1 };
-          }
-          const res = resalteRef.current;
-          if (res) {
-            const [a, b] = [s, t];
-            if (res.aristas.has(`${a}>${b}`)) return { ...attrs, type: "arrow", color: edgeFocus, size: 3, zIndex: 2 };
-            return { ...attrs, color: edgeFaded, label: undefined };
-          }
-          const focus = focusOf();
-          // El nombre del topic solo aparece en las flechas del nodo enfocado, para no llenar el dibujo de texto.
-          if (!focus) return { ...attrs, color: edgeColor, size: projectId === "uuv" ? 0.85 : attrs.size, label: undefined };
-          if (s === focus || t === focus) return { ...attrs, type: "arrow", color: edgeFocus, size: 2.4, zIndex: 1 };
-          return { ...attrs, color: edgeFaded, label: undefined };
-        },
-      });
-      renderer.on("enterNode", ({ node }) => setHovered(node));
-      renderer.on("leaveNode", () => setHovered(null));
-      renderer.on("clickNode", ({ node }) => {
+    const dibujo = montarDibujo({
+      data,
+      capas,
+      projectId,
+      el: container.current,
+      flujo: overlay.current,
+      nodeById,
+      groupColor,
+      vivo: () => vivo.current,
+      alSenalar: setHovered,
+      alElegir: (node) => {
         volverDeDetalleU5.current = null;
         // Sigma dibuja en canvas; dale foco al área para que Escape llegue desde un clic con ratón.
         container.current?.focus({ preventScroll: true });
         setTourStep(null);
         setSecStep(null);
         setSelected(node);
-      });
-      renderer.on("clickStage", () => setSelected(null));
-      sigma.current = renderer;
-      // Solo se anima mientras el grafo está en pantalla.
-      io = new IntersectionObserver(([entry]) => {
-        onScreen = entry.isIntersecting;
-        if (onScreen) start();
-      });
-      io.observe(el);
-      start();
-      setReady((n) => n + 1);
+      },
+      alVaciar: () => setSelected(null),
+      alListo: (renderer) => {
+        sigma.current = renderer;
+        setReady((n) => n + 1);
+      },
     });
+    graph.current = dibujo.grafo;
     return () => {
-      cancelled = true;
-      cancelAnimationFrame(raf);
-      io?.disconnect();
-      flow?.getContext("2d")?.clearRect(0, 0, flow.width, flow.height);
-      renderer?.kill();
+      dibujo.limpiar();
       sigma.current = null;
     };
   }, [data, capas, tema]);
@@ -624,48 +447,17 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     const g = graph.current;
     const el = container.current;
     if (!r || !g || !data || !el) return;
-    const key = claveLayout({ seccion: sec?.id ?? null, showOld, config, plan: planOn });
-    const narrow = isNarrow(el);
-    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-    for (const n of data.nodes) {
-      let xy = (capas && n.pos?.[`capas:${key}`]) || n.pos?.[key];
-      // Girado, las filas pasan a ser horizontales: se separan más porque el teléfono es angosto y las etiquetas
-      // van a la derecha de cada nodo.
-      if (xy && capas && narrow) xy = [xy[1] * 4, -xy[0]];
-      g.mergeNodeAttributes(n.id, { x: xy ? xy[0] : n.x, y: xy ? xy[1] : n.y });
-      if (!visibleIds.has(n.id)) continue;
-      const { x, y } = g.getNodeAttributes(n.id);
-      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
-    }
-    // El alto fijado para otro ancho o antes de la pantalla completa no cuenta: se mide el del CSS.
-    const escenario = el.parentElement;
-    const fijado = escenario?.style.height ?? "";
-    if (escenario) escenario.style.height = "";
-    const altoLibre = el.clientHeight;
-    if (escenario) escenario.style.height = fijado;
-    const alto = narrow && !fs && !present ? altoPocos(visibleIds.size, innerHeight * 0.62) : altoLibre;
-    const vista = encuadrarPocos(
-      data.nodes.filter((n) => visibleIds.has(n.id)).map((n) => {
-        const { x, y, size, label } = g.getNodeAttributes(n.id);
-        return { id: n.id, x, y, size, label: n.soloPlan ? `${label} (plan)` : comparacion ? `${label}  ` : label };
-      }),
-      { ancho: el.clientWidth, alto, padding: capas ? 70 : 30, letra },
-    );
-    if (vista) {
-      for (const [id, [x, y]] of vista.posiciones) g.mergeNodeAttributes(id, { x, y });
-      r.setCustomBBox(vista.caja);
-      setStageHeight(narrow && !fs && !present ? alto : null);
-    } else if (Number.isFinite(x0)) {
-      // Con el plan se abre el encuadre (más a la derecha, donde van las etiquetas, y arriba/abajo por la banda plan).
-      const mx = planOn ? (x1 - x0 || 1) * 0.02 : 0;
-      const my = planOn ? (y1 - y0 || 1) * 0.12 : 0;
-      r.setCustomBBox({ x: [x0 - mx * 0.5, x1 + mx * 1.5], y: [y0 - my, y1 + my] });
-      if (narrow) {
-        const aspect = (y1 - y0 || 1) / (x1 - x0 || 1);
-        // Tope de 62 % del alto: deja lugar a la tarjeta del recorrido y a la barra del navegador.
-        setStageHeight(Math.round(Math.min(innerHeight * 0.62, Math.max(340, el.clientWidth * aspect * 1.1 + 60))));
-      } else setStageHeight(null);
-    }
+    const altoNuevo = encuadrarDibujo(r, g, el, {
+      data,
+      capas,
+      visibles: visibleIds,
+      clave: claveLayout({ seccion: sec?.id ?? null, showOld, config, plan: planOn }),
+      plan: planOn,
+      comparando: Boolean(comparacion),
+      altoLibre: fs || present,
+      letra,
+    });
+    if (altoNuevo !== undefined) setStageHeight(altoNuevo);
     r.getCamera().setState({ x: 0.5, y: 0.5, ratio: 1, angle: 0 });
     // Vista guardada con cámara: se aplica después del reset y el centrado del nodo no la pisa.
     if (camaraPend.current) {
@@ -698,7 +490,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     let angosto = isNarrow(el);
     const observador = new ResizeObserver(() => {
       if (!cambiaElAncho(ancho, el.clientWidth)) return;
-      const rehacer = pocosRef.current || angosto || isNarrow(el);
+      const rehacer = vivo.current.pocos || angosto || isNarrow(el);
       ancho = el.clientWidth;
       angosto = isNarrow(el);
       if (rehacer) setAnchoTick((n) => n + 1);
@@ -708,9 +500,6 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   }, []);
 
   useEffect(() => {
-    // Las refs se actualizan antes de repintar, en el mismo efecto, para que los reducers lean el valor nuevo.
-    resalteRef.current = resalte;
-    ladosRef.current = comparacion?.lado ?? null;
     sigma.current?.refresh({ skipIndexation: true });
   }, [selected, hovered, tourStep, secStep, planOn, resalte, comparacion]);
 
@@ -751,7 +540,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     if (!pos) return;
     // Con pocos nodos, si ya se ve no se mueve: sacaría otro de la pantalla.
     const { width, height } = r.getDimensions();
-    if (pocosRef.current && !fueraDeVista(r.framedGraphToViewport(pos), pos.size, width, height)) return;
+    if (vivo.current.pocos && !fueraDeVista(r.framedGraphToViewport(pos), pos.size, width, height)) return;
     r.getCamera().animate({ x: pos.x, y: pos.y }, { duration: reducedMotion() ? 0 : 400 });
   }, [selected, ready]);
   // Después de los demás efectos de cada commit: el salto del centrado solo vale para ese commit.
@@ -1346,7 +1135,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
           {data.view === "ros" && <span className="rg-chip rg-chip-legado rg-static" title="Solo lo lanza el sistema anterior"><span className="rg-reloj" aria-hidden="true">◷</span>Legado{conteoRama ? ` · ${conteoRama.legado}` : ""}</span>}
           {data.view === "ros" && <span className="rg-chip rg-chip-sin_uso rg-static" title="Ningún launch file lo lanza"><span className="rg-dot" style={{ background: GRIS_SIN_USO }} aria-hidden="true" />Sin uso{conteoRama ? ` · ${conteoRama.sinUso}` : ""}</span>}
           {planOn && <span className="rg-chip rg-static"><span className="rg-dot rg-dot-plan" />{LEYENDA_PLAN}</span>}
-          {sec && contextRef.current.size > 0 && <span className="rg-chip rg-static"><span className="rg-dot" style={{ background: isDark() ? CONTEXT.dark : CONTEXT.light }} />En gris: lo que conecta con la sección</span>}
+          {sec && contexto.size > 0 && <span className="rg-chip rg-static"><span className="rg-dot" style={{ background: isDark() ? CONTEXT.dark : CONTEXT.light }} />En gris: lo que conecta con la sección</span>}
         </div>
       )}
       <span className="rg-count" aria-live="polite">{data ? `${visibleCount} de ${data.nodes.filter((n) => !capas || OWNERS.has(n.kind)).length}` : ""}</span>
