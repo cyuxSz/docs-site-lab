@@ -1,0 +1,6 @@
+/* Letras del sistema ajustadas a las medidas de las del portal: el texto ocupa lo mismo antes y después de que
+   lleguen las fuentes, y la página no se reacomoda. Medidas con una frase larga en español, frente a Arial. */
+@font-face { font-family: "Nunito Respaldo"; font-weight: 400; src: local("Arial"), local("Roboto"); size-adjust: 99.8%; ascent-override: 101.2%; descent-override: 35.1%; line-gap-override: 0%; }
+@font-face { font-family: "Nunito Respaldo"; font-weight: 700; src: local("Arial Bold"), local("Arial-BoldMT"), local("Roboto Bold"); size-adjust: 96.6%; ascent-override: 104.6%; descent-override: 36.3%; line-gap-override: 0%; }
+@font-face { font-family: "Raleway Respaldo"; font-weight: 700; src: local("Arial Bold"), local("Arial-BoldMT"), local("Roboto Bold"); size-adjust: 100.2%; ascent-override: 93.8%; descent-override: 23%; line-gap-override: 0%; }
+@font-face { font-family: "Urbanist Respaldo"; font-weight: 700; src: local("Arial Bold"), local("Arial-BoldMT"), local("Roboto Bold"); size-adjust: 95.4%; ascent-override: 99.5%; descent-override: 26.2%; line-gap-override: 0%; }
