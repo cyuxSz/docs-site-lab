@@ -181,21 +181,21 @@ test("C21 fuente: la carga por defecto usa soportaWebgl2(doc)", () => {
 // ---------- 22. subida KiCad atada a la sesión de edición ----------
 
 test("C22 editor: insertar KiCad captura sesionEdicion y comprueba sesión y editando antes del respaldo y antes de insertar", () => {
-  const script = leer("src/scripts/hardware-editor.ts");
+  const script = leer("src/scripts/hardware-insertar.ts");
   const i = script.indexOf('escuchar(inputKicad, "change"');
   assert.ok(i >= 0);
   const h = script.slice(i, script.indexOf("escuchar(btnInsertarBom", i));
-  const captura = h.search(/const\s+(\w+)\s*=\s*sesionEdicion\b/);
+  const captura = h.search(/const\s+(\w+)\s*=\s*ed\.sesionEdicion\b/);
   assert.ok(captura >= 0, "captura const sesion = sesionEdicion");
-  const nombre = /const\s+(\w+)\s*=\s*sesionEdicion\b/.exec(h)[1];
+  const nombre = /const\s+(\w+)\s*=\s*ed\.sesionEdicion\b/.exec(h)[1];
   const subir1 = h.indexOf("subir(sel.kicad");
   const subir2 = h.indexOf("subir(sel.respaldo");
   const insertar = h.indexOf("insertarBloqueEnTexto(");
   assert.ok(captura < subir1 && subir1 < subir2 && subir2 < insertar);
-  const guarda = new RegExp(`(${nombre}\\s*!==\\s*sesionEdicion[^;\\n]*!editando|!editando[^;\\n]*${nombre}\\s*!==\\s*sesionEdicion)`);
+  const guarda = new RegExp(`(${nombre}\\s*!==\\s*ed\\.sesionEdicion[^;\\n]*!ed\\.editando|!ed\\.editando[^;\\n]*${nombre}\\s*!==\\s*ed\\.sesionEdicion)`);
   assert.match(h.slice(subir1, subir2), guarda, "comprobación antes de subir el respaldo");
   assert.match(h.slice(subir2, insertar), guarda, "comprobación antes de insertar");
-  assert.match(h, /finally\s*\{\s*subidasActivas--;/);
+  assert.match(h, /finally\s*\{\s*contar\(-1\);/);
 });
 
 // ---------- 23. «Editar diagrama» en vista de lector ----------

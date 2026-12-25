@@ -71,7 +71,7 @@ test("[disciplina].astro: comentarios con clave por página que el script fija a
 
 // ---------- script ----------
 test("hardware-editor.ts: lógica en src/lib/hardware-editor.ts; fetch same-origin sin caché a /api/hardware/", () => {
-  const js = leer(SCRIPT) + leer("src/scripts/hardware-historial.ts") + leer(SUBIDAS);
+  const js = leer(SCRIPT) + leer("src/scripts/hardware-historial.ts") + leer(SUBIDAS) + leer("src/scripts/hardware-indice.ts");
   assert.match(js, /from\s+["']\.\.\/lib\/hardware-editor(\.ts)?["']/);
   assert.match(js, /\/api\/hardware\//);
   assert.match(js, /credentials:\s*["']same-origin["']/);
@@ -86,7 +86,7 @@ test("hardware-editor.ts: lógica en src/lib/hardware-editor.ts; fetch same-orig
 });
 
 test("hardware-editor.ts: DOM seguro; el HTML (renderizado y saneado en el navegador, M2b) entra en un único punto", () => {
-  const js = leer(SCRIPT) + leer("src/scripts/hardware-historial.ts") + leer(SUBIDAS) + leer("src/scripts/hardware-diagramas.ts") + leer("src/scripts/hardware-conflicto.ts");
+  const js = leer(SCRIPT) + leer("src/scripts/hardware-insertar.ts") + leer("src/scripts/hardware-indice.ts") + leer("src/scripts/hardware-historial.ts") + leer(SUBIDAS) + leer("src/scripts/hardware-diagramas.ts") + leer("src/scripts/hardware-conflicto.ts");
   assert.doesNotMatch(js, /\.innerHTML\s*=|outerHTML|insertAdjacentHTML|document\.write|new DOMParser/);
   assert.equal((js.match(/\.fragmento\(/g) ?? []).length, 1, "un único punto de entrada de HTML");
   assert.match(js, /textContent/);
@@ -98,7 +98,7 @@ test("hardware-editor.ts: el error de guardado sale de resultadoGuardado (409 co
 });
 
 test("hardware-editor.ts: subida directa al Worker (XHR a urlSubidaDirecta, octet-stream, progreso), sin @vercel/blob ni rutaBlob", () => {
-  const js = leer(SCRIPT) + leer(SUBIDAS);
+  const js = leer(SCRIPT) + leer(SUBIDAS) + leer("src/scripts/hardware-insertar.ts");
   assert.doesNotMatch(js, /@vercel\/blob/, "sin el SDK de Vercel Blob");
   assert.doesNotMatch(js, /\bupload\(|handleUploadUrl|clientPayload|rutaBlob/, "sin la subida de Vercel Blob");
   assert.match(js, /urlSubidaDirecta\(/);
@@ -156,7 +156,7 @@ test("script: los cortes de subida usan alAbortar (escuchar con { signal } no di
 });
 
 test("script: cada acción limpia el estado aria-live al empezar", () => {
-  const src = leer(SCRIPT) + leer(SUBIDAS);
+  const src = leer(SCRIPT) + leer(SUBIDAS) + leer("src/scripts/hardware-indice.ts");
   for (const ancla of ['escuchar(form, "submit"', "escuchar(btnBorrar", 'accion: "reordenar"', "async function subir"]) {
     const i = src.indexOf(ancla);
     assert.ok(i > 0, ancla);
