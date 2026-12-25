@@ -37,6 +37,7 @@ import {
   TEXTO_SIN_GUARDAR,
   textoSinGuardar,
   enlacesMencionada,
+  fotoEnParrafo,
   urlPagina,
   type PaginaIndice,
 } from "../lib/hardware-editor";
@@ -1751,7 +1752,8 @@ async function iniciar(root: HTMLElement) {
       actualizarSinGuardar();
       return ok;
     }
-    const r = insertarEnTexto(textarea.value, textarea.selectionStart, textarea.selectionEnd, texto);
+    const { value, selectionStart: ini, selectionEnd: fin } = textarea;
+    const r = ini === fin && fotoEnParrafo(value, ini, texto) ? insertarBloqueTexto(value, ini, texto) : insertarEnTexto(value, ini, fin, texto);
     textarea.value = r.texto;
     textarea.setSelectionRange(r.cursor, r.cursor);
     previaViva();
