@@ -48,6 +48,7 @@ const urlTablero = `/${p.id}/${disciplina}/`;
               <button type="button" class="btn" data-hw-nueva>Nueva página</button>
               <button type="button" class="btn" data-hw-importar aria-haspopup="dialog">Importar</button>
               <button type="button" class="btn" data-hw-abrir-papelera aria-haspopup="dialog">Papelera</button>
+              <button type="button" class="btn" data-hw-abrir-sin-usar aria-haspopup="dialog">Archivos sin usar</button>
               {tutorial && <a class="hw-tutorial" href={tutorial.route}>Tutorial: crea y edita una página</a>}
             </p>
             <HwDescargar />
@@ -269,6 +270,17 @@ const urlTablero = `/${p.id}/${disciplina}/`;
     <div class="hw-papelera-cuerpo">
       <p class="hw-ayuda hw-papelera-estado" data-hw-papelera-estado aria-live="polite"></p>
       <ul class="hw-papelera-lista" data-hw-papelera-lista></ul>
+    </div>
+    <div class="atajos-bar">
+      <button type="button" data-hw-no>Cerrar</button>
+    </div>
+  </dialog>
+  <dialog class="atajos-dialog hw-papelera" id="hw-sin-usar" aria-labelledby="hw-sin-usar-titulo">
+    <div class="atajos-bar"><h2 id="hw-sin-usar-titulo" tabindex="-1">Archivos sin usar</h2></div>
+    <div class="hw-papelera-cuerpo">
+      <p class="hw-ayuda" data-hw-sin-usar-nota></p>
+      <p class="hw-ayuda hw-papelera-estado" data-hw-sin-usar-estado role="status"></p>
+      <ul class="hw-papelera-lista" data-hw-sin-usar-lista></ul>
     </div>
     <div class="atajos-bar">
       <button type="button" data-hw-no>Cerrar</button>

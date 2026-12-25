@@ -47,6 +47,7 @@ import { archivosKicad, bloqueKicad, bloquePdf, bomDeArchivo, bloqueBom, cambiar
 import { conectarHistorial } from "./hardware-historial";
 import { conectarImportar } from "./hardware-importar";
 import { conectarPapelera } from "./hardware-papelera";
+import { conectarSinUsar } from "./hardware-sin-usar";
 import { conectarConflicto } from "./hardware-conflicto";
 import { conectarDiagramas } from "./hardware-diagramas";
 import { conectarSubidas } from "./hardware-subidas";
@@ -1997,6 +1998,9 @@ async function iniciar(root: HTMLElement) {
 
   // ---------- papelera ----------
   conectarPapelera({ proyecto, disciplina, senal, api, msg });
+
+  // ---------- archivos sin usar ----------
+  conectarSinUsar({ proyecto, disciplina, senal });
 
   // ---------- importar páginas ----------
   conectarImportar({ proyecto, disciplina, senal, slugs: () => indice.map((p) => p.slug), hayCambios, mostrarEstado, mostrarError, recargar: async () => (await cargarIndice()) && mostrar() });

@@ -179,6 +179,7 @@ export function mensajeError(estado: number | string): string {
     case 409: return "Alguien cambió la página mientras editabas. Copia tu texto si lo necesitas y recarga la página para ver la versión nueva.";
     case 413: return "El contenido es demasiado grande.";
     case 429: return "Demasiadas acciones seguidas. Espera un momento y vuelve a intentarlo.";
+    case 507: return "El proyecto llegó a su tope de espacio. Borra archivos en «Archivos sin usar» e inténtalo de nuevo.";
     case 503: return "El servicio no está disponible. Inténtalo más tarde.";
     case "timeout": return "El servidor tardó demasiado en responder (más de 20 s). Inténtalo de nuevo.";
     case "red": return "No hay conexión con el servidor. Revisa tu red e inténtalo de nuevo.";

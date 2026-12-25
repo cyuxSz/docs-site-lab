@@ -1,0 +1,129 @@
+// Archivos sin usar: qué lista el servidor, qué deja borrar y el tope de espacio por proyecto. Con D1 de prueba, porque la
+// búsqueda de usos es SQL.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { clienteD1 } from "../lib/almacen-d1.mjs";
+import { crearHandler, DIAS_RECIENTE, MAX_PROYECTO_BYTES } from "../lib/archivos-core.mjs";
+import { mensajeError } from "../src/lib/hardware-editor.ts";
+import { avisoSinUsar, notaSinUsar, tamanoLegible } from "../src/lib/sin-usar.ts";
+import { crearD1 } from "./fixtures/d1-sqlite.mjs";
+
+const SECRET = "s".repeat(40);
+const ORIGIN = "https://docs.example";
+const HOY = Date.parse("2026-11-20T12:00:00Z");
+const DIA = 864e5;
+const id = (n) => `3f2b8c1e-9a4d-4e7f-8b21-${String(n).padStart(12, "0")}`;
+const [LIBRE, EN_PAGINA, EN_REVISION, EN_PAPELERA, RECIENTE, OTRO_PROYECTO, DE_MECANICA] = [1, 2, 3, 4, 5, 6, 7].map(id);
+const PROYECTOS = [
+  { id: "uuv", disciplinas: { electronica: { editores: ["edi"] }, mecanica: { editores: ["meca"] } } },
+  { id: "usv", disciplinas: { electronica: { editores: ["edi"] } } },
+];
+
+async function montar() {
+  const DB = crearD1();
+  const redis = clienteD1(DB);
+  const objetos = new Set();
+  const nube = { subir: async (c, s) => void (await new Response(s).arrayBuffer(), objetos.add(c)), leer: async () => null, borrar: async (c) => void objetos.delete(c) };
+  const h = crearHandler({ env: { SESSION_SECRET: SECRET, DB }, redis, blob: nube, proyectos: PROYECTOS, restringidos: {}, ahora: () => HOY });
+  const guardar = async (n, extra = {}) => {
+    objetos.add(`o/${n}`);
+    const meta = { nombre: "foto.png", tipo: "png", tamano: 2048, blobUrl: `o/${n}`, subidoPor: "edi", fecha: new Date(HOY - 30 * DIA).toISOString(), disciplina: "electronica", ...extra };
+    await redis.exec([["HSET", "hw:arch:uuv", n, JSON.stringify(meta)]]);
+  };
+  for (const n of [LIBRE, EN_PAGINA, EN_REVISION, EN_PAPELERA, OTRO_PROYECTO]) await guardar(n);
+  await guardar(RECIENTE, { fecha: new Date(HOY - (DIAS_RECIENTE - 1) * DIA).toISOString() });
+  await guardar(DE_MECANICA, { disciplina: "mecanica" });
+  const enlace = (n) => `![x](/api/archivos/?proyecto=uuv&id=${n})`;
+  await redis.exec([
+    ["HSET", "hw:pag:uuv:mecanica:montaje", "md", enlace(EN_PAGINA)],
+    ["HSET", "hw:pag:usv:electronica:otra", "md", enlace(OTRO_PROYECTO)],
+    ["LPUSH", "hw:rev:uuv:electronica:placa", JSON.stringify({ md: enlace(EN_REVISION) })],
+    ["HSET", "hw:papelera:uuv:electronica", "vieja:1", JSON.stringify({ md: enlace(EN_PAPELERA) })],
+  ]);
+  return { h, redis, objetos, guardar };
+}
+function req(method, login, { query = {}, body, headers = {} } = {}) {
+  const b = Buffer.from(JSON.stringify({ login, exp: Date.now() + DIA })).toString("base64url");
+  const mac = createHmac("sha256", SECRET).update(b).digest("base64url");
+  const h = { cookie: `docs_session=${b}.${mac}`, "content-type": "application/json", origin: ORIGIN, ...headers };
+  return new Request(`${ORIGIN}/api/archivos/?${new URLSearchParams(query)}`, { method, headers: h, body: body instanceof Uint8Array ? body : body && JSON.stringify(body) });
+}
+const listar = (h, login = "edi", disciplina = "electronica") => h(req("GET", login, { query: { proyecto: "uuv", lista: "1", sinusar: "1", ...(disciplina && { disciplina }) } }));
+const borrar = (h, n, extra = {}, login = "edi") => h(req("DELETE", login, { body: { proyecto: "uuv", id: n, sinUsar: true, ...extra } }));
+
+test("lista solo lo que ninguna página menciona, sin lo reciente ni lo de otra disciplina", async () => {
+  const { h } = await montar();
+  const r = await listar(h);
+  assert.equal(r.status, 200);
+  const j = await r.json();
+  assert.deepEqual(j.archivos.map((a) => a.id).sort(), [LIBRE, EN_REVISION, EN_PAPELERA].sort());
+  assert.equal(j.ocupado, 7 * 2048, "el espacio cuenta todo el proyecto");
+  assert.ok(!JSON.stringify(j).includes("blobUrl"));
+});
+
+test("solo la ve quien edita esa disciplina, y siempre de una disciplina", async () => {
+  const { h } = await montar();
+  assert.equal((await listar(h, "ana")).status, 403);
+  assert.equal((await listar(h, "meca")).status, 403);
+  assert.equal((await listar(h, "edi", null)).status, 403);
+});
+
+test("borra el que nadie usa; el de una página no se borra ni confirmando", async () => {
+  const { h, redis, objetos } = await montar();
+  assert.equal((await borrar(h, LIBRE)).status, 200);
+  assert.ok(!objetos.has(`o/${LIBRE}`));
+  for (const n of [EN_PAGINA, OTRO_PROYECTO]) {
+    const r = await borrar(h, n, { historial: true });
+    assert.equal(r.status, 409);
+    assert.equal((await r.json()).codigo, "pagina");
+    assert.ok(objetos.has(`o/${n}`));
+    assert.equal((await redis.exec([["HEXISTS", "hw:arch:uuv", n]]))[0], 1);
+  }
+});
+
+test("versiones anteriores y papelera piden confirmarlo; lo reciente no se borra", async () => {
+  const { h, objetos } = await montar();
+  for (const n of [EN_REVISION, EN_PAPELERA]) {
+    const r = await borrar(h, n);
+    assert.equal(r.status, 409);
+    assert.equal((await r.json()).codigo, "historial");
+    assert.ok(objetos.has(`o/${n}`));
+    assert.equal((await borrar(h, n, { historial: true })).status, 200);
+    assert.ok(!objetos.has(`o/${n}`));
+  }
+  const r = await borrar(h, RECIENTE, { historial: true });
+  assert.equal((await r.json()).codigo, "reciente");
+  assert.ok(objetos.has(`o/${RECIENTE}`));
+});
+
+test("quien no edita la disciplina no borra aunque el archivo esté libre", async () => {
+  const { h, objetos } = await montar();
+  assert.equal((await borrar(h, LIBRE, {}, "meca")).status, 403);
+  assert.equal((await borrar(h, DE_MECANICA)).status, 403);
+  assert.ok(objetos.has(`o/${LIBRE}`) && objetos.has(`o/${DE_MECANICA}`));
+});
+
+test("el tope de espacio corta la subida antes de tocar el almacén de objetos", async () => {
+  const { h, objetos, guardar } = await montar();
+  const bytes = new Uint8Array([137, 80, 78, 71]);
+  const subir = (n) => h(req("POST", "edi", { query: { proyecto: "uuv", disciplina: "electronica", id: n, nombre: "a.png" }, body: bytes, headers: { "content-type": "application/octet-stream", "content-length": "4" } }));
+  assert.equal((await subir(id(20))).status, 201);
+  await guardar(id(21), { tamano: MAX_PROYECTO_BYTES });
+  const antes = objetos.size;
+  const r = await subir(id(22));
+  assert.equal(r.status, 507);
+  assert.equal(objetos.size, antes);
+  assert.match(mensajeError(507), /tope de espacio.*Archivos sin usar/);
+});
+
+test("textos: tamaño, nota y qué hacer con cada respuesta", () => {
+  assert.equal(tamanoLegible(0), "0 B");
+  assert.equal(tamanoLegible(1536), "1,5 KB");
+  assert.equal(tamanoLegible(MAX_PROYECTO_BYTES), "2 GB");
+  assert.match(notaSinUsar({ ocupado: 1024, tope: MAX_PROYECTO_BYTES, dias: 7 }), /últimos 7 días.*usa 1 KB de 2 GB/);
+  assert.equal(avisoSinUsar("a", 200).quitar, true);
+  assert.equal(avisoSinUsar("a", 409, "historial").confirmarHistorial, true);
+  assert.equal(avisoSinUsar("a", 409, "reciente").quitar, undefined);
+  assert.deepEqual(avisoSinUsar("a", 503), {});
+});
