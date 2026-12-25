@@ -296,6 +296,35 @@ function conTabla(md: string, campos: Campo[]): string {
   return `${cabeza}${tabla}\n${resto ? `\n${resto}` : ""}`;
 }
 
+// Notion exporta sus notas destacadas como <aside>…</aside>, que el portal enseñaría como texto: pasan a ser una cita.
+// Fuera del código, y solo si la etiqueta está sola en su línea y se cierra.
+export function notasACitas(md: string): string {
+  const lineas = md.split("\n");
+  const salida: string[] = [];
+  let cerco = "";
+  for (let i = 0; i < lineas.length; i++) {
+    const linea = lineas[i].replace(/\r$/, "");
+    const [, marca = "", resto = ""] = linea.match(/^\s*(`{3,}|~{3,})(.*)$/) ?? [];
+    if (cerco) {
+      if (marca.startsWith(cerco) && !resto.trim()) cerco = "";
+    } else if (marca) cerco = marca;
+    const sangria = cerco || marca ? null : linea.match(/^(\s*)<aside>\s*$/)?.[1];
+    const fin = sangria === undefined || sangria === null ? -1 : lineas.findIndex((l, n) => n > i && /^\s*<\/?aside>\s*$/.test(l));
+    if (fin < 0 || /<aside>/.test(lineas[fin])) {
+      salida.push(lineas[i]);
+      continue;
+    }
+    const dentro = lineas.slice(i + 1, fin).map((l) => l.trimEnd().replace(new RegExp(`^\\s{0,${sangria!.length}}`), ""));
+    while (dentro.length && !dentro[0]) dentro.shift();
+    while (dentro.length && !dentro.at(-1)) dentro.pop();
+    if (salida.length && salida.at(-1)!.trim()) salida.push("");
+    salida.push(...dentro.map((l) => `${sangria}>${l && ` ${l}`}`));
+    if (lineas[fin + 1]?.trim()) salida.push("");
+    i = fin;
+  }
+  return salida.join("\n");
+}
+
 // Fórmulas $…$ y $$…$$ fuera del código. «cuesta $5 y $10» no lo es: hace falta algo propio de una fórmula.
 function contarFormulas(md: string): number {
   let n = 0;
@@ -602,7 +631,7 @@ export function analizar({ entradas, existentes, avisos: previos = [] }: { entra
     const campos = sinCabecera === original ? [] : camposYaml(original, sinCabecera);
     const delCsv = [...columnas].filter(([r]) => esCsvDeBase(r, [carpetaDe(ruta)])).flatMap(([, c]) => c);
     const notion = propiedadesNotion(sinCabecera, delCsv.sort((a, b) => b.length - a.length), ID_NOTION.test(nombreDe(ruta).replace(/\.md$/i, "")));
-    const md = conTabla(notion?.md ?? sinCabecera, [...campos, ...(notion?.campos ?? [])]);
+    const md = notasACitas(conTabla(notion?.md ?? sinCabecera, [...campos, ...(notion?.campos ?? [])]));
     if (notion && !delCsv.length) avisos.push({ ruta, motivo: `las líneas bajo el título («${abreviar(notion.campos[0][0])}: …») se pusieron en una tabla de propiedades` });
     const formulas = contarFormulas(md);
     if (formulas) avisos.push({ ruta, motivo: `tiene ${formulas} ${formulas === 1 ? "fórmula" : "fórmulas"}: el portal no las dibuja y se verán como texto` });

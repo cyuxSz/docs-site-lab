@@ -1,0 +1,20 @@
+// Notas destacadas de Notion (<aside>) al importar un .zip: se convierten en citas sin tocar el código ni perder texto.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { notasACitas } from "../src/lib/importar-plan.ts";
+
+test("una nota pasa a cita, con sus párrafos, listas y enlaces", () => {
+  assert.equal(notasACitas("Antes\n\n<aside>\n💡 No conectar.\n\n- [uno](a.md)\n\n</aside>\n\nDespués\n"), "Antes\n\n> 💡 No conectar.\n>\n> - [uno](a.md)\n\nDespués\n");
+  assert.equal(notasACitas("Antes\n<aside>\nx\n</aside>\nDespués"), "Antes\n\n> x\n\nDespués");
+  assert.equal(notasACitas("<aside>\r\nx\r\n</aside>\r\nfin"), "> x\n\nfin");
+  assert.equal(notasACitas("- a\n    <aside>\n    x\n    </aside>"), "- a\n\n    > x");
+});
+
+test("código, notas sin cerrar o anidadas y menciones en una frase quedan igual", () => {
+  for (const md of ["```html\n<aside>\nx\n</aside>\n```", "<aside>\nsin cerrar", "usa <aside> aquí\n</aside>", "`<aside>`\n", "sin notas\r\n"]) assert.equal(notasACitas(md), md);
+  assert.ok(notasACitas("<aside>\n<aside>\nx\n</aside>\n</aside>").includes("x"));
+});
+
+test("un cerco dentro de la nota sigue siendo código de la cita", () => {
+  assert.equal(notasACitas("<aside>\n```\na\n```\n</aside>\n<aside>\nb\n</aside>"), "> ```\n> a\n> ```\n\n> b");
+});
