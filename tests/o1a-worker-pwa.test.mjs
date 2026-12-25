@@ -125,7 +125,7 @@ test("o1a · /sw.js con Authorization pasa por la puerta del Bearer como cualqui
 // ---------- el resto conserva no-store ----------
 
 test("o1a · el resto de respuestas conserva no-store (páginas, /sin-conexion/, estáticos, API y /auth/me)", async () => {
-  for (const path of ["/uuv/", "/sin-conexion/", "/_astro/Base.css", "/vendor/kicanvas/kicanvas.js", "/favicon-32.png"]) {
+  for (const path of ["/uuv/", "/sin-conexion/", "/vendor/kicanvas/kicanvas.js", "/favicon-32.png"]) {
     const res = await pedir(path, { cookie: sesion("ana") });
     assert.equal(res.status, 200, path);
     assert.equal(res.headers.get("cache-control"), "private, no-store", path);

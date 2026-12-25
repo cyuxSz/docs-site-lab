@@ -429,7 +429,7 @@
   {
     "id": "editor-usar-la-mia",
     "nombre": "Editor de hardware: resolución de conflictos con Usar la mía",
-    "ubicacion": "src/pages/[project]/[disciplina].astro:242",
+    "ubicacion": "src/pages/[project]/[disciplina].astro:320",
     "codigo": [
       {
         "archivo": "src/pages/[project]/[disciplina].astro",
