@@ -121,6 +121,21 @@ try {
         <div class="admin-proyectos" data-admin-lista-proyectos></div>
       </section>
 
+      <section class="admin-bloque" aria-labelledby="admin-sesiones-titulo">
+        <h2 id="admin-sesiones-titulo">Cerrar las sesiones de una persona</h2>
+        <p class="hint">Úsalo cuando alguien deja el equipo o pierde un dispositivo. Tendrá que entrar de nuevo con GitHub y se borran sus tokens de subida. No le quita permisos: eso se hace arriba, y su acceso, en la organización de GitHub.</p>
+        <form class="admin-buscar-form" data-admin-sesiones novalidate>
+          <div class="admin-campo">
+            <label for="admin-sesiones-login">Usuario de GitHub</label>
+            <div class="admin-buscar-fila">
+              <input type="text" id="admin-sesiones-login" name="login" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="40" />
+              <button type="submit" class="btn">Cerrar sesiones</button>
+            </div>
+          </div>
+          <p class="hint" data-admin-sesiones-estado role="status"></p>
+        </form>
+      </section>
+
       <section class="admin-bloque" aria-labelledby="admin-wiki-titulo">
         <h2 id="admin-wiki-titulo">Proponer cambios a la wiki</h2>
         <p class="hint">Los editores corrigen la wiki de software desde el portal y su propuesta llega a GitHub para que alguien la revise. Necesita una GitHub App: los pasos están en <code>docs/github-app-wiki.md</code>.</p>
@@ -146,5 +161,6 @@ try {
   <script>
     import "../../scripts/admin-roles";
     import "../../scripts/admin-wiki";
+    import "../../scripts/admin-sesiones";
   </script>
 </Base>
