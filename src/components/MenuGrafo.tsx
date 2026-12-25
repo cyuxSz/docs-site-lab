@@ -62,7 +62,14 @@ export function useMenus(root: RefObject<HTMLElement | null>, projectId: string,
       return;
     }
     // Tab cierra sin quitar el foco al siguiente control (el cambio de foco ocurre antes de ocultar el menú).
-    if (a === "salir") { setTimeout(() => setMenu(null), 0); return; }
+    // Si el foco sigue dentro (del nombre de una vista a «Guardar»), el menú se queda abierto.
+    if (a === "salir") {
+      setTimeout(() => {
+        const panel = document.getElementById(panelId(id));
+        if (!panel?.contains(document.activeElement)) cerrar(false);
+      }, 0);
+      return;
+    }
     if (t.tagName === "INPUT") return;
     // Enter y espacio activan el botón enfocado de forma nativa.
     const lista = items(id);

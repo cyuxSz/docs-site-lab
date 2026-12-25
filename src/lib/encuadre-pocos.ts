@@ -121,6 +121,13 @@ export function encuadrarPocos(nodos: NodoEncuadre[], lienzo: Lienzo): VistaPoco
   };
 }
 
+/** Parte del lienzo que deja libre el panel de detalle: a un lado en escritorio, debajo en teléfono. Medidas del lienzo. */
+export function zonaLibre(ancho: number, alto: number, panel: { left: number; top: number; width: number } | null): { ancho: number; alto: number } {
+  if (!panel || panel.width <= 0) return { ancho, alto };
+  const hoja = panel.width > ancho * 0.6;
+  return hoja ? { ancho, alto: Math.max(0, Math.min(alto, panel.top)) } : { ancho: Math.max(0, Math.min(ancho, panel.left)), alto };
+}
+
 /** ¿El punto (px del lienzo) no se ve entero? Entonces hay que centrarlo. */
 export const fueraDeVista = (p: { x: number; y: number }, radio: number, ancho: number, alto: number): boolean =>
   !(p.x >= radio && p.x <= ancho - radio && p.y >= radio && p.y <= alto - radio);

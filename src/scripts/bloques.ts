@@ -80,9 +80,12 @@ function salir() {
   const ultimo = paneles[actual];
   actual = -1;
   pasos().flat().forEach((el) => ocultar(el, false));
+  const conFoco = Boolean(barra?.contains(document.activeElement));
   if (barra) barra.hidden = true;
   if (!ultimo) return;
   ultimo.open = true;
+  // La barra de pasos se oculta: si tenía el foco, pasa al bloque que se estaba leyendo.
+  if (conFoco) ultimo.querySelector("summary")?.focus({ preventScroll: true });
   ultimo.scrollIntoView({ block: "start" });
 }
 

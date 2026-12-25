@@ -17,7 +17,7 @@ import type Sigma from "sigma";
 import type { GraphData, GraphNode } from "../lib/graph";
 import { almacenSeguro, type Almacen } from "../lib/rutas";
 import { conCuenta } from "../lib/cuenta-lectura";
-import { cambiaElAncho, fueraDeVista, LETRA_POCOS, POCOS_NODOS } from "../lib/encuadre-pocos";
+import { cambiaElAncho, fueraDeVista, zonaLibre, LETRA_POCOS, POCOS_NODOS } from "../lib/encuadre-pocos";
 import { ocultoPorEstado, GRIS_SIN_USO, type FiltrosEstado } from "../lib/estados";
 import { minimapaVisible, claveMinimapa, type Encuadre } from "../lib/minimapa";
 import { claveRecorrido, claveRecorridoVisto, guardarPaso, pasoGuardado, borrarPaso, textoRetomar, accionTecla } from "../lib/recorrido";
@@ -535,14 +535,20 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   // y solo cambia lo resaltado.
   useEffect(() => {
     const r = sigma.current;
-    if (!r || !selected || !graph.current?.hasNode(selected) || saltarCentro.current) return;
+    if (!r || !selected || !graph.current?.hasNode(selected) || saltarCentro.current || camaraPend.current) return;
     const pos = r.getNodeDisplayData(selected);
     if (!pos) return;
-    // Con pocos nodos, si ya se ve no se mueve: sacaría otro de la pantalla.
+    // El panel de detalle ya está puesto y tapa parte del lienzo: cuenta solo lo que queda a la vista.
     const { width, height } = r.getDimensions();
-    if (vivo.current.pocos && !fueraDeVista(r.framedGraphToViewport(pos), pos.size, width, height)) return;
-    r.getCamera().animate({ x: pos.x, y: pos.y }, { duration: reducedMotion() ? 0 : 400 });
-  }, [selected, ready]);
+    const lienzo = container.current?.getBoundingClientRect();
+    const panel = root.current?.querySelector(".rg-drawer")?.getBoundingClientRect();
+    const libre = zonaLibre(width, height, lienzo && panel ? { left: panel.left - lienzo.left, top: panel.top - lienzo.top, width: panel.width } : null);
+    // Con pocos nodos, si ya se ve no se mueve: sacaría otro de la pantalla.
+    if (vivo.current.pocos && !fueraDeVista(r.framedGraphToViewport(pos), pos.size, libre.ancho, libre.alto)) return;
+    const centro = r.viewportToFramedGraph({ x: width / 2, y: height / 2 });
+    const destino = r.viewportToFramedGraph({ x: libre.ancho / 2, y: libre.alto / 2 });
+    r.getCamera().animate({ x: pos.x + centro.x - destino.x, y: pos.y + centro.y - destino.y }, { duration: reducedMotion() ? 0 : 400 });
+  }, [selected, ready, stageHeight]); // al fijarse el alto en teléfono, el centro es otro
   // Después de los demás efectos de cada commit: el salto del centrado solo vale para ese commit.
   useEffect(() => {
     saltarCentro.current = false;

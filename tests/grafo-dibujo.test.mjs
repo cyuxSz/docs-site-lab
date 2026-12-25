@@ -1,9 +1,11 @@
 // Dibujo del grafo sin navegador: Sigma de mentira para comprobar qué se pinta, los avisos, la limpieza y el encuadre.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { JSDOM } from "jsdom";
+import { zonaLibre } from "../src/lib/encuadre-pocos.ts";
 
 const RAIZ = fileURLToPath(new URL("..", import.meta.url));
 const { outputFiles } = await build({
@@ -113,4 +115,45 @@ test("dibujo: el encuadre fija el alto solo en teléfono y sin nodos no toca nad
   assert.ok(pedir() >= 300);
   assert.equal(pedir({ altoLibre: true }), null, "en pantalla completa manda el CSS");
   assert.equal(pedir({ visibles: new Set() }), undefined);
+});
+
+test("dibujo: en teléfono las filas de muchos nodos se separan hasta llenar el alto", async (t) => {
+  const { window, s, dibujo } = await montar(t);
+  const el = window.document.querySelector("main");
+  Object.defineProperties(el, { clientWidth: { value: 360 }, clientHeight: { value: 340 } });
+  const nodes = Array.from({ length: 28 }, (_, i) => nodo(`n${i}`, { x: Math.floor(i / 14), y: i % 14 }));
+  dibujo.grafo.clear();
+  for (const n of nodes) dibujo.grafo.addNode(n.id, { x: 0, y: 0, size: 10, label: n.label });
+  const pos = Object.fromEntries(nodes.map((n) => [n.id, { ...n, pos: { "capas:all": [n.x, n.y] } }]));
+  const alto = window.D.encuadrarDibujo(s, dibujo.grafo, el, {
+    data: { nodes: Object.values(pos) }, capas: true, visibles: new Set(nodes.map((n) => n.id)), clave: "all", plan: false, comparando: false, altoLibre: false, letra: 12,
+  });
+  const [x, y] = [s.caja.x[1] - s.caja.x[0], s.caja.y[1] - s.caja.y[0]];
+  assert.ok(Math.abs(y / x - (alto - 140) / (360 - 140)) < 0.01, "la caja tiene la forma del lienzo sin sus márgenes");
+  for (const n of nodes) {
+    const v = dibujo.grafo.getNodeAttribute(n.id, "y");
+    assert.ok(v >= s.caja.y[0] - 1e-9 && v <= s.caja.y[1] + 1e-9, "todos dentro");
+  }
+});
+
+test("detalle abierto: el nodo se centra en lo que deja libre el panel y el minimapa no lo tapa", () => {
+  assert.deepEqual(zonaLibre(1000, 600, null), { ancho: 1000, alto: 600 });
+  assert.deepEqual(zonaLibre(1000, 600, { left: 630, top: 10, width: 360 }), { ancho: 630, alto: 600 }, "a un lado en escritorio");
+  assert.deepEqual(zonaLibre(340, 360, { left: 8, top: 154, width: 324 }), { ancho: 340, alto: 154 }, "debajo en teléfono");
+  assert.deepEqual(zonaLibre(1000, 600, { left: 0, top: 0, width: 0 }), { ancho: 1000, alto: 600 }, "oculto en presentación");
+  const css = readFileSync(new URL("../src/components/RoboticsGraph.css", import.meta.url), "utf8");
+  assert.match(css, /\.rg-stage:has\(\.rg-drawer\) \.rg-minimap \{ right: calc\(/);
+  assert.match(css, /\.rg-stage:has\(\.rg-drawer\) \.rg-minimap \{ display: none; \}/);
+});
+
+test("presentación en teléfono: los botones del paso pasan de línea en vez de salirse de la pantalla", () => {
+  const css = readFileSync(new URL("../src/components/RoboticsGraph.css", import.meta.url), "utf8");
+  const movil = css.match(/@media \(max-width: 760px\) \{\s*\.rg-tour-actions[\s\S]*?\n\}/)?.[0] ?? "";
+  assert.match(movil, /\.rg-tour-actions \{ flex-wrap: wrap; \}/);
+  assert.match(movil, /\.rg-keys \{ display: none; \}/);
+});
+
+test("el componente usa las piezas separadas: menús, vistas guardadas y dibujo", () => {
+  const tsx = readFileSync(new URL("../src/components/RoboticsGraph.tsx", import.meta.url), "utf8");
+  for (const uso of ["= useMenus(", "<MenuGrafo ", "= useVistasGuardadas(", "<VistasGrafo ", "montarDibujo(", "encuadrarDibujo("]) assert.ok(tsx.includes(uso), uso);
 });
