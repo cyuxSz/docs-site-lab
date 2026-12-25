@@ -6,6 +6,7 @@ import { almacenPersonal } from "../lib/cuenta-lectura.ts";
 import { almacenSeguro } from "../lib/rutas.ts";
 import { fijarRamaResultado } from "../lib/pagefind-grafo.ts";
 import { enComponente, escribiendoEn } from "../lib/atajos";
+import { buscarCodigos, leerIndice, pareceCodigo, type PaginaCodigos } from "../lib/busqueda-codigos.ts";
 import { filasHardware, MIN_LETRAS, textoEstado } from "../lib/busqueda-hardware.ts";
 
 // Búsquedas recientes de esta cuenta. Si el buscador ya estaba abierto al saberse cuál es, se pintan entonces.
@@ -41,6 +42,8 @@ function relevarProvisional() {
   if (!provisional || !nuevo || nuevo === provisional) return;
   const { value, selectionStart, selectionEnd } = provisional;
   provisional.remove();
+  // Las coincidencias exactas van justo debajo del campo, antes de los filtros y resultados de Pagefind.
+  if (cajaCod) dialog.querySelector(".pagefind-ui__drawer")?.before(cajaCod);
   if (value) {
     nuevo.value = value;
     ui?.triggerSearch(value);
@@ -84,6 +87,33 @@ function buscarHw() {
   }, 300);
 }
 
+// --- Coincidencias exactas: tópicos, hexadecimales y nombres técnicos, que Pagefind parte en palabras ---
+const cajaCod = dialog.querySelector<HTMLElement>("[data-busqueda-codigos]");
+const estadoCod = dialog.querySelector<HTMLElement>("[data-busqueda-codigos-estado]");
+const listaCod = dialog.querySelector<HTMLElement>("[data-busqueda-codigos-lista]");
+let indiceCod: Promise<PaginaCodigos[] | null> | null = null;
+
+async function buscarCod() {
+  if (!cajaCod || !estadoCod || !listaCod) return;
+  const texto = (campo()?.value ?? "").trim();
+  const ocultar = () => {
+    cajaCod.hidden = true;
+    estadoCod.textContent = "";
+    listaCod.replaceChildren();
+  };
+  if (!dialog.open || !pareceCodigo(texto)) return ocultar();
+  // El índice se descarga con el primer código que se escribe. Si falla, se reintenta con la siguiente tecla.
+  indiceCod ??= fetch("/pagefind/codigos.json", { credentials: "same-origin" }).then(async (r) => (r.ok ? leerIndice(await r.json()) : null)).catch(() => null);
+  const indice = await indiceCod;
+  if (!indice) indiceCod = null;
+  if (!dialog.open || (campo()?.value ?? "").trim() !== texto) return;
+  const { filas, total } = buscarCodigos(indice ?? [], texto);
+  if (!filas.length) return ocultar();
+  cajaCod.hidden = false;
+  estadoCod.textContent = total > filas.length ? `${filas.length} de ${total} páginas` : total === 1 ? "1 página" : `${total} páginas`;
+  listaCod.replaceChildren(...filas.map(filaHw));
+}
+
 function filaHw(fila: { titulo: string; href: string; origen: string; extracto: string }) {
   const li = document.createElement("li");
   const enlace = document.createElement("a");
@@ -123,6 +153,7 @@ function pintarRecientes() {
 // El panel solo se ve con el campo vacío.
 function actualizarPanel() {
   buscarHw();
+  void buscarCod();
   if (!extra) return;
   const vacio = !(campo()?.value ?? "").trim();
   const hayRecientes = lista ? lista.children.length > 0 : false;
@@ -170,7 +201,7 @@ dialog.addEventListener("input", actualizarPanel);
 // El botón de limpiar de Pagefind cambia el valor sin evento "input".
 dialog.addEventListener("click", (e) => {
   const el = e.target as Element | null;
-  const enlace = el?.closest?.(".pagefind-ui__result-link, [data-busqueda-hw-lista] a");
+  const enlace = el?.closest?.(".pagefind-ui__result-link, [data-busqueda-hw-lista] a, [data-busqueda-codigos-lista] a");
   if (enlace) {
     const t = campo()?.value;
     if (t) cambiar(() => agregarReciente(alm, t));
