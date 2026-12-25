@@ -41,7 +41,7 @@ async function montar() {
     ["LPUSH", "hw:rev:uuv:electronica:placa", JSON.stringify({ md: enlace(EN_REVISION) })],
     ["HSET", "hw:papelera:uuv:electronica", "vieja:1", JSON.stringify({ md: enlace(EN_PAPELERA) })],
   ]);
-  return { h, redis, objetos, guardar };
+  return { h, DB, redis, objetos, guardar };
 }
 function req(method, login, { query = {}, body, headers = {} } = {}) {
   const b = Buffer.from(JSON.stringify({ login, exp: Date.now() + DIA })).toString("base64url");
@@ -79,6 +79,28 @@ test("borra el que nadie usa; el de una página no se borra ni confirmando", asy
     assert.equal((await r.json()).codigo, "pagina");
     assert.ok(objetos.has(`o/${n}`));
     assert.equal((await redis.exec([["HEXISTS", "hw:arch:uuv", n]]))[0], 1);
+  }
+});
+
+test("si alguien lo publica en una página entre la comprobación y el borrado, el archivo se queda", async () => {
+  for (const historial of [false, true]) {
+    const { h, DB, redis, objetos } = await montar();
+    const original = DB.prepare.bind(DB);
+    let publicado = false;
+    DB.prepare = (sql) => {
+      const s = original(sql);
+      if (publicado || !sql.startsWith("DELETE FROM hash WHERE k = ?1")) return s;
+      return { bind: (...a) => ({ all: async () => {
+        publicado = true;
+        await redis.exec([["HSET", "hw:pag:uuv:electronica:nueva", "md", `![x](/api/archivos/?proyecto=uuv&id=${LIBRE})`]]);
+        return s.bind(...a).all();
+      } }) };
+    };
+    const r = await borrar(h, LIBRE, { historial });
+    assert.ok(publicado);
+    assert.equal(r.status, 409);
+    assert.ok(objetos.has(`o/${LIBRE}`));
+    assert.equal((await redis.exec([["HEXISTS", "hw:arch:uuv", LIBRE]]))[0], 1);
   }
 });
 
