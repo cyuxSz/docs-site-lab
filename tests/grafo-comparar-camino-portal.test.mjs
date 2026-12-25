@@ -72,7 +72,7 @@ test("CSS: reglas de los paneles, oculto en presentación y sin colores fijos nu
   for (const r of reglas) assert.doesNotMatch(r, /#[0-9a-f]{3,8}\b/i, `color fijo en: ${r.trim().slice(0, 60)}`);
 });
 
-test("el resalte actualiza las refs y repinta en el mismo efecto; resumen anunciado", () => {
-  assert.match(TSX, /resalteRef\.current = resalte;\s*ladosRef\.current = [^\n]*\n\s*sigma\.current\?\.refresh/);
+test("el resalte y los lados llegan al dibujo en cada pintado; resumen anunciado", () => {
+  assert.match(TSX, /vivo\.current = \{[^\n]*lados: comparacion\?\.lado \?\? null, resalte,/);
   assert.match(TSX, /className="rg-comparar-resumen" role="status" aria-live="polite"/);
 });

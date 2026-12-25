@@ -42,7 +42,7 @@ test("minimapa: <canvas> propio, posiciones ya calculadas, rAF en el evento de c
   assert.match(LIENZO, /requestAnimationFrame/);
   assert.match(LIENZO, /cancelAnimationFrame/);
   assert.match(LIENZO, /getCamera\(\)\.on\("updated"/);
-  assert.equal(((TSX + LIENZO).match(/new Sigma\b/g) ?? []).length, 1, "solo una instancia de Sigma");
+  assert.equal(((TSX + LIENZO + read("src/lib/grafo-dibujo.ts")).match(/new Sigma\b/g) ?? []).length, 1, "solo una instancia de Sigma");
   assert.match(TSX, /claveMinimapa/);
   assert.match(TSX, /minimapaVisible\(/);
   assert.match(TSX, /Ocultar minimapa|Mostrar minimapa/);
