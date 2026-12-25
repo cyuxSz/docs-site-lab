@@ -19,6 +19,7 @@ const codigo = buildSync({
             {item("a", "A", () => registro.push("a"))}{item("b", "B", () => registro.push("b"))}{item("c", "C", () => registro.push("c"))}
           </MenuGrafo>
           <MenuGrafo id="mas" menus={menus} etiqueta="Más" clase="otra">{item("d", "D", () => registro.push("d"))}</MenuGrafo>
+          <MenuGrafo id="vistas" menus={menus} etiqueta="Guardadas">{item("e", "E", () => {})}<form><input /><button>Guardar</button></form></MenuGrafo>
           <button id="fuera">Fuera</button>
         </div>;
       }
@@ -29,7 +30,8 @@ const codigo = buildSync({
   bundle: true, write: false, format: "iife", platform: "browser", jsx: "automatic", define: { "process.env.NODE_ENV": '"production"' },
 }).outputFiles[0].text;
 
-const pausa = () => new Promise((r) => setTimeout(r, 15));
+// Varias esperas cortas y no una sola: con el equipo cargado, un cuadro de jsdom puede llegar después de la primera.
+const pausa = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 20)); };
 
 async function montar(t) {
   const { window } = new JSDOM("<main></main>", { runScripts: "outside-only", pretendToBeVisual: true });
@@ -102,4 +104,23 @@ test("menús del grafo: una acción cierra, devuelve el foco y se ejecuta; un to
   await pausa();
   assert.equal(panel("mas").hidden, true);
   assert.deepEqual(registro, ["limpiar", "b", "limpiar"]);
+});
+
+test("menús del grafo: Tab dentro del formulario no cierra; al salir del panel sí", async (t) => {
+  const { doc, boton, panel, click, registro } = await montar(t);
+  const tab = async (de, a) => {
+    de.focus();
+    de.dispatchEvent(new (doc.defaultView.KeyboardEvent)("keydown", { key: "Tab", bubbles: true }));
+    a.focus(); // jsdom no mueve el foco con Tab
+    await pausa();
+  };
+  await click(boton("vistas"));
+  const [campo, guardar] = [panel("vistas").querySelector("input"), panel("vistas").querySelector("form button")];
+  await tab(campo, guardar);
+  assert.equal(panel("vistas").hidden, false);
+  assert.equal(doc.activeElement, guardar);
+  await tab(guardar, doc.getElementById("fuera"));
+  assert.equal(panel("vistas").hidden, true);
+  assert.equal(doc.activeElement.id, "fuera", "no le quita el foco al control siguiente");
+  assert.deepEqual(registro, ["limpiar"], "lo que estaba a medias se descarta");
 });

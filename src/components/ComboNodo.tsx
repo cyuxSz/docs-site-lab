@@ -19,6 +19,14 @@ export default function ComboNodo({ id, etiqueta, items, etiquetaValor, onElegir
     setTexto(it.label);
     onElegir(it.id);
   };
+  // Al salir del campo vale el nombre completo de un solo nodo o topic; lo demás vuelve a lo ya elegido.
+  const salir = () => {
+    setAbierto(false);
+    const nombre = texto.trim().toLowerCase();
+    const iguales = texto === etiquetaValor ? [] : items.filter((it) => it.label.toLowerCase() === nombre);
+    if (iguales.length === 1) elegir(iguales[0]);
+    else requestAnimationFrame(() => setTexto(valorRef.current));
+  };
   const tecla = (e: React.KeyboardEvent<HTMLInputElement>) => {
     // Con la lista abierta, Esc solo la cierra; si no, sube y sale del modo.
     if (e.key === "Escape" && lista) { e.preventDefault(); e.stopPropagation(); setAbierto(false); return; }
@@ -48,7 +56,7 @@ export default function ComboNodo({ id, etiqueta, items, etiquetaValor, onElegir
         value={texto}
         onChange={(e) => { setTexto(e.target.value); setAbierto(true); setIdx(0); }}
         onKeyDown={tecla}
-        onBlur={() => { setAbierto(false); requestAnimationFrame(() => setTexto(valorRef.current)); }}
+        onBlur={salir}
       />
       <ul className="rg-combo-lista" id={listaId} role="listbox" aria-label={`Resultados de ${etiqueta.toLowerCase()}`} hidden={!lista || res.length === 0}>
         {res.map((it, i) => (

@@ -11,6 +11,8 @@ import { cssVar, isDark } from "./grafo-lienzo";
 import { etiquetaPlan } from "./plan";
 
 export const BROKEN = "#EF4444";
+// Margen del lienzo por capas: ahí van las etiquetas de los nodos de los bordes.
+const PADDING_CAPAS = 70;
 const FLOW = { light: "#16a34a", dark: "#4ade80" };
 // Nodos de contexto de una sección: más chicos y en gris, para que el núcleo destaque.
 export const CONTEXT = { light: "#a3aebf", dark: "#5b6b9a" };
@@ -153,7 +155,7 @@ export function montarDibujo({ data, capas, projectId, el, flujo, nodeById, grou
       labelRenderedSizeThreshold: capas ? 0 : narrow ? 9 : 4,
       zIndex: true,
       // Margen para que la etiqueta del último nodo (a su derecha) no se corte en el borde.
-      stagePadding: capas ? 70 : 30,
+      stagePadding: capas ? PADDING_CAPAS : 30,
       defaultDrawNodeHover: drawHover(dark, accent),
       minCameraRatio: 0.08,
       maxCameraRatio: 4,
@@ -271,7 +273,7 @@ export function encuadrarDibujo(r: Sigma, g: Graph, el: HTMLElement, { data, cap
       const { x, y, size, label } = g.getNodeAttributes(n.id);
       return { id: n.id, x, y, size, label: n.soloPlan ? `${label} (plan)` : comparando ? `${label}  ` : label };
     }),
-    { ancho: el.clientWidth, alto, padding: capas ? 70 : 30, letra },
+    { ancho: el.clientWidth, alto, padding: capas ? PADDING_CAPAS : 30, letra },
   );
   if (vista) {
     for (const [id, [x, y]] of vista.posiciones) g.mergeNodeAttributes(id, { x, y });
@@ -283,12 +285,21 @@ export function encuadrarDibujo(r: Sigma, g: Graph, el: HTMLElement, { data, cap
     const mx = plan ? (x1 - x0 || 1) * 0.02 : 0;
     const my = plan ? (y1 - y0 || 1) * 0.12 : 0;
     r.setCustomBBox({ x: [x0 - mx * 0.5, x1 + mx * 1.5], y: [y0 - my, y1 + my] });
-    if (narrow) {
-      const aspect = (y1 - y0 || 1) / (x1 - x0 || 1);
-      // Tope de 62 % del alto: deja lugar a la tarjeta del recorrido y a la barra del navegador.
-      return Math.round(Math.min(innerHeight * 0.62, Math.max(340, el.clientWidth * aspect * 1.1 + 60)));
+    if (!narrow) return null;
+    const aspect = (y1 - y0 || 1) / (x1 - x0 || 1);
+    // Tope de 62 % del alto: deja lugar a la tarjeta del recorrido y a la barra del navegador.
+    const altoFijo = Math.round(Math.min(innerHeight * 0.62, Math.max(340, el.clientWidth * aspect * 1.1 + 60)));
+    if (capas) {
+      // Sigma escala igual a lo ancho y a lo alto: con filas de muchos nodos quedarían todas pegadas. Se separan hasta
+      // ocupar el alto del lienzo.
+      const margen = 2 * PADDING_CAPAS;
+      const estirar = (Math.max(1, (altoLibre ? altoCss : altoFijo) - margen) / Math.max(1, el.clientWidth - margen)) / aspect;
+      if (estirar > 1) {
+        for (const n of data.nodes) g.mergeNodeAttributes(n.id, { y: y0 + (g.getNodeAttribute(n.id, "y") - y0) * estirar });
+        r.setCustomBBox({ x: [x0 - mx * 0.5, x1 + mx * 1.5], y: [y0 - my * estirar, y0 + (y1 - y0 + my) * estirar] });
+      }
     }
-    return null;
+    return altoFijo;
   }
   return undefined;
 }
