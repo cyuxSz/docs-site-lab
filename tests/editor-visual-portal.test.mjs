@@ -151,7 +151,7 @@ test("hardware-editor.ts: adjuntar, PDF, BOM y diagramas se insertan en el curso
 });
 
 test("hardware-editor.ts: pegar y soltar archivos también en el editor visual (y antes que Milkdown)", () => {
-  const js = leer(SCRIPT);
+  const js = leer("src/scripts/hardware-insertar.ts");
   assert.ok((js.match(/"paste"/g) ?? []).length >= 2, "paste en textarea y en el editor visual");
   assert.ok((js.match(/"drop"/g) ?? []).length >= 2, "drop en textarea y en el editor visual");
   // Argumento efectivo (sin comentarios): escuchar(..., capture = true) o { capture: true }.

@@ -195,7 +195,7 @@ test("editor: mientras guarda o carga el editor visual se deshabilita el selecto
   assert.equal(insercionBloqueada(false, true), true, "bloqueado mientras carga el editor visual");
   assert.equal(insercionBloqueada(true, true), true);
   assert.equal(insercionBloqueada(false, false), false, "libre en reposo");
-  assert.match(cuerpo("function insertar("), /if \(guardando\) return/);
-  assert.match(cuerpo("bloqueada: ()"), /insercionBloqueada\(guardando, cargandoVisual\) \|\| guardando/);
+  assert.match(cuerpo("function insertar(", leer("src/scripts/hardware-insertar.ts")), /if \(ed\.guardando\) return/);
+  assert.match(cuerpo("bloqueada: ()", leer("src/scripts/hardware-insertar.ts")), /insercionBloqueada\(ed\.guardando, ed\.cargandoVisual\) \|\| ed\.guardando/);
   assert.match(cuerpo("async function subirVarios(", subidas), /if \(bloqueada\(\)\) return/);
 });

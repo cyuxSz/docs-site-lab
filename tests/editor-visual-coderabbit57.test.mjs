@@ -147,7 +147,7 @@ test("22 (guarda): en un párrafo, insertarMarkdown en línea devuelve true y de
 });
 
 test("22: subir solo muestra «subido» si insertar devolvió true; si no, error", () => {
-  const js = leer(SCRIPT);
+  const js = leer("src/scripts/hardware-insertar.ts");
   const ins = funcion(js, "function insertar\\(");
   assert.match(ins, /function insertar\([^)]*\)\s*:\s*boolean/, "insertar devuelve boolean");
   const s = funcion(leer("src/scripts/hardware-subidas.ts"), "async function subir\\(");
@@ -277,5 +277,5 @@ test("29: subirVarios no sube mientras se guarda ni mientras carga el editor vis
   const s = funcion(leer("src/scripts/hardware-subidas.ts"), "async function subirVarios");
   const primera = s.split(/\r?\n/)[1]?.trim();
   assert.equal(primera, "if (bloqueada()) return;");
-  assert.match(leer(SCRIPT), /bloqueada: \(\) => insercionBloqueada\(guardando, cargandoVisual\) \|\| guardando,/);
+  assert.match(leer("src/scripts/hardware-insertar.ts"), /bloqueada: \(\) => insercionBloqueada\(ed\.guardando, ed\.cargandoVisual\) \|\| ed\.guardando,/);
 });

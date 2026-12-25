@@ -16,7 +16,6 @@ import {
   reemplazarEncabezado,
   esAtajoGuardar,
   esEnlaceDeLaDisciplina,
-  insertarEnTexto,
   AVISO_SUBIDAS,
   estadoGuardar,
   insercionBloqueada,
@@ -27,7 +26,6 @@ import {
   MEDIA_LADO_A_LADO,
   mensajeError,
   mensajeRespuesta,
-  moverEnOrden,
   paginaActual,
   pedirApi,
   resultadoBorrado,
@@ -37,24 +35,20 @@ import {
   TEXTO_SIN_GUARDAR,
   textoSinGuardar,
   enlacesMencionada,
-  fotoEnParrafo,
   urlPagina,
   type PaginaIndice,
 } from "../lib/hardware-editor";
 import { dibujarMermaidEn } from "./mermaid";
-import { CATALOGO_INSERTAR, selectorInsercion } from "../lib/catalogo-insertar";
-import { conectarInsertarModelo } from "./hardware-insertar-modelo";
+import { selectorInsercion } from "../lib/catalogo-insertar";
 import { altoAviso } from "../lib/cabecera";
-import { archivosKicad, bloqueKicad, bloquePdf, bomDeArchivo, bloqueBom, cambiarPieza, insertarBloqueTexto, parsearKicad, parsearModelo, tituloDeArchivo } from "../lib/visores";
 import { conectarHistorial } from "./hardware-historial";
+import { conectarIndice } from "./hardware-indice";
+import { conectarInsertar } from "./hardware-insertar";
 import { conectarImportar } from "./hardware-importar";
 import { conectarPapelera } from "./hardware-papelera";
 import { conectarSinUsar } from "./hardware-sin-usar";
 import { conectarConflicto } from "./hardware-conflicto";
 import { conectarDiagramas } from "./hardware-diagramas";
-import { conectarSubidas } from "./hardware-subidas";
-import { conectarEnlazar } from "./hardware-enlazar";
-import { mdEnlace } from "../lib/enlazar-pagina";
 import { pintarPanelHardware, pintarPiezas } from "./hardware-panel";
 import { abrirAlmacen, borradoresDe, crearAutoguardado, descartarBorrador, pintarTexto, tituloValido, type Almacen, type Borrador } from "../lib/borradores";
 import { esperarUsuarioComprobado } from "../lib/pwa";
@@ -120,7 +114,6 @@ async function iniciar(root: HTMLElement) {
   const panel = $("[data-hw-panel]");
   const volverPanel = $("[data-hw-volver-panel]");
   const btnPanelNueva = $<HTMLButtonElement>("[data-hw-panel-nueva]");
-  const btnPanelOrganizar = $<HTMLButtonElement>("[data-hw-panel-organizar]");
   const btnPanelInicializar = $<HTMLButtonElement>("[data-hw-panel-inicializar]");
   const tienePanel = disciplina === "electronica" || disciplina === "mecanica";
   const esTablero = () => tienePanel && !new URLSearchParams(location.search).has("p");
@@ -134,11 +127,6 @@ async function iniciar(root: HTMLElement) {
   const secMencionada = $("[data-hw-mencionada]");
   const listaMencionada = $("[data-hw-mencionada-lista]");
   const lectura = $("[data-hw-lectura]");
-  const listaIndice = $("[data-hw-indice]");
-  const btnOrganizar = $<HTMLButtonElement>("[data-hw-organizar]");
-  const ayudaOrganizar = $("[data-hw-organizar-ayuda]");
-  const estadoOrganizar = $("[data-hw-organizar-estado]");
-  const errorOrganizar = $("[data-hw-organizar-error]");
   const soloEditor = [...document.querySelectorAll<HTMLElement>("[data-hw-solo-editor]")];
   const btnEditar = $<HTMLButtonElement>("[data-hw-editar]");
   const btnBorrar = $<HTMLButtonElement>("[data-hw-borrar]");
@@ -175,12 +163,8 @@ async function iniciar(root: HTMLElement) {
   const btnInsertarPdf = $<HTMLButtonElement>("[data-hw-insertar-pdf]");
   const btnInsertarBom = $<HTMLButtonElement>("[data-hw-insertar-bom]");
   const btnInsertarKicad = $<HTMLButtonElement>("[data-hw-insertar-kicad]");
-  const inputKicad = $<HTMLInputElement>("[data-hw-archivo-kicad]");
   const btnInsertarModelo = $<HTMLButtonElement>("[data-hw-insertar-modelo]");
-  const inputModelo = $<HTMLInputElement>("[data-hw-archivo-modelo]");
   const inputImagen = $<HTMLInputElement>("[data-hw-archivo-imagen]");
-  const inputPdf = $<HTMLInputElement>("[data-hw-archivo-pdf]");
-  const inputBom = $<HTMLInputElement>("[data-hw-archivo-bom]");
   const zonaDescargar = $("[data-hw-descargar-zona]");
   const btnModoMarkdown = $<HTMLButtonElement>("[data-hw-modo-markdown]");
   const contVisual = $("[data-hw-visual]");
@@ -463,203 +447,32 @@ async function iniciar(root: HTMLElement) {
   const primera = () => (indice[0] ? urlPagina(proyecto, disciplina, indice[0].slug) : `/${proyecto}/${disciplina}/`);
 
   // ---------- barra lateral ----------
-  let organizando = false;
-  let guardandoOrden = false;
-  let origenArrastre: HTMLLIElement | null = null;
-  let destinoArrastre: HTMLLIElement | null = null;
   const puedeEscribir = () => editable && !document.documentElement.hasAttribute("data-vista-lector");
-  const puedeOrganizar = () => puedeEscribir() && indice.length > 1;
-  const puedeMover = () => organizando && puedeOrganizar() && !guardandoOrden;
-
-  function limpiarDestino() {
-    destinoArrastre?.removeAttribute("data-hw-soltar");
-    destinoArrastre = null;
-  }
-  function limpiarArrastre() {
-    limpiarDestino();
-    origenArrastre?.removeAttribute("data-hw-arrastrando");
-    origenArrastre = null;
-  }
-  function cerrarOrganizar() {
-    organizando = false;
-    estadoOrganizar.textContent = "";
-    errorOrganizar.textContent = "";
-  }
-
-  function pintarIndice(foco?: { slug: string; dir: -1 | 1 }) {
-    const activo = document.activeElement;
-    const filaActiva = activo?.closest<HTMLLIElement>("[data-hw-indice-slug]");
-    // Si se tabuló sin salir de la lista durante la petición, restaura el control actual, no el anterior.
-    const focoConservado = filaActiva?.parentElement === listaIndice ? {
-      slug: filaActiva.dataset.hwIndiceSlug,
-      dir: activo?.classList.contains("hw-mover-btn") ? (activo.getAttribute("data-dir") === "-1" ? -1 as const : 1 as const) : null,
-    } : null;
-    limpiarArrastre();
-    if (!puedeOrganizar()) cerrarOrganizar();
-    if (zonaDescargar) zonaDescargar.hidden = !indice.length;
-    btnOrganizar.hidden = !editable || indice.length < 2;
-    listaIndice.toggleAttribute("data-hw-organizando", organizando);
-    btnOrganizar.setAttribute("aria-pressed", String(organizando));
-    if (btnPanelOrganizar) {
-      btnPanelOrganizar.hidden = btnOrganizar.hidden;
-      btnPanelOrganizar.setAttribute("aria-pressed", String(organizando));
-    }
-    ayudaOrganizar.hidden = !organizando;
-    const actual = esTablero() ? null : pagina?.slug ?? paginaActual(location.search, indice);
-    const items = indice.map((p, i) => {
-      const li = document.createElement("li");
-      li.className = "hw-item";
-      li.dataset.hwIndiceSlug = p.slug;
-      const a = document.createElement("a");
-      a.href = urlPagina(proyecto, disciplina, p.slug);
-      a.textContent = p.titulo;
-      if (p.slug === actual) a.setAttribute("aria-current", "page");
-      li.append(a);
-      if (organizando) {
-        a.draggable = false;
-        const asa = document.createElement("span");
-        asa.className = "hw-arrastrar";
-        asa.draggable = !guardandoOrden;
-        asa.setAttribute("aria-hidden", "true");
-        asa.title = "Arrastra para mover esta página";
-        asa.textContent = "⠿";
-        const grupo = document.createElement("span");
-        grupo.className = "hw-mover";
-        for (const dir of [-1, 1] as const) {
-          const b = document.createElement("button");
-          b.type = "button";
-          b.className = "hw-mover-btn";
-          b.dataset.slug = p.slug;
-          b.dataset.dir = String(dir);
-          b.textContent = dir < 0 ? "↑" : "↓";
-          b.setAttribute("aria-label", `${dir < 0 ? "Subir" : "Bajar"} ${p.titulo}`);
-          b.title = dir < 0 ? "Subir" : "Bajar";
-          if (guardandoOrden || i + dir < 0 || i + dir >= indice.length) b.setAttribute("aria-disabled", "true");
-          grupo.append(b);
-        }
-        li.prepend(asa);
-        li.append(grupo);
-      }
-      return li;
-    });
-    listaIndice.replaceChildren(...items);
-    if (foco && organizando) {
-      enfocarMovimiento(items[indice.findIndex((p) => p.slug === foco.slug)], foco.dir);
-    } else if (focoConservado) {
-      const fila = items[indice.findIndex((p) => p.slug === focoConservado.slug)];
-      if (organizando && focoConservado.dir !== null) enfocarMovimiento(fila, focoConservado.dir);
-      else fila?.querySelector<HTMLAnchorElement>("a")?.focus();
-    }
-  }
-
-  function enfocarMovimiento(fila: HTMLLIElement | undefined, dir: -1 | 1) {
-    const flechas = [...(fila?.querySelectorAll<HTMLButtonElement>(".hw-mover-btn:not([aria-disabled])") ?? [])];
-    (flechas.find((b) => b.dataset.dir === String(dir)) ?? flechas[0] ?? btnOrganizar).focus();
-  }
-
-  escuchar(btnOrganizar, "click", () => {
-    if (!puedeOrganizar() || guardandoOrden) return;
-    if (organizando) cerrarOrganizar();
-    else organizando = true;
-    pintarIndice();
-  });
-
-  async function guardarOrden(orden: string[], slug: string, dir: -1 | 1) {
-    if (!puedeMover() || orden.every((s, i) => s === indice[i]?.slug)) return;
-    const focoInicial = document.activeElement;
-    guardandoOrden = true;
-    listaIndice.setAttribute("aria-busy", "true");
-    btnOrganizar.setAttribute("aria-disabled", "true");
-    listaIndice.querySelectorAll(".hw-mover-btn").forEach((b) => b.setAttribute("aria-disabled", "true"));
-    estadoOrganizar.textContent = "Guardando el orden…";
-    errorOrganizar.textContent = "";
-    mostrarEstado("");
-    const r = await api("POST", { cuerpo: { accion: "reordenar", orden } });
-    if (senal.aborted) return;
-    guardandoOrden = false;
-    listaIndice.removeAttribute("aria-busy");
-    btnOrganizar.removeAttribute("aria-disabled");
-    const confirmadas: PaginaIndice[] | undefined = r.json?.paginas;
-    const mismoIndice = indice.length === orden.length && indice.every(({ slug }) => orden.includes(slug));
-    const confirmacionValida = mismoIndice && Array.isArray(confirmadas) && confirmadas.length === orden.length
-      && confirmadas.every((p, i) => p?.slug === orden[i] && typeof p?.titulo === "string");
-    if (r.status === 200 && confirmacionValida) {
-      indice = confirmadas;
+  const { pintarIndice, estaOrganizando } = conectarIndice({
+    proyecto,
+    disciplina,
+    senal,
+    ed: {
+      get indice() {
+        return indice;
+      },
+      get editable() {
+        return editable;
+      },
+      get pagina() {
+        return pagina;
+      },
+    },
+    zonaDescargar,
+    api,
+    msg,
+    puedeEscribir,
+    esTablero,
+    alReordenar: (paginas) => {
+      indice = paginas;
       if (esTablero()) mostrarPanel(indice);
-      const posicion = orden.indexOf(slug);
-      if (organizando) estadoOrganizar.textContent = `${indice[posicion].titulo}: posición ${posicion + 1} de ${indice.length}. Orden guardado.`;
-    } else if (organizando) {
-      estadoOrganizar.textContent = "";
-      errorOrganizar.textContent = `No se pudo guardar el orden. ${r.status === 200 ? "Recarga para comprobar el orden de las páginas." : msg(r)}`;
-    }
-    pintarIndice(document.activeElement === focoInicial && listaIndice.contains(focoInicial) ? { slug, dir } : undefined);
-  }
-
-  escuchar(listaIndice, "click", (e: MouseEvent) => {
-    const b = (e.target as Element).closest<HTMLButtonElement>("button.hw-mover-btn");
-    if (!b || !puedeMover() || b.getAttribute("aria-disabled") === "true") return;
-    const slug = b.dataset.slug!;
-    const dir = b.dataset.dir === "-1" ? -1 : 1;
-    b.focus();
-    void guardarOrden(moverEnOrden(indice.map((p) => p.slug), slug, dir), slug, dir);
-  });
-
-  escuchar(listaIndice, "dragstart", (e: DragEvent) => {
-    const asa = (e.target as Element).closest(".hw-arrastrar");
-    const fila = asa?.closest<HTMLLIElement>("[data-hw-indice-slug]");
-    if (!fila || !e.dataTransfer || !puedeMover()) {
-      if (asa) e.preventDefault();
-      return;
-    }
-    origenArrastre = fila;
-    fila.setAttribute("data-hw-arrastrando", "");
-    e.dataTransfer.effectAllowed = "move";
-    e.dataTransfer.setData("application/x-vanttec-pagina", fila.dataset.hwIndiceSlug!);
-  });
-
-  function lugarDeArrastre(e: DragEvent) {
-    const fila = (e.target as Element).closest<HTMLLIElement>("[data-hw-indice-slug]");
-    if (!fila || !listaIndice.contains(fila)) return null;
-    const caja = fila.getBoundingClientRect();
-    return { fila, despues: e.clientY >= caja.top + caja.height / 2 };
-  }
-
-  escuchar(listaIndice, "dragover", (e: DragEvent) => {
-    if (!origenArrastre || !puedeMover()) return;
-    const destino = lugarDeArrastre(e);
-    limpiarDestino();
-    if (!destino) return;
-    e.preventDefault();
-    if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-    if (destino.fila === origenArrastre) return;
-    destinoArrastre = destino.fila;
-    destinoArrastre.setAttribute("data-hw-soltar", destino.despues ? "despues" : "antes");
-  });
-  escuchar(listaIndice, "dragleave", (e: DragEvent) => {
-    if (!(e.relatedTarget instanceof Node) || !listaIndice.contains(e.relatedTarget)) limpiarDestino();
-  });
-  escuchar(listaIndice, "dragend", limpiarArrastre);
-  escuchar(listaIndice, "drop", (e: DragEvent) => {
-    if (!origenArrastre || !puedeMover()) return;
-    const origen = origenArrastre;
-    const destino = lugarDeArrastre(e);
-    limpiarArrastre();
-    if (!destino) return;
-    e.preventDefault();
-    if (destino.fila === origen) return;
-    const slug = origen.dataset.hwIndiceSlug!;
-    const orden = indice.map((p) => p.slug);
-    const anterior = orden.indexOf(slug);
-    if (anterior < 0) return;
-    orden.splice(anterior, 1);
-    const relativo = orden.indexOf(destino.fila.dataset.hwIndiceSlug!);
-    if (relativo < 0) return;
-    const nuevo = relativo + Number(destino.despues);
-    if (anterior === nuevo) return;
-    orden.splice(nuevo, 0, slug);
-    const dir = nuevo > anterior ? 1 : -1;
-    enfocarMovimiento(origen, dir);
-    void guardarOrden(orden, slug, dir);
+    },
+    mostrarEstado,
   });
 
   // ---------- metadatos ----------
@@ -1409,7 +1222,7 @@ async function iniciar(root: HTMLElement) {
   }
   escuchar(btnVerLector, "click", entrarVistaLector);
   escuchar(btnVerLector, "click", () => {
-    if (organizando && document.documentElement.hasAttribute("data-vista-lector")) pintarIndice();
+    if (estaOrganizando() && document.documentElement.hasAttribute("data-vista-lector")) pintarIndice();
   });
   escuchar(btnSalirLector, "click", salirVistaLector);
   escuchar(document, "keydown", (e: KeyboardEvent) => {
@@ -1678,16 +1491,6 @@ async function iniciar(root: HTMLElement) {
   escuchar(btnNueva, "click", abrirNueva);
   if (btnPanelNueva) escuchar(btnPanelNueva, "click", abrirNueva);
   escuchar(dlgNueva, "close", () => origenNueva?.focus());
-  if (btnPanelOrganizar) escuchar(btnPanelOrganizar, "click", () => {
-    if (!puedeOrganizar() || guardandoOrden) return;
-    btnOrganizar.click();
-    if (!organizando) return;
-    // Abre el índice con el mismo mecanismo de cajón/plegado y lleva el foco al control de orden.
-    if (!btnOrganizar.getClientRects().length || getComputedStyle(btnOrganizar).visibility === "hidden") {
-      document.dispatchEvent(new CustomEvent("wiki:barras", { detail: "izquierda" }));
-    }
-    btnOrganizar.focus();
-  });
   escuchar(dlgNueva.querySelector("[data-hw-no]")!, "click", () => dlgNueva.close());
   escuchar(formNueva, "submit", async (e) => {
     e.preventDefault();
@@ -1757,273 +1560,42 @@ async function iniciar(root: HTMLElement) {
   });
 
   // ---------- subida de archivos ----------
-  function insertar(texto: string): boolean {
-    if (guardando) return false;
-    if (!modoMarkdown && visual) {
-      const ok = visual.insertarMarkdown(texto, { enLinea: true });
-      actualizarSinGuardar();
-      return ok;
-    }
-    const { value, selectionStart: ini, selectionEnd: fin } = textarea;
-    const r = ini === fin && fotoEnParrafo(value, ini, texto) ? insertarBloqueTexto(value, ini, texto) : insertarEnTexto(value, ini, fin, texto);
-    textarea.value = r.texto;
-    textarea.setSelectionRange(r.cursor, r.cursor);
-    previaViva();
-    actualizarSinGuardar();
-    return true;
-  }
-
-  const { subir, subirVarios, fila, pintarFallos } = conectarSubidas({
+  const { pintarFallos, fila, subir, editarPieza } = conectarInsertar({
     proyecto,
     disciplina,
+    etiqueta,
     senal,
-    corteEdicion: () => corteEdicion.signal,
-    mismaEdicion: () => {
-      const sesion = sesionEdicion;
-      return () => sesion === sesionEdicion && editando;
+    ed: {
+      get visual() {
+        return visual;
+      },
+      get modoMarkdown() {
+        return modoMarkdown;
+      },
+      get editando() {
+        return editando;
+      },
+      get guardando() {
+        return guardando;
+      },
+      get cargandoVisual() {
+        return cargandoVisual;
+      },
+      get sesionEdicion() {
+        return sesionEdicion;
+      },
     },
-    bloqueada: () => insercionBloqueada(guardando, cargandoVisual) || guardando,
+    textarea,
+    indice: () => indice,
+    corteEdicion: () => corteEdicion.signal,
     contar: contarSubidas,
-    insertar,
+    contenidoActivo,
+    previaViva,
+    actualizarSinGuardar,
+    preguntar,
     errorEditor,
     mostrarEstado,
-    enfocarActivo: () => enfocarActivo(),
-  });
-
-  // Inserta un bloque (```pdf o ```bom) en el cursor, separado por líneas en blanco, y refresca la vista previa.
-  function insertarBloqueEnTexto(bloque: string) {
-    if (guardando) return;
-    if (!modoMarkdown && visual) {
-      visual.insertarMarkdown(bloque);
-      actualizarSinGuardar();
-      return;
-    }
-    const r = insertarBloqueTexto(textarea.value, textarea.selectionStart, bloque);
-    textarea.value = r.texto;
-    textarea.setSelectionRange(r.cursor, r.cursor);
-    textarea.dispatchEvent(new Event("input"));
-  }
-  const elegirPagina = conectarEnlazar({ proyecto, disciplina, etiqueta, senal, indice: () => indice });
-  // Lo seleccionado pasa a ser el texto del enlace. Si abarca varias líneas no se toca: el enlace va detrás.
-  function textoElegido(): string {
-    if (!modoMarkdown && visual) return visual.textoSeleccionado();
-    const { selectionStart: a, selectionEnd: b } = textarea;
-    const texto = textarea.value.slice(a, b);
-    if (!texto.includes("\n")) {
-      // Los espacios de los extremos no entran en el enlace, que reemplaza la selección.
-      const desde = a + texto.length - texto.trimStart().length;
-      if (texto.trim()) textarea.setSelectionRange(desde, desde + texto.trim().length);
-      return texto.trim();
-    }
-    textarea.setSelectionRange(b, b);
-    return "";
-  }
-  // Acciones del catálogo que meten un texto fijo o abren el diseñador de Mermaid; las demás tienen su propio manejador.
-  escuchar(menuInsertarEl, "click", async (e) => {
-    const x = CATALOGO_INSERTAR.find(({ id }) => (e.target as Element).closest(selectorInsercion(id)));
-    if (!x || insercionBloqueada(guardando, cargandoVisual)) return;
-    if (x.id === "texto" && !modoMarkdown && visual) visual.nuevoParrafo();
-    else if ("md" in x) {
-      insertarBloqueEnTexto(x.md);
-      enfocarActivo();
-    } else if (x.id === "enlace") {
-      const sesion = sesionEdicion;
-      const destino = await elegirPagina();
-      if (sesion !== sesionEdicion || !editando) return;
-      if (destino && !insertar(mdEnlace(destino, textoElegido()))) errorEditor("No se pudo poner el enlace dentro de un bloque de código. Coloca el cursor fuera e inténtalo de nuevo.");
-      enfocarActivo();
-    } else if (x.id === "mermaid") {
-      const sesion = sesionEdicion;
-      try {
-        const [{ abrirDisenador }, { PLANTILLA_MERMAID }, { dibujarMermaidTexto }] = await Promise.all([import("../lib/mermaid-disenador-ui"), import("../lib/mermaid-disenador"), import("./mermaid")]);
-        const texto = await abrirDisenador({ texto: PLANTILLA_MERMAID, dibujar: dibujarMermaidTexto });
-        if (!texto?.trim() || sesion !== sesionEdicion || !editando) return;
-        insertarBloqueEnTexto(`\`\`\`mermaid\n${texto.trimEnd()}\n\`\`\`\n`);
-        enfocarActivo();
-      } catch {
-        errorEditor(mensajeError("red"));
-      }
-    }
-  });
-  const btnInsertarImagen = $<HTMLButtonElement>("[data-hw-insertar-imagen]");
-  escuchar(btnInsertarImagen, "click", () => {
-    if (!insercionBloqueada(guardando, cargandoVisual)) inputImagen.click();
-  });
-  escuchar(inputImagen, "change", async () => {
-    const archivos = [...(inputImagen.files ?? [])];
-    inputImagen.value = "";
-    await subirVarios(archivos);
-    enfocarActivo();
-  });
-
-  // «Estado y revisión» de una tarjeta de KiCad o modelo 3D: el diálogo cambia esas dos líneas del bloque y nada más.
-  const dlgPieza = $<HTMLDialogElement>("#hw-pieza");
-  const piezaEstado = $<HTMLSelectElement>("#hw-pieza-estado");
-  const piezaRevision = $<HTMLInputElement>("#hw-pieza-revision");
-  escuchar(dlgPieza.querySelector("[data-hw-pieza-form]")!, "submit", (e) => e.preventDefault());
-  async function editarPieza(texto: string): Promise<string | null> {
-    const datos = parsearKicad(texto) ?? parsearModelo(texto);
-    if (!datos || guardando || dlgPieza.open) return null;
-    piezaEstado.value = datos.estado ?? "";
-    piezaRevision.value = datos.revision ?? "";
-    if (!(await preguntar(dlgPieza))) return null;
-    const estado = piezaEstado.value;
-    const revision = piezaRevision.value.trim();
-    if (estado === (datos.estado ?? "") && revision === (datos.revision ?? "")) return null;
-    return cambiarPieza(texto, { revision, estado });
-  }
-
-  escuchar(btnInsertarPdf, "click", () => {
-    if (!guardando) inputPdf.click();
-  });
-  escuchar(inputPdf, "change", async () => {
-    const archivo = inputPdf.files?.[0];
-    inputPdf.value = "";
-    if (!archivo || guardando) return;
-    subidasActivas++;
-    actualizarGuardar();
-    try {
-      await subir(archivo, undefined, { tipos: ["pdf"], alSubir: (id) => insertarBloqueEnTexto(bloquePdf({ archivo: id, titulo: tituloDeArchivo(archivo.name) })) });
-    } finally {
-      subidasActivas--;
-      actualizarGuardar();
-    }
-    enfocarActivo();
-  });
-  escuchar(btnInsertarKicad, "click", () => {
-    if (!guardando) inputKicad.click();
-  });
-  escuchar(inputKicad, "change", async () => {
-    const lista = [...(inputKicad.files ?? [])];
-    inputKicad.value = "";
-    if (!lista.length || guardando) return;
-    errorEditor("");
-    mostrarEstado("");
-    const sel = archivosKicad(lista);
-    if (!sel.ok) {
-      errorEditor(sel.error);
-      return;
-    }
-    const sesion = sesionEdicion;
-    subidasActivas++;
-    actualizarGuardar();
-    try {
-      let archivo = "";
-      let respaldo = "";
-      if (!(await subir(sel.kicad as File, undefined, { tipos: ["kicad_sch", "kicad_pcb"], alSubir: (id) => (archivo = id) }))) return;
-      if (sesion !== sesionEdicion || !editando) return;
-      if (sel.respaldo && !(await subir(sel.respaldo as File, undefined, { tipos: ["pdf", "svg"], alSubir: (id) => (respaldo = id) }))) return;
-      if (sesion !== sesionEdicion || !editando) return;
-      insertarBloqueEnTexto(bloqueKicad({ archivo, respaldo, titulo: tituloDeArchivo(sel.kicad.name) }));
-    } finally {
-      subidasActivas--;
-      actualizarGuardar();
-    }
-    enfocarActivo();
-  });
-  // Modelo 3D: la validación y el bloque viven en hardware-insertar-modelo. Como con KiCad, si al terminar la subida el
-  // editor se cerró o es otra sesión, el bloque no se inserta.
-  conectarInsertarModelo({
-    boton: btnInsertarModelo,
-    input: inputModelo,
-    escuchar,
-    guardando: () => guardando,
-    subir: (archivo, bloque) => {
-      const sesion = sesionEdicion;
-      const alSubir = (id: string) => {
-        if (sesion === sesionEdicion && editando) bloque.alSubir(id);
-      };
-      return subir(archivo as File, undefined, { tipos: bloque.tipos, alSubir });
-    },
-    insertar: insertarBloqueEnTexto,
-    error: errorEditor,
-    subidas: (delta) => {
-      subidasActivas += delta;
-      actualizarGuardar();
-    },
-    enfocar: enfocarActivo,
-  });
-  escuchar(btnInsertarBom, "click", () => {
-    if (!guardando) inputBom.click();
-  });
-  escuchar(inputBom, "change", async () => {
-    const archivo = inputBom.files?.[0];
-    inputBom.value = "";
-    if (!archivo || guardando) return;
-    errorEditor("");
-    mostrarEstado("");
-    let texto = "";
-    let cabeBom: (typeof import("../lib/hardware-md"))["cabeBom"];
-    subidasActivas++; // bloquea Guardar mientras se lee el archivo
-    actualizarGuardar();
-    try {
-      ({ cabeBom } = await import("../lib/hardware-md"));
-      texto = archivo.size <= 64 * 1024 ? await archivo.text() : "";
-    } catch {
-      errorEditor(`${archivo.name}: no se pudo leer el archivo`);
-      return;
-    } finally {
-      subidasActivas--;
-      actualizarGuardar();
-    }
-    const r = bomDeArchivo(archivo, texto);
-    if (!r.ok) {
-      errorEditor(`${archivo.name}: ${r.error}`);
-      return;
-    }
-    if (!cabeBom(contenidoActivo(), r.bom)) {
-      errorEditor(`${archivo.name}: con esta lista la página tendría demasiadas celdas y alguna no se vería como tabla. Ponla en otra página o quítale columnas.`);
-      return;
-    }
-    insertarBloqueEnTexto(bloqueBom(r.bom));
-    lblSubiendo.textContent = "BOM insertado. Guarda la página para publicarlo.";
-    enfocarActivo();
-  });
-
-  escuchar(inputArchivo, "change", async () => {
-    const archivos = [...(inputArchivo.files ?? [])];
-    inputArchivo.value = "";
-    await subirVarios(archivos);
-    enfocarActivo();
-  });
-  escuchar(textarea, "paste", (e) => {
-    const archivos = [...(e.clipboardData?.files ?? [])];
-    if (!archivos.length) return;
-    e.preventDefault();
-    void subirVarios(archivos);
-  });
-  escuchar(textarea, "dragover", (e) => {
-    if (e.dataTransfer?.types.includes("Files")) e.preventDefault();
-  });
-  escuchar(textarea, "drop", (e) => {
-    const archivos = [...(e.dataTransfer?.files ?? [])];
-    if (!archivos.length) return;
-    e.preventDefault();
-    void subirVarios(archivos);
-  });
-
-  // Editor visual: pegar y soltar archivos se interceptan en captura, antes que ProseMirror, y van por el mismo flujo de subida
-  // (barra de progreso, errores y corte por falta de avance). Pegar o soltar texto sigue su camino normal.
-  const enCaptura = (tipo: string, fn: (e: any) => void) => escuchar(contVisual, tipo, fn, true /* capture: true */);
-  enCaptura("paste", (e) => {
-    const archivos = [...(e.clipboardData?.files ?? [])];
-    if (!archivos.length) return;
-    e.preventDefault();
-    e.stopPropagation();
-    void subirVarios(archivos);
-  });
-  enCaptura("dragover", (e) => {
-    if (e.dataTransfer?.types.includes("Files")) {
-      e.preventDefault();
-      e.stopPropagation();
-    }
-  });
-  enCaptura("drop", (e) => {
-    const archivos = [...(e.dataTransfer?.files ?? [])];
-    if (!archivos.length) return;
-    e.preventDefault();
-    e.stopPropagation();
-    void subirVarios(archivos);
+    enfocarActivo,
   });
 
   // Al volver desde la bfcache la página sigue viva: el aviso de salida debe volver a funcionar.
