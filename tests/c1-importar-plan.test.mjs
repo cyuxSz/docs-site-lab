@@ -379,3 +379,11 @@ test("piezasDe: un espacio duro antes de los dos puntos no esconde el estado de 
   assert.equal(piezasDe(md("")).length, 1);
   assert.deepEqual(piezasDe(md("\u00a0")), piezasDe(md("")));
 });
+
+test("el manifiesto que añade la descarga del portal se salta sin aviso; otro .json sigue avisando", () => {
+  const { analizar } = L();
+  const e = (ruta, t) => ({ ruta, bytes: new TextEncoder().encode(t) });
+  const plan = analizar({ entradas: [e("a.md", "# A\n"), e("manifiesto.json", "{}"), e("datos/manifiesto.json", "{}")], existentes: [] });
+  assert.equal(plan.paginas.length, 1);
+  assert.deepEqual(plan.avisos.map((a) => a.ruta), ["datos/manifiesto.json"]);
+});
