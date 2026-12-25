@@ -126,7 +126,7 @@ test("o2b · caducidad.ts comparte con sw.js la caché, la clave y los plazos; l
   assert.equal(c.CACHE_SESION, SESION);
   assert.equal(c.CLAVE_SESION, CLAVE);
   assert.equal(c.DIAS_DESCARGA, 30);
-  const login = readFileSync(new URL("../lib/login-core.mjs", import.meta.url), "utf8");
+  const login = readFileSync(new URL("../lib/sesion.mjs", import.meta.url), "utf8");
   assert.equal(c.DIAS_PAGINAS, Number(/const\s+SESSION_DAYS\s*=\s*(\d+)/.exec(login)?.[1]));
   for (const k of ["CACHE_SESION", "CLAVE_SESION", "DIAS_PAGINAS", "DIAS_DESCARGA"]) assert.equal(c[k], sw(k), `${k} igual que en sw.js`);
   assert.ok(c.CACHE_SESION.startsWith(pwa.PREFIJO_CACHE), "«Salir» la borra con el resto de vtdocs-*");

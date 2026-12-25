@@ -229,3 +229,13 @@ test("menú: el clic central también la marca y, al repintar, el foco sigue en 
   assert.notEqual(segunda(), antes, "la lista se volvió a pintar");
   assert.equal(m.w.document.activeElement, segunda());
 });
+
+test("un comentario anterior al índice de páginas también sale, sin abrir antes su página", async () => {
+  const m = montar();
+  const vieja = await m.comentar("/uuv/quickstart/", "mira @ana");
+  const ajena = await m.comentar("/restringido-demo/quickstart/", "mira @ana");
+  await m.DB.prepare("DELETE FROM conjunto").run();
+  const r = await m.pedir("ana");
+  assert.deepEqual(r.json.menciones.map((x) => x.id), [vieja]);
+  assert.ok(!JSON.stringify(r.json).includes(ajena));
+});

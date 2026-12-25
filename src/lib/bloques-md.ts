@@ -58,7 +58,7 @@ export interface PiezaPagina {
   revision: string;
 }
 export function piezasDe(md: string): PiezaPagina[] {
-  if (!/(?:`{3}|~{3})[ \t]*(?:kicad|modelo)/.test(md) || !/(?:estado|revision)[ \t]*:/.test(md)) return [];
+  if (!/(?:`{3}|~{3})[ \t]*(?:kicad|modelo)/.test(md) || !/(?:estado|revision)[^\S\r\n]*:/.test(md)) return [];
   return localizarBloques(md)
     .filter((b) => (b.tipo === "kicad" || b.tipo === "modelo") && (b.datos.estado || b.datos.revision))
     .map(({ tipo, datos }) => ({ titulo: datos.titulo, tipo: tipo as PiezaPagina["tipo"], estado: datos.estado ?? "", revision: datos.revision ?? "" }));

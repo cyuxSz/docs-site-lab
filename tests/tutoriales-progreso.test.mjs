@@ -1,6 +1,7 @@
 // Mini tutoriales en el navegador (src/lib/tutoriales.ts): progreso por tutorial en localStorage a través del almacén
 // seguro de src/lib/rutas.ts (nunca truena), reanudar en el primer paso sin hacer, reiniciar, y filtro por rol y
 // disciplina para la sección "Mini tutoriales" de /<id>/rutas/.
+import { almacenConRespaldo } from "../src/lib/cuenta-lectura.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
@@ -173,7 +174,8 @@ test("reiniciarTutorial: un tutorial no borra el de otro cuyo id empieza igual",
 });
 
 test("almacenConRespaldo: con el almacén bloqueado, lo marcado en esta visita se recuerda en memoria", () => {
-  const [con, marcarPaso, hechos, reiniciarTutorial] = ["almacenConRespaldo", "marcarPaso", "hechos", "reiniciarTutorial"].map(fn);
+  const con = almacenConRespaldo;
+  const [marcarPaso, hechos, reiniciarTutorial] = ["marcarPaso", "hechos", "reiniciarTutorial"].map(fn);
   const roto = () => {
     throw new Error("SecurityError");
   };

@@ -1,6 +1,6 @@
 // Bloques de la wiki: uno abierto a la vez (lo hace el navegador con <details name>), paso a paso en Enfoque e impresión completa.
 import { marcarRevisado, primerPendiente, revisados, textoPaso } from "../lib/bloques-wiki.ts";
-import { conCuenta } from "../lib/cuenta-lectura.ts";
+import { conCuenta, EVENTO_CUENTA_INVALIDADA } from "../lib/cuenta-lectura.ts";
 import { revelarSeccion } from "../lib/lectura.ts";
 import { almacenSeguro, type Almacen } from "../lib/rutas.ts";
 
@@ -45,6 +45,7 @@ function ocultar(el: HTMLElement, fuera: boolean) {
 function pintarRevisados() {
   paneles.forEach((panel, i) => {
     const resumen = panel.querySelector("summary");
+    if (!hechos.has(ids[i])) resumen?.querySelector(".wiki-revisado")?.remove();
     if (!hechos.has(ids[i]) || !resumen || resumen.querySelector(".wiki-revisado")) return;
     const marca = document.createElement("span");
     marca.className = "wiki-revisado";
@@ -92,7 +93,7 @@ function salir() {
 function entrar(mover: boolean) {
   const abierto = paneles.findIndex((panel) => panel.open);
   irA(abierto >= 0 ? abierto : primerPendiente(ids, [...hechos]), mover);
-  automatico = abierto < 0 && !mover;
+  automatico = abierto < 0;
 }
 
 /** Deja a la vista el destino: abre su bloque y, en Enfoque, cambia a su paso. Devuelve si algo cambió. */
@@ -112,8 +113,17 @@ if (barra && paneles.length) {
     for (const id of revisados(alm, ruta)) hechos.add(id);
     pintarRevisados();
     if (actual < 0 || imprimiendo) return;
-    if (automatico) irA(primerPendiente(ids, [...hechos]), false);
+    const pendiente = primerPendiente(ids, [...hechos]);
+    // El foco sigue al bloque solo si estaba en su título (al activar Enfoque).
+    if (automatico && pendiente !== actual) irA(pendiente, document.activeElement === paneles[actual].querySelector("summary"));
     else pintarPaso(actual);
+  });
+  // La sesión pasó a otra cuenta y la página no se recargó (hay texto sin guardar): se quitan las marcas de la anterior.
+  document.addEventListener(EVENTO_CUENTA_INVALIDADA, () => {
+    hechos.clear();
+    propio = null;
+    pintarRevisados();
+    if (actual >= 0) pintarPaso(actual);
   });
   barra.querySelector("[data-paso-anterior]")!.addEventListener("click", () => irA(actual - 1));
   barra.querySelector("[data-paso-siguiente]")!.addEventListener("click", () => {
@@ -131,6 +141,7 @@ if (barra && paneles.length) {
   // Al abrir un bloque se cierra el de arriba: si el título quedó fuera de la pantalla, se vuelve a él.
   cuerpo!.addEventListener("toggle", (e) => {
     const panel = e.target as HTMLDetailsElement;
+    if (!imprimiendo && !panel.open && panel === paneles[actual]) automatico = false; // lo cerró la persona
     if (!imprimiendo && panel.open && paneles.includes(panel) && panel.getBoundingClientRect().top < 0) panel.scrollIntoView({ block: "start" });
   }, true);
 

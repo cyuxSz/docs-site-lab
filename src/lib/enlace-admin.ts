@@ -17,9 +17,10 @@ function esRutaAdmin(pathname: unknown): boolean {
   return typeof pathname === "string" && (pathname === "/admin" || pathname.startsWith("/admin/"));
 }
 
-// Devuelve la respuesta de /auth/me, o null si no la hay. `alRechazar` avisa si es porque el servidor negó la sesión (401 o
-// 403) y no por un fallo de conexión o del servidor.
-export async function conectarEnlaceAdmin(doc: DocLike, win: WinLike, { pedir, alRechazar }: { pedir: Pedir; alRechazar?: () => void }): Promise<unknown> {
+// Devuelve la respuesta de /auth/me, o null si no la hay; si mientras tanto se volvió a preguntar, la de la última consulta.
+// `alResponder` recibe de quién es la sesión cada vez que el servidor lo dice, también después de cargar: el login, o null si
+// no hay (401, 403 o sin login). Un fallo de conexión o del servidor no dice nada y no avisa.
+export async function conectarEnlaceAdmin(doc: DocLike, win: WinLike, { pedir, alResponder }: { pedir: Pedir; alResponder?: (login: string | null) => void }): Promise<unknown> {
   let enlace: HTMLElement | null = null;
   try {
     enlace = doc.querySelector("[data-admin-enlace]") as HTMLElement | null;
@@ -62,18 +63,29 @@ export async function conectarEnlaceAdmin(doc: DocLike, win: WinLike, { pedir, a
     } catch {}
   };
 
-  const consultar = async (): Promise<unknown> => {
+  let ultima: Promise<unknown> = Promise.resolve(null);
+  const consultar = (): Promise<unknown> => (ultima = preguntar());
+  const preguntar = async (): Promise<unknown> => {
     const n = ++secuencia;
     ocultar();
     let me: unknown = null;
+    let responde = false;
     try {
       const r = await pedir("/auth/me", { credentials: "same-origin", cache: "no-store" });
-      if (r?.status === 401 || r?.status === 403) alRechazar?.();
-      me = r && r.ok ? await r.json() : null;
+      responde = r?.status === 401 || r?.status === 403;
+      if (r?.ok) {
+        me = await r.json();
+        responde = true;
+      }
     } catch {
       me = null;
     }
-    if (n === secuencia) aplicar(me);
+    if (n !== secuencia) return ultima;
+    aplicar(me);
+    if (responde) {
+      const login = (me as { login?: unknown } | null)?.login;
+      alResponder?.(typeof login === "string" && login ? login : null);
+    }
     return me;
   };
 

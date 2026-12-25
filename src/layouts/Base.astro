@@ -281,7 +281,9 @@ const nombreSelector = project ? nombreCorto(project.name) : "";
       import "../scripts/menciones";
       import { pestanaActiva } from "../lib/caratula.ts";
       import { fondoCabecera } from "../lib/cabecera";
-      import { registrarServiceWorker, conectarAvisoVersion, conectarSalir, alCargarUsuario, conectarConexion, sincronizarThemeColor } from "../lib/pwa";
+      import { registrarServiceWorker, conectarAvisoVersion, conectarSalir, alCargarUsuario, conectarConexion, sincronizarThemeColor, CLAVE_USUARIO } from "../lib/pwa";
+      import { hayTextoEscrito, invalidarCuenta } from "../lib/cuenta-lectura.ts";
+      import { almacenSeguro } from "../lib/rutas.ts";
       import { conectarEnlaceAdmin } from "../lib/enlace-admin.ts";
       import { pintarCuenta } from "../lib/riel.ts";
       // En pantallas estrechas las pestañas desbordan: la activa se acerca a la vista (sin animar si se pidió menos movimiento).
@@ -397,11 +399,18 @@ const nombreSelector = project ? nombreCorto(project.name) : "";
         .catch(() => {});
 
       // Una sola petición a /auth/me por carga: muestra «Administración» a los admins y pasa la respuesta a alCargarUsuario.
-      let rechazada = false;
-      conectarEnlaceAdmin(document, window, { pedir: (u, i) => fetch(u, i), alRechazar: () => { rechazada = true; } })
+      const alAbrir = almacenSeguro(() => localStorage).get(CLAVE_USUARIO);
+      let sesion: string | null | undefined;
+      const alResponder = (login: string | null) => {
+        sesion = login;
+        // La sesión ya no es de la cuenta de esta página: su historial deja de usarse y se recarga para quitar lo que se veía, salvo
+        // que haya texto a medio escribir.
+        if (invalidarCuenta(document, login) && !hayTextoEscrito(document)) location.reload();
+      };
+      conectarEnlaceAdmin(document, window, { pedir: (u, i) => fetch(u, i), alResponder })
         .then((me) => {
           pintarCuenta(document, me);
-          return alCargarUsuario(me, { doc: document, caches: window.caches, almacen: () => localStorage, idb: () => indexedDB, rechazada: () => rechazada });
+          return alCargarUsuario(me, { doc: document, caches: window.caches, almacen: () => localStorage, idb: () => indexedDB, sesion: () => sesion, alAbrir });
         })
         .catch(() => {});
     </script>

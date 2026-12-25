@@ -1,12 +1,11 @@
 // Sitio estático: el login lo hace el Worker (worker/index.mjs), no Astro.
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { defineConfig, logHandlers } from "astro/config";
 import react from "@astrojs/react";
+import { hashEnLinea } from "./tools/hash-csp.mjs";
 
 // Astro no calcula el hash de los is:inline, así que va a mano: script en línea del tema claro/oscuro (antes de pintar) y orden inicial del tablero.
-const temaHash = `sha256-${createHash("sha256").update(readFileSync(new URL("./src/scripts/tema-inline.js", import.meta.url), "utf8")).digest("base64")}`;
-const tableroHash = `sha256-${createHash("sha256").update(readFileSync(new URL("./src/scripts/tablero-inline.js", import.meta.url), "utf8")).digest("base64")}`;
+const [temaHash, tableroHash] = ["tema-inline.js", "tablero-inline.js"].map((archivo) => hashEnLinea(readFileSync(new URL(`./src/scripts/${archivo}`, import.meta.url), "utf8")));
 
 export default defineConfig({
   output: "static",

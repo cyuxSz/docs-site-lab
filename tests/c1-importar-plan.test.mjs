@@ -364,3 +364,26 @@ test("textoResumen: páginas e imágenes en singular o plural; el tiempo solo si
   assert.equal(textoResumen(plan(50, 0)), "Se crearán 50 páginas. Tardará unos 9 min por el límite de escrituras.");
   assert.equal(textoResumen(plan(0, 0)), "No hay ninguna página para importar.");
 });
+
+test("reescribirMd: conserva el #ancla completo de un enlace a un adjunto", () => {
+  const { reescribirMd } = L();
+  for (const ancla of ["#page=2", "#nameddest=a/b(c)".replace(/[()]/g, ""), "#Secci%C3%B3n:~:text=hola", "#x+y;z!'*@$?"]) {
+    const md = reescribirMd(`[p](<../logo.svg${ancla}>)`, ctx());
+    assert.ok(md.includes(`id=${C}${ancla}`), `${ancla} → ${md}`);
+  }
+});
+
+test("piezasDe: un espacio duro antes de los dos puntos no esconde el estado de la pieza", async () => {
+  const { piezasDe } = await import("../src/lib/bloques-md.ts");
+  const md = (sep) => `\`\`\`kicad\narchivo: ${C}\nestado${sep}: rota\n\`\`\`\n`;
+  assert.equal(piezasDe(md("")).length, 1);
+  assert.deepEqual(piezasDe(md("\u00a0")), piezasDe(md("")));
+});
+
+test("el manifiesto que añade la descarga del portal se salta sin aviso; otro .json sigue avisando", () => {
+  const { analizar } = L();
+  const e = (ruta, t) => ({ ruta, bytes: new TextEncoder().encode(t) });
+  const plan = analizar({ entradas: [e("a.md", "# A\n"), e("manifiesto.json", "{}"), e("datos/manifiesto.json", "{}")], existentes: [] });
+  assert.equal(plan.paginas.length, 1);
+  assert.deepEqual(plan.avisos.map((a) => a.ruta), ["datos/manifiesto.json"]);
+});

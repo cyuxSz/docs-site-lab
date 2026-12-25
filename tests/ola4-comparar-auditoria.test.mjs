@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import { compararVersiones, pintarDiferencias, resumenComparacion } from "../src/lib/comparar-versiones.ts";
 import { cambioTrasAuditoria } from "../src/lib/auditoria.ts";
-import { tutorialEditar } from "../src/lib/tutorial-editar.ts";
+import { tutorialEditar, tutorialesEditar } from "../src/lib/tutorial-editar.ts";
 
 const leer = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const dif = (a, b) => compararVersiones({ md: a }, { md: b }).filas.filter((f) => f.tipo !== "igual" && f.tipo !== "salto").map((f) => `${f.tipo === "alta" ? "+" : "-"}${f.texto}`);
@@ -67,6 +67,21 @@ test("tutorial: cuatro pasos con el parser de siempre, en el área que tenga el 
   assert.equal(tutorialEditar({ id: "x", pageList: [] }, md), null);
   assert.equal(tutorialEditar({ id: "x", disciplinas: { electronica: {} }, pageList: [{ path: "rutas/editar-paginas.md" }] }, md), null);
   assert.equal(tutorialEditar({ id: "x", disciplinas: { electronica: {} }, pageList: [{ path: "rutas/editar-paginas/index.md" }] }, md), null, "misma dirección: gana la de la wiki");
-  assert.ok(existsSync(new URL("../src/pages/[project]/rutas/editar-paginas.astro", import.meta.url)));
+  assert.ok(existsSync(new URL("../src/pages/[project]/rutas/[tutorial].astro", import.meta.url)));
   assert.doesNotMatch(JSON.stringify(t), /[{}]area|\{pagina\}/);
+});
+
+test("tutorial: cada área tiene el suyo y, tras crear la página, los pasos vuelven al área y no a una página ajena", () => {
+  const md = leer("plantillas/tutoriales/editar-paginas.md");
+  const dos = { id: "uuv", disciplinas: { mecanica: {}, electronica: {} }, pageList: [] };
+  const lista = tutorialesEditar(dos, md);
+  assert.deepEqual(lista.map((t) => [t.disciplina, t.route]), [["electronica", "/uuv/rutas/editar-paginas/"], ["mecanica", "/uuv/rutas/editar-paginas-mecanica/"]]);
+  for (const t of lista) {
+    assert.deepEqual(tutorialEditar(dos, md, t.disciplina), t, "el enlace de cada área lleva a su tutorial");
+    assert.deepEqual(t.pasos.slice(1).map((p) => p.enlace.href), Array(3).fill(`/uuv/${t.disciplina}/`));
+    for (const p of t.pasos.slice(1)) assert.match(p.objetivo, /la página que creaste/);
+  }
+  assert.deepEqual(tutorialesEditar({ ...dos, pageList: [{ path: "rutas/editar-paginas.md" }] }, md), []);
+  assert.deepEqual(tutorialesEditar({ ...dos, pageList: [{ path: "rutas/editar-paginas-mecanica.md" }] }, md).map((t) => t.disciplina), ["electronica"]);
+  assert.equal(tutorialEditar({ ...dos, disciplinas: { electronica: {} } }, md, "mecanica"), null);
 });

@@ -97,6 +97,8 @@ export function clasificarSeleccion(nombres: string[]): Seleccion {
   return { tipo: "error", mensaje: MENSAJE_SELECCION };
 }
 
+/** Datos que añade la descarga en .zip del portal. Al importar se salta sin aviso: no es contenido. */
+export const MANIFIESTO = "manifiesto.json";
 export type TipoRuta = "md" | "imagen" | "otro" | "ignorar" | "insegura";
 
 // Ruta de una entrada: normalizada (\ → /, sin segmentos vacíos ni «.») y clasificada. «insegura» va antes que
@@ -108,7 +110,7 @@ export function clasificarRuta(cruda: string): { tipo: TipoRuta; ruta: string } 
   const limpios = segmentos.filter((s) => s !== "" && s !== ".");
   const ruta = limpios.join("/");
   const esCarpeta = barras.endsWith("/");
-  if (!limpios.length || esCarpeta || limpios[0] === "__MACOSX" || limpios.some((s) => s.startsWith("."))) return { tipo: "ignorar", ruta };
+  if (!limpios.length || esCarpeta || ruta === MANIFIESTO || limpios[0] === "__MACOSX" || limpios.some((s) => s.startsWith("."))) return { tipo: "ignorar", ruta };
   const ext = extensionDe(limpios[limpios.length - 1]);
   return { tipo: ext === "md" ? "md" : EXT_IMAGEN.includes(ext) ? "imagen" : "otro", ruta };
 }
@@ -294,6 +296,48 @@ function conTabla(md: string, campos: Campo[]): string {
   const cabeza = m ? `${m[0].trimEnd()}\n\n` : "";
   const resto = md.slice(m?.[0].length ?? 0).replace(/^\n+/, "");
   return `${cabeza}${tabla}\n${resto ? `\n${resto}` : ""}`;
+}
+
+// Notion exporta sus notas destacadas como <aside>…</aside>, que el portal enseñaría como texto: pasan a ser una cita.
+// Fuera del código, y solo si la etiqueta está sola en su línea y se cierra.
+export function notasACitas(md: string): string {
+  const lineas = md.split("\n");
+  const salida: string[] = [];
+  let cerco = "";
+  for (let i = 0; i < lineas.length; i++) {
+    const linea = lineas[i].replace(/\r$/, "");
+    const [, marca = "", resto = ""] = linea.match(/^\s*(`{3,}|~{3,})(.*)$/) ?? [];
+    if (cerco) {
+      if (marca.startsWith(cerco) && !resto.trim()) cerco = "";
+    } else if (marca) cerco = marca;
+    const sangria = cerco || marca ? null : linea.match(/^(\s*)<aside>\s*$/)?.[1];
+    const fin = sangria === undefined || sangria === null ? -1 : cierreDeNota(lineas, i);
+    if (fin < 0) {
+      salida.push(lineas[i]);
+      continue;
+    }
+    const dentro = lineas.slice(i + 1, fin).map((l) => l.replace(/\r$/, "").replace(new RegExp(`^[ \\t]{0,${sangria!.length}}`), ""));
+    while (dentro.length && !dentro[0].trim()) dentro.shift();
+    while (dentro.length && !dentro.at(-1)!.trim()) dentro.pop();
+    if (salida.length && salida.at(-1)!.trim()) salida.push("");
+    salida.push(...dentro.map((l) => `${sangria}>${l.trim() && ` ${l}`}`));
+    if (lineas[fin + 1]?.trim()) salida.push("");
+    i = fin;
+  }
+  return salida.join("\n");
+}
+
+// Línea que cierra la nota abierta en `desde`, o -1 si no se cierra o lleva otra dentro. Lo que haya en un bloque de código no cuenta.
+function cierreDeNota(lineas: string[], desde: number): number {
+  let cerco = "";
+  for (let n = desde + 1; n < lineas.length; n++) {
+    const [, marca = "", resto = ""] = lineas[n].trimEnd().match(/^\s*(`{3,}|~{3,})(.*)$/) ?? [];
+    if (cerco) {
+      if (marca.startsWith(cerco) && !resto.trim()) cerco = "";
+    } else if (marca) cerco = marca;
+    else if (/^\s*<\/?aside>\s*$/.test(lineas[n])) return lineas[n].includes("</") ? n : -1;
+  }
+  return -1;
 }
 
 // Fórmulas $…$ y $$…$$ fuera del código. «cuesta $5 y $10» no lo es: hace falta algo propio de una fórmula.
@@ -602,7 +646,7 @@ export function analizar({ entradas, existentes, avisos: previos = [] }: { entra
     const campos = sinCabecera === original ? [] : camposYaml(original, sinCabecera);
     const delCsv = [...columnas].filter(([r]) => esCsvDeBase(r, [carpetaDe(ruta)])).flatMap(([, c]) => c);
     const notion = propiedadesNotion(sinCabecera, delCsv.sort((a, b) => b.length - a.length), ID_NOTION.test(nombreDe(ruta).replace(/\.md$/i, "")));
-    const md = conTabla(notion?.md ?? sinCabecera, [...campos, ...(notion?.campos ?? [])]);
+    const md = notasACitas(conTabla(notion?.md ?? sinCabecera, [...campos, ...(notion?.campos ?? [])]));
     if (notion && !delCsv.length) avisos.push({ ruta, motivo: `las líneas bajo el título («${abreviar(notion.campos[0][0])}: …») se pusieron en una tabla de propiedades` });
     const formulas = contarFormulas(md);
     if (formulas) avisos.push({ ruta, motivo: `tiene ${formulas} ${formulas === 1 ? "fórmula" : "fórmulas"}: el portal no las dibuja y se verán como texto` });
@@ -689,7 +733,7 @@ export function reescribirMd(md: string, { ruta, proyecto, disciplina, slugs, su
     const archivo = archivoEnlazado(destino);
     const subido = archivo === null ? null : buscarSubida(resolver(carpeta, archivo));
     if (subido !== null) {
-      const ancla = /#[\w=&.,%:-]+$/.exec(destino)?.[0] ?? ""; // p. ej. #page=2 en un PDF
+      const ancla = /#[\w=&%.,:/?@!$'*+;~-]+$/.exec(destino)?.[0] ?? ""; // p. ej. #page=2 en un PDF
       if (definicion) return cambiarDestino(crudo, destino, `/api/archivos/?proyecto=${encodeURIComponent(proyecto)}&id=${subidas.get(subido)!.id}${ancla}`);
       return enlaceArchivo({ proyecto, ...subidas.get(subido)!, imagen: false })
         .replace(/\[[^\]]*\]/, () => `[${texto || subidas.get(subido)!.nombre}]`)

@@ -92,6 +92,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     if (propio) for (const hacer of porGuardar.current.splice(0)) hacer(propio);
   }, [propio]);
   const estrenarRecorrido = useRef(false);
+  const noEstrenar = () => { estrenarRecorrido.current = false; }; // la persona ya eligió qué ver en el grafo
   const [mapaCircuito, setMapaCircuito] = useState(() => mapasV02 && new URLSearchParams(initial.search).get("mapa") === "circuito");
   const volverDeDetalleU5 = useRef<HTMLElement | null>(null);
   const [rama, setRama] = useState<string | null>(() =>
@@ -544,7 +545,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     const panel = root.current?.querySelector(".rg-drawer")?.getBoundingClientRect();
     const libre = zonaLibre(width, height, lienzo && panel ? { left: panel.left - lienzo.left, top: panel.top - lienzo.top, width: panel.width } : null);
     // Con pocos nodos, si ya se ve no se mueve: sacaría otro de la pantalla.
-    if (vivo.current.pocos && !fueraDeVista(r.framedGraphToViewport(pos), pos.size, libre.ancho, libre.alto)) return;
+    if (vivo.current.pocos && !fueraDeVista(r.framedGraphToViewport(pos), r.scaleSize(pos.size), libre.ancho, libre.alto)) return;
     const centro = r.viewportToFramedGraph({ x: width / 2, y: height / 2 });
     const destino = r.viewportToFramedGraph({ x: libre.ancho / 2, y: libre.alto / 2 });
     r.getCamera().animate({ x: pos.x + centro.x - destino.x, y: pos.y + centro.y - destino.y }, { duration: reducedMotion() ? 0 : 400 });
@@ -554,9 +555,9 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     saltarCentro.current = false;
   });
 
-  // Guarda el paso en cada cambio; así se puede retomar tras recargar.
+  // Guarda el paso en cada cambio; así se puede retomar tras recargar. Sin saber la cuenta queda en cola, en orden con endTour.
   useEffect(() => {
-    if (propio && data && stepIdx !== null && steps.length) guardarPaso(propio, recKey, stepIdx, steps.length);
+    if (data && stepIdx !== null && steps.length) conPropio((alm) => guardarPaso(alm, recKey, stepIdx, steps.length));
   }, [propio, data, stepIdx, steps.length, recKey]);
 
   // Paso a retomar del recorrido que ofrece la barra (global o de la sección); se lee tras hidratar.
@@ -575,7 +576,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     const { encuadre, limpiar } = montarMinimapa(r, g, cv, el, visibleIds);
     miniT.current = encuadre;
     return limpiar;
-  }, [ready, miniOn, tema, visibleIds, present]);
+  }, [ready, miniOn, tema, visibleIds, present, anchoTick]);
 
   const miniGo = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const r = sigma.current;
@@ -684,12 +685,14 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     if (action === "reset") c.animatedReset({ duration });
   };
 
-  const toggleGroup = (id: string) =>
+  const toggleGroup = (id: string) => {
+    noEstrenar();
     setHiddenGroups((prev) => {
       const next = new Set(prev);
       next.has(id) ? next.delete(id) : next.add(id);
       return next;
     });
+  };
 
   const startTour = (from = 0) => {
     setComparar(null);
@@ -712,6 +715,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   };
   // Elegir una sección vuelve a "todas" las configuraciones; elegir una configuración quita la sección.
   const pickSection = (id: string) => {
+    noEstrenar();
     if (id) { setComparar(null); setCamino(null); }
     setSelected(null);
     setTourStep(null);
@@ -937,7 +941,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   ) : null;
 
   return (
-    <div className={present ? "rg rg-presenting" : "rg"} ref={root} data-pagefind-ignore="all" data-tablero-grafo={projectId === "uuv" ? "" : undefined} onKeyDown={escapeDelMapa}>
+    <div className={present ? "rg rg-presenting" : "rg"} ref={root} data-pagefind-ignore="all" data-tablero-grafo={projectId === "uuv" ? "" : undefined} onKeyDown={escapeDelMapa} onChangeCapture={noEstrenar}>
       <div className="rg-toolbar" ref={barra} role="group" aria-label="Controles del grafo" tabIndex={-1}>
         {(views.length > 1 || (hidratado && view === "ros" && ramas && ramas.length > 0)) && (
           <div className="rg-bloque" role="group" aria-label="Datos del mapa">

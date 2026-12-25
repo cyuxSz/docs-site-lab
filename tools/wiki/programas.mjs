@@ -1,12 +1,14 @@
 // Buscar programas en el PATH y abrirlos sin que sus argumentos se interpreten como comandos.
-import { statSync } from "node:fs";
+import { accessSync, constants, statSync } from "node:fs";
 import { posix, win32 } from "node:path";
 
 // En Windows los nombres de variables no distinguen mayúsculas: puede ser PATH o Path.
 const variable = (env, nombre) => Object.entries(env).find(([clave]) => clave.toUpperCase() === nombre)?.[1] ?? "";
 
-const esArchivo = (ruta) => {
+// En POSIX un archivo sin permiso de ejecución no cuenta: se sigue buscando, como hace la terminal.
+const esEjecutable = (ruta) => {
   try {
+    accessSync(ruta, constants.X_OK);
     return statSync(ruta).isFile();
   } catch {
     return false;
@@ -15,7 +17,7 @@ const esArchivo = (ruta) => {
 
 // Ruta completa de `nombre` en el PATH, o null. Se saltan las carpetas relativas del PATH (como «.»): así un
 // archivo del repositorio no puede hacerse pasar por el programa. `extensiones` son las que se prueban en Windows.
-export function buscarEnPath(nombre, { env, plataforma, existe = esArchivo, extensiones = [".exe", ".cmd", ".bat"] }) {
+export function buscarEnPath(nombre, { env, plataforma, existe = esEjecutable, extensiones = [".exe", ".cmd", ".bat"] }) {
   const enWindows = plataforma === "win32";
   const path = enWindows ? win32 : posix;
   for (const entrada of variable(env, "PATH").split(path.delimiter)) {

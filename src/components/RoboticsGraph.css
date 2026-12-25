@@ -116,8 +116,11 @@
   position: absolute; right: 10px; bottom: 10px; z-index: 2; width: 160px; height: auto; aspect-ratio: 160 / 110; max-width: 40%;
   border: 1px solid var(--line); border-radius: 10px; background: var(--surface); opacity: .92; cursor: crosshair; touch-action: none;
 }
+/* La esquina la elige esquinaLibre (src/lib/minimapa.ts) para no tapar nodos. */
+.rg-minimap[data-esquina="arriba"], .rg-minimap[data-esquina="izquierda"] { top: 10px; bottom: auto; }
 /* El detalle ocupa la derecha: el minimapa pasa a su lado. En teléfono el detalle va abajo y no caben los dos. */
 .rg-stage:has(.rg-drawer) .rg-minimap { right: calc(min(360px, 100% - 20px) + 20px); }
+.rg-stage .rg-minimap[data-esquina="izquierda"] { left: 10px; right: auto; }
 @media (max-width: 760px) { .rg-stage:has(.rg-drawer) .rg-minimap { display: none; } }
 @media (pointer: coarse) { .rg-zoom button { min-width: 44px; height: 44px; } }
 .rg-exit { position: absolute; top: 10px; right: 10px; z-index: 3; display: none; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--accent); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }

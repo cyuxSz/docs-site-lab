@@ -2,11 +2,11 @@
 // Los textos son los del HTML ya renderizado; aquí solo se usa textContent, nunca HTML.
 import { almacenPersonal } from "../lib/cuenta-lectura.ts";
 import { almacenSeguro } from "../lib/rutas.ts";
-import { almacenConRespaldo, enlaceReanudar, estadoTutorial, filtrarTutoriales, hechos, ocultosPorRol, marcarPaso, reiniciarTutorial, textoAccion, type Tutorial } from "../lib/tutoriales.ts";
+import { enlaceReanudar, estadoTutorial, filtrarTutoriales, hechos, ocultosPorRol, marcarPaso, reiniciarTutorial, textoAccion, type Tutorial } from "../lib/tutoriales.ts";
 
 // Lo de cada cuenta. Al saberse cuál es, se vuelve a pintar con su avance.
 const repintar: Array<() => void> = [];
-const { alm, cambiar } = almacenPersonal(document, almacenConRespaldo(almacenSeguro(() => localStorage)), () => repintar.forEach((f) => f()));
+const { alm, cambiar } = almacenPersonal(document, almacenSeguro(() => localStorage), () => repintar.forEach((f) => f()));
 const parse = <T,>(s: string | undefined, vacio: T): T => {
   try {
     return JSON.parse(s ?? "") as T;
