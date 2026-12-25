@@ -524,7 +524,7 @@
   font-weight: 700;
   font-size: 1rem;
   color: var(--on-brand);
-  opacity: 0.9;
+  opacity: 0.95;
 }
 
 .tb-nov .tb-pieza-titulo {
@@ -538,7 +538,7 @@
   font-size: 0.8125rem;
   line-height: 1.3;
   color: var(--on-brand);
-  opacity: 0.9;
+  opacity: 0.95;
 }
 
 .tb-rutas {

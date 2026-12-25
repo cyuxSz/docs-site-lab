@@ -61,6 +61,22 @@ export function markdownParaGuardar({ actual, inicialEditor, origen }: { actual:
   return actual === inicialEditor ? origen : actual;
 }
 
+// Botones de las tablas de Crepe: solo traen el dibujo, así que un lector de pantalla diría «botón» a secas.
+const BOTONES_TABLA: [string, string[]][] = [
+  ['[data-role="col-drag-handle"] .button-group > button', ["Alinear columna a la izquierda", "Centrar columna", "Alinear columna a la derecha", "Borrar columna"]],
+  ['[data-role="row-drag-handle"] .button-group > button', ["Borrar fila"]],
+  ['[data-role="x-line-drag-handle"] > .add-button', ["Agregar fila aquí"]],
+  ['[data-role="y-line-drag-handle"] > .add-button', ["Agregar columna aquí"]],
+];
+export function nombrarBotonesTabla(raiz: ParentNode): void {
+  for (const [selector, nombres] of BOTONES_TABLA) {
+    for (const boton of Array.from(raiz.querySelectorAll<HTMLElement>(selector))) {
+      const nombre = nombres[Array.from(boton.parentElement!.children).indexOf(boton)];
+      if (nombre && boton.getAttribute("aria-label") !== nombre) boton.setAttribute("aria-label", nombre);
+    }
+  }
+}
+
 // Tarjeta HTML de un bloque del portal, a partir del renderizador de la lectura (marked + DOMPurify). null = se ve como código.
 export function vistaBloque(html: (md: string) => string, lenguaje: string, contenido: string, { editable, doc }: { editable: boolean; doc?: any }): string | HTMLElement | null {
   if (lenguaje === "mermaid") {
