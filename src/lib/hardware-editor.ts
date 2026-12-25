@@ -261,6 +261,14 @@ export function textoSinGuardar(c: { editando: boolean; actual: string; base: st
   return debeAvisarSalida(c) ? TEXTO_SIN_GUARDAR : "";
 }
 
+// Enlaces de «Mencionada en» a partir de la respuesta de la API; descarta lo que no tenga la forma esperada.
+export function enlacesMencionada(proyecto: string, lista: unknown): { titulo: string; href: string }[] {
+  if (!Array.isArray(lista)) return [];
+  return lista.flatMap((p) =>
+    p && typeof p.titulo === "string" && typeof p.slug === "string" && /^[a-z0-9-]{1,30}$/.test(p.disciplina) ? [{ titulo: p.titulo, href: urlPagina(proyecto, p.disciplina, p.slug) }] : [],
+  );
+}
+
 // Enlace que navega dentro de la misma disciplina (mismo origen y ruta /<proyecto>/<disciplina>/), sin anclas.
 export function esEnlaceDeLaDisciplina(href: string, actual: string, proyecto: string, disciplina: string): boolean {
   try {
