@@ -34,9 +34,9 @@
   --radius: 18px;
   --shadow: none;
   --mono: ui-monospace, "Cascadia Code", Menlo, monospace;
-  --font-body: "Nunito Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-head: "Raleway Variable", system-ui, sans-serif;
-  --font-display: "Urbanist Variable", system-ui, sans-serif;
+  --font-body: "Nunito Variable", "Nunito Respaldo", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-head: "Raleway Variable", "Raleway Respaldo", system-ui, sans-serif;
+  --font-display: "Urbanist Variable", "Urbanist Respaldo", system-ui, sans-serif;
   color-scheme: dark;
 }
 @media (max-width: 600px) {
@@ -841,6 +841,8 @@ tr[hidden] { display: none; }
 
 /* Documentación de hardware (Electrónica / Mecánica): src/pages/[project]/[disciplina].astro y scripts/hardware-editor.ts. */
 .hw-estado { margin: 0 0 12px; color: var(--muted); }
+/* La página llega después que el armazón: con este alto el pie no sube y vuelve a bajar. */
+@media screen { #contenido:has(> .hw-estado) { min-height: 100vh; } }
 .hw-error { margin: 0 0 12px; color: var(--danger); overflow-wrap: anywhere; }
 .hw-vacio, .hw-no-encontrada { display: grid; justify-items: start; gap: 12px; padding: 16px 0; }
 .hw-barra { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }

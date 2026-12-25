@@ -912,7 +912,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   ) : null;
 
   return (
-    <div className={present ? "rg rg-presenting" : "rg"} ref={root} data-pagefind-ignore="all" data-tablero-grafo={projectId === "uuv" ? "" : undefined} onKeyDown={escapeDelMapa} onChangeCapture={noEstrenar}>
+    <div className={present ? "rg rg-presenting" : "rg"} ref={root} data-pagefind-ignore="all" data-tablero-grafo={projectId === "uuv" ? "" : undefined} data-cargando={!data && !error ? "" : undefined} onKeyDown={escapeDelMapa} onChangeCapture={noEstrenar}>
       <div className="rg-toolbar" ref={barra} role="group" aria-label="Controles del grafo" tabIndex={-1}>
         {(views.length > 1 || (hidratado && view === "ros" && ramas && ramas.length > 0)) && (
           <div className="rg-bloque" role="group" aria-label="Datos del mapa">
@@ -1126,7 +1126,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
           )}
         </section>
       )}
-      {data && !present && !fs && <h2 id="grafo-interactivo" className="u5-graph-title" tabIndex={-1}>Grafo interactivo</h2>}
+      {!present && !fs && <h2 id="grafo-interactivo" className="u5-graph-title" tabIndex={-1}>Grafo interactivo</h2>}
       {!present && tarjetaRecorrido}
       <div className="rg-stage" style={stageHeight ? { height: stageHeight } : undefined} onClick={(e) => {
         if (e.target === e.currentTarget) setSelected(null);
