@@ -30,7 +30,8 @@ const codigo = buildSync({
   bundle: true, write: false, format: "iife", platform: "browser", jsx: "automatic", define: { "process.env.NODE_ENV": '"production"' },
 }).outputFiles[0].text;
 
-const pausa = () => new Promise((r) => setTimeout(r, 15));
+// Varias esperas cortas y no una sola: con el equipo cargado, un cuadro de jsdom puede llegar después de la primera.
+const pausa = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 20)); };
 
 async function montar(t) {
   const { window } = new JSDOM("<main></main>", { runScripts: "outside-only", pretendToBeVisual: true });
