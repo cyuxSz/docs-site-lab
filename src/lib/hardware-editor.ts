@@ -87,6 +87,14 @@ export function insertarEnTexto(texto: string, inicio: number, fin: number, inse
 }
 
 // Subidas activas: mientras haya alguna, Guardar queda deshabilitado (el enlace aún no está en el Markdown).
+// ¿La foto va en un párrafo nuevo? Sí al final de una línea de texto; no a mitad de línea ni en listas, citas, tablas o código.
+export function fotoEnParrafo(texto: string, cursor: number, insertar: string): boolean {
+  if (!insertar.startsWith("![")) return false;
+  const linea = texto.slice(texto.lastIndexOf("\n", cursor - 1) + 1, cursor);
+  const fin = cursor === texto.length || texto[cursor] === "\n";
+  return fin && /^[^\s|>`~]/.test(linea) && !/^(?:[-*+]|\d+[.)])\s/.test(linea);
+}
+
 export const AVISO_SUBIDAS = "Espera a que terminen las subidas";
 export function estadoGuardar(subidasActivas: number, guardando: boolean, cargandoVisual = false): { deshabilitado: boolean; aviso: string } {
   const subiendo = subidasActivas > 0;

@@ -42,6 +42,8 @@ function manejadorConUrlIntacta(base: Manejador): Manejador {
   };
 }
 
+const fotoAparte = (p: any, sel: any): boolean =>
+  p.childCount === 1 && p.firstChild.type.name === "image" && sel.empty && sel.$from.depth === 1 && sel.$from.parent.content.size > 0 && sel.$from.parentOffset === sel.$from.parent.content.size;
 // Milkdown marca con <br /> los párrafos y celdas vacíos. Al guardar, los párrafos vacíos de la página se omiten y los demás
 // (celdas, listas, citas) quedan sin contenido; un <br> que acompaña a otro texto se conserva.
 const vacio = (n: any) => n.type === "paragraph" && n.children.length === 1 && n.children[0].type === "html" && /^<br\s*\/?>$/i.test(n.children[0].value);
@@ -470,6 +472,13 @@ export async function montarCrepe(raiz: HTMLElement, md: string, opciones: Opcio
           // Cursor en un bloque de código: el enlace entra como párrafo nuevo tras el bloque, sin tocar el código.
           const tr = vista.state.tr.insert($from.after(), vista.state.schema.nodes.paragraph.create(null, parrafo.content));
           vista.dispatch(tr.scrollIntoView());
+          return true;
+        }
+        // Una foto detrás de un texto va en su propio párrafo, no pegada a la última frase. En listas, tablas y citas sigue donde está el cursor.
+        if (fotoAparte(parrafo, vista.state.selection)) {
+          const nuevo = vista.state.schema.nodes.paragraph.create(null, parrafo.content);
+          const tr = vista.state.tr.insert($from.after(), nuevo);
+          vista.dispatch(tr.setSelection(TextSelection.create(tr.doc, $from.after() + nuevo.nodeSize - 1)).scrollIntoView());
           return true;
         }
         vista.dispatch(vista.state.tr.replaceSelection(new Slice(parrafo.content, 0, 0)).scrollIntoView());
