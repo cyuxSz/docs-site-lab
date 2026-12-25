@@ -23,10 +23,9 @@ import { minimapaVisible, claveMinimapa, type Encuadre } from "../lib/minimapa";
 import { claveRecorrido, claveRecorridoVisto, guardarPaso, pasoGuardado, borrarPaso, textoRetomar, accionTecla } from "../lib/recorrido";
 import { idsConPlan, planDisponible, planInicialParaNodo, claveLayout, LEYENDA_PLAN } from "../lib/plan";
 import { AVISO_LEGADO, configDelRecorrido, configInicial, recorridoActivo } from "../lib/legado";
-import { navegarLista } from "../lib/menu";
-import { compararConfigs, miembrosConfig, textoResumen, estiloComparar, leerCompararUrl } from "../lib/comparar";
-import { caminoMasCorto, aristasCamino, textoCamino, leerCaminoUrl, modoInicialUrl } from "../lib/camino";
-import { candidatosBusqueda, filtrarBusqueda, destinoBusqueda, type ItemBusqueda } from "../lib/busqueda";
+import { compararConfigs, miembrosConfig, leerCompararUrl } from "../lib/comparar";
+import { caminoMasCorto, aristasCamino, leerCaminoUrl, modoInicialUrl } from "../lib/camino";
+import { candidatosBusqueda, destinoBusqueda } from "../lib/busqueda";
 import { destinoVistaGuardada, urlVistaGrafo, vistaAplicable, type EstadoVista, type VistaGuardada } from "../lib/vistas";
 import { avisoRama, AVISO_RAMA_NO_DISPONIBLE, buscarConRamaExplicita, claveRama, conteoDeGrafo, ramaElegida, ramaExplicitaNoDisponible, sinContextoRama } from "../lib/rama-elegida";
 import { elegirRama } from "../scripts/rama";
@@ -35,9 +34,10 @@ import { escapeDeselecciona } from "../lib/u6-escape";
 import { BROKEN, CONTEXT, encuadrarDibujo, isNarrow, montarDibujo, reducedMotion, type EstadoDibujo } from "../lib/grafo-dibujo";
 import { cssVar, exportarPng, isDark, montarMinimapa, moverDesdeMinimapa } from "../lib/grafo-lienzo";
 import { readParams, reemplazarParametros, writeParams, type CaminoSel, type ParConfigs } from "../lib/grafo-url";
-import ComboNodo from "./ComboNodo";
+import BuscadorGrafo, { useBuscador } from "./BuscadorGrafo";
 import DetalleNodo from "./DetalleNodo";
 import MenuGrafo, { useMenus } from "./MenuGrafo";
+import { PanelCamino, PanelComparar, PanelPanorama } from "./PanelesGrafo";
 import U5Map from "./U5Map";
 import U5CircuitPreview from "./U5CircuitPreview";
 import VistasGrafo, { useVistasGuardadas } from "./VistasGrafo";
@@ -58,7 +58,6 @@ interface Props {
 }
 
 const OWNERS = new Set(["node", "hardware", "page"]);
-const TIPO_PASO: Record<string, string> = { node: "nodo", topic: "topic", service: "servicio", action: "acción", hardware: "hardware", page: "página" };
 
 // Preferencias del aparato (rama, minimapa). Las vistas guardadas y los recorridos van por cuenta: `propio`, en el componente.
 const storage = almacenSeguro(() => localStorage);
@@ -119,7 +118,6 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   const [ready, setReady] = useState(0);
   const [stageHeight, setStageHeight] = useState<number | null>(null);
   const [anchoTick, setAnchoTick] = useState(0); // sube al cambiar el ancho del lienzo (girar el teléfono)
-  const [query, setQuery] = useState("");
   const [seccionId, setSeccionId] = useState<string | null>(initial.seccion);
   const [secStep, setSecStep] = useState<number | null>(null);
   const [tema, setTema] = useState(0);
@@ -132,8 +130,6 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   const [showPlan, setShowPlan] = useState(false);
   const [panoramaOn, setPanoramaOn] = useState(false);
   const [leyendaOn, setLeyendaOn] = useState(false);
-  const [comboOpen, setComboOpen] = useState(false);
-  const [comboIdx, setComboIdx] = useState(0);
   const [camTick, setCamTick] = useState(0);
   const [comparar, setComparar] = useState<ParConfigs | null>(null);
   const [camino, setCamino] = useState<CaminoSel | null>(null);
@@ -763,40 +759,15 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   // Buscador (combobox): nodos visibles y los topics/servicios que los tocan, con tipo y paquete.
   // Un solo cálculo de candidatos: lo usan el buscador de la barra y los de origen/destino del camino.
   const candidatos = useMemo(() => (data ? candidatosBusqueda(data.nodes, data.edges, visibleIds) : []), [data, visibleIds]);
-  const resultados = useMemo(() => filtrarBusqueda(candidatos, query), [candidatos, query]);
-  const listaAbierta = comboOpen && query.trim() !== "";
-  const comboListId = `rg-combo-lista-${projectId}`;
-  const elegirResultado = (it: ItemBusqueda) => {
-    if (!data) return;
+  const buscador = useBuscador(projectId, candidatos, (it) => {
+    if (!data) return false;
     const dest = destinoBusqueda(it.id, data.edges, visibleIds);
-    if (!dest) return;
+    if (!dest) return false;
     setTourStep(null);
     setSecStep(null);
     setSelected(dest);
-    setQuery("");
-    setComboOpen(false);
-    setComboIdx(0);
-  };
-  const teclaCombo = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Escape") {
-      // Con la lista abierta solo la cierra; con texto y lista cerrada lo borra; si no, deja pasar el Esc.
-      if (listaAbierta) { e.preventDefault(); e.stopPropagation(); setComboOpen(false); }
-      else if (query) { e.preventDefault(); e.stopPropagation(); setQuery(""); }
-      return;
-    }
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      if (!query.trim()) return;
-      e.preventDefault();
-      if (!listaAbierta) { setComboOpen(true); return; }
-      const n = navegarLista(e.key, comboIdx, resultados.length);
-      if (n !== null && n >= 0) setComboIdx(n);
-      return;
-    }
-    if (e.key === "Enter" && listaAbierta && resultados[comboIdx]) {
-      e.preventDefault();
-      elegirResultado(resultados[comboIdx]);
-    }
-  };
+    return true;
+  });
 
   const guardadas = useVistasGuardadas(propio, projectId, principalId);
   const menus = useMenus(root, projectId, guardadas.limpiar);
@@ -1002,41 +973,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
               <button ref={panoramaBtn} type="button" className="rg-tour-btn" aria-pressed={panoramaOn} onClick={() => { if (!panoramaOn) { setComparar(null); setCamino(null); } setPanoramaOn((v) => !v); }}>Panorama</button>
             ) : null}
             {data && (
-              <div className="rg-combo rg-search">
-                <label className="sr-only" htmlFor={`rg-combo-${projectId}`}>Ir a un nodo o topic</label>
-                <input
-                  id={`rg-combo-${projectId}`}
-                  type="text"
-                  role="combobox"
-                  autoComplete="off"
-                  placeholder="Ir a nodo o topic…"
-                  aria-expanded={listaAbierta}
-                  aria-controls={comboListId}
-                  aria-autocomplete="list"
-                  aria-activedescendant={listaAbierta && resultados[comboIdx] ? `${comboListId}-${comboIdx}` : undefined}
-                  value={query}
-                  onChange={(e) => { setQuery(e.target.value); setComboOpen(true); setComboIdx(0); }}
-                  onKeyDown={teclaCombo}
-                  onBlur={() => setComboOpen(false)}
-                />
-                <ul className="rg-combo-lista" id={comboListId} role="listbox" aria-label="Resultados" hidden={!listaAbierta || resultados.length === 0}>
-                  {resultados.map((it, i) => (
-                    <li
-                      key={it.id}
-                      id={`${comboListId}-${i}`}
-                      role="option"
-                      aria-selected={i === comboIdx}
-                      className="rg-combo-op"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => elegirResultado(it)}
-                    >
-                      <span className="rg-combo-nombre">{it.label}</span>
-                      <span className="rg-combo-meta">{it.tipo}{it.paquete ? ` · ${it.paquete}` : ""}</span>
-                    </li>
-                  ))}
-                </ul>
-                {listaAbierta && resultados.length === 0 && <p className="rg-combo-lista rg-combo-vacio">Sin resultados</p>}
-              </div>
+              <BuscadorGrafo buscador={buscador} />
             )}
           </div>
         )}
@@ -1158,111 +1095,15 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
       {sinNucleo && <p className="rg-note" role="status">En esta sección solo hay nodos de legado o sin uso. Activa «Mostrar legado» o «Mostrar sin uso» para verlos.</p>}
 
       {panoramaOn && data?.view === "ros" && data.panorama?.length ? (
-        <nav className="rg-panorama" aria-label="Panorama del sistema" onKeyDown={(e) => {
-          // Esc cierra solo el Panorama (no la presentación) y devuelve el foco a su botón.
-          if (e.key !== "Escape") return;
-          e.stopPropagation();
-          setPanoramaOn(false);
-          panoramaBtn.current?.focus();
-        }}>
-          <ol>
-            {data.panorama.map((c, i) => (
-              <li key={c.seccion}>
-                {i > 0 && <span className="rg-panorama-flecha" aria-hidden="true">→</span>}
-                <button type="button" className="rg-panorama-caja" aria-label={`${c.titulo}: ${c.texto}`} onClick={() => { pickSection(c.seccion); setPanoramaOn(false); }}>
-                  <strong>{c.titulo}</strong>
-                  <span>{c.texto}</span>
-                </button>
-              </li>
-            ))}
-          </ol>
-        </nav>
+        <PanelPanorama cajas={data.panorama} boton={panoramaBtn} onCerrar={() => setPanoramaOn(false)} onSeccion={pickSection} />
       ) : null}
 
       {comparar && comparacion && data?.view === "ros" && (
-        <section className="rg-comparar" aria-label="Comparar configuraciones" onKeyDown={(e) => {
-          if (e.key !== "Escape") return;
-          e.preventDefault();
-          e.stopPropagation();
-          salirComparar();
-        }}>
-          <div className="rg-comparar-campos">
-            {([["Configuración A", 0], ["Configuración B", 1]] as const).map(([titulo, i]) => (
-              <label key={titulo} className="rg-comparar-campo">
-                <span>{titulo}</span>
-                <select value={comparar[i]} onChange={(e) => setComparar(i === 0 ? [e.target.value, comparar[1]] : [comparar[0], e.target.value])}>
-                  {data.configs.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
-                </select>
-              </label>
-            ))}
-            <button type="button" className="rg-tool" onClick={salirComparar}>Salir de comparar</button>
-          </div>
-          <p className="rg-comparar-resumen" role="status" aria-live="polite">{textoResumen(comparacion.resumen, nombreConfig(comparar[0]), nombreConfig(comparar[1]))} (nodos y topics)</p>
-          <ul className="rg-comparar-leyenda" aria-label="Leyenda de la comparación">
-            {(["a", "b", "ambas"] as const).map((l) => {
-              const est = estiloComparar(l);
-              return (
-                <li key={l}>
-                  <svg className="rg-comparar-punto" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="5" fill={est.color} /></svg>
-                  <span className="rg-comparar-icono" aria-hidden="true">{est.icono}</span>
-                  <span>{est.texto}{l === "a" ? `: ${nombreConfig(comparar[0])}` : l === "b" ? `: ${nombreConfig(comparar[1])}` : ""}</span>
-                </li>
-              );
-            })}
-          </ul>
-          <details className="rg-comparar-dif">
-            <summary>Diferencias ({comparacion.resumen.soloA + comparacion.resumen.soloB})</summary>
-            {([["soloA", comparar[0]], ["soloB", comparar[1]]] as const).map(([clave, cfg]) => (
-              <div key={clave}>
-                <h4>Solo en {nombreConfig(cfg)}</h4>
-                {comparacion.diferencias[clave].length === 0 ? <p className="rg-comparar-vacio">Nada</p> : (
-                  <ul>
-                    {comparacion.diferencias[clave].map((it) => (
-                      <li key={it.id}>
-                        <button type="button" className="rg-link" onClick={() => irA(it.id)}>{it.label}</button>
-                        <span className="rg-comparar-tipo">{it.kind === "topic" ? "topic" : "nodo"}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            ))}
-          </details>
-        </section>
+        <PanelComparar par={comparar} comparacion={comparacion} data={data} nombreConfig={nombreConfig} onCambiar={setComparar} onSalir={salirComparar} onIr={irA} />
       )}
 
       {camino && data?.view === "ros" && (
-        <section className="rg-camino" aria-label="Camino entre nodos" onKeyDown={(e) => {
-          if (e.key !== "Escape") return;
-          e.preventDefault();
-          e.stopPropagation();
-          salirCamino();
-        }}>
-          <div className="rg-camino-campos">
-            <ComboNodo id={`rg-camino-desde-${projectId}`} etiqueta="Origen" items={candidatos} etiquetaValor={camino.desde ? nodeById.get(camino.desde)?.label ?? "" : ""} onElegir={(id) => setCamino({ ...camino, desde: id })} />
-            <button type="button" className="rg-tool rg-camino-swap" aria-label="Intercambiar origen y destino" title="Intercambiar origen y destino" onClick={() => setCamino({ desde: camino.hasta, hasta: camino.desde })}>⇄</button>
-            <ComboNodo id={`rg-camino-hasta-${projectId}`} etiqueta="Destino" items={candidatos} etiquetaValor={camino.hasta ? nodeById.get(camino.hasta)?.label ?? "" : ""} onElegir={(id) => setCamino({ ...camino, hasta: id })} />
-            <button type="button" className="rg-tool" onClick={salirCamino}>Salir del camino</button>
-          </div>
-          {ruta ? (
-            <>
-              <p className="rg-camino-texto">{textoCamino(ruta.pasos, data.nodes, data.edges)}</p>
-              {!ruta.dirigido && <p className="rg-camino-aviso" role="status">⚠ La ruta no respeta el sentido de los mensajes</p>}
-              <ol className="rg-camino-pasos">
-                {ruta.pasos.map((id) => (
-                  <li key={id}>
-                    <button type="button" className="rg-link" onClick={() => irA(id)}>{nodeById.get(id)?.label ?? id}</button>
-                    <span className="rg-comparar-tipo">{TIPO_PASO[nodeById.get(id)?.kind ?? "node"] ?? nodeById.get(id)?.kind}</span>
-                  </li>
-                ))}
-              </ol>
-            </>
-          ) : camino.desde && camino.hasta ? (
-            <p className="rg-camino-aviso" role="status">No hay camino entre {nodeById.get(camino.desde)?.label} y {nodeById.get(camino.hasta)?.label} en esta configuración</p>
-          ) : (
-            <p className="rg-camino-ayuda" role="status">Elige un origen y un destino.</p>
-          )}
-        </section>
+        <PanelCamino projectId={projectId} camino={camino} ruta={ruta} data={data} nodeById={nodeById} candidatos={candidatos} onCambiar={setCamino} onSalir={salirCamino} onIr={irA} />
       )}
 
       {mapasV02 && data && resumenU5 && !present && !fs && (

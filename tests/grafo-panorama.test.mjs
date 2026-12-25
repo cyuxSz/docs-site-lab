@@ -67,7 +67,7 @@ test("rosGraph: publica panorama filtrado a las secciones existentes; sin panora
   assert.equal("panorama" in sin, false);
 });
 
-const TSX = read("src/components/RoboticsGraph.tsx");
+const TSX = read("src/components/RoboticsGraph.tsx") + read("src/components/PanelesGrafo.tsx");
 const CSS = read("src/components/RoboticsGraph.css");
 
 test("componente: botón 'Panorama' con aria-pressed, cajas como <button> que abren la sección con pickSection", () => {
@@ -76,7 +76,8 @@ test("componente: botón 'Panorama' con aria-pressed, cajas como <button> que ab
   assert.match(TSX, /aria-pressed=\{panorama\w*\}/i);
   assert.match(TSX, /className="rg-panorama"/);
   assert.match(TSX, /<button[^>]*className="rg-panorama-caja"/);
-  assert.match(TSX, /pickSection\(\w+\.seccion\)/);
+  assert.match(TSX, /onSeccion=\{pickSection\}/);
+  assert.match(TSX, /onSeccion\(\w+\.seccion\)/);
   // Flechas decorativas fuera del árbol accesible.
   assert.match(TSX, /className="rg-panorama-flecha"[^>]*aria-hidden="true"|aria-hidden="true"[^>]*className="rg-panorama-flecha"/);
   assert.doesNotMatch(TSX, /dangerouslySetInnerHTML/);
