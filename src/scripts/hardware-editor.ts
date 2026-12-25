@@ -1480,7 +1480,10 @@ async function iniciar(root: HTMLElement) {
     actualizarSinGuardar();
     form.hidden = true;
     lectura.hidden = false;
-    if (pagina) pintarUsadoPor(pagina.slug);
+    if (pagina) {
+      pintarUsadoPor(pagina.slug);
+      void pintarMencionada(pagina.slug);
+    }
     previa.textContent = "";
     errorEditor("");
     limpiarAvisoReconexion();
