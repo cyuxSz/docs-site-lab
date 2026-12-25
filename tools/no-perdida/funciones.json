@@ -508,7 +508,7 @@
   {
     "id": "grafo-todo-el-sistema",
     "nombre": "Grafo: selector de sección Todo el sistema",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1314",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1251",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -519,7 +519,7 @@
   {
     "id": "grafo-panorama",
     "nombre": "Grafo: botón Panorama",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1320",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1257",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -530,40 +530,40 @@
   {
     "id": "grafo-mostrar",
     "nombre": "Grafo: menú Mostrar",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1388",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1324",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
-        "patron": ">Mostrar ▾</button>"
+        "patron": "<MenuGrafo id=\"vista\" menus={menus} etiqueta=\"Mostrar\">"
       }
     ]
   },
   {
     "id": "grafo-guardadas",
     "nombre": "Grafo: menú Guardadas (vistas guardadas)",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1409",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1342",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
-        "patron": ">Guardadas ▾</button>"
+        "patron": "<MenuGrafo id=\"vistas\" menus={menus} etiqueta=\"Guardadas\" clase=\"rg-vistas\">"
       }
     ]
   },
   {
     "id": "grafo-mas",
     "nombre": "Grafo: menú Más (presentación, pantalla completa, PNG, enlace, limpieza)",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1476",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1406",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
-        "patron": ">Más ▾</button>"
+        "patron": "<MenuGrafo id=\"mas\" menus={menus} etiqueta=\"Más\">"
       }
     ]
   },
   {
     "id": "grafo-leyenda",
     "nombre": "Grafo: botón Leyenda",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1487",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1415",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -574,7 +574,7 @@
   {
     "id": "grafo-recorrido-pasos",
     "nombre": "Grafo: recorrido guiado Paso N de M",
-    "ubicacion": "src/components/RoboticsGraph.tsx:1245",
+    "ubicacion": "src/components/RoboticsGraph.tsx:1182",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",

@@ -3,22 +3,23 @@
 // 375 px sin desborde, temas, foco) va a la verificación en navegador.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { FUENTE_GRAFO } from "./fuente-grafo.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const read = (p) => readFileSync(join(ROOT, p), "utf8");
-const TSX = read("src/components/RoboticsGraph.tsx");
+const TSX = FUENTE_GRAFO;
 const CSS = read("src/components/RoboticsGraph.css");
 const reglas = (sel) => CSS.split("}").filter((r) => r.split("{")[0].includes(sel)).join("}\n");
 
 test("menús: botones 'Vista' y 'Más' con aria-haspopup=menu y aria-expanded, y role=menu", () => {
-  assert.match(TSX, />\s*Mostrar\s*▾\s*</, "botón Mostrar");
-  assert.match(TSX, />\s*Guardadas\s*▾\s*</, "botón Guardadas");
-  assert.doesNotMatch(TSX, />\s*Vistas?\s*▾\s*</, "sin los nombres viejos Vista/Vistas");
-  assert.match(TSX, />\s*Más\s*▾?\s*</, "botón Más");
-  assert.ok((TSX.match(/aria-haspopup="menu"/g) ?? []).length >= 2, "al menos dos botones con aria-haspopup=menu");
+  assert.match(TSX, /etiqueta="Mostrar"/, "botón Mostrar");
+  assert.match(TSX, /etiqueta="Guardadas"/, "botón Guardadas");
+  assert.doesNotMatch(TSX, /etiqueta="Vistas?"/, "sin los nombres viejos Vista/Vistas");
+  assert.match(TSX, /etiqueta="Más"/, "botón Más");
+  assert.match(TSX, /aria-haspopup="menu"/);
   assert.match(TSX, /aria-expanded=\{/);
   assert.match(TSX, /role="menu"/);
   assert.match(TSX, /from "\.\.\/lib\/menu(\.ts)?"/);
