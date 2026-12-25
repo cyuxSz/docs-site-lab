@@ -1,6 +1,7 @@
 // Fin de la prueba A/B: queda solo el diseño A, sin ?diseno, chip, localStorage, hash de CSP ni CSS/código de B.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { FUENTE_GRAFO } from "./fuente-grafo.mjs";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -37,7 +38,7 @@ test("diseño único: tablas como tarjetas en teléfono sin depender de [data-di
 });
 
 test("diseño único: el grafo usa siempre el layout por capas en la vista ROS y conserva ?seccion", () => {
-  const src = ["src/components/RoboticsGraph.tsx", "src/components/ComboNodo.tsx", "src/components/DetalleNodo.tsx", "src/lib/grafo-url.ts"].map((f) => read(f)).join("\n");
+  const src = FUENTE_GRAFO;
   assert.doesNotMatch(src, /rg-help|Cómo leer este grafo/, "queda el recuadro de ayuda de B");
   assert.match(src, /const capas = data\?\.view === "ros" && Boolean\(data\.flowEdges\)/);
   assert.match(src, /q\.get\("seccion"\)/);

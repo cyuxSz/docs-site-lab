@@ -3,13 +3,14 @@
 // temas, foco, descarga real) va a la verificación en navegador.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { FUENTE_GRAFO } from "./fuente-grafo.mjs";
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const read = (p) => (existsSync(join(ROOT, p)) ? readFileSync(join(ROOT, p), "utf8") : "");
-const TSX = ["src/components/RoboticsGraph.tsx", "src/components/ComboNodo.tsx", "src/lib/grafo-url.ts"].map((f) => read(f)).join("\n");
+const TSX = FUENTE_GRAFO;
 const CSS = read("src/components/RoboticsGraph.css");
 const GRAFO = read("src/pages/[project]/grafo.astro");
 const INDICE = read("src/pages/[project]/software.astro"); // lote carátula: la portada de software vive aquí

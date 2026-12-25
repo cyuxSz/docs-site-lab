@@ -23,7 +23,7 @@ import { minimapaVisible, claveMinimapa, type Encuadre } from "../lib/minimapa";
 import { claveRecorrido, claveRecorridoVisto, guardarPaso, pasoGuardado, borrarPaso, textoRetomar, accionTecla } from "../lib/recorrido";
 import { idsConPlan, planDisponible, planInicialParaNodo, claveLayout, etiquetaPlan, LEYENDA_PLAN } from "../lib/plan";
 import { AVISO_LEGADO, configDelRecorrido, configInicial, recorridoActivo } from "../lib/legado";
-import { navegarLista, accionMenu } from "../lib/menu";
+import { navegarLista } from "../lib/menu";
 import { compararConfigs, miembrosConfig, textoResumen, estiloComparar, leerCompararUrl } from "../lib/comparar";
 import { caminoMasCorto, aristasCamino, textoCamino, leerCaminoUrl, modoInicialUrl } from "../lib/camino";
 import { candidatosBusqueda, filtrarBusqueda, destinoBusqueda, type ItemBusqueda } from "../lib/busqueda";
@@ -37,6 +37,7 @@ import { cssVar, exportarPng, isDark, montarMinimapa, moverDesdeMinimapa } from 
 import { readParams, reemplazarParametros, writeParams, type CaminoSel, type ParConfigs } from "../lib/grafo-url";
 import ComboNodo from "./ComboNodo";
 import DetalleNodo from "./DetalleNodo";
+import MenuGrafo, { useMenus } from "./MenuGrafo";
 import U5Map from "./U5Map";
 import U5CircuitPreview from "./U5CircuitPreview";
 import "./RoboticsGraph.css";
@@ -68,7 +69,6 @@ const isNarrow = (el: HTMLElement) => el.clientWidth < 600;
 
 // Preferencias del aparato (rama, minimapa). Las vistas guardadas y los recorridos van por cuenta: `propio`, en el componente.
 const storage = almacenSeguro(() => localStorage);
-type MenuId = "vista" | "mas" | "vistas";
 const AVISO_COPIAR_RETIRADA = "Elige una rama disponible antes de copiar el enlace.";
 const nuevoId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : Date.now().toString(36));
 
@@ -138,8 +138,6 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   const [saved, setSaved] = useState<number | null>(null);
   const [showPlan, setShowPlan] = useState(false);
   const [panoramaOn, setPanoramaOn] = useState(false);
-  const [menu, setMenu] = useState<MenuId | null>(null);
-  const [menuItem, setMenuItem] = useState("");
   const [leyendaOn, setLeyendaOn] = useState(false);
   const [vistas, setVistas] = useState<VistaGuardada[]>([]);
   const [guardando, setGuardando] = useState<string | null>(null);
@@ -156,8 +154,6 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   const enfocarModo = useRef(false);
   const resalteRef = useRef<{ nodos: Set<string>; aristas: Set<string> } | null>(null);
   const ladosRef = useRef<Map<string, "a" | "b" | "ambas"> | null>(null);
-  const menuBtns = useRef<Record<MenuId, HTMLButtonElement | null>>({ vista: null, mas: null, vistas: null });
-  const menuFoco = useRef<"primero" | "ultimo" | null>(null);
   const camaraPend = useRef<EstadoVista["camara"]>(undefined);
   const saltarCentro = useRef(false);
   const vistaPend = useRef<{ estado: EstadoVista; url: string } | null>(null);
@@ -823,7 +819,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   exitPresentRef.current = exitPresent;
   useEffect(() => {
     // El foco vuelve al botón al salir y pasa a "Salir" al entrar.
-    if (wasPresent.current && !present) menuBtns.current.mas?.focus();
+    if (wasPresent.current && !present) menus.botones.current.mas?.focus();
     if (present) root.current?.querySelector<HTMLElement>(".rg-exit")?.focus();
     wasPresent.current = present;
   }, [present]);
@@ -868,11 +864,11 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   };
   const salirComparar = () => {
     setComparar(null);
-    menuBtns.current.vista?.focus();
+    menus.botones.current.vista?.focus();
   };
   const salirCamino = () => {
     setCamino(null);
-    menuBtns.current.vista?.focus();
+    menus.botones.current.vista?.focus();
   };
   const hayModo = Boolean(comparar || camino);
   const nombreConfig = (id: string) => data?.configs.find((c) => c.id === id)?.label ?? id;
@@ -1008,71 +1004,12 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     }
   };
 
-  // Menús desplegables de la barra ("Vista", "Vistas", "Más"): uno abierto a la vez, foco en los ítems.
-  const menuPanelId = (id: MenuId) => `rg-menu-${id}-${projectId}`;
-  const menuBtnId = (id: MenuId) => `rg-menubtn-${id}-${projectId}`;
-  const itemsMenu = (id: MenuId) => Array.from(root.current?.querySelectorAll<HTMLElement>(`[data-menu="${id}"] [role^="menuitem"]`) ?? []);
-  const rv = (k: string) => ({ tabIndex: menuItem === k ? 0 : -1, onFocus: () => setMenuItem(k) });
-  const abrirMenu = (id: MenuId, donde: "primero" | "ultimo") => {
-    menuFoco.current = donde;
-    setMenuItem("");
-    setMenu(id);
-  };
-  const cerrarMenu = (devolverFoco: boolean) => {
-    const m = menu;
-    setMenu(null);
+  const menus = useMenus(root, projectId, () => {
     setGuardando(null);
     setRenombrando(null);
     setAvisoVistas("");
-    if (devolverFoco && m) menuBtns.current[m]?.focus();
-  };
-  const alternarMenu = (id: MenuId) => (menu === id ? cerrarMenu(false) : abrirMenu(id, "primero"));
-  // Ítem de acción: ejecuta y cierra el menú devolviendo el foco a su botón.
-  const accion = (fn: () => void) => () => { cerrarMenu(true); fn(); };
-  const teclaMenu = (id: MenuId) => (e: React.KeyboardEvent<HTMLDivElement>) => {
-    const t = e.target as HTMLElement;
-    if (menu !== id) {
-      if (t === menuBtns.current[id] && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-        e.preventDefault();
-        abrirMenu(id, e.key === "ArrowUp" ? "ultimo" : "primero");
-      }
-      return;
-    }
-    const a = accionMenu(e.key);
-    if (a === "cerrar") {
-      // Esc cierra solo el menú: no sale de la presentación ni cierra el Panorama ni el panel.
-      e.preventDefault();
-      e.stopPropagation();
-      cerrarMenu(true);
-      return;
-    }
-    // Tab cierra sin quitar el foco al siguiente control (el cambio de foco ocurre antes de ocultar el menú).
-    if (a === "salir") { setTimeout(() => setMenu(null), 0); return; }
-    if (t.tagName === "INPUT") return;
-    // Enter y espacio activan el botón enfocado de forma nativa.
-    const items = itemsMenu(id);
-    const n = navegarLista(e.key, items.indexOf(t), items.length);
-    if (n !== null) { e.preventDefault(); items[n]?.focus(); }
-  };
-  useEffect(() => {
-    if (!menu || !menuFoco.current) return;
-    const items = itemsMenu(menu);
-    (menuFoco.current === "ultimo" ? items[items.length - 1] : items[0])?.focus();
-    menuFoco.current = null;
-  }, [menu]);
-  // Clic o toque fuera del menú lo cierra; el listener solo existe mientras hay un menú abierto.
-  useEffect(() => {
-    if (!menu) return;
-    const fuera = (e: PointerEvent) => {
-      if (!(e.target as Element | null)?.closest?.(".rg-menu")) {
-        setMenu(null);
-        setGuardando(null);
-        setRenombrando(null);
-      }
-    };
-    document.addEventListener("pointerdown", fuera);
-    return () => document.removeEventListener("pointerdown", fuera);
-  }, [menu]);
+  });
+  const { rv, accion } = menus;
 
   // Panorama: al abrirlo el foco pasa a la primera caja (Esc lo cierra y devuelve el foco a su botón).
   useEffect(() => {
@@ -1140,7 +1077,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     if (!(await persistirVistas(r.lista))) return;
     setGuardando(null);
     setAvisoVistas("Vista guardada");
-    requestAnimationFrame(() => itemsMenu("vistas")[0]?.focus());
+    requestAnimationFrame(() => menus.items("vistas")[0]?.focus());
   };
   const aplicarEstado = (e: EstadoVista) => {
     if (!data) return;
@@ -1173,7 +1110,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     }
     vistaPend.current = null;
     const mismaFuente = Boolean(data && destino.url === urlVista);
-    cerrarMenu(mismaFuente);
+    menus.cerrar(mismaFuente);
     // Al cambiar de fuente se desmonta Guardadas. La barra sigue disponible mientras carga.
     if (!mismaFuente) barra.current?.focus({ preventScroll: true });
     if (destino.vista === "ros" && destino.rama && (enlaceRamaRetirada || (ramas?.length && destino.rama !== rama))) {
@@ -1193,7 +1130,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     vistaPend.current = null;
     aplicarEstado(pendiente.estado);
     // Si el usuario ya tabuló a otro control, no interrumpirlo al terminar la petición.
-    if (document.activeElement === barra.current) menuBtns.current.vistas?.focus({ preventScroll: true });
+    if (document.activeElement === barra.current) menus.botones.current.vistas?.focus({ preventScroll: true });
   }, [data, urlVista]);
 
   const node = selected ? nodeById.get(selected) : undefined;
@@ -1384,104 +1321,95 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
               </>
             )}
             {data && (
-              <div className="rg-menu" onKeyDown={teclaMenu("vista")}>
-                <button ref={(el) => { menuBtns.current.vista = el; }} id={menuBtnId("vista")} type="button" className="rg-tool" aria-haspopup="menu" aria-expanded={menu === "vista"} aria-controls={menuPanelId("vista")} onClick={() => alternarMenu("vista")}>Mostrar ▾</button>
-                <div className="rg-menu-panel" role="menu" id={menuPanelId("vista")} aria-labelledby={menuBtnId("vista")} data-menu="vista" hidden={menu !== "vista"}>
-                  {data.view === "ros" && config === "all" && (<>
-                    <button type="button" role="menuitemcheckbox" aria-checked={filtros.legado} className="rg-menu-item" {...rv("legado")} onClick={() => setFiltros((f) => ({ ...f, legado: !f.legado }))}>Mostrar legado</button>
-                    <button type="button" role="menuitemcheckbox" aria-checked={filtros.sinUso} className="rg-menu-item" {...rv("sinuso")} onClick={() => setFiltros((f) => ({ ...f, sinUso: !f.sinUso }))}>Mostrar sin uso</button>
-                  </>)}
-                  {data.view === "ros" && planDisponible({ planFlow: planFlow.length, seccion: sec?.id ?? null, config: configObj }) && (
-                    <button type="button" role="menuitemcheckbox" aria-checked={showPlan} className="rg-menu-item" {...rv("plan")} onClick={() => setShowPlan((v) => !v)}>Mostrar plan (arquitectura objetivo)</button>
-                  )}
-                  <button type="button" role="menuitemcheckbox" aria-checked={miniOn} className="rg-menu-item" {...rv("mini")} onClick={toggleMini}>Mostrar minimapa</button>
-                  {data.view === "ros" && data.configs.length >= 2 && (
-                    <button type="button" role="menuitem" className="rg-menu-item" aria-pressed={Boolean(comparar)} {...rv("comparar")} onClick={accion(entrarComparar)}>Comparar configuraciones</button>
-                  )}
-                  {data.view === "ros" && (
-                    <button type="button" role="menuitem" className="rg-menu-item" aria-pressed={Boolean(camino)} {...rv("camino")} onClick={accion(entrarCamino)}>Camino entre nodos</button>
-                  )}
-                </div>
-              </div>
+              <MenuGrafo id="vista" menus={menus} etiqueta="Mostrar">
+                {data.view === "ros" && config === "all" && (<>
+                  <button type="button" role="menuitemcheckbox" aria-checked={filtros.legado} className="rg-menu-item" {...rv("legado")} onClick={() => setFiltros((f) => ({ ...f, legado: !f.legado }))}>Mostrar legado</button>
+                  <button type="button" role="menuitemcheckbox" aria-checked={filtros.sinUso} className="rg-menu-item" {...rv("sinuso")} onClick={() => setFiltros((f) => ({ ...f, sinUso: !f.sinUso }))}>Mostrar sin uso</button>
+                </>)}
+                {data.view === "ros" && planDisponible({ planFlow: planFlow.length, seccion: sec?.id ?? null, config: configObj }) && (
+                  <button type="button" role="menuitemcheckbox" aria-checked={showPlan} className="rg-menu-item" {...rv("plan")} onClick={() => setShowPlan((v) => !v)}>Mostrar plan (arquitectura objetivo)</button>
+                )}
+                <button type="button" role="menuitemcheckbox" aria-checked={miniOn} className="rg-menu-item" {...rv("mini")} onClick={toggleMini}>Mostrar minimapa</button>
+                {data.view === "ros" && data.configs.length >= 2 && (
+                  <button type="button" role="menuitem" className="rg-menu-item" aria-pressed={Boolean(comparar)} {...rv("comparar")} onClick={accion(entrarComparar)}>Comparar configuraciones</button>
+                )}
+                {data.view === "ros" && (
+                  <button type="button" role="menuitem" className="rg-menu-item" aria-pressed={Boolean(camino)} {...rv("camino")} onClick={accion(entrarCamino)}>Camino entre nodos</button>
+                )}
+              </MenuGrafo>
             )}
             {data && (
-              <div className="rg-menu rg-vistas" onKeyDown={teclaMenu("vistas")}>
-                <button ref={(el) => { menuBtns.current.vistas = el; }} id={menuBtnId("vistas")} type="button" className="rg-tool" aria-haspopup="menu" aria-expanded={menu === "vistas"} aria-controls={menuPanelId("vistas")} onClick={() => alternarMenu("vistas")}>Guardadas ▾</button>
-                <div className="rg-menu-panel" role="menu" id={menuPanelId("vistas")} aria-labelledby={menuBtnId("vistas")} data-menu="vistas" hidden={menu !== "vistas"}>
-                  <button type="button" role="menuitem" className="rg-menu-item" {...rv("guardar")} onClick={() => { setGuardando(""); setAvisoVistas(vistas.length >= MAX_VISTAS ? `Máximo ${MAX_VISTAS} vistas: borra una para guardar otra` : ""); }}>Guardar vista…</button>
-                  {guardando !== null && (
-                    <form className="rg-vistas-form" onSubmit={(e) => { e.preventDefault(); void guardarVista(); }}>
-                      <input
-                        type="text"
-                        maxLength={60}
-                        autoFocus
-                        aria-label="Nombre de la vista"
-                        placeholder="Nombre de la vista"
-                        value={guardando}
-                        onChange={(e) => setGuardando(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key !== "Escape") return;
-                          e.preventDefault();
-                          e.stopPropagation();
-                          setGuardando(null);
-                          setAvisoVistas("");
-                          itemsMenu("vistas")[0]?.focus();
-                        }}
-                      />
-                      <button type="submit" className="rg-tool">Guardar</button>
-                    </form>
-                  )}
-                  <p className="rg-vistas-aviso" role="status">{avisoVistas}</p>
-                  {vistas.length === 0 && <p className="rg-vistas-vacio">Aún no hay vistas guardadas.</p>}
-                  <ul className="rg-vistas-lista" role="none">
-                    {vistas.map((v) => (
-                      <li key={v.id} role="none">
-                        {renombrando?.id === v.id ? (
-                          <input
-                            type="text"
-                            maxLength={60}
-                            autoFocus
-                            aria-label={`Nuevo nombre de ${v.nombre}`}
-                            value={renombrando.texto}
-                            onChange={(e) => setRenombrando({ id: v.id, texto: e.target.value })}
-                            onKeyDown={async (e) => {
-                              if (e.key === "Enter") {
-                                e.preventDefault();
-                                if (!(await persistirVistas(renombrarVista(vistas, v.id, renombrando.texto)))) return;
-                                setRenombrando(null);
-                                requestAnimationFrame(() => itemsMenu("vistas")[0]?.focus());
-                              } else if (e.key === "Escape") {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                setRenombrando(null);
-                                requestAnimationFrame(() => itemsMenu("vistas")[0]?.focus());
-                              }
-                            }}
-                          />
-                        ) : (
-                          <>
-                            <button type="button" role="menuitem" className="rg-menu-item rg-vistas-nombre" {...rv(`aplicar-${v.id}`)} onClick={() => aplicarVista(v)}>{v.nombre}</button>
-                            <button type="button" role="menuitem" className="rg-menu-item rg-vistas-op" aria-label={`Renombrar ${v.nombre}`} {...rv(`ren-${v.id}`)} onClick={() => setRenombrando({ id: v.id, texto: v.nombre })}>Renombrar</button>
-                            <button type="button" role="menuitem" className="rg-menu-item rg-vistas-op" aria-label={`Borrar ${v.nombre}`} {...rv(`del-${v.id}`)} onClick={async () => { if (!(await persistirVistas(borrarVista(vistas, v.id)))) return; setAvisoVistas("Vista borrada"); requestAnimationFrame(() => itemsMenu("vistas")[0]?.focus()); }}>Borrar</button>
-                          </>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
+              <MenuGrafo id="vistas" menus={menus} etiqueta="Guardadas" clase="rg-vistas">
+                <button type="button" role="menuitem" className="rg-menu-item" {...rv("guardar")} onClick={() => { setGuardando(""); setAvisoVistas(vistas.length >= MAX_VISTAS ? `Máximo ${MAX_VISTAS} vistas: borra una para guardar otra` : ""); }}>Guardar vista…</button>
+                {guardando !== null && (
+                  <form className="rg-vistas-form" onSubmit={(e) => { e.preventDefault(); void guardarVista(); }}>
+                    <input
+                      type="text"
+                      maxLength={60}
+                      autoFocus
+                      aria-label="Nombre de la vista"
+                      placeholder="Nombre de la vista"
+                      value={guardando}
+                      onChange={(e) => setGuardando(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key !== "Escape") return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setGuardando(null);
+                        setAvisoVistas("");
+                        menus.items("vistas")[0]?.focus();
+                      }}
+                    />
+                    <button type="submit" className="rg-tool">Guardar</button>
+                  </form>
+                )}
+                <p className="rg-vistas-aviso" role="status">{avisoVistas}</p>
+                {vistas.length === 0 && <p className="rg-vistas-vacio">Aún no hay vistas guardadas.</p>}
+                <ul className="rg-vistas-lista" role="none">
+                  {vistas.map((v) => (
+                    <li key={v.id} role="none">
+                      {renombrando?.id === v.id ? (
+                        <input
+                          type="text"
+                          maxLength={60}
+                          autoFocus
+                          aria-label={`Nuevo nombre de ${v.nombre}`}
+                          value={renombrando.texto}
+                          onChange={(e) => setRenombrando({ id: v.id, texto: e.target.value })}
+                          onKeyDown={async (e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              if (!(await persistirVistas(renombrarVista(vistas, v.id, renombrando.texto)))) return;
+                              setRenombrando(null);
+                              requestAnimationFrame(() => menus.items("vistas")[0]?.focus());
+                            } else if (e.key === "Escape") {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setRenombrando(null);
+                              requestAnimationFrame(() => menus.items("vistas")[0]?.focus());
+                            }
+                          }}
+                        />
+                      ) : (
+                        <>
+                          <button type="button" role="menuitem" className="rg-menu-item rg-vistas-nombre" {...rv(`aplicar-${v.id}`)} onClick={() => aplicarVista(v)}>{v.nombre}</button>
+                          <button type="button" role="menuitem" className="rg-menu-item rg-vistas-op" aria-label={`Renombrar ${v.nombre}`} {...rv(`ren-${v.id}`)} onClick={() => setRenombrando({ id: v.id, texto: v.nombre })}>Renombrar</button>
+                          <button type="button" role="menuitem" className="rg-menu-item rg-vistas-op" aria-label={`Borrar ${v.nombre}`} {...rv(`del-${v.id}`)} onClick={async () => { if (!(await persistirVistas(borrarVista(vistas, v.id)))) return; setAvisoVistas("Vista borrada"); requestAnimationFrame(() => menus.items("vistas")[0]?.focus()); }}>Borrar</button>
+                        </>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </MenuGrafo>
             )}
             {data && (
-              <div className="rg-menu" onKeyDown={teclaMenu("mas")}>
-                <button ref={(el) => { menuBtns.current.mas = el; }} id={menuBtnId("mas")} type="button" className="rg-tool" aria-haspopup="menu" aria-expanded={menu === "mas"} aria-controls={menuPanelId("mas")} onClick={() => alternarMenu("mas")}>Más ▾</button>
-                <div className="rg-menu-panel" role="menu" id={menuPanelId("mas")} aria-labelledby={menuBtnId("mas")} data-menu="mas" hidden={menu !== "mas"}>
-                  <button ref={presBtn} type="button" role="menuitem" className="rg-menu-item" aria-pressed={present} aria-keyshortcuts="P" {...rv("pres")} onClick={accion(() => (present ? exitPresent() : enterPresent()))}>Modo presentación</button>
-                  {fsOk && <button type="button" role="menuitem" className="rg-menu-item" {...rv("fs")} onClick={accion(toggleFullscreen)}>{fs ? "Salir de pantalla completa" : "Pantalla completa"}</button>}
-                  <button type="button" role="menuitem" className="rg-menu-item" aria-disabled={ready === 0} {...rv("png")} onClick={accion(() => { if (ready !== 0) exportPng(); })}>Exportar PNG</button>
-                  <button type="button" role="menuitem" className="rg-menu-item" {...rv("enlace")} onClick={accion(() => { void copyLink(); })}>Copiar enlace</button>
-                  {data.view === "ros" && !ramaRecorrido && <a role="menuitem" className="rg-menu-item" href={`/${projectId}/limpieza/`} {...rv("limpieza")}>Limpieza del repo</a>}
-                </div>
-              </div>
+              <MenuGrafo id="mas" menus={menus} etiqueta="Más">
+                <button ref={presBtn} type="button" role="menuitem" className="rg-menu-item" aria-pressed={present} aria-keyshortcuts="P" {...rv("pres")} onClick={accion(() => (present ? exitPresent() : enterPresent()))}>Modo presentación</button>
+                {fsOk && <button type="button" role="menuitem" className="rg-menu-item" {...rv("fs")} onClick={accion(toggleFullscreen)}>{fs ? "Salir de pantalla completa" : "Pantalla completa"}</button>}
+                <button type="button" role="menuitem" className="rg-menu-item" aria-disabled={ready === 0} {...rv("png")} onClick={accion(() => { if (ready !== 0) exportPng(); })}>Exportar PNG</button>
+                <button type="button" role="menuitem" className="rg-menu-item" {...rv("enlace")} onClick={accion(() => { void copyLink(); })}>Copiar enlace</button>
+                {data.view === "ros" && !ramaRecorrido && <a role="menuitem" className="rg-menu-item" href={`/${projectId}/limpieza/`} {...rv("limpieza")}>Limpieza del repo</a>}
+              </MenuGrafo>
             )}
             {data && (
               <button type="button" className="rg-tool rg-leyenda-btn" aria-expanded={leyendaOn} aria-controls={`rg-leyenda-${projectId}`} onClick={() => setLeyendaOn((v) => !v)}>Leyenda</button>
