@@ -18,3 +18,8 @@ test("código, notas sin cerrar o anidadas y menciones en una frase quedan igual
 test("un cerco dentro de la nota sigue siendo código de la cita", () => {
   assert.equal(notasACitas("<aside>\n```\na\n```\n</aside>\n<aside>\nb\n</aside>"), "> ```\n> a\n> ```\n\n> b");
 });
+
+test("un </aside> dentro de un bloque de código no cierra la nota y los saltos de línea explícitos se conservan", () => {
+  assert.equal(notasACitas("<aside>\n```html\n</aside>\n```\nfin\n</aside>"), "> ```html\n> </aside>\n> ```\n> fin");
+  assert.equal(notasACitas("<aside>\nuno  \ndos\n   \n</aside>"), "> uno  \n> dos");
+});

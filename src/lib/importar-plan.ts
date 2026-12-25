@@ -309,20 +309,33 @@ export function notasACitas(md: string): string {
       if (marca.startsWith(cerco) && !resto.trim()) cerco = "";
     } else if (marca) cerco = marca;
     const sangria = cerco || marca ? null : linea.match(/^(\s*)<aside>\s*$/)?.[1];
-    const fin = sangria === undefined || sangria === null ? -1 : lineas.findIndex((l, n) => n > i && /^\s*<\/?aside>\s*$/.test(l));
-    if (fin < 0 || /<aside>/.test(lineas[fin])) {
+    const fin = sangria === undefined || sangria === null ? -1 : cierreDeNota(lineas, i);
+    if (fin < 0) {
       salida.push(lineas[i]);
       continue;
     }
-    const dentro = lineas.slice(i + 1, fin).map((l) => l.trimEnd().replace(new RegExp(`^\\s{0,${sangria!.length}}`), ""));
-    while (dentro.length && !dentro[0]) dentro.shift();
-    while (dentro.length && !dentro.at(-1)) dentro.pop();
+    const dentro = lineas.slice(i + 1, fin).map((l) => l.replace(/\r$/, "").replace(new RegExp(`^[ \\t]{0,${sangria!.length}}`), ""));
+    while (dentro.length && !dentro[0].trim()) dentro.shift();
+    while (dentro.length && !dentro.at(-1)!.trim()) dentro.pop();
     if (salida.length && salida.at(-1)!.trim()) salida.push("");
-    salida.push(...dentro.map((l) => `${sangria}>${l && ` ${l}`}`));
+    salida.push(...dentro.map((l) => `${sangria}>${l.trim() && ` ${l}`}`));
     if (lineas[fin + 1]?.trim()) salida.push("");
     i = fin;
   }
   return salida.join("\n");
+}
+
+// Línea que cierra la nota abierta en `desde`, o -1 si no se cierra o lleva otra dentro. Lo que haya en un bloque de código no cuenta.
+function cierreDeNota(lineas: string[], desde: number): number {
+  let cerco = "";
+  for (let n = desde + 1; n < lineas.length; n++) {
+    const [, marca = "", resto = ""] = lineas[n].trimEnd().match(/^\s*(`{3,}|~{3,})(.*)$/) ?? [];
+    if (cerco) {
+      if (marca.startsWith(cerco) && !resto.trim()) cerco = "";
+    } else if (marca) cerco = marca;
+    else if (/^\s*<\/?aside>\s*$/.test(lineas[n])) return lineas[n].includes("</") ? n : -1;
+  }
+  return -1;
 }
 
 // Fórmulas $…$ y $$…$$ fuera del código. «cuesta $5 y $10» no lo es: hace falta algo propio de una fórmula.
