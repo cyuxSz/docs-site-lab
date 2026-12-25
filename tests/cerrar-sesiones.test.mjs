@@ -69,3 +69,37 @@ test("si D1 falla, las APIs se cortan y las páginas publicadas se siguen leyend
   assert.equal((await pedir("/uuv/", c)).status, 200);
   for (const ruta of ["/api/hardware/?proyecto=uuv&disciplina=electronica", "/%61pi/hardware/"]) assert.equal((await pedir(ruta, c)).status, 503, ruta);
 });
+
+test("si no se puede comprobar el corte, no se crean tokens aunque el resto de D1 responda", async () => {
+  const { env, cookie, pedir } = montar();
+  const original = env.DB.prepare.bind(env.DB);
+  env.DB.prepare = (sql) => {
+    if (sql.startsWith("SELECT v FROM claves")) throw new Error("caído");
+    return original(sql);
+  };
+  const c = await cookie("ana");
+  for (const [ruta, method] of [["/auth/dispositivos", "GET"], ["/auth/dispositivos/token", "POST"]]) assert.equal((await pedir(ruta, c, { method, headers: { origin: ORIGIN } })).status, 503, ruta);
+});
+
+test("un token que se crea mientras se cierran las sesiones no sobrevive", async () => {
+  const { env, cookie, pedir, cerrar } = montar();
+  const c = await cookie("jefa", Date.now() - 1000);
+  const html = await (await pedir("/auth/dispositivos", c)).text();
+  const campo = (n) => html.match(new RegExp(`name="${n}" value="([^"]+)"`))?.[1];
+  const id = html.match(/action="\/auth\/dispositivos\/token"[\s\S]*?name="id" value="([^"]+)"/)?.[1] ?? campo("id");
+  assert.ok(id && campo("csrf"), "el formulario se ofrece");
+  const lote = env.DB.batch.bind(env.DB);
+  let cerradas = false;
+  env.DB.batch = async (s) => {
+    // El cierre completo ocurre justo antes de insertar el token.
+    if (!cerradas) {
+      cerradas = true;
+      assert.equal((await cerrar("jefa")).status, 200);
+    }
+    return lote(s);
+  };
+  const r = await pedir("/auth/dispositivos/token", c, { method: "POST", headers: { origin: ORIGIN, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ id, csrf: campo("csrf"), nombre: "prueba" }).toString() });
+  assert.ok(cerradas);
+  assert.equal(r.status, 401);
+  assert.equal((await env.DB.prepare("SELECT count(*) AS n FROM tokens").first()).n, 0);
+});
