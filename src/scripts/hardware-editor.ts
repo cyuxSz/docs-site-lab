@@ -127,6 +127,8 @@ async function iniciar(root: HTMLElement) {
   const secNoEncontrada = $("[data-hw-no-encontrada]");
   const enlacePrimera = $<HTMLAnchorElement>("[data-hw-primera]");
   const secPagina = $("[data-hw-pagina]");
+  // El del HTML: al volver de una página (o al borrarla) la pestaña deja de llevar su nombre.
+  const tituloTablero = document.title;
   const secUsado = $("[data-hw-usado-por-seccion]");
   const listaUsado = $("[data-hw-usado-por-lista]");
   const secMencionada = $("[data-hw-mencionada]");
@@ -770,6 +772,7 @@ async function iniciar(root: HTMLElement) {
 
   // ---------- carga ----------
   function mostrarPanel(datos: PaginaIndice[] | null) {
+    document.title = tituloTablero;
     vista("panel");
     if (!panel) return;
     pintarPanelHardware(panel, proyecto, disciplina, datos);
