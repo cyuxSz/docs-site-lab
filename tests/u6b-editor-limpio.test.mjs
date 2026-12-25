@@ -26,7 +26,7 @@ test("U6b: columna de escritura de 720 px, centrada y sin marco ni fondo", () =>
 test("U6b: el foco se distingue también en los controles que Crepe resetea", () => {
   const editor = regla(".hw-visual:focus-within:has(.ProseMirror:focus-visible)");
   assert.match(editor, /outline:\s*2px solid var\(--accent\)/);
-  const controles = regla(".hw-visual .milkdown :is(button, input, [tabindex]):focus-visible");
+  const controles = regla(".hw-visual .milkdown :is(a, button, input, [tabindex]):focus-visible");
   assert.match(controles, /outline:\s*2px solid var\(--accent\)/);
 });
 

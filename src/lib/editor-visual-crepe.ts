@@ -22,7 +22,7 @@ import { abrirDisenador } from "./mermaid-disenador-ui.ts";
 import { PLANTILLA_MERMAID } from "./mermaid-disenador.ts";
 import { dibujarMermaidTexto } from "../scripts/mermaid.ts";
 import { CATALOGO_INSERTAR } from "./catalogo-insertar.ts";
-import { EJEMPLO_FLUJO, ETIQUETA_EDITOR, LENGUAJES_CODEMIRROR, OPCIONES_MARKDOWN, TEXTOS } from "./editor-visual.ts";
+import { EJEMPLO_FLUJO, ETIQUETA_EDITOR, LENGUAJES_CODEMIRROR, nombrarBotonesTabla, OPCIONES_MARKDOWN, TEXTOS } from "./editor-visual.ts";
 
 type Manejador = (node: any, parent: any, state: any, info: any) => string;
 
@@ -373,6 +373,8 @@ function conBotonPieza(opciones: OpcionesCrepe, lenguaje: string, tarjeta: strin
 // Cerca del final de la página el menú «/» se abre bajo la barra inferior: al mostrarse se desplaza hasta verse entero.
 export function menuALaVista(raiz: HTMLElement): () => void {
   const observador = new MutationObserver((cambios) => {
+    // Los botones de una tabla se muestran con data-show: es el momento de darles nombre.
+    nombrarBotonesTabla(raiz);
     for (const { target } of cambios) {
       const menu = target as HTMLElement;
       if (menu.dataset.show !== "true" || !menu.classList.contains("milkdown-slash-menu")) continue;
