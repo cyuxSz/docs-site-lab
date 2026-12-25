@@ -775,14 +775,16 @@ async function iniciar(root: HTMLElement) {
   });
 
   // ---------- carga ----------
+  let consultaPiezas = 0;
   function mostrarPanel(datos: PaginaIndice[] | null) {
+    const consulta = ++consultaPiezas; // una respuesta de una consulta anterior no pisa la vigente
     document.title = tituloTablero;
     vista("panel");
     if (!panel) return;
     pintarPanelHardware(panel, proyecto, disciplina, datos);
     btnPanelInicializar.hidden = !editable || datos?.length !== 0;
     // Complemento del tablero: si no llega, el resto sigue igual.
-    if (datos?.length) void api("GET", { query: { piezas: "1" } }).then((r) => r.status === 200 && pintarPiezas(panel, proyecto, disciplina, r.json?.piezas));
+    if (datos?.length) void api("GET", { query: { piezas: "1" } }).then((r) => r.status === 200 && consulta === consultaPiezas && pintarPiezas(panel, proyecto, disciplina, r.json?.piezas, r.json?.parcial === true));
     else pintarPiezas(panel, proyecto, disciplina, null);
   }
 
@@ -1807,7 +1809,12 @@ async function iniciar(root: HTMLElement) {
     if (!modoMarkdown && visual) return visual.textoSeleccionado();
     const { selectionStart: a, selectionEnd: b } = textarea;
     const texto = textarea.value.slice(a, b);
-    if (!texto.includes("\n")) return texto;
+    if (!texto.includes("\n")) {
+      // Los espacios de los extremos no entran en el enlace, que reemplaza la selección.
+      const desde = a + texto.length - texto.trimStart().length;
+      if (texto.trim()) textarea.setSelectionRange(desde, desde + texto.trim().length);
+      return texto.trim();
+    }
     textarea.setSelectionRange(b, b);
     return "";
   }

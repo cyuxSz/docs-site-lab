@@ -16,6 +16,7 @@ const QUE_HACER = {
   ILEGIBLE: "Guarda la página con codificación UTF-8.",
   MOVIDA: "El código solo cambió de lugar. Corre «python tools/wiki_claims.py check --fix-moved».",
   SIN_CERRAR: "Cierra el bloque de código con la misma marca con la que se abrió.",
+  SIN_REGISTRO: "Revisa las citas y corre «python tools/wiki_claims.py stamp» para crear el registro.",
   NUEVA: "Comprueba que la frase es cierta y regístrala con «python tools/wiki_claims.py stamp».",
 };
 

@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
 import { JSDOM } from "jsdom";
 import { textoPlano } from "../lib/buscar-hardware.mjs";
-import { almacenDeCuenta, almacenPersonal, claveDeCuenta, claveSinCuenta, conCuenta, fijarCuenta, hayTextoEscrito, invalidarCuenta } from "../src/lib/cuenta-lectura.ts";
+import { almacenDeCuenta, almacenPersonal, claveDeCuenta, claveSinCuenta, conCuenta, EVENTO_CUENTA_INVALIDADA, fijarCuenta, hayTextoEscrito, invalidarCuenta } from "../src/lib/cuenta-lectura.ts";
 import { alCargarUsuario, CLAVE_USUARIO } from "../src/lib/pwa.ts";
 import { almacenSeguro, reiniciar } from "../src/lib/rutas.ts";
 import { leerVistas } from "../src/lib/vistas.ts";
@@ -411,4 +411,16 @@ const CASOS = {
 };
 test("textoPlano cierra los bloques de código con la misma regla que la auditoría", () => {
   for (const [caso, [md, esperado]] of Object.entries(CASOS)) assert.equal(textoPlano(md), esperado, caso);
+});
+
+test("cuenta invalidada con texto sin guardar: se avisa a la página para que retire lo de la cuenta anterior", () => {
+  const { window: w } = new JSDOM("");
+  ventanas.push(w);
+  let avisos = 0;
+  w.document.addEventListener(EVENTO_CUENTA_INVALIDADA, () => avisos++);
+  fijarCuenta(w.document, "ana");
+  invalidarCuenta(w.document, "ana");
+  assert.equal(avisos, 0);
+  invalidarCuenta(w.document, "beto");
+  assert.equal(avisos, 1);
 });

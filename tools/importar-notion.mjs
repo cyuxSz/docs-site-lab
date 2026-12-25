@@ -869,6 +869,9 @@ function tablaPropiedades(page, ctx) {
   return filas.length ? ["| Propiedad | Valor |", "| --- | --- |", ...filas].join("\n") : "";
 }
 
+// Un número también puede llegar como resultado de una fórmula o de un rollup.
+const esNumero = (prop) => prop?.type === "number" || (["formula", "rollup"].includes(prop?.type) && esNumero(prop[prop.type]));
+
 /** CSV de una base: una fila por página y una columna por propiedad, con el título primero. */
 export function csvDeBase(db, paginas, titulos = new Map()) {
   const tipos = new Map();
@@ -880,7 +883,7 @@ export function csvDeBase(db, paginas, titulos = new Map()) {
   // También tras «;», tabulador o salto: una hoja que separa con «;» parte ahí la celda, aunque vaya entre comillas.
   const celda = (t, numero = false) => `"${(numero ? t : t.replace(/(^|[;\t\r\n])(?=\s*[=+\-@])/g, "$1'")).replace(/"/g, '""')}"`;
   const filas = paginas.map((p) =>
-    columnas.map((c) => celda(valorPropiedad(p?.properties?.[c], titulos) ?? "", p?.properties?.[c]?.type === "number")).join(","));
+    columnas.map((c) => celda(valorPropiedad(p?.properties?.[c], titulos) ?? "", esNumero(p?.properties?.[c]))).join(","));
   return `\ufeff${[columnas.map((c) => celda(c)).join(","), ...filas].join("\r\n")}\r\n`;
 }
 
@@ -996,14 +999,14 @@ async function direccionesPublicasDe(url, resolverFn) {
 
 // Solo para la detección ambigua: se acotan por separado el cuerpo comprimido y
 // cada candidato. El margen de entrada admite el sobrecoste normal de la compresión.
-const TOPE_ENTRADA_DEFLATE_AMBIGUO = LIMITES.imagen + 64 * KB;
+const MARGEN_DEFLATE_AMBIGUO = 64 * KB;
 const validarZlib = promisify(inflate);
 const validarCrudo = promisify(inflateRaw);
 
 /** Comprueba el espacio restante antes de incorporar un trozo al cuerpo ambiguo. */
-export function sumarEntradaDeflateAmbigua(total, bytes) {
-  if (bytes > TOPE_ENTRADA_DEFLATE_AMBIGUO - total) {
-    throw Object.assign(new Error("La entrada del DEFLATE ambiguo supera el límite de 10 MiB + 64 KiB."), { code: "IMAGEN_GRANDE" });
+export function sumarEntradaDeflateAmbigua(total, bytes, maximo = LIMITES.imagen) {
+  if (bytes > maximo + MARGEN_DEFLATE_AMBIGUO - total) {
+    throw Object.assign(new Error(`La entrada del DEFLATE ambiguo supera el límite de ${maximo / MB} MiB + 64 KiB.`), { code: "IMAGEN_GRANDE" });
   }
   return total + bytes;
 }
@@ -1017,11 +1020,11 @@ function formatoDeflate(h) {
   return "zlib";
 }
 
-async function candidatoDeflate(validar, comprimido) {
+async function candidatoDeflate(validar, comprimido, maximo) {
   try {
     // La finalización estricta predeterminada exige un flujo completo. bytesWritten
     // comprueba que el decodificador no haya ignorado bytes después del final.
-    const { buffer, engine } = await validar(comprimido, { info: true, maxOutputLength: LIMITES.imagen });
+    const { buffer, engine } = await validar(comprimido, { info: true, maxOutputLength: maximo });
     return engine.bytesWritten === comprimido.length ? buffer : null;
   } catch (error) {
     // Z_NEED_DICT: Content-Encoding no admite diccionario, así que el cuerpo tampoco es un zlib válido.
@@ -1029,7 +1032,7 @@ async function candidatoDeflate(validar, comprimido) {
     // Rebasar el tope no invalida el formato: rechazar la representación ambigua
     // sin intentar otro candidato ni publicar parte de la salida.
     if (error.code === "ERR_BUFFER_TOO_LARGE") {
-      throw Object.assign(new Error("La salida del DEFLATE ambiguo supera el límite de 10 MiB.", { cause: error }), { code: "IMAGEN_GRANDE" });
+      throw Object.assign(new Error(`La salida del DEFLATE ambiguo supera el límite de ${maximo / MB} MiB.`, { cause: error }), { code: "IMAGEN_GRANDE" });
     }
     throw error;
   }
@@ -1041,7 +1044,7 @@ const OPCIONES_ZLIB = { flush: zlibConstantes.Z_SYNC_FLUSH, finishFlush: zlibCon
 const OPCIONES_BROTLI = { flush: zlibConstantes.BROTLI_OPERATION_FLUSH, finishFlush: zlibConstantes.BROTLI_OPERATION_FINISH };
 
 /** Paso DEFLATE: RFC 1950 (zlib) o, por compatibilidad, RFC 1951 sin envoltura. */
-function pasoDeflate() {
+function pasoDeflate(maximo) {
   return Duplex.from(async function* (fuente) {
     const trozos = fuente[Symbol.asyncIterator]();
     let cabecera = Buffer.alloc(5);
@@ -1058,7 +1061,7 @@ function pasoDeflate() {
         formato = formatoDeflate(cabecera);
         if (formato === "ambiguo") {
           // Validar el resto del primer trozo antes de conservar su referencia.
-          longitudAmbigua = sumarEntradaDeflateAmbigua(leidos, value.length - usados);
+          longitudAmbigua = sumarEntradaDeflateAmbigua(leidos, value.length - usados, maximo);
         }
         resto = value.subarray(usados);
       }
@@ -1072,13 +1075,13 @@ function pasoDeflate() {
         const { value, done } = await trozos.next();
         if (done) break;
         if (!value.length) continue;
-        longitudAmbigua = sumarEntradaDeflateAmbigua(longitudAmbigua, value.length);
+        longitudAmbigua = sumarEntradaDeflateAmbigua(longitudAmbigua, value.length, maximo);
         partes.push(value);
       }
       const comprimido = Buffer.concat(partes, longitudAmbigua);
       partes.length = 0;
       resto = null;
-      const salida = await candidatoDeflate(validarZlib, comprimido) ?? await candidatoDeflate(validarCrudo, comprimido);
+      const salida = await candidatoDeflate(validarZlib, comprimido, maximo) ?? await candidatoDeflate(validarCrudo, comprimido, maximo);
       if (salida === null) throw new Error("Ningún formato DEFLATE coincide con el cuerpo completo.");
       yield salida; // No se emite salida de ningún candidato antes de validarlo entero.
       return;
@@ -1100,7 +1103,7 @@ function pasoDeflate() {
 }
 
 /** Cuerpo de la respuesta ya decodificado según `Content-Encoding` (gzip, deflate, br), como lo entregaba fetch. */
-function decodificarCuerpo(res) {
+function decodificarCuerpo(res, maximo) {
   const codificaciones = String(res.headers["content-encoding"] ?? "")
     .split(",")
     .map((c) => c.trim().toLowerCase())
@@ -1115,7 +1118,7 @@ function decodificarCuerpo(res) {
     if (c === "gzip" || c === "x-gzip") {
       pasos.push(createGunzip(OPCIONES_ZLIB));
     } else if (c === "deflate") {
-      pasos.push(pasoDeflate());
+      pasos.push(pasoDeflate(maximo));
     } else if (c === "br") {
       pasos.push(createBrotliDecompress(OPCIONES_BROTLI));
     } else {
@@ -1189,7 +1192,7 @@ export async function pedirImagenFijada(url, { direcciones, signal, maximo = LIM
       let cuerpo = res;
       if (ok) {
         try {
-          cuerpo = decodificarCuerpo(res);
+          cuerpo = decodificarCuerpo(res, maximo);
         } catch (err) {
           res.destroy();
           rechazar(err);
@@ -1459,7 +1462,12 @@ export async function exportarNotion(opciones = {}) {
 
     const idNorm = typeof pageOrId === "string" ? parsearIdNotion(pageOrId) : parsearIdNotion(pageOrId?.id);
     if (!idNorm) throw new Error("Identificador o URL de página de Notion inválido.");
-    if (paginasVisitadas.has(idNorm)) return;
+    if (paginasVisitadas.has(idNorm)) {
+      // Ya se exportó como página suelta: solo falta decir de qué base es, para que enlace su CSV.
+      const previa = base && registros.find((r) => r.id === idNorm);
+      if (previa) previa.base ??= base;
+      return;
+    }
     paginasVisitadas.add(idNorm);
 
     const page = typeof pageOrId === "string" ? await cliente.obtenerPagina(idNorm) : pageOrId;
@@ -1642,6 +1650,11 @@ export async function exportarNotion(opciones = {}) {
 
   // PDF y demás archivos: los que guarda Notion y los externos con una extensión que admite el portal. Lo que no se
   // pueda traer queda en `faltantes`, sin su dirección: la de Notion da acceso al archivo a quien la tenga.
+  // La extensión sale del nombre y, si no la dice, de la dirección. undefined si el portal no admite ninguna de las dos.
+  const tipoDeArchivo = ({ url, nombre }) => {
+    const deUrl = URL.canParse(url) ? new URL(url).pathname : "";
+    return [nombre, deUrl].map((n) => extension(sanearNombre(n))).find((e) => e && Object.hasOwn(TIPOS, e));
+  };
   const archivosPorUrl = new Map();
   const adjuntos = [];
   const faltantes = [];
@@ -1651,8 +1664,7 @@ export async function exportarNotion(opciones = {}) {
   const traerArchivo = async ({ url, nombre }) => {
     const segura = validarUrlSegura(url);
     if (!segura) return "su dirección no está permitida";
-    // La extensión sale del nombre y, si no la dice, de la dirección.
-    const ext = [nombre, new URL(segura).pathname].map((n) => extension(sanearNombre(n))).find((e) => e && Object.hasOwn(TIPOS, e));
+    const ext = tipoDeArchivo({ url: segura, nombre });
     if (!ext) return "el portal no admite este tipo de archivo";
     const maximo = TIPOS[ext].max;
     const grande = `pasa de ${maximo / MB} MB`;
@@ -1696,7 +1708,7 @@ export async function exportarNotion(opciones = {}) {
     for (const archivo of recolectarArchivos(r.page, r.bloques)) {
       if (archivosPorUrl.has(archivo.url) || faltan.has(archivo.url)) continue;
       // Un enlace a una web o a un tipo que el portal no guarda no es un archivo que falte: sigue como enlace.
-      if (!archivo.alojado && !Object.hasOwn(TIPOS, extension(sanearNombre(archivo.nombre)) ?? "")) continue;
+      if (!archivo.alojado && !tipoDeArchivo(archivo)) continue;
       const motivo = descargarArchivos || seco ? await traerArchivo(archivo) : "no se pidió descargarlo";
       if (!motivo) continue;
       faltan.add(archivo.url);

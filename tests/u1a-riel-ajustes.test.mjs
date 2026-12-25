@@ -190,7 +190,7 @@ test("u1a 2 · riel.css a ≤760 px: barra inferior fija con safe-area, columnas
   assert.match(movil, /env\(safe-area-inset-bottom\)/, "respeta la zona segura");
   assert.match(movil, /1fr/, "columnas iguales");
   assert.ok(reglas(movil).some((r) => selectores(r).some((s) => /\.riel-nav\b.*\ba\b/.test(s)) && /min-height:\s*52px/.test(r.cuerpo)), "ítems de 52 px");
-  assert.match(movil, /font-size:\s*min\(\.6875rem,\s*2\.85vw\)/, "etiqueta .6875rem, algo menor si la pantalla es estrecha");
+  assert.match(movil, /font-size:\s*max\(min\(\.6875rem,\s*2\.85vw\),\s*\.45rem\)/, "etiqueta .6875rem, algo menor si la pantalla es estrecha, y crece si la persona agranda la letra");
   const ocultos = reglas(movil).filter((r) => /display:\s*none/.test(r.cuerpo)).flatMap(selectores).join(" ");
   assert.match(ocultos, /\.riel-logo/, "logo oculto en el teléfono");
   assert.match(ocultos, /\.riel-pie/, "pie oculto en el teléfono");

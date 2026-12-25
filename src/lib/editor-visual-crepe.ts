@@ -29,7 +29,7 @@ type Manejador = (node: any, parent: any, state: any, info: any) => string;
 // Milkdown escribe una barra invertida delante de cada & en las URLs de /api/archivos/?proyecto=...&id=..., y eso cambiaría
 // el Markdown guardado. Solo para esas URLs (caracteres seguros) se serializa con un marcador y se devuelve la URL tal cual;
 // el resto sigue con el manejador por defecto.
-const URL_ARCHIVO = /^\/api\/archivos\/\?[\w=&%.~-]*(?:#[\w=&%.~-]*)?$/;
+const URL_ARCHIVO = /^\/api\/archivos\/\?[\w=&%.~-]*(?:#[\w=&%.,:/?@!$'*+;~-]*)?$/; // mismo #ancla que conserva importar-plan.ts
 function manejadorConUrlIntacta(base: Manejador): Manejador {
   return (node, parent, state, info) => {
     const url = String(node?.url ?? "");
@@ -491,7 +491,14 @@ export async function montarCrepe(raiz: HTMLElement, md: string, opciones: Opcio
       if (selection.empty) return "";
       let soloTexto = selection.$from.sameParent(selection.$to) && selection.$from.parent.isTextblock;
       doc.nodesBetween(selection.from, selection.to, (n) => void (n.isInline && !n.isText && (soloTexto = false)));
-      if (soloTexto) return doc.textBetween(selection.from, selection.to);
+      if (soloTexto) {
+        // Los espacios de los extremos quedan fuera de la selección: el enlace la reemplaza y juntaría dos palabras.
+        const texto = doc.textBetween(selection.from, selection.to);
+        const limpio = texto.trim();
+        const desde = selection.from + texto.length - texto.trimStart().length;
+        if (limpio && limpio !== texto) vista.dispatch(vista.state.tr.setSelection(TextSelection.create(doc, desde, desde + limpio.length)));
+        return limpio;
+      }
       vista.dispatch(vista.state.tr.setSelection(TextSelection.near(doc.resolve(selection.to), -1)));
       return "";
     },

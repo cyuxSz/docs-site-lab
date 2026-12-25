@@ -731,7 +731,7 @@ export function reescribirMd(md: string, { ruta, proyecto, disciplina, slugs, su
     const archivo = archivoEnlazado(destino);
     const subido = archivo === null ? null : buscarSubida(resolver(carpeta, archivo));
     if (subido !== null) {
-      const ancla = /#[\w=&.,%:-]+$/.exec(destino)?.[0] ?? ""; // p. ej. #page=2 en un PDF
+      const ancla = /#[\w=&%.,:/?@!$'*+;~-]+$/.exec(destino)?.[0] ?? ""; // p. ej. #page=2 en un PDF
       if (definicion) return cambiarDestino(crudo, destino, `/api/archivos/?proyecto=${encodeURIComponent(proyecto)}&id=${subidas.get(subido)!.id}${ancla}`);
       return enlaceArchivo({ proyecto, ...subidas.get(subido)!, imagen: false })
         .replace(/\[[^\]]*\]/, () => `[${texto || subidas.get(subido)!.nombre}]`)
