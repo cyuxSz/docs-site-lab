@@ -35,7 +35,6 @@ import {
   urlPagina,
   type PaginaIndice,
 } from "../lib/hardware-editor";
-import { dibujarMermaidEn } from "./mermaid";
 import { selectorInsercion } from "../lib/catalogo-insertar";
 import { altoAviso } from "../lib/cabecera";
 import { conectarHistorial } from "./hardware-historial";
@@ -48,6 +47,7 @@ import { conectarAuditoria } from "./hardware-auditoria";
 import { conectarConflicto } from "./hardware-conflicto";
 import { conectarDiagramas } from "./hardware-diagramas";
 import { conectarNueva } from "./hardware-nueva";
+import { conectarPintar } from "./hardware-pintar";
 import { preguntarEn } from "./hardware-preguntar";
 import { pintarPanelHardware, pintarPiezas } from "./hardware-panel";
 import { abrirAlmacen, borradoresDe, crearAutoguardado, descartarBorrador, pintarTexto, tituloValido, type Almacen, type Borrador } from "../lib/borradores";
@@ -312,61 +312,7 @@ async function iniciar(root: HTMLElement) {
   const msg = (r: number | { status: number; json?: any; fallo?: string }) => (typeof r === "number" ? mensajeRespuesta(r) : mensajeRespuesta(r.status, r));
 
   // ---------- DOM ----------
-  // Render del Markdown en el navegador (marked + DOMPurify), carga diferida y memoizada. Se dispara al iniciar,
-  // en paralelo con el primer fetch del índice.
-  let cargaRender: Promise<ReturnType<typeof import("../lib/hardware-md").crearRenderizador> & { montarVisores: typeof import("../lib/hardware-md").montarVisores; anclar: typeof import("../lib/hardware-md").anclarEncabezados }> | null = null;
-  // Contador de generación por destino: una pintura que esperaba la carga y ya fue superada no publica ni monta nada.
-  const generacionPintura = new WeakMap<HTMLElement, number>();
-  function cargarRender() {
-    // Con { proyecto } los bloques ```diagrama se ven como figuras; crearRenderizador(window) sin opciones sigue valiendo (los muestra como código).
-    cargaRender ??= import("../lib/hardware-md").then((m) => ({ ...m.crearRenderizador(window, { proyecto }), montarVisores: m.montarVisores, anclar: m.anclarEncabezados }));
-    return cargaRender;
-  }
-  // Único punto por el que entra HTML al DOM: fragmento ya saneado por DOMPurify (sin reparsear strings).
-  async function pintarMd(destino: HTMLElement, md: string, titulo?: string): Promise<boolean> {
-    const generacion = (generacionPintura.get(destino) ?? 0) + 1;
-    generacionPintura.set(destino, generacion);
-    let frag: DocumentFragment;
-    let montarVisores: (typeof import("../lib/hardware-md"))["montarVisores"];
-    try {
-      const r = await cargarRender();
-      if (generacionPintura.get(destino) !== generacion) return false; // respuesta obsoleta
-      frag = r.fragmento(md);
-      if (destino === lectura) r.anclar(frag, md); // los enlaces del buscador llevan a la sección
-      montarVisores = r.montarVisores;
-    } catch {
-      cargaRender = null;
-      const texto = mensajeError("red");
-      if (destino === previa) errorEditor(texto);
-      else mostrarError(texto);
-      return false;
-    }
-    if (titulo && !frag.querySelector("h1")) {
-      const h1 = document.createElement("h1");
-      h1.textContent = titulo;
-      frag.prepend(h1);
-    }
-    destino.replaceChildren(frag);
-    dibujarMermaidEn(destino);
-    // Iframe del PDF y botón "Exportar CSV": los crea montarVisores con createElement a partir de los bloques (no vienen del HTML).
-    try {
-      void montarVisores(destino, md, { proyecto, slug: pagina?.slug ?? "", vistaPrevia: destino === previa, descargar: descargarCsv });
-    } catch {
-      /* sin visores: quedan el enlace "Abrir PDF" y la tabla */
-    }
-    return true;
-  }
-  function descargarCsv(nombre: string, csv: string) {
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = nombre;
-    a.hidden = true;
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  }
+  const { pintarMd, cargarRender, olvidarRender, anularPintura } = conectarPintar({ proyecto, lectura, previa, paginaActual: () => pagina, mostrarError, errorEditor });
   function mostrarEstado(texto: string) {
     lblEstado.textContent = texto;
     lblEstado.hidden = !texto;
@@ -1122,7 +1068,7 @@ async function iniciar(root: HTMLElement) {
       visual = montado;
     } catch {
       if (generacion !== generacionEditor) return;
-      cargaRender = null;
+      olvidarRender();
       modoMarkdown = true;
       mostrarModo();
       errorEditor(MENSAJE_FALLO_VISUAL);
@@ -1456,7 +1402,7 @@ async function iniciar(root: HTMLElement) {
       indice = actualizarTituloIndice(indice, p);
       await pintarPagina(p);
     },
-    anularPintura: (destino) => generacionPintura.set(destino, (generacionPintura.get(destino) ?? 0) + 1),
+    anularPintura,
   });
 
   // ---------- subida de archivos ----------

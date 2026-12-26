@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const vis = () => import("../src/lib/visores.ts");
-const editor = readFileSync(new URL("../src/scripts/hardware-editor.ts", import.meta.url), "utf8");
+const pintar = readFileSync(new URL("../src/scripts/hardware-pintar.ts", import.meta.url), "utf8");
 
 test("detectarSeparador ignora separadores dentro de comillas", async () => {
   const { detectarSeparador } = await vis();
@@ -33,7 +33,7 @@ test("parsearBom rechaza un CSV sin registros sin lanzar", async () => {
 });
 
 test("pintarMd descarta respuestas obsoletas y monta visores sin await tras publicar", () => {
-  const cuerpo = editor.slice(editor.indexOf("async function pintarMd"), editor.indexOf("function descargarCsv"));
+  const cuerpo = pintar.slice(pintar.indexOf("async function pintarMd"), pintar.indexOf("function descargarCsv"));
   assert.match(cuerpo, /generacionPintura/);
   assert.match(cuerpo, /replaceChildren\(frag\)/);
   assert.ok(!/await import\(/.test(cuerpo.slice(cuerpo.indexOf("replaceChildren"))), "no debe haber await entre publicar y montar");
