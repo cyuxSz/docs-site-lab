@@ -77,7 +77,7 @@ const urlTablero = `/${p.id}/${disciplina}/`;
         </div>
 
         <section class="hw-panel-area" aria-labelledby="hw-panel-titulo" data-hw-panel hidden>
-          <h1 id="hw-panel-titulo">{etiqueta}</h1>
+          <h1 id="hw-panel-titulo" tabindex="-1">{etiqueta}</h1>
           {descripcion && <p class="hw-panel-intro">{descripcion}</p>}
           <div class="hw-panel-acciones" data-hw-solo-editor hidden>
             <button type="button" class="btn btn-primary" data-hw-panel-nueva aria-haspopup="dialog">Nueva página</button>
@@ -102,7 +102,7 @@ const urlTablero = `/${p.id}/${disciplina}/`;
         </section>
 
         <section class="hw-no-encontrada" data-hw-no-encontrada hidden>
-          <p>Página no encontrada</p>
+          <h1>Página no encontrada</h1>
           <a href="#" data-hw-primera>Ir a la primera página</a>
         </section>
 

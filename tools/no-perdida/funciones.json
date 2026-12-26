@@ -585,7 +585,7 @@
   {
     "id": "buscador-global",
     "nombre": "Buscador global con Ctrl+K y /",
-    "ubicacion": "src/scripts/busqueda.ts:134",
+    "ubicacion": "src/scripts/busqueda.ts:136",
     "codigo": [
       {
         "archivo": "src/scripts/busqueda.ts",
@@ -1146,7 +1146,7 @@
   {
     "id": "buscar-hardware",
     "nombre": "El buscador incluye Electrónica y Mecánica, solo con lo que la persona puede leer",
-    "ubicacion": "lib/buscar-hardware.mjs:70",
+    "ubicacion": "lib/buscar-hardware.mjs:98",
     "codigo": [
       {
         "archivo": "lib/buscar-hardware.mjs",
