@@ -451,3 +451,17 @@ test("o2a · estático en la caché de páginas: sigue como en O1a (copia y refr
   assert.equal(await res.text(), "pagina /_astro/x.css");
   assert.deepEqual(sw.caches.puts.map((p) => [p.nombre, new URL(p.url).pathname]), [[sw.leer("CACHE_PAGINAS"), "/_astro/x.css"]]);
 });
+
+test("la entrada de Pagefind lleva ?ts=<ms>: se guarda y se encuentra sin él; los demás parámetros sí cuentan", async () => {
+  const sw = cargarSW({ red: sinRed });
+  await sembrar(sw, { descarga: ["/pagefind/pagefind-entry.json", "/uuv/img/a.png"] });
+  await sembrarMarca(sw);
+  const { respuesta: res } = await disparar(sw, peticion("/pagefind/pagefind-entry.json?ts=1700000000000"));
+  assert.equal(await res.text(), "descarga /pagefind/pagefind-entry.json");
+  assert.equal((await disparar(sw, peticion("/uuv/img/a.png?ts=1"))).respuesta.type, "error");
+
+  const conRed = cargarSW({ red: async () => respuesta(200, { cuerpo: "{}" }) });
+  await disparar(conRed, peticion("/pagefind/pagefind-entry.json?ts=1"));
+  await disparar(conRed, peticion("/pagefind/pagefind-entry.json?ts=2"));
+  assert.deepEqual([...new Set(conRed.caches.puts.map((p) => p.url))], [`${ORIGEN}/pagefind/pagefind-entry.json`]);
+});
