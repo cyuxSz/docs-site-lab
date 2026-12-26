@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { FUENTE_GRAFO } from "./fuente-grafo.mjs";
 import { readFileSync } from "node:fs";
 const read = (file) => readFileSync(new URL("../" + file, import.meta.url), "utf8");
 test("Escape selection is scoped to the graph and does not override text input, menus or fullscreen", async () => {
@@ -14,11 +15,13 @@ test("Escape selection is scoped to the graph and does not override text input, 
   }
 });
 test("an empty stage and keyboard use the existing selection action while nested controls stay protected", () => {
-  const graph = read("src/components/RoboticsGraph.tsx");
+  const graph = FUENTE_GRAFO;
   assert.match(graph, /onKeyDown=\{escapeDelMapa\}/);
   assert.match(graph, /e\.target === e\.currentTarget\) setSelected\(null\)/);
   assert.match(graph, /protegido: Boolean\(.*closest\("input, textarea, select/);
-  assert.match(graph, /renderer\.on\("clickStage", \(\) => setSelected\(null\)\)/);
-  assert.match(graph, /renderer\.on\("clickNode",[^]*?container\.current\?\.focus\(\{ preventScroll: true \}\)/);
+  assert.match(graph, /renderer\.on\("clickStage", alVaciar\)/);
+  assert.match(graph, /alVaciar: \(\) => setSelected\(null\)/);
+  assert.match(graph, /renderer\.on\("clickNode", \(\{ node \}\) => alElegir\(node\)\)/);
+  assert.match(graph, /alElegir: \(node\) => \{[^]*?container\.current\?\.focus\(\{ preventScroll: true \}\)/);
   assert.match(graph, /className="rg-canvas" tabIndex=\{-1\}/);
 });

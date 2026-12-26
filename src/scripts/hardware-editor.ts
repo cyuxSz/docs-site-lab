@@ -36,6 +36,8 @@ import {
   slugUnico,
   TEXTO_SIN_GUARDAR,
   textoSinGuardar,
+  enlacesMencionada,
+  fotoEnParrafo,
   urlPagina,
   type PaginaIndice,
 } from "../lib/hardware-editor";
@@ -47,6 +49,7 @@ import { archivosKicad, bloqueKicad, bloquePdf, bomDeArchivo, bloqueBom, cambiar
 import { conectarHistorial } from "./hardware-historial";
 import { conectarImportar } from "./hardware-importar";
 import { conectarPapelera } from "./hardware-papelera";
+import { conectarSinUsar } from "./hardware-sin-usar";
 import { conectarConflicto } from "./hardware-conflicto";
 import { conectarDiagramas } from "./hardware-diagramas";
 import { conectarSubidas } from "./hardware-subidas";
@@ -124,8 +127,12 @@ async function iniciar(root: HTMLElement) {
   const secNoEncontrada = $("[data-hw-no-encontrada]");
   const enlacePrimera = $<HTMLAnchorElement>("[data-hw-primera]");
   const secPagina = $("[data-hw-pagina]");
+  // El del HTML: al volver de una página (o al borrarla) la pestaña deja de llevar su nombre.
+  const tituloTablero = document.title;
   const secUsado = $("[data-hw-usado-por-seccion]");
   const listaUsado = $("[data-hw-usado-por-lista]");
+  const secMencionada = $("[data-hw-mencionada]");
+  const listaMencionada = $("[data-hw-mencionada-lista]");
   const lectura = $("[data-hw-lectura]");
   const listaIndice = $("[data-hw-indice]");
   const btnOrganizar = $<HTMLButtonElement>("[data-hw-organizar]");
@@ -259,9 +266,13 @@ async function iniciar(root: HTMLElement) {
     else if (visual) {
       const intacto = visual.getMarkdown() === inicialEditor;
       if (visual.cambiarEncabezado(tituloEncabezado, nuevo) && intacto) {
-        // Solo cambió el encabezado: el resto del original se guarda byte a byte.
-        origen = reemplazarEncabezado(origen, nuevo);
-        inicialEditor = visual.getMarkdown();
+        // Solo cambió el encabezado: el resto del original se guarda byte a byte. Si en el original no se encuentra, la
+        // referencia no avanza y se guarda lo que muestra el editor.
+        const renombrado = reemplazarEncabezado(origen, nuevo);
+        if (renombrado !== origen) {
+          origen = renombrado;
+          inicialEditor = visual.getMarkdown();
+        }
       }
     } else return; // el editor visual aún carga: se hace al salir del campo otra vez o al guardar
     tituloEncabezado = nuevo;
@@ -397,7 +408,7 @@ async function iniciar(root: HTMLElement) {
     secVacio.hidden = cual !== "vacio";
     secNoEncontrada.hidden = cual !== "no-encontrada";
     secPagina.hidden = cual !== "pagina";
-    if (cual !== "pagina") secUsado.hidden = true;
+    if (cual !== "pagina") secUsado.hidden = secMencionada.hidden = true;
   }
 
   // «Usado por»: nodos ROS que usan las piezas enlazadas a esta página (datos del build, solo createElement/textContent).
@@ -430,6 +441,24 @@ async function iniciar(root: HTMLElement) {
       }),
     );
     secUsado.hidden = editando || !usos.length;
+  }
+  // «Mencionada en»: páginas del proyecto que enlazan a esta. Es un extra: si la consulta falla, no se muestra nada.
+  async function pintarMencionada(slug: string) {
+    secMencionada.hidden = true;
+    const r = await api("GET", { query: { menciona: slug } });
+    if (pagina?.slug !== slug) return;
+    const enlaces = enlacesMencionada(proyecto, r.json?.mencionada);
+    listaMencionada.replaceChildren(
+      ...enlaces.map((e) => {
+        const li = document.createElement("li");
+        const a = document.createElement("a");
+        a.href = e.href;
+        a.textContent = e.titulo;
+        li.append(a);
+        return li;
+      }),
+    );
+    secMencionada.hidden = editando || !enlaces.length;
   }
   const primera = () => (indice[0] ? urlPagina(proyecto, disciplina, indice[0].slug) : `/${proyecto}/${disciplina}/`);
 
@@ -747,6 +776,7 @@ async function iniciar(root: HTMLElement) {
 
   // ---------- carga ----------
   function mostrarPanel(datos: PaginaIndice[] | null) {
+    document.title = tituloTablero;
     vista("panel");
     if (!panel) return;
     pintarPanelHardware(panel, proyecto, disciplina, datos);
@@ -1116,6 +1146,7 @@ async function iniciar(root: HTMLElement) {
       conCuenta(document, almacenSeguro(() => localStorage), (alm) => marcarLeida(alm, abierta.proyecto, abierta.ruta));
     }
     pintarUsadoPor(r.json.pagina.slug);
+    void pintarMencionada(r.json.pagina.slug);
     historial.hidden = false;
     const url = new URL(location.href);
     if (tienePanel && url.searchParams.get("editar") === "1") {
@@ -1402,7 +1433,7 @@ async function iniciar(root: HTMLElement) {
     modoMarkdown = false;
     errorEditor("");
     lectura.hidden = true;
-    secUsado.hidden = true;
+    secUsado.hidden = secMencionada.hidden = true;
     form.hidden = false;
     for (const el of soloEditor) if (el.closest("[data-hw-pagina]")) el.hidden = true;
     mostrarModo();
@@ -1453,7 +1484,10 @@ async function iniciar(root: HTMLElement) {
     actualizarSinGuardar();
     form.hidden = true;
     lectura.hidden = false;
-    if (pagina) pintarUsadoPor(pagina.slug);
+    if (pagina) {
+      pintarUsadoPor(pagina.slug);
+      void pintarMencionada(pagina.slug);
+    }
     previa.textContent = "";
     errorEditor("");
     limpiarAvisoReconexion();
@@ -1728,7 +1762,8 @@ async function iniciar(root: HTMLElement) {
       actualizarSinGuardar();
       return ok;
     }
-    const r = insertarEnTexto(textarea.value, textarea.selectionStart, textarea.selectionEnd, texto);
+    const { value, selectionStart: ini, selectionEnd: fin } = textarea;
+    const r = ini === fin && fotoEnParrafo(value, ini, texto) ? insertarBloqueTexto(value, ini, texto) : insertarEnTexto(value, ini, fin, texto);
     textarea.value = r.texto;
     textarea.setSelectionRange(r.cursor, r.cursor);
     previaViva();
@@ -1997,6 +2032,9 @@ async function iniciar(root: HTMLElement) {
 
   // ---------- papelera ----------
   conectarPapelera({ proyecto, disciplina, senal, api, msg });
+
+  // ---------- archivos sin usar ----------
+  conectarSinUsar({ proyecto, disciplina, senal });
 
   // ---------- importar páginas ----------
   conectarImportar({ proyecto, disciplina, senal, slugs: () => indice.map((p) => p.slug), hayCambios, mostrarEstado, mostrarError, recargar: async () => (await cargarIndice()) && mostrar() });

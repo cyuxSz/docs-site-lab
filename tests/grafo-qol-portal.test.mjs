@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const read = (p) => readFileSync(join(ROOT, p), "utf8");
 const TSX = read("src/components/RoboticsGraph.tsx");
+const LIENZO = read("src/lib/grafo-lienzo.ts");
 const CSS = read("src/components/RoboticsGraph.css");
 const regla = (sel) => {
   const i = CSS.indexOf(sel);
@@ -37,10 +38,11 @@ test("presentación: el CSS oculta barra, leyenda y paneles, agranda el texto de
 test("minimapa: <canvas> propio, posiciones ya calculadas, rAF en el evento de cámara y sin otra instancia de Sigma", () => {
   assert.match(TSX, /from "\.\.\/lib\/minimapa(\.ts)?"/);
   assert.match(TSX, /<canvas[^>]*className="rg-minimap/);
-  assert.match(TSX, /requestAnimationFrame/);
-  assert.match(TSX, /cancelAnimationFrame/);
-  assert.match(TSX, /getCamera\(\)\.on\("updated"/);
-  assert.equal((TSX.match(/new Sigma\b/g) ?? []).length, 1, "solo una instancia de Sigma");
+  assert.match(TSX, /montarMinimapa\(/);
+  assert.match(LIENZO, /requestAnimationFrame/);
+  assert.match(LIENZO, /cancelAnimationFrame/);
+  assert.match(LIENZO, /getCamera\(\)\.on\("updated"/);
+  assert.equal(((TSX + LIENZO + read("src/lib/grafo-dibujo.ts")).match(/new Sigma\b/g) ?? []).length, 1, "solo una instancia de Sigma");
   assert.match(TSX, /claveMinimapa/);
   assert.match(TSX, /minimapaVisible\(/);
   assert.match(TSX, /Ocultar minimapa|Mostrar minimapa/);

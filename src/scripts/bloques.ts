@@ -80,16 +80,19 @@ function salir() {
   const ultimo = paneles[actual];
   actual = -1;
   pasos().flat().forEach((el) => ocultar(el, false));
+  const conFoco = Boolean(barra?.contains(document.activeElement));
   if (barra) barra.hidden = true;
   if (!ultimo) return;
   ultimo.open = true;
+  // La barra de pasos se oculta: si tenía el foco, pasa al bloque que se estaba leyendo.
+  if (conFoco) ultimo.querySelector("summary")?.focus({ preventScroll: true });
   ultimo.scrollIntoView({ block: "start" });
 }
 
 function entrar(mover: boolean) {
   const abierto = paneles.findIndex((panel) => panel.open);
   irA(abierto >= 0 ? abierto : primerPendiente(ids, [...hechos]), mover);
-  automatico = abierto < 0 && !mover;
+  automatico = abierto < 0;
 }
 
 /** Deja a la vista el destino: abre su bloque y, en Enfoque, cambia a su paso. Devuelve si algo cambió. */
@@ -109,7 +112,9 @@ if (barra && paneles.length) {
     for (const id of revisados(alm, ruta)) hechos.add(id);
     pintarRevisados();
     if (actual < 0 || imprimiendo) return;
-    if (automatico) irA(primerPendiente(ids, [...hechos]), false);
+    const pendiente = primerPendiente(ids, [...hechos]);
+    // El foco sigue al bloque solo si estaba en su título (al activar Enfoque).
+    if (automatico && pendiente !== actual) irA(pendiente, document.activeElement === paneles[actual].querySelector("summary"));
     else pintarPaso(actual);
   });
   barra.querySelector("[data-paso-anterior]")!.addEventListener("click", () => irA(actual - 1));
@@ -128,6 +133,7 @@ if (barra && paneles.length) {
   // Al abrir un bloque se cierra el de arriba: si el título quedó fuera de la pantalla, se vuelve a él.
   cuerpo!.addEventListener("toggle", (e) => {
     const panel = e.target as HTMLDetailsElement;
+    if (!imprimiendo && !panel.open && panel === paneles[actual]) automatico = false; // lo cerró la persona
     if (!imprimiendo && panel.open && paneles.includes(panel) && panel.getBoundingClientRect().top < 0) panel.scrollIntoView({ block: "start" });
   }, true);
 

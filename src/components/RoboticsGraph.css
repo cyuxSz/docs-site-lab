@@ -22,6 +22,12 @@
 .rg-tour-actions span { flex: 1; }
 .rg-tour-actions button { min-height: 36px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
 .rg-tour-actions .rg-primary { border-color: var(--accent); background: var(--accent); color: var(--bg); font-weight: 600; }
+/* En teléfono los botones pasan a otra línea: en presentación «Siguiente» quedaba fuera de la pantalla. */
+@media (max-width: 760px) {
+  .rg-tour-actions { flex-wrap: wrap; }
+  .rg-tour-actions span, .rg-tour-actions .rg-keys { display: none; }
+  .rg-tour-actions button { flex: 1 1 auto; }
+}
 
 .rg-count { align-self: flex-end; min-height: 1em; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 
@@ -110,6 +116,13 @@
   position: absolute; right: 10px; bottom: 10px; z-index: 2; width: 160px; height: auto; aspect-ratio: 160 / 110; max-width: 40%;
   border: 1px solid var(--line); border-radius: 10px; background: var(--surface); opacity: .92; cursor: crosshair; touch-action: none;
 }
+/* La esquina la elige esquinaLibre (src/lib/minimapa.ts) para no tapar nodos. */
+.rg-minimap[data-esquina="arriba"], .rg-minimap[data-esquina="izquierda"] { top: 10px; bottom: auto; }
+/* El detalle ocupa la derecha: el minimapa pasa a su lado. En teléfono el detalle va abajo y no caben los dos. */
+.rg-stage:has(.rg-drawer) .rg-minimap { right: calc(min(360px, 100% - 20px) + 20px); }
+.rg-stage .rg-minimap[data-esquina="izquierda"] { left: 10px; right: auto; }
+@media (max-width: 760px) { .rg-stage:has(.rg-drawer) .rg-minimap { display: none; } }
+@media (pointer: coarse) { .rg-zoom button { min-width: 44px; height: 44px; } }
 .rg-exit { position: absolute; top: 10px; right: 10px; z-index: 3; display: none; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--accent); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
 
 /* Modo presentación: solo el lienzo y el texto del paso. Sin pantalla completa nativa cubre toda la ventana. */
@@ -129,6 +142,7 @@
 .rg-presenting .rg-minimap,
 .rg-presenting .rama-aviso { display: none; }
 .rg-presenting .rg-exit { display: block; }
+@media (pointer: coarse) { .rg-exit { min-height: 44px; } }
 .rg-presenting .rg-stage { flex: 1 1 auto; min-height: 0; height: auto !important; }
 .rg-presenting .rg-tour { position: static; max-width: 900px; font-size: clamp(18px, 2.4vw, 28px); }
 .rg-presenting .rg-tour .rg-tour-step { font-size: 14px; }

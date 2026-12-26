@@ -85,10 +85,14 @@ export function almacenMemoria() {
           for (let c = 0; c < n; c++) { const k = Number(argv[p++]); const sub = argv.slice(p, p + k); comandos.push(sub); run(sub); p += k; }
           return "APLICADO";
         }
-        // Lápida + inserción atómicas de archivos: KEYS arch, borrados; ARGV id, meta.
-        if (/sismember/i.test(sc) && /hsetnx/i.test(sc)) {
+        // Alta atómica de archivos: KEYS arch, borrados; ARGV id, meta, tamaño, tope.
+        if (/sismember/i.test(sc) && /hvals/i.test(sc)) {
           if (data.get(keys[1]) instanceof Set && data.get(keys[1]).has(argv[0])) return 0;
-          return run(["HSETNX", keys[0], argv[0], argv[1]]);
+          if (run(["HEXISTS", keys[0], argv[0]])) return 0;
+          const planas = run(["HGETALL", keys[0]]) ?? [];
+          let t = Number(argv[2]);
+          for (let i = 1; i < planas.length; i += 2) t += Number(JSON.parse(planas[i]).tamano) || 0;
+          return t > Number(argv[3]) ? -1 : run(["HSETNX", keys[0], argv[0], argv[1]]);
         }
         // Compare-and-del del candado: EVAL script numkeys key valor.
         if (!/redis\.call\(['"]get['"]/i.test(String(a[0])) || !/del/i.test(String(a[0]))) throw new Error("fake: EVAL no soportado");
