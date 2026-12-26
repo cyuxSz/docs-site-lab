@@ -343,7 +343,7 @@ test("el diálogo vuelve a consultar el espacio al borrar y respeta una apertura
     <ul data-hw-sin-usar-lista></ul><button data-hw-no></button></dialog>`, { url: ORIGIN, runScripts: "outside-only" });
   t.after(() => w.close());
   const js = buildSync({ entryPoints: [fileURLToPath(new URL("../src/scripts/hardware-sin-usar.ts", import.meta.url))], bundle: true, write: false, format: "iife", globalName: "dialogo" }).outputFiles[0].text;
-  w.eval(js);
+  w.eval(`${js}\nwindow.dialogo = dialogo;`); // en modo estricto, `var` no sale del eval
   const $ = (s) => w.document.querySelector(s);
   $("dialog").showModal = function () { this.open = true; };
   const datos = (ocupado) => Response.json({ ocupado, dias: 7, tope: 8192, archivos: [LIBRE, EN_REVISION].map((id) => ({ id, nombre: "a.png", tamano: 1024 })) });
