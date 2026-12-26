@@ -89,16 +89,19 @@ test("el selector de la página guarda la sección; si falla, vuelve a la que te
   const enviados = [];
   let status = 200;
   const e = await abrirEditor(t, {
+    // En la plantilla sin compilar las opciones aún no están.
+    antes: (w) => (w.document.querySelector("[data-hw-seccion]").innerHTML = seccionesDe("electronica").map((s) => `<option value="${s.id}">${s.titulo}</option>`).join("")),
     api(url, init) {
-      if (init.method !== "POST") return null;
+      if (init.method !== "POST") {
+        return url.searchParams.has("pagina") ? null : { ok: true, status: 200, headers: new Headers(), json: async () => ({ yo: "edi", editable: true, paginas: [{ slug: "pcb", titulo: "PCB", seccion: "pruebas" }] }) };
+      }
       const c = JSON.parse(init.body);
       enviados.push(c);
       return { ok: status === 200, status, headers: new Headers(), json: async () => (status === 200 ? { paginas: [{ slug: "pcb", titulo: "PCB", seccion: c.seccion }] } : {}) };
     },
   });
   const sel = e.$("[data-hw-seccion]");
-  // En la plantilla sin compilar las opciones aún no están.
-  sel.innerHTML = seccionesDe("electronica").map((s) => `<option value="${s.id}">${s.titulo}</option>`).join("");
+  await e.hasta(() => sel.value === "pruebas", "la sección guardada al abrir la página");
   const elegir = (v) => {
     sel.value = v;
     sel.dispatchEvent(new e.w.Event("change"));

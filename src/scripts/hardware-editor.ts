@@ -689,9 +689,9 @@ async function iniciar(root: HTMLElement) {
     vista("pagina");
     mostrarEstado("");
     fijarAuditoria(r.json.auditoria);
-    pintarSeccion();
     const abierta = rutaParaMarcar(location.pathname, location.search);
     const pintada = await pintarPagina(r.json.pagina);
+    pintarSeccion(); // necesita la página ya abierta
     if (pintada && abierta) {
       conCuenta(document, almacenSeguro(() => localStorage), (alm) => marcarLeida(alm, abierta.proyecto, abierta.ruta));
     }
