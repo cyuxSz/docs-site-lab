@@ -106,12 +106,17 @@ test("el selector de la página guarda la sección; si falla, vuelve a la que te
     sel.value = v;
     sel.dispatchEvent(new e.w.Event("change"));
   };
+  sel.focus();
   elegir("potencia");
+  assert.equal(sel.disabled, true, "un cambio cada vez");
   await e.hasta(() => /Sección guardada/.test(e.$("[data-hw-estado]").textContent), "el aviso");
   assert.deepEqual(enviados, [{ ...BASE, proyecto: "demo", accion: "seccion", pagina: "pcb", seccion: "potencia" }]);
   assert.equal(sel.value, "potencia");
+  assert.equal(sel.disabled, false);
+  assert.equal(e.w.document.activeElement, sel);
   status = 409;
   elegir("pruebas");
   await e.hasta(() => !e.$("[data-hw-error]").hidden, "el error");
   assert.equal(sel.value, "potencia");
+  assert.doesNotMatch(e.$("[data-hw-estado]").textContent, /Sección guardada/);
 });

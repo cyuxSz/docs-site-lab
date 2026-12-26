@@ -1,6 +1,8 @@
 // «vanttec-wiki crear» y «vanttec-wiki actualizar»: preparan el repositorio, abren la IA, revisan y ofrecen el PR.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { leerDentro } from "../archivos.mjs";
+import { splitFrontmatter } from "../frontmatter.mjs";
 import { aplicarKitEnDir, archivosDelKit, detectarRamaPrincipal, validarId, validarNombre, validarRepo } from "../kit-proyecto.mjs";
 import { pedir } from "./consola.mjs";
 import { TAREAS, trabajarConIa } from "./ia.mjs";
@@ -34,6 +36,15 @@ function proponerResponsable(ctx, raiz, dePortada) {
 function anotarResponsable(raiz, responsable) {
   const portada = join(raiz, "openwiki", "index.md");
   writeFileSync(portada, readFileSync(portada, "utf8").replace(/^type: index(\r?\n)/m, `type: index$1owner: "${responsable}"$1`));
+}
+
+// ¿La portada tiene algo escrito por el equipo? Se compara con la del kit, sin mirar el encabezado ni los datos del proyecto.
+function portadaPropia(raiz) {
+  const cuerpo = (texto) => splitFrontmatter(texto.replaceAll("\r\n", "\n")).body.trim();
+  const actual = cuerpo(leerDentro(raiz, join(raiz, "openwiki", "index.md")) ?? "");
+  const delKit = cuerpo(readFileSync(new URL("../../plantillas/kit/openwiki/index.md", import.meta.url), "utf8"));
+  const patron = delKit.split(/\{\{\w+\}\}/).map((t) => t.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")).join("[^\\n]*");
+  return actual !== "" && !new RegExp(`^${patron}$`).test(actual);
 }
 
 async function terminar(ctx, raiz, tarea, datos) {
@@ -70,7 +81,7 @@ export async function crear(ctx) {
 
   // Si ya había páginas propias, la IA actualiza la wiki en vez de empezarla de cero.
   const delKit = new Set(archivosDelKit({ ros: true }));
-  const yaHabiaWiki = archivos.some((ruta) => /^openwiki\/.*\.md$/.test(ruta) && !delKit.has(ruta));
+  const yaHabiaWiki = archivos.some((ruta) => /^openwiki\/.*\.md$/.test(ruta) && !delKit.has(ruta)) || (archivos.includes("openwiki/index.md") && portadaPropia(raiz));
 
   const kit = aplicarKitEnDir(raiz, { id, nombre, repo, rama, ros });
   if (kit.creados.includes("openwiki/index.md")) anotarResponsable(raiz, responsable);

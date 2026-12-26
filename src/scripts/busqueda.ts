@@ -67,7 +67,9 @@ let ultimaHw = "";
 const cajaPagefind = document.getElementById("pagefind")!;
 const aviso = dialog.querySelector<HTMLElement>("[data-busqueda-aviso]");
 const SIN_INDICE = "Sin conexión no se pueden buscar palabras: este dispositivo no tiene descargado el sitio o la descarga venció. Cuando tengas red, descárgalo en «Leer sin conexión».";
+let hayIndice: boolean | undefined; // lo que dijo la última búsqueda terminada
 function avisarIndice(hay: boolean) {
+  hayIndice = hay;
   if (!hay) cajaPagefind.dataset.sinIndice = "";
   // Pagefind no reintenta lo que no pudo cargar: al volver la red hace falta recargar.
   if (aviso) aviso.textContent = !hay ? SIN_INDICE : "sinIndice" in cajaPagefind.dataset ? "Ya hay conexión. Recarga la página para buscar palabras." : "";
@@ -219,13 +221,18 @@ async function openSearch() {
       // highlightParam: la UI lo reenvía al núcleo (pagefind_options) y los resultados enlazan a …/?q=término.
       // @ts-expect-error global que define pagefind-ui.js
       ui = new window.PagefindUI({ element: "#pagefind", showSubResults: true, resetStyles: false, autofocus: true, highlightParam: PARAM_RESALTADO, openFilters: ["proyecto", "tipo", "paquete"], processResult: (r: Parameters<typeof fijarRamaResultado>[0]) => fijarRamaResultado(r, location.origin) }) as PagefindUIInstancia;
-      if (fallo) delete cajaPagefind.dataset.sinIndice;
+      if (fallo) {
+        delete cajaPagefind.dataset.sinIndice;
+        if (aviso) aviso.textContent = "";
+        ultimaHw = ""; // la búsqueda de antes se repite: vuelve a decir si hay índice
+      }
       relevarProvisional();
     } catch {
       // Sin red no cargó: se reintenta la próxima vez que se abra. En `astro dev` no existe.
       loaded = false;
       fallo = true;
       cajaPagefind.dataset.sinIndice = ""; // si había red, el aviso pide recargar en vez de callar
+      if (hayIndice !== undefined) avisarIndice(hayIndice);
       if (import.meta.env?.DEV) cajaPagefind.textContent = "La búsqueda solo existe en el sitio construido (npm run build).";
     }
     actualizarPanel();

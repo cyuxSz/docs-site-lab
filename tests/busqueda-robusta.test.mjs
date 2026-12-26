@@ -39,7 +39,21 @@ test("si Pagefind no carga y hay red, el buscador lo dice", async (t) => {
   campo.value = "bomba";
   campo.dispatchEvent(new w.Event("input", { bubbles: true }));
   await new Promise((r) => setTimeout(r, 600));
-  assert.match(d.querySelector("[data-busqueda-aviso]").textContent, /Recarga la página/);
+  const aviso = d.querySelector("[data-busqueda-aviso]");
+  assert.match(aviso.textContent, /Recarga la página/);
+
+  // Al reabrir se reintenta: si ahora carga, el aviso se va; si vuelve a fallar, sale sin tocar la consulta.
+  const intento = (evento) => {
+    d.querySelector("[data-search-open]").click();
+    [...d.querySelectorAll('script[src="/pagefind/pagefind-ui.js"]')].at(-1).dispatchEvent(new w.Event(evento));
+    return new Promise((r) => setTimeout(r, 600));
+  };
+  aviso.textContent = "";
+  await intento("error");
+  assert.match(aviso.textContent, /Recarga la página/);
+  w.PagefindUI = class { triggerSearch() {} };
+  await intento("load");
+  assert.equal(aviso.textContent, "");
 });
 
 test("los segmentos de muchas rutas se descartan sin volver al comienzo por cada código", () => {

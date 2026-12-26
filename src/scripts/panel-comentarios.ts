@@ -77,12 +77,12 @@ async function iniciar(root: HTMLElement) {
   try {
     datos = await res.json();
   } catch {
-    estado.textContent = mensajeError("red");
+    estado.textContent = mensajeError("respuesta");
     return;
   }
   if (!datos || !Array.isArray(datos.paginas)) {
     datos = null;
-    estado.textContent = mensajeError("red");
+    estado.textContent = mensajeError("respuesta");
     return;
   }
   truncado = datos.truncado === true;

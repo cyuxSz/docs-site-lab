@@ -57,8 +57,18 @@ export async function abrirChrome(ruta = buscarChrome()) {
       else p.ok(m.result);
     } else oyentes.get(m.sessionId)?.(m.method, m.params);
   };
+  // Sin Chrome nadie va a contestar: lo que esperaba respuesta falla en el acto.
+  let cortado = false;
+  const cortar = () => {
+    cortado = true;
+    for (const p of pendientes.values()) p.mal(new Error(`${p.metodo}: Chrome se cerró`));
+    pendientes.clear();
+  };
+  socket.onclose = cortar;
+  proceso.once("exit", cortar);
   const enviar = (metodo, params = {}, sessionId) =>
     new Promise((ok, mal) => {
+      if (cortado) return mal(new Error(`${metodo}: Chrome se cerró`));
       pendientes.set(++n, { ok, mal, metodo });
       socket.send(JSON.stringify({ id: n, method: metodo, params, sessionId }));
     });
@@ -86,8 +96,9 @@ export async function abrirChrome(ruta = buscarChrome()) {
       return p;
     },
     async cerrar() {
-      const fin = new Promise((r) => proceso.once("exit", r));
-      await enviar("Browser.close").catch(() => {});
+      const vivo = proceso.exitCode === null && proceso.signalCode === null;
+      const fin = vivo ? new Promise((r) => proceso.once("exit", r)) : undefined;
+      enviar("Browser.close").catch(() => {});
       await Promise.race([fin, espera(5000).then(() => proceso.kill("SIGKILL"))]);
       rmSync(perfil, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     },
@@ -105,7 +116,7 @@ class Pagina {
     if (metodo === "Page.loadEventFired") this.#cargas++;
     else if (metodo === "Runtime.exceptionThrown") this.errores.push(`excepción: ${a.exceptionDetails.exception?.description ?? a.exceptionDetails.text}`);
     else if (metodo === "Runtime.consoleAPICalled" && a.type === "error") this.errores.push(`console.error: ${a.args.map((x) => x.value ?? x.description).join(" ")}`);
-    else if (metodo === "Page.javascriptDialogOpening") void this.cdp("Page.handleJavaScriptDialog", { accept: true }); // «¿Salir sin guardar?»
+    else if (metodo === "Page.javascriptDialogOpening") void this.cdp("Page.handleJavaScriptDialog", { accept: true }).catch(() => {}); // «¿Salir sin guardar?»
     else if (metodo === "Log.entryAdded" && a.entry.level === "error") this.errores.push(`${a.entry.source}: ${a.entry.text} ${a.entry.url ?? ""}`);
   }
   /** Ejecuta `fn` en la página con argumentos que se puedan pasar a JSON. */

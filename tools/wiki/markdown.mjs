@@ -24,19 +24,19 @@ export function lineasSinCodigo(texto) {
   return ocultarCodigoEnLinea(sinBloques);
 }
 
-// Enlaces e imágenes con destino dentro del repositorio: { linea, destino, ancla, imagen }.
+// Enlaces e imágenes con destino dentro del repositorio: { linea, destino, ancla, imagen, referencia }.
 export function enlacesInternos(lineas) {
   const enlaces = [];
-  const anotar = (linea, destino, imagen) => {
+  const anotar = (linea, destino, imagen, referencia = false) => {
     // Con esquema (https:, mailto:, grafo:) o «//» es externo; «#seccion» es la misma página.
     if (/^([a-z][a-z0-9+.-]*:|\/\/|#)/i.test(destino)) return;
     const corte = destino.indexOf("#");
-    enlaces.push({ linea, destino: corte < 0 ? destino : destino.slice(0, corte), ancla: corte < 0 ? "" : destino.slice(corte), imagen });
+    enlaces.push({ linea, destino: corte < 0 ? destino : destino.slice(0, corte), ancla: corte < 0 ? "" : destino.slice(corte), imagen, referencia });
   };
   lineas.forEach((linea, i) => {
     for (const m of linea.matchAll(/(!\[[^\]]*)?\]\(\s*(?:<([^<>]+)>|((?:\\.|\([^()\s<>]*\)|[^()\s<>\\])+))(?:\s+["'][^)]*)?\s*\)/g)) anotar(i + 1, (m[2] ?? m[3]).replace(/\\([!-/:-@[-`{-~])/g, "$1"), Boolean(m[1]));
     const referencia = linea.match(/^ {0,3}\[[^\]^][^\]]*\]:\s*(?:<([^<>]+)>|([^\s<>]+))/);
-    if (referencia) anotar(i + 1, referencia[1] ?? referencia[2], false);
+    if (referencia) anotar(i + 1, referencia[1] ?? referencia[2], false, true);
   });
   return enlaces;
 }

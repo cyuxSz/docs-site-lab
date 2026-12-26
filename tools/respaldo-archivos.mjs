@@ -1,10 +1,11 @@
 // Copia de los archivos de Electrónica y Mecánica (docs/respaldo.md). La usa .github/workflows/respaldo-d1.yml:
-//   node tools/respaldo-archivos.mjs guardar      copia a docs-respaldos lo que falte
-//   node tools/respaldo-archivos.mjs restaurar    devuelve a docs-hardware lo que falte (a mano)
+//   node tools/respaldo-archivos.mjs guardar <exportacion.sql>   copia a docs-respaldos lo que falte
+//   node tools/respaldo-archivos.mjs restaurar                   devuelve a docs-hardware lo que falte (a mano)
 // Cada subida al portal tiene una clave nueva y nunca se reescribe: basta con copiar las claves que no están.
 // Los logs son públicos: ningún mensaje lleva nombres de archivos ni de proyectos.
+import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { crearR2, Fallo } from "./respaldo-d1.mjs";
+import { abrirCopia, crearR2, Fallo } from "./respaldo-d1.mjs";
 
 const ORIGEN = "docs-hardware";
 export const CARPETA = "archivos/"; // dentro del bucket de respaldos, aparte de las copias de la base
@@ -22,16 +23,18 @@ async function repartir(lista, fn) {
   }));
 }
 
-// Copia las claves y vuelve a listar el destino: solo cuenta lo que llegó con el mismo tamaño y la misma suma.
-async function copiar({ de, a, claves, aClave, prefijo, objetos }) {
+// Copia las claves y vuelve a listar el destino: solo cuenta lo que llegó con el mismo tamaño y la misma suma. Con `limpiar` se
+// borra lo que llegó mal, para que en el destino solo queden copias comprobadas.
+async function copiar({ de, a, claves, aClave, prefijo, objetos, limpiar = false }) {
   await repartir(claves, async (k) => {
     const { cuerpo, tipo } = await de.bajarConTipo(objetos.get(k).clave);
     await a.subir(aClave(k), cuerpo, tipo);
   });
   if (!claves.length) return;
   const ahora = new Map((await a.listarObjetos(prefijo)).map((o) => [o.key, o]));
-  const mal = claves.filter((k) => !igual(objetos.get(k), ahora.get(aClave(k)))).length;
-  if (mal) throw new Fallo(`${mal} de ${claves.length} archivos no llegaron bien. Vuelve a lanzarlo: solo repite los que falten.`);
+  const mal = claves.filter((k) => !igual(objetos.get(k), ahora.get(aClave(k))));
+  if (limpiar) await repartir(mal.filter((k) => ahora.has(aClave(k))), (k) => a.borrar(aClave(k)));
+  if (mal.length) throw new Fallo(`${mal.length} de ${claves.length} archivos no llegaron bien. Vuelve a lanzarlo: solo repite los que falten.`);
 }
 
 async function leerTodo({ archivos, respaldos }) {
@@ -50,18 +53,42 @@ async function leerTodo({ archivos, respaldos }) {
   return { originales, copias, bajas };
 }
 
-export async function guardar({ archivos, respaldos, ahora = Date.now(), decir = console.log }) {
+// Qué dice la base de cada archivo, por «proyecto/id»: los que tiene en uso y los que alguien borró en el portal.
+export function archivosEnBase(sql) {
+  const db = abrirCopia(sql);
+  try {
+    const leer = (tabla, campo, prefijo) => new Set(db.prepare(`SELECT substr(k, ?1) || '/' || ${campo} AS x FROM ${tabla} WHERE substr(k, 1, ?1 - 1) = ?2`).all(prefijo.length + 1, prefijo).map((f) => f.x));
+    const borrados = leer("conjunto", "m", "hw:arch:borrados:");
+    const vivos = leer("hash", "campo", "hw:arch:");
+    return { borrados, vivos };
+  } finally {
+    db.close();
+  }
+}
+
+// «hw/<proyecto>/<disciplina>/<id>-…» → «<proyecto>/<id>»
+const enBase = (clave) => clave.replace(/^hw\/([^/]+)\/[^/]+\/([0-9a-f-]{36})-.*$/s, "$1/$2");
+
+export async function guardar({ archivos, respaldos, base, ahora = Date.now(), decir = console.log }) {
   const { originales, copias, bajas } = await leerTodo({ archivos, respaldos });
   // Un bucket vacío con copias hechas es un accidente, no una limpieza: no se apunta ni se borra nada.
   if (!originales.size && copias.size) throw new Fallo(`«${ORIGEN}» está vacío y hay ${copias.size} copias. No se toca nada: mira docs/respaldo.md para restaurarlas.`);
-  const faltan = [...originales.keys()].filter((k) => !igual(originales.get(k), copias.get(k)));
-  await copiar({ de: archivos, a: respaldos, claves: faltan, aClave: (k) => CARPETA + k, prefijo: `${CARPETA}hw/`, objetos: originales });
+  const faltan = [...originales.keys()].filter((k) => !copias.has(k));
+  // Un archivo nunca se reescribe: si ya no es como su copia, el dañado es el original. La copia no se toca.
+  const danados = [...originales.keys()].filter((k) => copias.has(k) && !igual(originales.get(k), copias.get(k)));
+  await copiar({ de: archivos, a: respaldos, claves: faltan, aClave: (k) => CARPETA + k, prefijo: `${CARPETA}hw/`, objetos: originales, limpiar: true });
 
-  // Lo que ya no está en el portal se marca hoy y se borra de la copia pasado el plazo.
+  // Lo que alguien borró en el portal se marca hoy y se borra de la copia pasado el plazo. Que falte en el bucket no basta: tiene
+  // que decirlo la base. Si la base lo sigue usando, se perdió.
+  let perdidos = 0;
   const siguen = {};
   const vencidas = [];
   for (const k of copias.keys()) {
     if (originales.has(k)) continue;
+    if (!base.borrados.has(enBase(k))) {
+      if (base.vivos.has(enBase(k))) perdidos++;
+      continue;
+    }
     const desde = Number.isFinite(bajas[k]) ? bajas[k] : ahora;
     if (ahora - desde > DIAS_BAJA * DIA) vencidas.push(k);
     else siguen[k] = desde;
@@ -69,6 +96,9 @@ export async function guardar({ archivos, respaldos, ahora = Date.now(), decir =
   await repartir(vencidas, (k) => respaldos.borrar(CARPETA + k));
   await respaldos.subir(BAJAS, JSON.stringify(siguen), "application/json");
   decir(`Archivos: ${originales.size}. Copiados ahora: ${faltan.length}. Borrados en el portal que aún se guardan: ${Object.keys(siguen).length}. Quitados de la copia: ${vencidas.length}.`);
+  if (danados.length || perdidos) {
+    throw new Fallo(`En «${ORIGEN}» hay ${danados.length} archivos que ya no son como su copia y faltan ${perdidos} que nadie borró. Las copias siguen intactas: mira «Restaurar los archivos» en docs/respaldo.md.`);
+  }
 }
 
 export async function restaurar({ archivos, respaldos, decir = console.log }) {
@@ -90,8 +120,10 @@ function bucketsDeEntorno(env) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const accion = { guardar, restaurar }[process.argv[2]];
-    if (!accion) throw new Fallo("Uso: respaldo-archivos.mjs guardar | restaurar");
-    await accion(bucketsDeEntorno(process.env));
+    const exportacion = process.argv[3];
+    if (!accion || (accion === guardar && !exportacion)) throw new Fallo("Uso: respaldo-archivos.mjs guardar <exportacion.sql> | restaurar");
+    const buckets = bucketsDeEntorno(process.env);
+    await accion({ ...buckets, ...(accion === guardar && { base: archivosEnBase(readFileSync(exportacion, "utf8")) }) });
   } catch (e) {
     console.error(`::error::${e instanceof Fallo ? e.message : "La copia de los archivos falló por un error inesperado."}`);
     process.exitCode = 1;

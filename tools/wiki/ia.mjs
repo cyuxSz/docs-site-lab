@@ -40,7 +40,10 @@ export async function trabajarConIa(ctx, raiz, tarea) {
     if (err instanceof Cancelado) ctx.hecho.push(`${ia.nombre} se abrió y se canceló: la wiki puede estar a medias y sin revisar`);
     throw err;
   });
-  if (codigo !== 0) ctx.decir(`${ia.nombre} se cerró antes de terminar o con un error. La wiki puede estar incompleta.`);
+  if (codigo !== 0) {
+    ctx.hecho.push(`${ia.nombre} se abrió y falló: la wiki puede estar a medias y sin revisar`);
+    throw new Error(`${ia.nombre} se cerró antes de terminar o con un error (código ${codigo}). Lo que escribió sigue en la carpeta. Para continuar, corre «vanttec-wiki actualizar».`);
+  }
   ctx.hecho.push(`${ia.nombre} trabajó en el repositorio`);
   return true;
 }

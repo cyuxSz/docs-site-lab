@@ -497,7 +497,11 @@ async function redPrimero(event) {
   } catch (e) {
     const vig = await vigenciaActual();
     await atenderVencidas(event, vig);
-    return (await copiaVigente(claveDe(peticion.url), vig)) || Response.error();
+    const clave = claveDe(peticion.url);
+    // La entrada de Pagefind nombra archivos por su hash. La de la descarga los trae todos; una visitada después puede ser de otra
+    // publicación, con archivos que no están guardados.
+    const deDescarga = clave.endsWith("/pagefind/pagefind-entry.json") && vig.descarga ? await copiaDeDescarga(clave) : undefined;
+    return deDescarga || (await copiaVigente(clave, vig)) || Response.error();
   }
 }
 

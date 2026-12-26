@@ -1,6 +1,12 @@
 // Aviso para administradores: en la portada solo si algo dejó de correr; en /admin/, siempre.
 import { revisarTareas, type Tarea } from "../lib/estado-portal.ts";
 
+// Sin respuesta no se sabe nada de las copias: en la portada no se alarma a nadie.
+export function estadoSinComprobar(doc: Document): void {
+  const zona = doc.querySelector<HTMLElement>("[data-estado-portal]");
+  if (zona?.dataset.estadoPortal === "todo") zona.textContent = "No se pudo comprobar. Vuelve a cargar la página.";
+}
+
 export async function avisarEstadoPortal(doc: Document, pedir: typeof fetch = fetch): Promise<void> {
   const zona = doc.querySelector<HTMLElement>("[data-estado-portal]");
   if (!zona) return;
@@ -10,9 +16,7 @@ export async function avisarEstadoPortal(doc: Document, pedir: typeof fetch = fe
     if (!r.ok) throw new Error(String(r.status));
     tareas = revisarTareas({ ...(await r.json()), construido: zona.dataset.construido });
   } catch {
-    // Sin respuesta no se sabe nada de las copias: en la portada no se alarma a nadie.
-    if (zona.dataset.estadoPortal === "todo") zona.textContent = "No se pudo comprobar. Vuelve a cargar la página.";
-    return;
+    return estadoSinComprobar(doc);
   }
   const visibles = zona.dataset.estadoPortal === "todo" ? tareas : tareas.filter((t) => t.atrasada);
   if (!visibles.length) return;

@@ -24,9 +24,15 @@ export function conectarSeccion({ disciplina, senal, ed, api, msg, alCambiar, mo
     const slug = ed.pagina?.slug;
     if (!slug || !ed.editable) return pintarSeccion();
     mostrarError("");
+    mostrarEstado("");
     selector.setAttribute("aria-busy", "true");
+    // Un cambio cada vez: la respuesta de uno anterior no puede llegar después y pisar el nuevo. Desactivarlo le quita el foco.
+    const conFoco = document.activeElement === selector;
+    selector.disabled = true;
     const r = await api("POST", { cuerpo: { accion: "seccion", pagina: slug, seccion: selector.value } });
+    selector.disabled = false;
     selector.removeAttribute("aria-busy");
+    if (conFoco && (!document.activeElement || document.activeElement === document.body)) selector.focus();
     if (r.status === 200 && Array.isArray(r.json?.paginas)) {
       alCambiar(r.json.paginas);
       mostrarEstado("Sección guardada");

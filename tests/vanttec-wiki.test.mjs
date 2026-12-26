@@ -13,7 +13,7 @@ import { Cancelado } from "../tools/wiki/consola.mjs";
 import { crearContexto } from "../tools/wiki/contexto.mjs";
 import { buscarEnPath, comandoPara } from "../tools/wiki/programas.mjs";
 import { enlacesInternos, lineasSinCodigo } from "../tools/wiki/markdown.mjs";
-import { revisarIdeas } from "../tools/wiki/paginas.mjs";
+import { revisarEnlaces, revisarFrontmatter, revisarIdeas } from "../tools/wiki/paginas.mjs";
 import { splitFrontmatter, valorEntreComillas } from "../tools/frontmatter.mjs";
 import { validarWiki } from "../tools/validar-wiki.mjs";
 import { destinosDeOrigin } from "../tools/wiki/repo.mjs";
@@ -176,7 +176,7 @@ test("crear: copia el kit con la parte ROS, sin sobrescribir ni hacer commit; si
   assert.match(readFileSync(join(dir, "openwiki/INSTRUCTIONS.md"), "utf8"), /Mi robot[\s\S]*`mi-robot`/);
   assert.equal(git(dir, "rev-parse", "HEAD"), antes);
   assert.equal(git(dir, "diff", "--cached", "--name-only"), "");
-  assert.ok(salida().includes(join(dir, "PROMPT-WIKI.md")), "indica la ruta del prompt");
+  assert.ok(salida().includes(join(dir, ".claude/skills/actualizar-docs/SKILL.md")), "la portada ya tiene contenido: se actualiza");
   assert.deepEqual(registro.abiertos, []);
 });
 
@@ -236,6 +236,26 @@ test("crear con páginas propias y actualizar usan la skill actualizar-docs; act
   const b = contexto(dir, { respuestas: ["1", ""], programas });
   assert.equal(await main(["actualizar"], b.ctx), 0);
   for (const { registro } of [a, b]) assert.match(registro.abiertos[0].args[0], /actualizar-docs\/SKILL\.md/);
+});
+
+test("crear: una portada escrita por el equipo se actualiza; la del kit, sin tocar, se genera", async () => {
+  const programas = { claude: "/bin/claude" };
+  const { dir } = clon();
+  assert.equal(await main(["crear"], contexto(dir, { respuestas: [...DATOS, ""] }).ctx), 0);
+  git(dir, "add", "-A");
+  const delKit = contexto(dir, { respuestas: [...DATOS, "1", ""], programas });
+  assert.equal(await main(["crear"], delKit.ctx), 0);
+  assert.match(delKit.registro.abiertos[0].args[0], /PROMPT-WIKI\.md/);
+  const propia = contexto(clon({ "openwiki/index.md": pagina("Portada propia") }).dir, { respuestas: [...DATOS, "1", ""], programas });
+  assert.equal(await main(["crear"], propia.ctx), 0);
+  assert.match(propia.registro.abiertos[0].args[0], /actualizar-docs\/SKILL\.md/);
+});
+
+test("si la IA termina con error, crear sale con 1, lo dice y no ofrece el PR", async () => {
+  const { ctx, registro, salida } = contexto(clon().dir, { respuestas: [...DATOS, "1"], programas: { claude: "/bin/claude" }, abrir: async () => 1 });
+  assert.equal(await main(["crear"], ctx), 1);
+  assert.match(salida(), /con un error \(código 1\)[\s\S]*vanttec-wiki actualizar/);
+  assert.ok(!registro.preguntas.some((p) => p.includes("PR")));
 });
 
 // ---------- Programas y Windows ----------
@@ -400,6 +420,16 @@ test("revisar con el wiki_claims.py real: encuentra las citas rotas y la nueva",
   assert.match(informe.avisos[0].que, /NUEVA/);
 });
 
+test("enlaces y estado: también se miran las citas que Python no reconoce y el estado como lo lee el portal", () => {
+  const existentes = new Set(["src", "src/si.py", "src/f(x).py"]);
+  const ver = (md) => revisarEnlaces("openwiki/p.md", lineasSinCodigo(md), existentes).map((h) => h.que);
+  assert.deepEqual(ver("[a][s]\n\n[s]: ../src/si.py#L1\n\n[b](../src/f(x).py#L2-L3)\n[c](../no.py#L1)"), []);
+  assert.equal(ver("[s]: ../no.py#L1\n\n[b](../src/g(x).py#L2)").length, 2);
+  const estado = (v) => revisarFrontmatter(pagina("x", `title: P\ntype: page\ndescription: d\nestado: ${v}`)).map((h) => h.que);
+  assert.match(estado("auditada # nota")[0], /auditada # nota.* no es válido/);
+  for (const v of ["auditada", '"auditada" # nota', "'en-revision'"]) assert.deepEqual(estado(v), [], v);
+});
+
 // ---------- PR ----------
 
 const ramasRemotas = (remoto) => git(remoto, "for-each-ref", "--format=%(refname:short)").trim().split("\n");
@@ -437,6 +467,18 @@ test("PR: con «s» sube una rama nueva solo con la wiki y el kit, sin tocar mai
   const create = registro.gh.find((a) => a[1] === "create");
   assert.equal(create[create.indexOf("--base") + 1], "main");
   assert.ok(!registro.gh.some((a) => a.includes("merge") || a.includes("token")));
+});
+
+test("PR: si la wiki se deshace mientras se contesta, no crea la rama ni prepara lo demás", async () => {
+  const { dir, remoto } = clon({ "openwiki/p.md": pagina("hola") });
+  escribir(dir, { "openwiki/p.md": pagina("cambio"), "src/main.py": "cambio mío\n" });
+  const { ctx, registro, salida } = contexto(dir, { preguntar: async () => (git(dir, "restore", "openwiki"), "s") });
+  await ofrecerPr(ctx, dir, { id: "demo", repo: REPO, rama: "main" });
+  assert.match(salida(), /ya no hay cambios de la wiki/);
+  assert.equal(git(dir, "diff", "--cached", "--name-only"), "");
+  assert.equal(git(dir, "branch", "--show-current").trim(), "main");
+  assert.ok(!registro.gh.some((a) => a[1] === "create"));
+  assert.deepEqual(ramasRemotas(remoto), ["main"]);
 });
 
 test("PR: con cambios ajenos en el índice se detiene, lo explica y deja el índice como estaba", async () => {

@@ -114,6 +114,7 @@ test("el extracto no enseña la línea de guiones de una tabla", () => {
   assert.equal(textoPlano(MD), "Montaje Pieza Medida Tapa 20 mm");
   assert.equal(textoPlano("a | b\n- | -\nc | d"), "a b c d");
   assert.equal(textoVisores("sin bloques"), "");
+  for (const tipo of ["pdf", "kicad", "modelo"]) assert.equal(textoVisores(`\`\`\`${tipo}\n  titulo : Plano: casco \n\`\`\``), "Plano: casco", tipo);
   textoVisores("```bom\n".repeat(50_000));
 });
 

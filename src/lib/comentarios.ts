@@ -127,6 +127,7 @@ export function mensajeError(codigo: number | string, opts: { retryAfter?: strin
       const e = opts.servidor;
       return typeof e === "string" && e.length > 0 && e.length <= 200 ? e : "No se pudo guardar el comentario.";
     }
+    // También "respuesta": el servidor contestó algo que no se entiende.
     default: return "Algo falló; intenta de nuevo en unos minutos.";
   }
 }
