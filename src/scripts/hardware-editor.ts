@@ -2,7 +2,7 @@
 // Habla con /api/hardware/ (misma sesión) y sube los archivos directo al Worker (/api/archivos/). La lógica pura
 // está en src/lib/hardware-editor.ts. El Markdown se renderiza en el navegador (marked + DOMPurify, carga diferida) y entra al DOM por un único punto.
 import { fechaRelativa } from "../lib/comentarios";
-import { usoDePagina } from "../lib/hw-enlaces";
+import { mencionesSoftware, usoDePagina } from "../lib/hw-enlaces";
 import { cambioTrasAuditoria, claseEstado, cuerpoAuditoria, etiquetaEstado } from "../lib/auditoria";
 import { conectarMenuInsertar, conectarPlegable, tomarReferenciaVisual } from "../lib/editor-controles";
 import {
@@ -428,12 +428,13 @@ async function iniciar(root: HTMLElement) {
     );
     secUsado.hidden = editando || !usos.length;
   }
-  // «Mencionada en»: páginas del proyecto que enlazan a esta. Es un extra: si la consulta falla, no se muestra nada.
+  // «Mencionada en»: páginas del proyecto que enlazan a esta. Las de hardware las da la API y las de Software vienen del build:
+  // si la consulta falla, quedan las de Software.
   async function pintarMencionada(slug: string) {
     secMencionada.hidden = true;
     const r = await api("GET", { query: { menciona: slug } });
     if (pagina?.slug !== slug) return;
-    const enlaces = enlacesMencionada(proyecto, r.json?.mencionada);
+    const enlaces = [...enlacesMencionada(proyecto, r.json?.mencionada), ...mencionesSoftware(root.dataset.hwMencionadaSoftware, slug)];
     listaMencionada.replaceChildren(
       ...enlaces.map((e) => {
         const li = document.createElement("li");
