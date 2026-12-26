@@ -55,6 +55,7 @@ import { esperarUsuarioComprobado } from "../lib/pwa";
 import { conCuenta } from "../lib/cuenta-lectura";
 import { marcarLeida, rutaParaMarcar } from "../lib/progreso-lectura";
 import { almacenSeguro } from "../lib/rutas";
+import { decodificarAncla } from "../lib/lectura";
 import { abrirTrasComprobar, type ResultadoApertura } from "../lib/abrir-borradores";
 import { conectarCola, conReintento, crearCola, esperarSesion } from "../lib/borradores-cola";
 import {
@@ -321,12 +322,12 @@ async function iniciar(root: HTMLElement) {
   // ---------- DOM ----------
   // Render del Markdown en el navegador (marked + DOMPurify), carga diferida y memoizada. Se dispara al iniciar,
   // en paralelo con el primer fetch del índice.
-  let cargaRender: Promise<ReturnType<typeof import("../lib/hardware-md").crearRenderizador> & { montarVisores: typeof import("../lib/hardware-md").montarVisores }> | null = null;
+  let cargaRender: Promise<ReturnType<typeof import("../lib/hardware-md").crearRenderizador> & { montarVisores: typeof import("../lib/hardware-md").montarVisores; anclar: typeof import("../lib/hardware-md").anclarEncabezados }> | null = null;
   // Contador de generación por destino: una pintura que esperaba la carga y ya fue superada no publica ni monta nada.
   const generacionPintura = new WeakMap<HTMLElement, number>();
   function cargarRender() {
     // Con { proyecto } los bloques ```diagrama se ven como figuras; crearRenderizador(window) sin opciones sigue valiendo (los muestra como código).
-    cargaRender ??= import("../lib/hardware-md").then((m) => ({ ...m.crearRenderizador(window, { proyecto }), montarVisores: m.montarVisores }));
+    cargaRender ??= import("../lib/hardware-md").then((m) => ({ ...m.crearRenderizador(window, { proyecto }), montarVisores: m.montarVisores, anclar: m.anclarEncabezados }));
     return cargaRender;
   }
   // Único punto por el que entra HTML al DOM: fragmento ya saneado por DOMPurify (sin reparsear strings).
@@ -339,6 +340,7 @@ async function iniciar(root: HTMLElement) {
       const r = await cargarRender();
       if (generacionPintura.get(destino) !== generacion) return false; // respuesta obsoleta
       frag = r.fragmento(md);
+      if (destino === lectura) r.anclar(frag, md); // los enlaces del buscador llevan a la sección
       montarVisores = r.montarVisores;
     } catch {
       cargaRender = null;
@@ -957,9 +959,13 @@ async function iniciar(root: HTMLElement) {
     auditoriaPagina = r.json.auditoria;
     pintarAuditoria(r.json.auditoria?.estado);
     const abierta = rutaParaMarcar(location.pathname, location.search);
-    if ((await pintarPagina(r.json.pagina)) && abierta) {
+    const pintada = await pintarPagina(r.json.pagina);
+    if (pintada && abierta) {
       conCuenta(document, almacenSeguro(() => localStorage), (alm) => marcarLeida(alm, abierta.proyecto, abierta.ruta));
     }
+    // La página se pinta después de cargar: el navegador ya no salta solo a la sección del enlace.
+    const ancla = decodificarAncla(location.hash);
+    if (ancla.startsWith("s-")) lectura.querySelector(`#${CSS.escape(ancla)}`)?.scrollIntoView({ block: "start" });
     pintarUsadoPor(r.json.pagina.slug);
     void pintarMencionada(r.json.pagina.slug);
     historial.hidden = false;

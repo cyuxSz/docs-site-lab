@@ -86,6 +86,8 @@ Para dejar listo el repo de un proyecto de software:
 
 **Buscador.** Pagefind busca en la wiki; `GET /api/hardware?buscar=<texto>` busca en Electrónica y Mecánica (D1), solo en los proyectos que la persona puede leer, con un tope de páginas revisadas, de 8 resultados y de 30 búsquedas por minuto y login (`lib/buscar-hardware.mjs`).
 
+Con un solo código (`/pose`, `0x1F`, `uuv_control`, `INA219`), «Coincidencias exactas» enlaza a la sección que lo nombra. Los de la wiki salen de `dist/pagefind/codigos.json`, que escribe el build; los de Electrónica y Mecánica, de esa misma consulta a la API (`src/lib/codigos-hardware.ts`), así que siguen sus permisos y sus topes. Sin conexión se buscan en la descarga del dispositivo.
+
 Los comentarios de tipo `revision` los crean y los resuelven solo los editores; cualquiera con acceso responde.
 
 ## Comando `vanttec-wiki`

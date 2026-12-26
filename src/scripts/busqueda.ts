@@ -6,8 +6,8 @@ import { almacenPersonal } from "../lib/cuenta-lectura.ts";
 import { almacenSeguro } from "../lib/rutas.ts";
 import { fijarRamaResultado } from "../lib/pagefind-grafo.ts";
 import { enComponente, escribiendoEn } from "../lib/atajos";
-import { buscarCodigos, leerIndice, pareceCodigo, type PaginaCodigos } from "../lib/busqueda-codigos.ts";
-import { filasHardware, MIN_LETRAS, textoEstado } from "../lib/busqueda-hardware.ts";
+import { buscarCodigos, leerIndice, pareceCodigo, unirCoincidencias, type Coincidencias, type PaginaCodigos } from "../lib/busqueda-codigos.ts";
+import { filasCodigoHardware, filasHardware, MIN_LETRAS, textoEstado } from "../lib/busqueda-hardware.ts";
 
 // Búsquedas recientes de esta cuenta. Si el buscador ya estaba abierto al saberse cuál es, se pintan entonces.
 const { alm, cambiar } = almacenPersonal(document, almacenSeguro(() => localStorage), () => {
@@ -69,6 +69,7 @@ function buscarHw() {
   peticionHw?.abort();
   listaHw.replaceChildren();
   estadoHw.textContent = "";
+  codigosHw = SIN_CODIGOS;
   cajaHw.hidden = texto.length < MIN_LETRAS;
   if (cajaHw.hidden) return;
   estadoHw.textContent = "Buscando…";
@@ -78,11 +79,21 @@ function buscarHw() {
       const r = await fetch(`/api/hardware/?${new URLSearchParams({ buscar: texto.slice(0, 80) })}`, { credentials: "same-origin", signal: peticion.signal });
       const datos = r.ok ? await r.json() : null;
       if (peticion.signal.aborted) return;
+      codigosHw = filasCodigoHardware(datos?.codigos);
+      pintarCod();
       const filas = filasHardware(datos);
       estadoHw.textContent = textoEstado(filas?.length ?? null, datos?.hayMas === true, datos?.parcial === true);
       listaHw.replaceChildren(...(filas ?? []).map(filaHw));
     } catch {
-      if (!peticion.signal.aborted) estadoHw.textContent = textoEstado(null, false);
+      if (peticion.signal.aborted) return;
+      // Sin red, los códigos se buscan en lo descargado. El módulo solo se carga entonces.
+      const local = await import("../lib/codigos-descargados.ts")
+        .then((m) => m.buscarEnDescarga(texto, { caches: globalThis.caches, pedir: (u, i) => fetch(u, i), origen: location.origin }))
+        .catch(() => null);
+      if (peticion.signal.aborted) return;
+      estadoHw.textContent = local ? "Sin conexión solo se buscan códigos, en lo que descargaste." : textoEstado(null, false);
+      codigosHw = filasCodigoHardware(local);
+      pintarCod();
     }
   }, 300);
 }
@@ -91,27 +102,32 @@ function buscarHw() {
 const cajaCod = dialog.querySelector<HTMLElement>("[data-busqueda-codigos]");
 const estadoCod = dialog.querySelector<HTMLElement>("[data-busqueda-codigos-estado]");
 const listaCod = dialog.querySelector<HTMLElement>("[data-busqueda-codigos-lista]");
+const SIN_CODIGOS: Coincidencias = { filas: [], total: 0 };
 let indiceCod: Promise<PaginaCodigos[] | null> | null = null;
+let codigosWiki = SIN_CODIGOS;
+let codigosHw = SIN_CODIGOS; // los de Electrónica y Mecánica llegan después, con la respuesta de la API
+
+function pintarCod() {
+  if (!cajaCod || !estadoCod || !listaCod) return;
+  const { filas, total } = unirCoincidencias(codigosWiki, codigosHw);
+  cajaCod.hidden = !filas.length;
+  estadoCod.textContent = !filas.length ? "" : total > filas.length ? `${filas.length} de ${total} páginas` : total === 1 ? "1 página" : `${total} páginas`;
+  listaCod.replaceChildren(...filas.map(filaHw));
+}
 
 async function buscarCod() {
-  if (!cajaCod || !estadoCod || !listaCod) return;
   const texto = (campo()?.value ?? "").trim();
-  const ocultar = () => {
-    cajaCod.hidden = true;
-    estadoCod.textContent = "";
-    listaCod.replaceChildren();
-  };
-  if (!dialog.open || !pareceCodigo(texto)) return ocultar();
+  if (!dialog.open || !pareceCodigo(texto)) {
+    codigosWiki = SIN_CODIGOS;
+    return pintarCod();
+  }
   // El índice se descarga con el primer código que se escribe. Si falla, se reintenta con la siguiente tecla.
   indiceCod ??= fetch("/pagefind/codigos.json", { credentials: "same-origin" }).then(async (r) => (r.ok ? leerIndice(await r.json()) : null)).catch(() => null);
   const indice = await indiceCod;
   if (!indice) indiceCod = null;
   if (!dialog.open || (campo()?.value ?? "").trim() !== texto) return;
-  const { filas, total } = buscarCodigos(indice ?? [], texto);
-  if (!filas.length) return ocultar();
-  cajaCod.hidden = false;
-  estadoCod.textContent = total > filas.length ? `${filas.length} de ${total} páginas` : total === 1 ? "1 página" : `${total} páginas`;
-  listaCod.replaceChildren(...filas.map(filaHw));
+  codigosWiki = buscarCodigos(indice ?? [], texto);
+  pintarCod();
 }
 
 function filaHw(fila: { titulo: string; href: string; origen: string; extracto: string }) {
@@ -201,10 +217,12 @@ dialog.addEventListener("input", actualizarPanel);
 // El botón de limpiar de Pagefind cambia el valor sin evento "input".
 dialog.addEventListener("click", (e) => {
   const el = e.target as Element | null;
-  const enlace = el?.closest?.(".pagefind-ui__result-link, [data-busqueda-hw-lista] a, [data-busqueda-codigos-lista] a");
+  const enlace = el?.closest?.<HTMLAnchorElement>(".pagefind-ui__result-link, [data-busqueda-hw-lista] a, [data-busqueda-codigos-lista] a");
   if (enlace) {
     const t = campo()?.value;
     if (t) cambiar(() => agregarReciente(alm, t));
+    // Una sección de la página abierta no la recarga: sin cerrar, el diálogo la taparía.
+    if (enlace.hash && enlace.pathname === location.pathname && enlace.search === location.search && !(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) dialog.close();
     return;
   }
   if (el?.closest?.(".pagefind-ui__search-clear")) setTimeout(actualizarPanel, 0);
