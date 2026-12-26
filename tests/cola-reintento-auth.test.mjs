@@ -264,7 +264,7 @@ test("cola-reintento-auth · 10 · de punta a punta: red caída, vuelve el servi
 });
 
 test("cola-reintento-auth · 11 · cableado: el editor reintenta la sesión cuando el índice falla por red y la cancela con la página y al cerrar el almacén", () => {
-  const fuente = sinComentarios(readFileSync(new URL("../src/scripts/hardware-editor.ts", import.meta.url), "utf8"));
+  const fuente = sinComentarios(readFileSync(new URL("../src/scripts/hardware-borradores.ts", import.meta.url), "utf8"));
   assert.match(fuente, /esperarSesion\(/);
   assert.match(fuente, /sesionViva\??\.cancelar\(\)/);
   const alCerrar = fuente.slice(fuente.indexOf("function alCerrarAlmacen"));
@@ -295,7 +295,7 @@ test("cola-reintento-auth · 13 · «online» con la pestaña oculta no intenta"
 });
 
 test("cola-reintento-auth · 14 · cableado: el editor arma la primera espera al crearla y suelta la referencia al cancelar", () => {
-  const fuente = sinComentarios(readFileSync(new URL("../src/scripts/hardware-editor.ts", import.meta.url), "utf8"));
+  const fuente = sinComentarios(readFileSync(new URL("../src/scripts/hardware-borradores.ts", import.meta.url), "utf8"));
   assert.match(fuente, /sesionViva\.programar\(\)/);
   assert.match(fuente, /sesionViva\?\.cancelar\(\);\s*sesionViva = null;/);
   const alCerrar = fuente.slice(fuente.indexOf("function alCerrarAlmacen"));

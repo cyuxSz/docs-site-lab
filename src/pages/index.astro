@@ -38,6 +38,9 @@ function paginasProyecto(id: string) {
     <h1 class="tb-titulo">VantTEC Docs</h1>
 
     {alerts.map((a) => <p class={`alert alert-${a.level}`} role="status">{a.text}</p>)}
+    <div class="alert estado-portal" role="status" data-estado-portal="atrasos" data-construido={builtAt} hidden>
+      <a href="/admin/#admin-estado-titulo">Ver el estado del portal</a>
+    </div>
 
     <section class="tb-bloque" aria-labelledby="proyectos-titulo">
       <h2 class="sr-only" id="proyectos-titulo">Vehículos y proyectos</h2>

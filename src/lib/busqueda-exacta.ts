@@ -23,8 +23,9 @@ export type ResultadoBusquedaExacta = EntradaBusquedaExacta & {
 // acaba en extensión. Con un solo segmento tampoco lleva barra final (eso es una carpeta o una página).
 const PATRON_TOPICO =
   /(?<![\p{L}\p{N}_.\/~<\\})\]-])(?<!(?<![\p{L}\p{N}_])[A-Za-z]:)\/(?!(?:bin|boot|dev|etc|home|media|mnt|opt|proc|root|sbin|srv|sys|tmp|usr|var|Users)(?![\p{L}\p{N}_-]))[A-Za-z][A-Za-z0-9_-]*(?:(?:\/[A-Za-z0-9_-]+)+(?!\/[\p{L}\p{N}_.-])|(?!\/))(?![\p{L}\p{N}_-]|\.[\p{L}\p{N}_])/gu;
+// El esquema tiene largo máximo: sin él, un texto largo sin espacios (un volcado en base64) se recorría entero desde cada letra.
 // Los paréntesis emparejados son de la URL; un «)» suelto cierra el enlace Markdown que la contiene.
-const PATRON_URL = /(?:[a-z][a-z0-9+.-]*:\/\/|(?<![\p{L}\p{N}_.-])www\.)(?:[^\s<>"'`()]|\([^\s<>"'`()]*\)|\()+/giu;
+const PATRON_URL = /(?:[a-z][a-z0-9+.-]{0,30}:\/\/|(?<![\p{L}\p{N}_.-])www\.)(?:[^\s<>"'`()]|\([^\s<>"'`()]*\)|\()+/giu;
 // Cualquier ruta de varios segmentos, sea tópico o no: sus partes no son códigos sueltos.
 const PATRON_RUTA = /\/[A-Za-z][A-Za-z0-9_-]*(?:\/[A-Za-z0-9_.-]+)+/g;
 

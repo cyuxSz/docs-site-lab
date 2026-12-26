@@ -11,9 +11,10 @@
   },
   "scripts": {
     "fetch": "node tools/fetch.mjs",
-    "build": "node tools/fetch.mjs && astro build && node tools/postbuild.mjs && pagefind --site dist && node tools/indice-codigos.mjs && node tools/lista-descarga.mjs",
+    "build": "node tools/fetch.mjs && astro build && node tools/postbuild.mjs && node tools/archivos-software.mjs && pagefind --site dist && node tools/indice-codigos.mjs && node tools/lista-descarga.mjs",
     "dev": "astro dev",
     "test": "node --test \"tests/*.test.mjs\"",
+    "test:navegador": "node --test tests/navegador/recorrido.mjs",
     "cf:dev": "wrangler dev",
     "cf:deploy": "wrangler deploy"
   },
@@ -26,7 +27,7 @@
     "@fontsource-variable/urbanist": "5.3.0",
     "@milkdown/crepe": "7.23.0",
     "astro": "7.3.8",
-    "dompurify": "3.4.17",
+    "dompurify": "3.5.2",
     "graphology": "0.26.0",
     "graphology-layout-forceatlas2": "0.10.1",
     "marked": "16.4.2",

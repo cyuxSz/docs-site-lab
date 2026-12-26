@@ -223,6 +223,7 @@ const nombreSelector = project ? nombreCorto(project.name) : "";
       <div class="search-bar"><strong>Buscar</strong><button type="button" data-search-close aria-label="Cerrar">×</button></div>
       <input type="text" class="busqueda-provisional" data-busqueda-provisional aria-label="Buscar en la documentación" placeholder="Buscar" autocomplete="off" autofocus />
       <div id="pagefind" data-pagefind-ignore="all"></div>
+      <p class="busqueda-aviso" role="status" data-busqueda-aviso data-pagefind-ignore="all"></p>
       <section class="busqueda-hw busqueda-codigos" data-busqueda-codigos aria-labelledby="busqueda-codigos-titulo" data-pagefind-ignore="all" hidden>
         <h3 id="busqueda-codigos-titulo">Coincidencias exactas</h3>
         <p role="status" data-busqueda-codigos-estado></p>
@@ -290,7 +291,8 @@ const nombreSelector = project ? nombreCorto(project.name) : "";
       import { registrarServiceWorker, conectarAvisoVersion, conectarSalir, alCargarUsuario, conectarConexion, sincronizarThemeColor, CLAVE_USUARIO } from "../lib/pwa";
       import { hayTextoEscrito, invalidarCuenta } from "../lib/cuenta-lectura.ts";
       import { almacenSeguro } from "../lib/rutas.ts";
-      import { conectarEnlaceAdmin } from "../lib/enlace-admin.ts";
+      import { conectarEnlaceAdmin, esAdminSesion } from "../lib/enlace-admin.ts";
+      import { avisarEstadoPortal } from "../scripts/estado-portal.ts";
       import { pintarCuenta } from "../lib/riel.ts";
       // En pantallas estrechas las pestañas desbordan: la activa se acerca a la vista (sin animar si se pidió menos movimiento).
       // Solo se desplaza .ptabs en horizontal (scrollIntoView podía mover también ancestros verticales).
@@ -416,6 +418,7 @@ const nombreSelector = project ? nombreCorto(project.name) : "";
       conectarEnlaceAdmin(document, window, { pedir: (u, i) => fetch(u, i), alResponder })
         .then((me) => {
           pintarCuenta(document, me);
+          if (esAdminSesion(me)) void avisarEstadoPortal(document);
           return alCargarUsuario(me, { doc: document, caches: window.caches, almacen: () => localStorage, idb: () => indexedDB, sesion: () => sesion, alAbrir });
         })
         .catch(() => {});

@@ -36,11 +36,12 @@ test("el panel UUV deja los diagramas en Software", () => {
 test("los controles del mapa se organizan en bloques flexibles y las opciones de rama siguen siendo radios", () => {
   const graph = read("src/components/RoboticsGraph.tsx");
   const css = read("src/components/RoboticsGraph.css");
-  const selector = graph.match(/<fieldset className="rama-selector"[\s\S]*?<\/fieldset>/)?.[0];
+  const selector = read("src/components/RamaGrafo.tsx").match(/<fieldset className="rama-selector"[\s\S]*?<\/fieldset>/)?.[0];
   assert.ok(selector);
   assert.match(selector, /type="radio"/);
   assert.match(selector, /checked=\{rama === r\.id\}/);
-  assert.match(selector, /onChange=\{\(\) => cambiarRama\(r\.id\)\}/);
+  assert.match(selector, /onChange=\{\(\) => onElegir\(r\.id\)\}/);
+  assert.match(graph, /<SelectorRamaGrafo[^>]*onElegir=\{cambiarRama\}/);
   assert.doesNotMatch(selector, /rama-marca|✓/);
   assert.match(read("src/components/SelectorRama.astro"), /class="rama-marca"/);
   for (const group of ["Datos del mapa", "Explorar", "Herramientas"]) {
