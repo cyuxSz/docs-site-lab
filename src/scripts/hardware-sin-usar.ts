@@ -2,7 +2,7 @@
 // El borrado no tiene vuelta atrás, así que pide un segundo clic; el servidor vuelve a comprobar que nadie use el archivo.
 import { fechaRelativa } from "../lib/comentarios";
 import { mensajeRespuesta, pedirApi } from "../lib/hardware-editor";
-import { avisoSinUsar, notaSinUsar, tamanoLegible, type ArchivoSinUsar } from "../lib/sin-usar";
+import { avisoSinUsar, notaSinUsar, SIN_COMPROBAR, tamanoLegible, type ArchivoSinUsar } from "../lib/sin-usar";
 
 export function conectarSinUsar({ proyecto, disciplina, senal }: { proyecto: string; disciplina: string; senal: AbortSignal }) {
   const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
@@ -53,7 +53,7 @@ export function conectarSinUsar({ proyecto, disciplina, senal }: { proyecto: str
       return;
     }
     nota.textContent = notaSinUsar(r.json);
-    estado.textContent = r.json.archivos.length ? "" : "No hay archivos sin usar.";
+    estado.textContent = r.json.sinComprobar ? SIN_COMPROBAR : r.json.archivos.length ? "" : "No hay archivos sin usar.";
     lista.replaceChildren(...(r.json.archivos as ArchivoSinUsar[]).map(fila));
   });
 

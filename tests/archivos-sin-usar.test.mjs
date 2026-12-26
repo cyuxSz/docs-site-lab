@@ -3,12 +3,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { JSDOM } from "jsdom";
 import { clienteD1 } from "../lib/almacen-d1.mjs";
 import { crearHandler, DIAS_RECIENTE, MAX_PROYECTO_BYTES } from "../lib/archivos-core.mjs";
 import { mensajeError } from "../src/lib/hardware-editor.ts";
-import { avisoSinUsar, notaSinUsar, tamanoLegible } from "../src/lib/sin-usar.ts";
+import { avisoSinUsar, notaSinUsar, SIN_COMPROBAR, tamanoLegible } from "../src/lib/sin-usar.ts";
 import { crearRenderizador } from "../src/lib/hardware-md.ts";
+import { CLAVE_PUBLICACION, consultaSoftware, crearLector, huella } from "../lib/archivos-software.mjs";
+import { idsEnTexto, listaSoftware } from "../tools/archivos-software.mjs";
 import { crearD1 } from "./fixtures/d1-sqlite.mjs";
 
 const SECRET = "s".repeat(40);
@@ -22,12 +27,13 @@ const PROYECTOS = [
   { id: "usv", disciplinas: { electronica: { editores: ["edi"] } } },
 ];
 
-async function montar({ alSubir } = {}) {
+const WIKI = { v: 1, desde: new Date(HOY - DIA).toISOString(), completa: true, archivos: [] };
+async function montar({ alSubir, wiki = WIKI } = {}) {
   const DB = crearD1();
   const redis = clienteD1(DB);
   const objetos = new Set();
   const nube = { subir: async (c, s) => void (await new Response(s).arrayBuffer(), await alSubir?.(), objetos.add(c)), leer: async () => null, borrar: async (c) => void objetos.delete(c) };
-  const h = crearHandler({ env: { SESSION_SECRET: SECRET, DB }, redis, blob: nube, proyectos: PROYECTOS, restringidos: {}, ahora: () => HOY });
+  const h = crearHandler({ env: { SESSION_SECRET: SECRET, DB }, redis, blob: nube, proyectos: PROYECTOS, restringidos: {}, enlazadosSoftware: async () => wiki, ahora: () => HOY });
   const guardar = async (n, extra = {}) => {
     objetos.add(`o/${n}`);
     const meta = { nombre: "foto.png", tipo: "png", tamano: 2048, blobUrl: `o/${n}`, subidoPor: "edi", fecha: new Date(HOY - 30 * DIA).toISOString(), disciplina: "electronica", ...extra };
@@ -234,4 +240,70 @@ test("publicar el enlace codificado entre la comprobación y el borrado también
   };
   assert.equal((await borrar(h, LIBRE)).status, 409);
   assert.ok(publicado && objetos.has(`o/${LIBRE}`));
+});
+
+test("un archivo que usa la wiki de Software no se lista ni se borra, ni confirmando", async () => {
+  const { h, objetos } = await montar({ wiki: { ...WIKI, archivos: [LIBRE, EN_REVISION].map(huella) } });
+  const j = await (await listar(h)).json();
+  assert.deepEqual(j.archivos.map((a) => a.id), [EN_PAPELERA]);
+  assert.equal(j.sinComprobar, false);
+  for (const n of [LIBRE, EN_REVISION]) {
+    const r = await borrar(h, n, { historial: true });
+    assert.equal(r.status, 409);
+    assert.equal((await r.json()).codigo, "software");
+    assert.ok(objetos.has(`o/${n}`));
+  }
+  assert.match(avisoSinUsar("a", 409, "software").texto, /página de Software/);
+});
+
+test("sin una lista de la wiki fiable no se ofrece ni se borra nada; lo de una página se sigue diciendo", async () => {
+  const casos = { "no está": null, "otra versión": { ...WIKI, v: 2 }, "incompleta": { ...WIKI, completa: false }, "sin fecha": { ...WIKI, desde: undefined }, "sin archivos": { ...WIKI, archivos: null } };
+  for (const [caso, wiki] of Object.entries(casos)) {
+    const { h, objetos } = await montar({ wiki });
+    const j = await (await listar(h)).json();
+    assert.deepEqual([j.archivos, j.sinComprobar], [[], true], caso);
+    assert.equal((await (await borrar(h, LIBRE, { historial: true })).json()).codigo, "sin-comprobar", caso);
+    assert.equal((await (await borrar(h, EN_PAGINA)).json()).codigo, "pagina", caso);
+    assert.ok(objetos.has(`o/${LIBRE}`), caso);
+  }
+  assert.deepEqual(avisoSinUsar("a", 409, "sin-comprobar"), { texto: SIN_COMPROBAR });
+});
+
+test("con una publicación pedida después de leer la wiki se espera a la lista nueva", async () => {
+  const { h, redis } = await montar();
+  const pedir = (t) => redis.exec([["SET", CLAVE_PUBLICACION, new Date(t).toISOString()]]);
+  await pedir(HOY - DIA + 1);
+  assert.equal((await (await listar(h)).json()).sinComprobar, true);
+  assert.equal((await (await borrar(h, LIBRE)).json()).codigo, "sin-comprobar");
+  await pedir(HOY - DIA);
+  assert.equal((await borrar(h, LIBRE)).status, 200);
+});
+
+test("lector de la lista: null si el despliegue no la trae, no es JSON o falla", async () => {
+  const lector = (f) => crearLector({ fetch: f })();
+  assert.equal(await lector(async () => new Response("<h1>404</h1>", { status: 404 })), null);
+  assert.equal(await lector(async () => new Response("<h1>")), null);
+  assert.equal(await lector(async () => { throw new Error("x"); }), null);
+  assert.equal(await crearLector(undefined)(), null);
+  assert.deepEqual(await lector(async (r) => Response.json({ ruta: new URL(r.url).pathname })), { ruta: "/archivos-software.json" });
+  assert.equal(consultaSoftware({ ...WIKI, archivos: [huella(LIBRE)] })(LIBRE.toUpperCase()), true);
+});
+
+test("build: recoge los ids de todas las páginas en cualquier escritura, sin escribirlos, y avisa si falta un proyecto", () => {
+  for (const escrito of [LIBRE, LIBRE.toUpperCase(), LIBRE.replace(/^3f/, "&#x33;&#102;"), LIBRE.replace(/^3f/, "%33%66"), LIBRE.replace(/^3/, "&#37;33"), LIBRE.replaceAll("-", "\\-")]) {
+    assert.ok(idsEnTexto(`<a href="/api/archivos/?proyecto=uuv&amp;id=${escrito}">x</a>`).has(LIBRE), escrito);
+  }
+  const dist = mkdtempSync(join(tmpdir(), "archivos-software-"));
+  try {
+    mkdirSync(join(dist, "uuv", "arch"), { recursive: true });
+    writeFileSync(join(dist, "uuv", "index.html"), `<a href="https://docs.example/api/archivos/?proyecto=uuv&amp;id=${LIBRE}">x</a>`);
+    writeFileSync(join(dist, "uuv", "arch", "d.html"), `<img src="/api/archivos/?id=${EN_PAGINA}">`);
+    const ok = listaSoftware(dist, { leidoDesde: WIKI.desde, projects: [{ id: "uuv" }, { id: "nuevo", empty: true }] });
+    assert.deepEqual(ok, { v: 1, desde: WIKI.desde, completa: true, archivos: [LIBRE, EN_PAGINA].map(huella).sort() });
+    assert.equal(consultaSoftware(ok)(LIBRE), true);
+    assert.equal(consultaSoftware(ok)(EN_REVISION), false);
+    assert.equal(consultaSoftware(listaSoftware(dist, { leidoDesde: WIKI.desde, projects: [{ id: "uuv", error: true }] })), null);
+  } finally {
+    rmSync(dist, { recursive: true, force: true });
+  }
 });
