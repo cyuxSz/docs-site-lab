@@ -624,8 +624,12 @@
     padding-bottom: calc(68px + env(safe-area-inset-bottom));
   }
 
-  .proponer .hw-acciones {
+  .hw-acciones {
     bottom: calc(61px + env(safe-area-inset-bottom)); /* encima de la barra inferior */
+  }
+
+  html[data-hw-editando] {
+    scroll-padding-bottom: calc(133px + env(safe-area-inset-bottom)); /* la barra inferior y la de guardar */
   }
 
   .resaltado-barra {

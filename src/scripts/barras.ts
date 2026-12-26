@@ -92,8 +92,10 @@ function iniciar() {
       if (estado.cajon) {
         if (!antes.cajon) origen = activoAntes;
         const panel = paneles[estado.cajon];
-        const primera = persistirEnfoque ? enfocables(panel)[0] : panel?.querySelector<HTMLElement>("a[href]");
-        if (persistirEnfoque && !primera && panel) panel.tabIndex = -1;
+        // En hardware, el primer enlace si hay (se salta los botones de organizar). Sin nada que enfocar, el propio cajón: el botón
+        // que lo abrió queda tapado.
+        const primera = (persistirEnfoque ? null : panel?.querySelector<HTMLElement>("a[href]")) ?? enfocables(panel)[0];
+        if (!primera && panel) panel.tabIndex = -1;
         (primera ?? panel)?.focus({ preventScroll: true });
       } else if (antes.cajon) {
         const o = origen as HTMLElement | null;
