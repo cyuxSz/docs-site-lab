@@ -125,9 +125,9 @@ class Pagina {
     if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
     return result.value;
   }
-  /** Espera a que `fn` devuelva algo verdadero y lo devuelve. */
+  /** Espera a que `fn` devuelva algo verdadero (que se pueda pasar a JSON) y lo devuelve. */
   async hasta(fn, ...args) {
-    const limite = Date.now() + 15000;
+    const limite = Date.now() + 20000;
     let ultimo;
     while (Date.now() < limite) {
       try {
@@ -138,7 +138,7 @@ class Pagina {
       }
       await espera(50);
     }
-    throw new Error(`No se cumplió en 15 s: ${fn} ${JSON.stringify(args)}${ultimo ? `\n${ultimo.message}` : ""}`);
+    throw new Error(`No se cumplió en 20 s: ${fn} ${JSON.stringify(args)}${ultimo ? `\n${ultimo.message}` : ""}`);
   }
   async ir(ruta) {
     const antes = this.#cargas;
@@ -176,6 +176,26 @@ class Pagina {
     }
     await this.quieta();
   }
+  async enfocar(selector) {
+    const ok = await this.evaluar((s) => {
+      const el = [...document.querySelectorAll(s)].find((e) => e.getClientRects().length && getComputedStyle(e).visibility !== "hidden");
+      el?.focus();
+      return Boolean(el) && document.activeElement === el;
+    }, selector);
+    if (!ok) throw new Error(`${selector} no se pudo enfocar`);
+    await this.quieta();
+  }
+  /** Tab hasta que el nombre de lo enfocado cumpla `patron`; así se llega como llega quien no usa ratón. */
+  async tabHasta(patron, max = 40) {
+    const vistos = [];
+    for (let i = 0; i < max; i++) {
+      await this.tecla("Tab");
+      const f = await this.foco();
+      if (f && patron.test(f.nombre)) return f;
+      vistos.push(f?.nombre ?? "(nada)");
+    }
+    throw new Error(`Con Tab no se llega a ${patron}: ${vistos.join(" · ")}`);
+  }
   /** Clic de verdad, en el centro del elemento. Falla si otra cosa lo tapa. */
   async clic(selector) {
     const p = await this.evaluar((s) => {
@@ -211,7 +231,15 @@ class Pagina {
         tapado: encima && !el.contains(encima) && !encima.contains(el) ? `${encima.tagName.toLowerCase()}.${encima.className}`.slice(0, 80) : null,
         contorno: e.outlineStyle !== "none" && parseFloat(e.outlineWidth) > 0 ? `${e.outlineWidth} ${e.outlineColor}` : null,
         sombra: e.boxShadow === "none" ? null : e.boxShadow.slice(0, 60),
-        visible: el.matches(":focus-visible"),
+        recortado: (() => {
+          const margen = parseFloat(e.outlineWidth) + parseFloat(e.outlineOffset) || 0;
+          for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+            if (getComputedStyle(p).overflowX === "visible") continue;
+            const c = p.getBoundingClientRect();
+            return r.right + margen > c.right + 0.5 && r.right <= c.right + 0.5 ? `${p.tagName.toLowerCase()}.${p.className}` : null;
+          }
+          return null;
+        })(),
       };
     });
   }

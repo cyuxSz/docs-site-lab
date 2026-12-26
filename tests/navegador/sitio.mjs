@@ -85,7 +85,7 @@ U1,Sensor INA219 de corriente,1,5
     cableado: { titulo: "Cableado", md: `Sale de la [placa](/uuv/electronica/?p=placa).\n\n## Arneses\n\n${parrafos(4)}\n` },
   },
   mecanica: {
-    montaje: { titulo: "Montaje del casco", md: `El soporte \`SKF-6204\` sujeta la [placa](/uuv/electronica/?p=placa).\n\n## Tornillos\n\nVan ocho \`M4x12\`.\n\n${parrafos(4)}\n` },
+    montaje: { titulo: "Montaje del casco", md: `El soporte \`SKF-6204\` sujeta la [placa](/uuv/electronica/?p=placa).\n\n## Tornillos\n\n${parrafos(4)}\n\n## Piezas\n\n\`\`\`bom\nreferencia,descripcion,cantidad,costo_unitario\nR1,Rodamiento SKF6204 inventado,2,3\n\`\`\`\n` },
   },
 };
 
