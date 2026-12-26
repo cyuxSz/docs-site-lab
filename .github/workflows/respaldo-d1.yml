@@ -68,7 +68,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           BUCKET_RESPALDOS: docs-respaldos
         run: |
-          node tools/respaldo-archivos.mjs guardar
+          node tools/respaldo-archivos.mjs guardar "$RUNNER_TEMP/docs-site.sql"
           if ! npx wrangler d1 execute docs-site --remote --command "INSERT INTO claves (k, tipo, v) VALUES ('mantenimiento:archivos', 'string', strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) ON CONFLICT (k) DO UPDATE SET v = excluded.v" > /dev/null 2>&1; then
             echo "::error::Los archivos están copiados, pero no se pudo apuntar la fecha en D1"
             exit 1

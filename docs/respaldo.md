@@ -22,7 +22,7 @@ Si falta un secret o el bucket, el workflow termina en rojo y dice cuál. GitHub
 - Una copia sin verificar no cuenta para esas 8 y 6: la borra la limpieza del siguiente respaldo correcto.
 - La limpieza solo borra objetos con ese formato de nombre, y nunca la copia más reciente.
 
-De los archivos solo se copian los nuevos: cada subida al portal tiene su propio nombre y no se reescribe. Lo que alguien borra en el portal se queda 90 días más en la copia; la cuenta va en `archivos/bajas.json`. Si `docs-hardware` aparece vacío, el workflow falla y no borra ninguna copia. El bucket de respaldos ocupa, por tanto, algo más que el de archivos: cuenta con ello para el plan de R2.
+De los archivos solo se copian los nuevos: cada subida al portal tiene su propio nombre y no se reescribe. Lo que alguien borra en el portal se queda 90 días más en la copia; la cuenta va en `archivos/bajas.json`. Solo cuenta como borrado lo que la base tiene apuntado como baja. Si falta un archivo que la base sigue usando, o uno ya no es como su copia, el workflow termina en rojo y dice cuántos: las copias no se tocan y se devuelven como dice [Restaurar los archivos](#restaurar-los-archivos). Si alguien borra un archivo justo mientras se copia, puede salir como perdido; en la copia siguiente ya no. Si `docs-hardware` aparece vacío, el workflow falla y no borra ninguna copia. El bucket de respaldos ocupa, por tanto, algo más que el de archivos: cuenta con ello para el plan de R2.
 
 La base puede no atender consultas mientras se exporta. Por eso corre de madrugada.
 

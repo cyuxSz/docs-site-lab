@@ -100,5 +100,8 @@ export async function ofrecerPr(ctx, raiz, datos) {
   // El índice pudo cambiar mientras se contestaba.
   const nuevoMotivo = impedimento(ctx, raiz, datos);
   if (nuevoMotivo) return ctx.decir(`\nNo se abrió el PR: ${nuevoMotivo}`);
-  if (hayGh(ctx, raiz)) abrirPr(ctx, raiz, datos);
+  if (!hayGh(ctx, raiz)) return;
+  // Sin rutas, «git add -A --» prepararía todo el repositorio.
+  if (!cambiados(ctx, raiz).length) return ctx.decir("\nNo se abrió el PR: ya no hay cambios de la wiki.");
+  abrirPr(ctx, raiz, datos);
 }

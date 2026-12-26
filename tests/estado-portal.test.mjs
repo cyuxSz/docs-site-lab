@@ -7,7 +7,7 @@ import { JSDOM } from "jsdom";
 import { crearD1 } from "./fixtures/d1-sqlite.mjs";
 import { crearHandler } from "../lib/roles-core.mjs";
 import { revisarTareas } from "../src/lib/estado-portal.ts";
-import { avisarEstadoPortal } from "../src/scripts/estado-portal.ts";
+import { avisarEstadoPortal, estadoSinComprobar } from "../src/scripts/estado-portal.ts";
 
 const leer = (r) => readFileSync(new URL(`../${r}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const HOY = Date.parse("2027-02-10T12:00:00Z");
@@ -48,6 +48,13 @@ test("portada: solo aparece si algo se atrasó, y un fallo del servidor no alarm
   assert.equal(zona(panel).querySelectorAll("li").length, 3);
   await avisarEstadoPortal(panel, da({}, 503));
   assert.match(zona(panel).textContent, /No se pudo comprobar/);
+
+  // Si /auth/me no contesta, tampoco se queda en «Comprobando…».
+  const [sinSesion, portada] = [montar("todo"), montar("atrasos")];
+  for (const d of [sinSesion, portada]) estadoSinComprobar(d);
+  assert.match(zona(sinSesion).textContent, /No se pudo comprobar/);
+  assert.equal(zona(portada).hidden, true);
+  assert.match(leer("src/layouts/Base.astro"), /else if \(!me\) estadoSinComprobar\(document\)/);
 });
 
 test("GET /api/admin/roles?estado=1: solo administradores, con la fecha que escribe el workflow", async () => {

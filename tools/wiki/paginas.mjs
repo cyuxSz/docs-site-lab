@@ -2,6 +2,7 @@
 // Cada una devuelve hallazgos { nivel, linea, que, hacer }.
 import { posix } from "node:path";
 import { leerEstado } from "../auditoria.mjs";
+import { splitFrontmatter } from "../frontmatter.mjs";
 import { resolverImagen } from "../imagenes-sitio.mjs";
 import { enlacesInternos } from "./markdown.mjs";
 
@@ -76,8 +77,9 @@ export function revisarFrontmatter(texto) {
   }
   const estado = vistos.get("estado");
   if (typeof estado?.valor === "string") {
-    const { aviso } = leerEstado(estado.valor);
-    if (aviso) hallazgos.push(error(estado.linea, `El ${aviso}.`, "Usa sin-auditar, en-revision o auditada."));
+    // El valor tal como lo lee el portal, que sin comillas toma «# nota» como parte del estado.
+    const { aviso } = leerEstado(splitFrontmatter(texto).fields.estado);
+    if (aviso) hallazgos.push(error(estado.linea, `El ${aviso}.`, "Usa sin-auditar, en-revision o auditada, sin nada detrás."));
   }
   return hallazgos;
 }
@@ -107,9 +109,12 @@ function problemaDeEnlace(pagina, { destino, imagen }, existentes) {
   return ruta === "./" || existentes.has(ruta.replace(/\/$/, "")) ? null : `El enlace ${destino} no existe.`;
 }
 
+// Las citas al código las comprueba wiki_claims.py, salvo las que no reconoce: «[a]: ruta#L1» y las rutas con paréntesis.
+const laCompruebaPython = ({ ancla, destino, referencia }) => /^#L\d+(?:-L\d+)?$/.test(ancla) && !referencia && !destino.includes(")");
+
 export function revisarEnlaces(pagina, lineas, existentes) {
   return enlacesInternos(lineas)
-    .filter((enlace) => !/^#L\d/.test(enlace.ancla)) // las citas al código las comprueba wiki_claims.py
+    .filter((enlace) => !laCompruebaPython(enlace))
     .flatMap((enlace) => {
       const que = problemaDeEnlace(pagina, enlace, existentes);
       return que ? [{ nivel: "error", linea: enlace.linea, que, hacer: "Corrige la ruta (es relativa a esta página y distingue mayúsculas) o quita el enlace." }] : [];

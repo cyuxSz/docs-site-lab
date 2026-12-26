@@ -108,6 +108,10 @@ async function servirConstruido(ctx, dir, ruta, cancelar) {
   const codigo = await construccion.cierre;
   if (cancelar.aborted) return;
   if (codigo !== 0) throw new Error(`El portal no pudo construir las páginas:\n${construccion.salida()}`);
+  // El índice del buscador, como en el sitio publicado. Sin él la wiki se ve igual.
+  const indice = await abrirDependencia(ctx, dir, "pagefind/lib/runner/bin.cjs", ["--site", "dist"], cancelar).cierre;
+  if (cancelar.aborted) return;
+  if (indice !== 0) ctx.decir("No se pudo preparar el buscador: en esta vista previa no funcionará.");
 
   const puerto = await puertoLibre();
   const direccion = `http://127.0.0.1:${puerto}${ruta}`;

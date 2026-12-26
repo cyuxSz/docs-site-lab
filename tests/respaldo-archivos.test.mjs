@@ -3,15 +3,19 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { crearD1 } from "./fixtures/d1-sqlite.mjs";
 import { crearR2, Fallo, sobrantes } from "../tools/respaldo-d1.mjs";
-import { BAJAS, CARPETA, DIAS_BAJA, guardar, restaurar } from "../tools/respaldo-archivos.mjs";
+import { archivosEnBase, BAJAS, CARPETA, DIAS_BAJA, guardar, restaurar } from "../tools/respaldo-archivos.mjs";
 
 const HOY = Date.parse("2027-01-10T09:17:00Z");
 const DIA = 864e5;
-const LOGO = "hw/uuv/electronica/id-1-foto ñ.png";
-const PLANO = "hw/uuv/mecanica/id-2-plano.pdf";
+const LOGO = "hw/uuv/electronica/00000001-0000-4000-8000-000000000000-foto ñ.png";
+const PLANO = "hw/uuv/mecanica/00000002-0000-4000-8000-000000000000-plano.pdf";
+
+const PIEZA = "hw/uuv/mecanica/00000003-0000-4000-8000-000000000000-pieza.stl";
+const enBase = (k) => `uuv/${k.split("/")[3].slice(0, 36)}`;
 
 function cubo(nombre, { alSubir = (b) => b, publico = false } = {}) {
   const objetos = new Map();
@@ -44,10 +48,13 @@ function montar(opciones) {
   const r = cubo("docs-respaldos", opciones);
   a.poner(LOGO, "png", "image/png");
   a.poner(PLANO, "pdf");
-  a.poner("hw/uuv/mecanica/id-3-pieza.stl", "stl", "model/stl");
+  a.poner("hw/uuv/mecanica/00000003-0000-4000-8000-000000000000-pieza.stl", "stl", "model/stl");
   const dichos = [];
-  const correr = (fn, ahora = HOY) => fn({ archivos: a.r2, respaldos: r.r2, ahora, decir: (t) => dichos.push(t) });
-  return { a, r, dichos, correr, bajas: () => JSON.parse(r.objetos.get(BAJAS).cuerpo) };
+  const base = { vivos: new Set([LOGO, PLANO, PIEZA].map(enBase)), borrados: new Set() };
+  // Como el portal: apunta la baja en la base y después borra el archivo.
+  const borrar = (k) => (base.vivos.delete(enBase(k)), base.borrados.add(enBase(k)), a.objetos.delete(k));
+  const correr = (fn, ahora = HOY) => fn({ archivos: a.r2, respaldos: r.r2, base, ahora, decir: (t) => dichos.push(t) });
+  return { a, r, dichos, correr, borrar, bajas: () => JSON.parse(r.objetos.get(BAJAS).cuerpo) };
 }
 
 test("copia lo que falta con su tipo, y la segunda vez no vuelve a copiar nada", async () => {
@@ -56,18 +63,18 @@ test("copia lo que falta con su tipo, y la segunda vez no vuelve a copiar nada",
   assert.deepEqual(r.objetos.get(CARPETA + LOGO), { cuerpo: Buffer.from("png"), tipo: "image/png" });
   assert.equal(r.objetos.size, 4, "tres archivos y la lista de bajas");
   r.subidas.length = 0;
-  a.poner("hw/uuv/mecanica/id-4-nuevo.pdf", "nuevo");
+  a.poner("hw/uuv/mecanica/00000004-0000-4000-8000-000000000000-nuevo.pdf", "nuevo");
   await correr(guardar);
-  assert.deepEqual(r.subidas, [`${CARPETA}hw/uuv/mecanica/id-4-nuevo.pdf`, BAJAS]);
+  assert.deepEqual(r.subidas, [`${CARPETA}hw/uuv/mecanica/00000004-0000-4000-8000-000000000000-nuevo.pdf`, BAJAS]);
   assert.ok(dichos.every((t) => !/foto|plano|uuv/.test(t)), "el log es público");
   // La limpieza de las copias de la base no ve estos objetos.
   assert.deepEqual(sobrantes([...r.objetos.keys()]), []);
 });
 
 test(`lo borrado en el portal se guarda ${DIAS_BAJA} días; si vuelve, se olvida la baja`, async () => {
-  const { a, r, correr, bajas } = montar();
+  const { a, r, correr, borrar, bajas } = montar();
   await correr(guardar);
-  a.objetos.delete(PLANO);
+  borrar(PLANO);
   await correr(guardar);
   assert.deepEqual(bajas(), { [PLANO]: HOY });
   await correr(guardar, HOY + DIAS_BAJA * DIA);
@@ -96,23 +103,60 @@ test("una copia que llega dañada se detecta, y la siguiente vez se repite", asy
   let danar = true;
   const { r, correr } = montar({ alSubir: (b, k) => (danar && k.endsWith(".pdf") ? "xyz" : b) });
   await assert.rejects(correr(guardar), (e) => e instanceof Fallo && /^1 de 3 archivos/.test(e.message));
+  assert.ok(!r.objetos.has(CARPETA + PLANO), "en la copia solo queda lo comprobado");
   danar = false;
   await correr(guardar);
   assert.equal(String(r.objetos.get(CARPETA + PLANO).cuerpo), "pdf");
 });
 
 test("restaurar devuelve lo que falta con su tipo, y no lo que alguien borró", async () => {
-  const { a, correr, dichos } = montar();
+  const { a, correr, borrar, dichos } = montar();
   await correr(guardar);
-  a.objetos.delete(PLANO); // borrado en el portal
+  borrar(PLANO);
   await correr(guardar);
   a.objetos.delete(LOGO); // perdido
-  a.poner("hw/uuv/mecanica/id-3-pieza.stl", "roto"); // dañado
+  a.poner("hw/uuv/mecanica/00000003-0000-4000-8000-000000000000-pieza.stl", "roto"); // dañado
   await correr(restaurar);
   assert.deepEqual(a.objetos.get(LOGO), { cuerpo: Buffer.from("png"), tipo: "image/png" });
-  assert.equal(String(a.objetos.get("hw/uuv/mecanica/id-3-pieza.stl").cuerpo), "stl");
+  assert.equal(String(a.objetos.get("hw/uuv/mecanica/00000003-0000-4000-8000-000000000000-pieza.stl").cuerpo), "stl");
   assert.ok(!a.objetos.has(PLANO));
   assert.equal(dichos.at(-1), "Archivos restaurados: 2. Ya estaban: 0.");
+});
+
+test("un original dañado o perdido no toca su copia ni cuenta como borrado: avisa y se puede restaurar", async () => {
+  const { a, r, correr, bajas } = montar();
+  await correr(guardar);
+  a.poner(PIEZA, "roto");
+  a.objetos.delete(LOGO); // la base lo sigue usando
+  a.poner("hw/uuv/mecanica/00000004-0000-4000-8000-000000000000-nuevo.pdf", "nuevo");
+  for (const dias of [0, DIAS_BAJA + 1]) {
+    await assert.rejects(correr(guardar, HOY + dias * DIA), (e) => e instanceof Fallo && /hay 1 archivos que ya no son como su copia y faltan 1 que nadie borró/.test(e.message));
+  }
+  assert.equal(String(r.objetos.get(CARPETA + PIEZA).cuerpo), "stl");
+  assert.ok([...r.objetos.keys()].some((k) => k.endsWith("nuevo.pdf")), "lo nuevo se copia igual");
+  assert.deepEqual(bajas(), {});
+  await correr(restaurar);
+  assert.deepEqual([PIEZA, LOGO].map((k) => String(a.objetos.get(k).cuerpo)), ["stl", "png"]);
+  await correr(guardar);
+});
+
+test("archivosEnBase: lee de la exportación los archivos en uso y los borrados, por proyecto", () => {
+  const db = crearD1();
+  const [vivo, borrado] = [enBase(LOGO).slice(4), enBase(PLANO).slice(4)];
+  db.sqlite.exec(`INSERT INTO claves (k, tipo) VALUES ('hw:arch:uuv', 'hash'), ('hw:arch:borrados:uuv', 'set'), ('hw:otra', 'hash');
+    INSERT INTO hash (k, campo, v) VALUES ('hw:arch:uuv', '${vivo}', '{}'), ('hw:otra', 'x', '{}');
+    INSERT INTO conjunto (k, m) VALUES ('hw:arch:borrados:uuv', '${borrado}')`);
+  const texto = (v) => (v === null ? "NULL" : typeof v === "number" ? String(v) : `'${String(v).replaceAll("'", "''")}'`);
+  const filas = (t) => db.sqlite.prepare(`SELECT * FROM ${t}`).all().map((f) => `INSERT INTO ${t} VALUES (${Object.values(f).map(texto).join(",")});`);
+  const migraciones = readdirSync(new URL("../migrations/", import.meta.url)).filter((m) => m.endsWith(".sql")).sort();
+  const sql = [
+    "CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL);",
+    ...migraciones.map((m) => `INSERT INTO d1_migrations (name) VALUES ('${m}');`),
+    ...migraciones.map((m) => readFileSync(new URL(`../migrations/${m}`, import.meta.url), "utf8")),
+    ...["claves", "hash", "conjunto"].flatMap(filas),
+  ].join("\n");
+  db.cerrar();
+  assert.deepEqual(archivosEnBase(sql), { borrados: new Set([`uuv/${borrado}`]), vivos: new Set([`uuv/${vivo}`]) });
 });
 
 test("sin bucket privado no copia, y sin secretos lo dice", async () => {
@@ -121,9 +165,10 @@ test("sin bucket privado no copia, y sin secretos lo dice", async () => {
   assert.equal(r.objetos.size, 0);
   const cwd = fileURLToPath(new URL("..", import.meta.url));
   const cli = (args, env = {}) => spawnSync(process.execPath, ["tools/respaldo-archivos.mjs", ...args], { cwd, encoding: "utf8", env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ...env } });
-  assert.match(cli(["guardar"]).stderr, /::error::.*falta CLOUDFLARE_API_TOKEN/);
+  assert.match(cli(["guardar"]).stderr, /::error::Uso:/);
+  assert.match(cli(["guardar", "x.sql"]).stderr, /::error::.*falta CLOUDFLARE_API_TOKEN/);
   assert.match(cli([]).stderr, /::error::Uso:/);
-  assert.match(cli(["guardar"], { CLOUDFLARE_API_TOKEN: "t", CLOUDFLARE_ACCOUNT_ID: "c", BUCKET_RESPALDOS: "docs-hardware" }).stderr, /distinto del de archivos/);
+  assert.match(cli(["guardar", "x.sql"], { CLOUDFLARE_API_TOKEN: "t", CLOUDFLARE_ACCOUNT_ID: "c", BUCKET_RESPALDOS: "docs-hardware" }).stderr, /distinto del de archivos/);
 });
 
 test("respaldo-d1.yml: los archivos van después de la base, y su fecha, después de copiarlos", () => {

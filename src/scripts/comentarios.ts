@@ -143,7 +143,7 @@ function iniciar(root: HTMLElement) {
     try {
       data = await res.json();
     } catch {
-      estado.textContent = mensajeError("red");
+      estado.textContent = mensajeError("respuesta");
       return;
     }
     yo = typeof data?.yo === "string" ? data.yo : null;

@@ -292,7 +292,7 @@ const nombreSelector = project ? nombreCorto(project.name) : "";
       import { hayTextoEscrito, invalidarCuenta } from "../lib/cuenta-lectura.ts";
       import { almacenSeguro } from "../lib/rutas.ts";
       import { conectarEnlaceAdmin, esAdminSesion } from "../lib/enlace-admin.ts";
-      import { avisarEstadoPortal } from "../scripts/estado-portal.ts";
+      import { avisarEstadoPortal, estadoSinComprobar } from "../scripts/estado-portal.ts";
       import { pintarCuenta } from "../lib/riel.ts";
       // En pantallas estrechas las pestañas desbordan: la activa se acerca a la vista (sin animar si se pidió menos movimiento).
       // Solo se desplaza .ptabs en horizontal (scrollIntoView podía mover también ancestros verticales).
@@ -419,6 +419,7 @@ const nombreSelector = project ? nombreCorto(project.name) : "";
         .then((me) => {
           pintarCuenta(document, me);
           if (esAdminSesion(me)) void avisarEstadoPortal(document);
+          else if (!me) estadoSinComprobar(document);
           return alCargarUsuario(me, { doc: document, caches: window.caches, almacen: () => localStorage, idb: () => indexedDB, sesion: () => sesion, alAbrir });
         })
         .catch(() => {});

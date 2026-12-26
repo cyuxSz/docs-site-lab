@@ -142,6 +142,7 @@ test("mensajeError: textos fijos por código", () => {
   const { mensajeError } = L();
   assert.equal(mensajeError(503), "Los comentarios no responden ahora. Inténtalo de nuevo en unos minutos.");
   assert.equal(mensajeError("red"), "No hay conexión con el portal: los comentarios no se pueden cargar ni enviar ahora.");
+  assert.doesNotMatch(mensajeError("respuesta"), /conexión/, "contestó algo que no se entiende: no es la red");
   assert.match(mensajeError(401), /inicia sesión/i);
   assert.match(mensajeError(403), /permiso/i);
   assert.match(mensajeError(404), /ya no existe/i);

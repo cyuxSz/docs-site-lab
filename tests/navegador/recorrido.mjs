@@ -377,13 +377,14 @@ prueba("escribir sin red, recuperar un borrador y resolver un conflicto con el e
   await p.hasta(() => document.querySelector("[data-hw-borradores-contador]").hidden);
 
   // Salir sin guardar: al reabrir se ofrece lo escrito.
-  await p.escribir("Olvidé guardar. ");
+  const olvidado = `Olvidé guardar en ${pantalla}.`; // las dos pantallas usan la misma página
+  await p.escribir(`${olvidado} `);
   await p.ir("/uuv/");
   await abrir();
   await p.hasta(() => !document.querySelector("[data-hw-oferta]").hidden);
   await p.enfocar("[data-hw-oferta-recuperar]");
   await p.tecla("Enter");
-  await texto(".ProseMirror", "Olvidé guardar.");
+  await texto(".ProseMirror", olvidado);
   assert.ok(await p.evaluar(() => Boolean(document.activeElement?.closest(".ProseMirror"))));
 
   // Otra persona guarda mientras tanto: se comparan las dos versiones y decide quien escribe.
@@ -397,6 +398,6 @@ prueba("escribir sin red, recuperar un borrador y resolver un conflicto con el e
   await p.tecla("Enter");
   await p.hasta(() => !document.querySelector("#hw-conflicto").open && !document.documentElement.hasAttribute("data-hw-editando"));
   const final = (await leer()).md;
-  assert.ok(final.includes("Olvidé guardar.") && !final.includes("otra persona"), final);
+  assert.ok(final.includes(olvidado) && !final.includes("otra persona"), final);
   assert.ok(await p.foco(), "el foco no se pierde");
 });

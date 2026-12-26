@@ -534,6 +534,26 @@ test("API /api/admin/proyectos/publicar: sin token, con token (204/2xx) y fallo 
   assert.equal(r502.status, 502);
   assert.ok(!(await r502.text()).includes("ghp_SECRETO_DISPATCH_999"));
 
+  // La marca de «publicación pedida» vuelve a la de antes si GitHub la rechazó; con un 5xx se queda, y no pisa una posterior.
+  const marca = () => env.DB.sqlite.prepare("SELECT v FROM claves WHERE k = 'publicacion:pedida'").get()?.v;
+  const poner = (v) => env.DB.sqlite.prepare("UPDATE claves SET v = ? WHERE k = 'publicacion:pedida'").run(v);
+  const ANTES = "2026-01-01T00:00:00.000Z";
+  const OTRA = "2099-01-01T00:00:00.000Z";
+  poner(ANTES);
+  await publicar({ proyecto: "asv-pub" }, envTok);
+  assert.equal(marca(), ANTES);
+  globalThis.fetch = async () => (poner(OTRA), new Response(null, { status: 403 }));
+  await publicar({ proyecto: "asv-pub" }, envTok);
+  assert.equal(marca(), OTRA);
+  env.DB.sqlite.exec("DELETE FROM claves WHERE k = 'publicacion:pedida'");
+  globalThis.fetch = async () => new Response(null, { status: 422 });
+  await publicar({ proyecto: "asv-pub" }, envTok);
+  assert.equal(marca(), undefined);
+  globalThis.fetch = async () => new Response(null, { status: 503 });
+  assert.equal((await publicar({ proyecto: "asv-pub" }, envTok)).status, 502);
+  assert.ok(marca() > ANTES);
+  env.DB.sqlite.prepare("DELETE FROM claves WHERE k LIKE 'publicar:rl:%'").run();
+
   globalThis.fetch = async () => {
     throw new Error("fallo con ghp_SECRETO_DISPATCH_999");
   };
