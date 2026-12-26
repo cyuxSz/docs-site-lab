@@ -71,7 +71,7 @@ export function conectarSinUsar({ proyecto, disciplina, senal }: { proyecto: str
     const mia = vez;
     b.disabled = true;
     estado.textContent = "Borrando…";
-    const cuerpo = { proyecto, id: b.dataset.id, sinUsar: true, ...(b.dataset.paso === "historial" && { historial: true }) };
+    const cuerpo = { proyecto, id: b.dataset.id, ...(b.dataset.paso === "historial" && { historial: true }) };
     const r = await pedirApi(
       (u, i) => fetch(u, i),
       "/api/archivos/",

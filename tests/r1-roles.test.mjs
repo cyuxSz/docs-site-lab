@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { crearD1, archivosMigracion } from "./fixtures/d1-sqlite.mjs";
 import { almacenMemoria as fakeRedis } from "./fixtures/almacen-memoria.mjs";
 import { DEMO } from "./fixtures/acceso-demo.mjs";
+import { dejarBorrable } from "./fixtures/archivos-borrables.mjs";
 import PROYECTOS_REALES from "../projects.json" with { type: "json" };
 
 const ROOT = new URL("../", import.meta.url);
@@ -679,6 +680,7 @@ test("integración: editor D1 y admin ADMIN_USERS pueden editar hardware, subir/
   // Subir y borrar archivos: electronica ok, mecanica 403
   assert.equal((await pedirWorker(`/api/archivos/?proyecto=uuv&disciplina=electronica&id=${UUID}&nombre=placa.png`, { env, login: "d1elec", method: "POST", headers: { "content-type": "application/octet-stream", "content-length": String(PNG.length) }, body: PNG, workerOpts: opts })).status, 201);
   assert.equal((await pedirWorker(`/api/archivos/?proyecto=uuv&disciplina=mecanica&id=${UUID2}&nombre=placa.png`, { env, login: "d1elec", method: "POST", headers: { "content-type": "application/octet-stream", "content-length": String(PNG.length) }, body: PNG, workerOpts: opts })).status, 403);
+  await dejarBorrable(env, "uuv", UUID);
   assert.equal((await pedirWorker("/api/archivos/", { env, login: "d1elec", method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ proyecto: "uuv", id: UUID }), workerOpts: opts })).status, 200);
 
   // 3) Admin de ADMIN_USERS puede editar mecanica y borrar/crear

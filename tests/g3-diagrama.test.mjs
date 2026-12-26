@@ -3,6 +3,7 @@
 // y con cookie de editor; el resto de acciones sigue cerrado al token. Ver .factory/spec.md, criterios 5 a 12.
 import { test, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
+import { dejarBorrable } from "./fixtures/archivos-borrables.mjs";
 import {
   T0, ORIGIN, EDITOR, sesion, crearEnv, pedir, insertarToken, esDenegada, esDenegadaPorPermiso,
   JSON_CT, uuid, DRAWIO, SVG, SCH, subirArchivo, inicializar, leerPagina, ponerMd, diagrama, bloque, HW,
@@ -180,6 +181,7 @@ test("diagrama: fuente y svg tienen que ser adjuntos de esa disciplina con tipo 
   assert.equal((await subirArchivo(env, { bearer: token, id: uuid(12), nombre: "e.kicad_sch", contenido: SCH })).status, 201);
   assert.equal((await subirArchivo(env, { cookie: sesion(EDITOR), id: uuid(13), nombre: "d.excalidraw", contenido: '{"type":"excalidraw"}' })).status, 201);
   assert.equal((await subirArchivo(env, { bearer: token, id: uuid(14), nombre: "borrado.drawio", contenido: DRAWIO })).status, 201);
+  await dejarBorrable(env, "uuv", uuid(14));
   const borrar = await pedir("/api/archivos/", { env, cookie: sesion(EDITOR), method: "DELETE", headers: { ...JSON_CT, origin: ORIGIN }, body: JSON.stringify({ proyecto: "uuv", id: uuid(14) }) });
   assert.equal(borrar.status, 200);
   respirar();

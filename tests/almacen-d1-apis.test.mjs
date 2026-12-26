@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { almacenMemoria as fakeRedis } from "./fixtures/almacen-memoria.mjs";
 import { crearD1 } from "./fixtures/d1-sqlite.mjs";
+import { envejecer, WIKI_SIN_ARCHIVOS } from "./fixtures/archivos-borrables.mjs";
 import electronica from "../plantillas/electronica.json" with { type: "json" };
 
 const SECRET = "s".repeat(40);
@@ -75,9 +76,9 @@ function nubeMemoria() {
     },
   };
 }
-async function archivos(b, nube) {
+async function archivos(b, nube, extra = {}) {
   const { crearHandler } = await import("../lib/archivos-core.mjs");
-  return crearHandler({ env: { SESSION_SECRET: SECRET }, redis: b.almacen, blob: nube, proyectos: PROYECTOS, ahora: b.ahora });
+  return crearHandler({ env: { SESSION_SECRET: SECRET }, redis: b.almacen, blob: nube, proyectos: PROYECTOS, ahora: b.ahora, ...extra });
 }
 
 const BASE = { proyecto: "uuv", disciplina: "electronica" };
@@ -248,11 +249,13 @@ for (const [nombre, crear] of Object.entries(BACKENDS)) {
     assert.deepEqual(new Uint8Array(await leido.arrayBuffer()), PNG);
   });
 
-  test(`[${nombre}] archivos: borrar deja lápida y el mismo id no se puede volver a subir`, async () => {
+  // Borrar comprueba antes si el archivo está en uso, y esa consulta es SQL: solo con D1.
+  if (nombre === "d1") test(`[${nombre}] archivos: borrar deja lápida y el mismo id no se puede volver a subir`, async () => {
     const b = await crear();
     const nube = nubeMemoria();
-    const h = await archivos(b, nube);
+    const h = await archivos(b, nube, { env: { SESSION_SECRET: SECRET, DB: b.db }, enlazadosSoftware: async () => WIKI_SIN_ARCHIVOS });
     assert.equal((await subir(h)).status, 201);
+    await envejecer(b.db, "uuv", ID);
     assert.equal((await h(req("/api/archivos/", "DELETE", { login: EDITOR, body: { proyecto: "uuv", id: ID } }))).status, 200);
     assert.equal(nube.objetos.size, 0);
     assert.equal((await subir(h)).status, 409, "lápida");

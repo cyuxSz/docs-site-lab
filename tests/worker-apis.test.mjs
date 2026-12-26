@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { almacenMemoria as fakeRedis } from "./fixtures/almacen-memoria.mjs";
 import { crearD1 } from "./fixtures/d1-sqlite.mjs";
+import { dejarBorrable } from "./fixtures/archivos-borrables.mjs";
 
 const root = new URL("../", import.meta.url);
 const raiz = fileURLToPath(root);
@@ -266,6 +267,7 @@ test("archivos: subir PNG y PDF, leerlos con las cabeceras de hoy y borrarlos", 
   assert.equal(gp.headers.get("content-type"), "application/pdf");
   assert.match(gp.headers.get("content-disposition") ?? "", /^inline; filename="esquema-v2\.pdf"/);
 
+  await dejarBorrable(env, "uuv", ID);
   assert.equal((await borrar(env, ID)).status, 200);
   assert.ok(!r2.objetos.has(clavePng), "borra el objeto de R2");
   assert.equal((await getArchivo(env, ID)).status, 404);
