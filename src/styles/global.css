@@ -34,9 +34,9 @@
   --radius: 18px;
   --shadow: none;
   --mono: ui-monospace, "Cascadia Code", Menlo, monospace;
-  --font-body: "Nunito Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-head: "Raleway Variable", system-ui, sans-serif;
-  --font-display: "Urbanist Variable", system-ui, sans-serif;
+  --font-body: "Nunito Variable", "Nunito Respaldo", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-head: "Raleway Variable", "Raleway Respaldo", system-ui, sans-serif;
+  --font-display: "Urbanist Variable", "Urbanist Respaldo", system-ui, sans-serif;
   color-scheme: dark;
 }
 @media (max-width: 600px) {
@@ -74,6 +74,8 @@
 
 * { box-sizing: border-box; }
 html { scroll-padding-top: calc(var(--cabecera-fondo) + 29px); }
+/* En teléfono la barra inferior es fija: lo que recibe el foco se detiene encima de ella. */
+@media (max-width: 760px) { html { scroll-padding-bottom: calc(76px + env(safe-area-inset-bottom)); } }
 body {
   margin: 0;
   background: var(--bg-image) fixed, var(--bg);
@@ -340,6 +342,7 @@ a.badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .busqueda-provisional:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .busqueda-hw { flex: 0 1 auto; min-height: 0; max-height: 36vh; max-height: 36dvh; padding: 12px 14px; border-top: 1px solid var(--line); overflow-y: auto; }
 .busqueda-hw[hidden] { display: none; }
+#pagefind .busqueda-codigos { max-height: none; margin-top: 12px; padding-inline: 0; border-top: 0; }
 .busqueda-hw h3 { margin: 0 0 4px; font-size: 15px; }
 .busqueda-hw p { margin: 0; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
 .busqueda-hw ul { list-style: none; margin: 6px 0 0; padding: 0; }
@@ -841,6 +844,8 @@ tr[hidden] { display: none; }
 
 /* Documentación de hardware (Electrónica / Mecánica): src/pages/[project]/[disciplina].astro y scripts/hardware-editor.ts. */
 .hw-estado { margin: 0 0 12px; color: var(--muted); }
+/* La página llega después que el armazón: con este alto el pie no sube y vuelve a bajar. */
+@media screen { #contenido:has(> .hw-estado) { min-height: 100vh; } }
 .hw-error { margin: 0 0 12px; color: var(--danger); overflow-wrap: anywhere; }
 .hw-vacio, .hw-no-encontrada { display: grid; justify-items: start; gap: 12px; padding: 16px 0; }
 .hw-barra { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
@@ -947,6 +952,7 @@ figure.hw-diagrama .hw-diagrama-editar { display: block; margin: 10px auto 0; }
 /* D1a: visores. El PDF se enmarca con el visor del navegador (mismo origen); "Abrir PDF" queda siempre como respaldo (móvil). */
 figure.hw-pdf { margin: 1.5em 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--text); }
 figure.hw-pdf iframe { display: block; width: 100%; height: min(70vh, 900px); min-height: 360px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); }
+figure.hw-pdf iframe:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 figure.hw-pdf > a { display: inline-block; margin-top: 8px; }
 figure.hw-pdf iframe + a { margin-top: 10px; }
 figure.hw-pdf figcaption { margin-top: 6px; font-size: 13px; color: var(--muted); }
@@ -1007,7 +1013,7 @@ main.caratula { max-width: 1080px; margin: 0 auto; padding: 24px 16px 48px; }
 
 /* Cabecera de Electrónica y Mecánica: vuelta a la carátula y disciplina actual */
 .phead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; max-width: calc(100% - 24px); margin: 14px auto 0; padding: 6px 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--glass); width: fit-content; font-size: 14px; font-weight: 600; }
-.phead a { color: var(--muted); text-decoration: none; }
+.phead a { display: inline-block; min-height: 24px; color: var(--muted); text-decoration: none; }
 .phead a:hover { color: var(--text); }
 .phead [aria-current="page"] { color: var(--text); }
 

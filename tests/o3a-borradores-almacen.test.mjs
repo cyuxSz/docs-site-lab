@@ -392,6 +392,7 @@ test("o3a · autoguardado con IndexedDB (doble): escribe en vtdocs-borradores y 
 test("o3a · MENSAJE_EN_COLA: texto llano que dice que se guardó en este dispositivo", async () => {
   const { MENSAJE_EN_COLA, MENSAJE_SESION } = await cargar();
   assert.match(MENSAJE_EN_COLA, /este dispositivo/);
+  assert.match(MENSAJE_EN_COLA, /guarda otra vez o sal de la página/, "con el editor abierto la cola no envía");
   assert.ok(MENSAJE_EN_COLA.length <= 160, "corto");
   assert.match(MENSAJE_SESION, /inicia(r)? sesión|entra(r)? de nuevo/i);
   for (const t of [MENSAJE_EN_COLA, MENSAJE_SESION]) assert.doesNotMatch(t, /[<>]/);

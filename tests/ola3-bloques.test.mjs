@@ -267,3 +267,12 @@ test("estilos: sin JavaScript imprime todo; la barra de pasos cabe a 360 px y su
   assert.match(css, /\.wiki-pasos button:focus-visible \{ outline: 2px/);
   assert.match(css, /\.wiki-mapa \{[^}]*grid-template-columns: minmax\(0, 1fr\)/);
 });
+
+test("si la sesión pasa a otra cuenta sin recargar, se quitan las marcas «Revisado» de la anterior", () => {
+  const p = abrir({ enfoque: true, guardado: { "cuenta:ana:lectura:bloques:/uuv/p/": '["uno"]' } });
+  assert.equal(p.paneles[0].querySelector(".wiki-revisado").textContent, "Revisado");
+  p.d.dispatchEvent(new p.w.Event("vtdocs-cuenta-invalidada"));
+  assert.equal(p.d.querySelector(".wiki-revisado"), null);
+  assert.ok(!/1/.test(p.d.querySelector("[data-paso-revisados]").textContent));
+  assert.equal(p.w.localStorage.getItem("cuenta:ana:lectura:bloques:/uuv/p/"), '["uno"]', "lo guardado de la otra cuenta sigue ahí");
+});

@@ -9,12 +9,15 @@
   min-width: 0;
 }
 
+/* Los «+» de las tablas aparecen al pasar el puntero; escondidos no deben recibir el foco. */
+.hw-visual .milkdown .milkdown-table-block .line-handle[data-show="false"] { visibility: hidden; }
+
 /* Crepe quita estos contornos. Se indica el foco del área editable y el de cada control real. */
 .hw-visual:focus-within:has(.ProseMirror:focus-visible) {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.hw-visual .milkdown :is(button, input, [tabindex]):focus-visible {
+.hw-visual .milkdown :is(a, button, input, [tabindex]):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }

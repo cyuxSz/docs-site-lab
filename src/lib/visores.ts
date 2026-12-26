@@ -410,19 +410,32 @@ export function detectarSeparador(texto: string): "," | ";" | "\t" {
 export function parsearBom(csv: string): ResultadoBom {
   const texto = String(csv ?? "").replace(/^﻿/, "");
   if (!texto.trim()) return fallo("El CSV está vacío");
-  const registros = leerCsv(texto, detectarSeparador(texto));
+  const detectado = detectarSeparador(texto);
+  let registros = leerCsv(texto, detectado);
   if (!registros) return fallo("El CSV tiene comillas sin cerrar");
   if (!registros.length) return fallo("El CSV no tiene registros");
 
-  const idx = new Map<string, number>();
-  registros[0].forEach((h, i) => {
-    const n = normalizarCabecera(h);
-    if (!idx.has(n)) idx.set(n, i);
-  });
-  const columna = (n: string) => [n, ...ALIAS_BOM[n]].map((x) => idx.get(x)).find((i) => i !== undefined);
-  for (const n of ["referencia", "descripcion", "cantidad"]) {
-    if (columna(n) === undefined) return fallo(`Falta la columna obligatoria: ${n}`);
+  const columnasDe = (cabecera: string[]) => {
+    const idx = new Map<string, number>();
+    cabecera.forEach((h, i) => {
+      const n = normalizarCabecera(h);
+      if (!idx.has(n)) idx.set(n, i);
+    });
+    return (n: string) => [n, ...ALIAS_BOM[n]].map((x) => idx.get(x)).find((i) => i !== undefined);
+  };
+  let columna = columnasDe(registros[0]);
+  const faltante = () => ["referencia", "descripcion", "cantidad"].find((n) => columna(n) === undefined);
+  const falta = faltante();
+  // «Ref,<tab>Value,<tab>Qty» empata: si con el separador detectado faltan columnas, vale otro con el que estén todas.
+  for (const otro of falta ? ([",", ";", "\t"] as const).filter((s) => s !== detectado) : []) {
+    const leidos = leerCsv(texto, otro);
+    if (!leidos?.length) continue;
+    columna = columnasDe(leidos[0]);
+    if (faltante()) continue;
+    registros = leidos;
+    break;
   }
+  if (falta && faltante()) return fallo(`Falta la columna obligatoria: ${falta}`);
   const iRef = columna("referencia")!;
   const iDes = columna("descripcion")!;
   const iCan = columna("cantidad")!;

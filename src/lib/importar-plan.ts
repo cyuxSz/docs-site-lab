@@ -97,6 +97,8 @@ export function clasificarSeleccion(nombres: string[]): Seleccion {
   return { tipo: "error", mensaje: MENSAJE_SELECCION };
 }
 
+/** Datos que añade la descarga en .zip del portal. Al importar se salta sin aviso: no es contenido. */
+export const MANIFIESTO = "manifiesto.json";
 export type TipoRuta = "md" | "imagen" | "otro" | "ignorar" | "insegura";
 
 // Ruta de una entrada: normalizada (\ → /, sin segmentos vacíos ni «.») y clasificada. «insegura» va antes que
@@ -108,7 +110,7 @@ export function clasificarRuta(cruda: string): { tipo: TipoRuta; ruta: string } 
   const limpios = segmentos.filter((s) => s !== "" && s !== ".");
   const ruta = limpios.join("/");
   const esCarpeta = barras.endsWith("/");
-  if (!limpios.length || esCarpeta || limpios[0] === "__MACOSX" || limpios.some((s) => s.startsWith("."))) return { tipo: "ignorar", ruta };
+  if (!limpios.length || esCarpeta || ruta === MANIFIESTO || limpios[0] === "__MACOSX" || limpios.some((s) => s.startsWith("."))) return { tipo: "ignorar", ruta };
   const ext = extensionDe(limpios[limpios.length - 1]);
   return { tipo: ext === "md" ? "md" : EXT_IMAGEN.includes(ext) ? "imagen" : "otro", ruta };
 }
@@ -731,7 +733,7 @@ export function reescribirMd(md: string, { ruta, proyecto, disciplina, slugs, su
     const archivo = archivoEnlazado(destino);
     const subido = archivo === null ? null : buscarSubida(resolver(carpeta, archivo));
     if (subido !== null) {
-      const ancla = /#[\w=&.,%:-]+$/.exec(destino)?.[0] ?? ""; // p. ej. #page=2 en un PDF
+      const ancla = /#[\w=&%.,:/?@!$'*+;~-]+$/.exec(destino)?.[0] ?? ""; // p. ej. #page=2 en un PDF
       if (definicion) return cambiarDestino(crudo, destino, `/api/archivos/?proyecto=${encodeURIComponent(proyecto)}&id=${subidas.get(subido)!.id}${ancla}`);
       return enlaceArchivo({ proyecto, ...subidas.get(subido)!, imagen: false })
         .replace(/\[[^\]]*\]/, () => `[${texto || subidas.get(subido)!.nombre}]`)

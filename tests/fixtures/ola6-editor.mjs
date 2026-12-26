@@ -29,11 +29,11 @@ const script = () => (compilacion ??= build({
 }).then((r) => r.outputFiles[0].text));
 
 export const INDICE = [{ slug: "pcb", titulo: "PCB" }, { slug: "dos", titulo: "Dos" }];
-export async function abrirEditor(t, { api = () => null, subida = () => [201] } = {}) {
+export async function abrirEditor(t, { api = () => null, subida = () => [201], tablero = false } = {}) {
   const consola = new VirtualConsole();
   const errores = [];
   consola.on("jsdomError", (e) => { if (!/navigation/i.test(String(e.message))) errores.push(e); });
-  const w = new JSDOM(html, { url: "https://docs.example/demo/electronica/?p=pcb", runScripts: "outside-only", virtualConsole: consola, pretendToBeVisual: true }).window;
+  const w = new JSDOM(html, { url: `https://docs.example/demo/electronica/${tablero ? "" : "?p=pcb"}`, runScripts: "outside-only", virtualConsole: consola, pretendToBeVisual: true }).window;
   const $ = (s) => w.document.querySelector(s);
   w.HTMLDialogElement.prototype.showModal ??= function () { this.setAttribute("open", ""); };
   w.HTMLDialogElement.prototype.close ??= function () { this.removeAttribute("open"); this.dispatchEvent(new w.Event("close")); };
@@ -78,7 +78,7 @@ export async function abrirEditor(t, { api = () => null, subida = () => [201] } 
     for (let i = 0; i < 300; i++) { if (cond()) return; await new Promise((r) => setTimeout(r, 5)); }
     assert.fail(`no llegó: ${que}`);
   };
-  await hasta(() => /Texto/.test($("[data-hw-lectura]").textContent), "la página pintada");
+  if (!tablero) await hasta(() => /Texto/.test($("[data-hw-lectura]").textContent), "la página pintada");
   return {
     w, $, pedidos, envios, esperas, hasta,
     async editar() {

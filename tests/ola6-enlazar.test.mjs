@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { marked } from "marked";
-import { abrirEditor } from "./fixtures/ola6-editor.mjs";
+import { abrirEditor, INDICE } from "./fixtures/ola6-editor.mjs";
 import { buscarDestinos, destinosSoftware, mdEnlace } from "../src/lib/enlazar-pagina.ts";
 import { prepararDom } from "./fixtures/dom-editor.mjs";
 
@@ -43,7 +43,7 @@ test("con el dedo: tocar elige; lo seleccionado queda como texto y una selecció
   const e = await abrirEditor(t, { api });
   await e.editar();
   const md = e.$("#hw-md");
-  for (const [texto, a, b, final] of [["ver aquí.", 4, 8, "ver [aquí](/demo/electronica/?p=dos)."], ["uno\ndos", 0, 7, "uno\ndos[Dos](/demo/electronica/?p=dos)"]]) {
+  for (const [texto, a, b, final] of [["ver aquí.", 4, 8, "ver [aquí](/demo/electronica/?p=dos)."], ["ver aquí ya", 3, 9, "ver [aquí](/demo/electronica/?p=dos) ya"], ["uno\ndos", 0, 7, "uno\ndos[Dos](/demo/electronica/?p=dos)"]]) {
     md.value = texto;
     md.setSelectionRange(a, b);
     await abrirDialogo(e);
@@ -116,4 +116,38 @@ test("editor visual: si lo seleccionado lleva una imagen, el enlace va después 
   ed.insertarMarkdown(mdEnlace({ titulo: "T", href: "/a/", area: "" }, ed.textoSeleccionado()), { enLinea: true });
   assert.match(ed.getMarkdown(), /^uno !\[foto\]\(\/a\.png\) dos\[T\]\(\/a\/\)\n$/);
   await ed.destruir();
+});
+
+test("editor visual: los espacios de los extremos de la selección quedan fuera del enlace", async () => {
+  const dom = prepararDom();
+  const { montarCrepe } = await import("../src/lib/editor-visual-crepe.ts");
+  const { TextSelection } = await import("@milkdown/kit/prose/state");
+  const raiz = dom.window.document.createElement("div");
+  dom.window.document.body.append(raiz);
+  const ed = await montarCrepe(raiz, "uno dos tres\n");
+  ed.vista.dispatch(ed.vista.state.tr.setSelection(TextSelection.create(ed.vista.state.doc, 4, 9)));
+  ed.insertarMarkdown(mdEnlace({ titulo: "T", href: "/a/", area: "" }, ed.textoSeleccionado()), { enLinea: true });
+  assert.equal(ed.getMarkdown(), "uno [dos](/a/) tres\n");
+  await ed.destruir();
+});
+
+test("tablero: una lista de piezas que llega tarde no pisa la de la consulta siguiente", async (t) => {
+  const respuesta = (datos) => ({ ok: true, status: 200, headers: new Headers(), json: async () => datos });
+  const pieza = (titulo) => ({ piezas: [{ titulo, tipo: "kicad", estado: "rota", revision: "", slug: "pcb", pagina: "PCB" }] });
+  let soltar, consultas = 0;
+  const lenta = new Promise((r) => (soltar = r));
+  const e = await abrirEditor(t, { tablero: true, api: (url, init) => {
+    if (url.searchParams.has("piezas")) return ++consultas === 1 ? lenta : respuesta(pieza("Nueva"));
+    if (init.method === "POST") return respuesta({ paginas: JSON.parse(init.body).orden.map((slug) => INDICE.find((p) => p.slug === slug)) });
+    return null;
+  } });
+  const lista = () => e.$("[data-hw-panel-piezas-lista]").textContent;
+  await e.hasta(() => consultas === 1, "la primera consulta");
+  e.$("[data-hw-organizar]").click();
+  [...e.w.document.querySelectorAll("button.hw-mover-btn")].find((b) => b.getAttribute("aria-disabled") !== "true").click();
+  await e.hasta(() => /Nueva/.test(lista()), "la segunda lista");
+  soltar(respuesta(pieza("Vieja")));
+  await new Promise((r) => setTimeout(r, 30));
+  assert.match(lista(), /Nueva/);
+  assert.doesNotMatch(lista(), /Vieja/);
 });

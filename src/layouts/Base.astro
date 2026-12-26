@@ -4,6 +4,7 @@
 import "@fontsource-variable/nunito";
 import "@fontsource-variable/raleway";
 import "@fontsource-variable/urbanist";
+import "../styles/letras-respaldo.css";
 import "../styles/global.css";
 import "../styles/riel.css";
 import "../styles/kicad.css";
@@ -222,6 +223,11 @@ const nombreSelector = project ? nombreCorto(project.name) : "";
       <div class="search-bar"><strong>Buscar</strong><button type="button" data-search-close aria-label="Cerrar">×</button></div>
       <input type="text" class="busqueda-provisional" data-busqueda-provisional aria-label="Buscar en la documentación" placeholder="Buscar" autocomplete="off" autofocus />
       <div id="pagefind" data-pagefind-ignore="all"></div>
+      <section class="busqueda-hw busqueda-codigos" data-busqueda-codigos aria-labelledby="busqueda-codigos-titulo" data-pagefind-ignore="all" hidden>
+        <h3 id="busqueda-codigos-titulo">Coincidencias exactas</h3>
+        <p role="status" data-busqueda-codigos-estado></p>
+        <ul data-busqueda-codigos-lista></ul>
+      </section>
       <section class="busqueda-hw" data-busqueda-hw aria-labelledby="busqueda-hw-titulo" data-pagefind-ignore="all" hidden>
         <h3 id="busqueda-hw-titulo">Electrónica y Mecánica</h3>
         <p role="status" data-busqueda-hw-estado></p>

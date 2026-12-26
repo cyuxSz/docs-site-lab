@@ -782,3 +782,12 @@ test("?piezas=1: revisión y estado de los bloques válidos del área; sin acces
   assert.equal(sinAcceso.status, 403);
   assert.equal((await sinAcceso.json()).piezas, undefined);
 });
+
+test("?piezas=1: si el área tiene más páginas de las que se revisan, lo dice", async () => {
+  const { handler, redis } = await inicializado();
+  const muchas = Array.from({ length: 201 }, (_, i) => ({ slug: `p${i}`, titulo: `P ${i}`, orden: i }));
+  const [indiceReal] = await redis.exec([["GET", "hw:uuv:electronica:indice"]]);
+  assert.ok(indiceReal);
+  await redis.exec([["SET", "hw:uuv:electronica:indice", JSON.stringify(muchas)]]);
+  assert.deepEqual(await (await indice(handler, "ana", { piezas: "1" })).json(), { piezas: [], parcial: true });
+});

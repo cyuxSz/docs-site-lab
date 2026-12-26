@@ -67,7 +67,7 @@ El registro de proyectos vive en la tabla `proyectos_registro` de D1 (`migration
 
 Para dejar listo el repo de un proyecto de software:
 - `node tools/kit-proyecto.mjs <owner/repo> --id <id>` copia `plantillas/kit/` al repo (`PROMPT-WIKI.md` y las skills `generar-wiki` y `actualizar-docs`) y abre un PR desde la rama `docs/kit-portal`. Necesita `gh` autenticado en tu equipo (`gh auth status`); no acepta tokens. Opciones: `--nombre`, `--rama`, `--ros`, `--seco`, `--forzar` y `--dir`.
-- `node tools/importar-notion.mjs --pagina <id|url> --salida openwiki/importado` exporta Notion a Markdown. Con `--db <id|url> --zip <archivo>.zip` genera un paquete para el importador de hardware. De una base salen las propiedades de cada página en una tabla y la base completa en un `.csv`. También descarga los PDF y demás archivos que admite el portal, y al final lista los que falten (`--sin-archivos` los deja en Notion). El token va en `NOTION_TOKEN`, solo en el entorno: nunca como argumento.
+- `node tools/importar-notion.mjs --pagina <id|url> --salida openwiki/importado` exporta Notion a Markdown. Con `--db <id|url> --zip <archivo>.zip` genera un paquete para el importador de hardware. De una base salen las propiedades de cada página en una tabla y la base en un `.csv`, con sus primeras 500 filas como máximo (avisa si tiene más). También descarga los PDF y demás archivos que admite el portal, y al final lista los que falten (`--sin-archivos` los deja en Notion). El token va en `NOTION_TOKEN`, solo en el entorno: nunca como argumento.
 - Sin terminal: en Electrónica o Mecánica, «Importar» acepta el `.zip` que exporta Notion («Markdown y CSV»). Enseña qué páginas entran y qué se omite antes de guardar, sube los adjuntos que enlazan las páginas y pone las propiedades en una tabla. Las fórmulas no se dibujan: se avisa.
 
 **Estado de auditoría.** Una página de la wiki puede llevar `estado` en su frontmatter: `sin-auditar`, `en-revision` (sin tilde) o `auditada`. Ejemplo: `estado: sin-auditar`. Un valor inválido da un aviso en el build y la página sale sin insignia. Ningún agente pone `auditada`: la marca un editor. `/<id>/auditoria/` lista las páginas con su estado.
@@ -85,6 +85,8 @@ Para dejar listo el repo de un proyecto de software:
 **Bloques de la wiki.** Cada `##` de una página es un bloque cerrado. Bajo el título, el autor escribe su idea en una frase, `> **Idea:** …`, que se lee sin abrirlo (en GitHub se ve como una cita). Si el bloque termina con una lista o un párrafo de solo citas al código, van en «Ver evidencia». El build avisa de los bloques sin idea y no falla. El formato completo está en `plantillas/kit/openwiki/INSTRUCTIONS.md`.
 
 **Buscador.** Pagefind busca en la wiki; `GET /api/hardware?buscar=<texto>` busca en Electrónica y Mecánica (D1), solo en los proyectos que la persona puede leer, con un tope de páginas revisadas, de 8 resultados y de 30 búsquedas por minuto y login (`lib/buscar-hardware.mjs`).
+
+Con un solo código (`/pose`, `0x1F`, `uuv_control`, `INA219`), «Coincidencias exactas» enlaza a la sección que lo nombra. Los de la wiki salen de `dist/pagefind/codigos.json`, que escribe el build; los de Electrónica y Mecánica, de esa misma consulta a la API (`src/lib/codigos-hardware.ts`), así que siguen sus permisos y sus topes. Sin conexión se buscan en la descarga del dispositivo.
 
 Los comentarios de tipo `revision` los crean y los resuelven solo los editores; cualquiera con acceso responde.
 

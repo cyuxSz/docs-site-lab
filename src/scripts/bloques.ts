@@ -1,6 +1,6 @@
 // Bloques de la wiki: uno abierto a la vez (lo hace el navegador con <details name>), paso a paso en Enfoque e impresión completa.
 import { marcarRevisado, primerPendiente, revisados, textoPaso } from "../lib/bloques-wiki.ts";
-import { conCuenta } from "../lib/cuenta-lectura.ts";
+import { conCuenta, EVENTO_CUENTA_INVALIDADA } from "../lib/cuenta-lectura.ts";
 import { revelarSeccion } from "../lib/lectura.ts";
 import { almacenSeguro, type Almacen } from "../lib/rutas.ts";
 
@@ -45,6 +45,7 @@ function ocultar(el: HTMLElement, fuera: boolean) {
 function pintarRevisados() {
   paneles.forEach((panel, i) => {
     const resumen = panel.querySelector("summary");
+    if (!hechos.has(ids[i])) resumen?.querySelector(".wiki-revisado")?.remove();
     if (!hechos.has(ids[i]) || !resumen || resumen.querySelector(".wiki-revisado")) return;
     const marca = document.createElement("span");
     marca.className = "wiki-revisado";
@@ -116,6 +117,13 @@ if (barra && paneles.length) {
     // El foco sigue al bloque solo si estaba en su título (al activar Enfoque).
     if (automatico && pendiente !== actual) irA(pendiente, document.activeElement === paneles[actual].querySelector("summary"));
     else pintarPaso(actual);
+  });
+  // La sesión pasó a otra cuenta y la página no se recargó (hay texto sin guardar): se quitan las marcas de la anterior.
+  document.addEventListener(EVENTO_CUENTA_INVALIDADA, () => {
+    hechos.clear();
+    propio = null;
+    pintarRevisados();
+    if (actual >= 0) pintarPaso(actual);
   });
   barra.querySelector("[data-paso-anterior]")!.addEventListener("click", () => irA(actual - 1));
   barra.querySelector("[data-paso-siguiente]")!.addEventListener("click", () => {

@@ -217,7 +217,7 @@ test("o2a · node tools/lista-descarga.mjs <dir> escribe <dir>/descarga.json con
 
 test("o2a · el build genera la lista después de Pagefind y sin dependencias nuevas", () => {
   const pkg = JSON.parse(readFileSync(join(RAIZ, "package.json"), "utf8"));
-  assert.match(pkg.scripts.build, /pagefind --site dist && node tools\/lista-descarga\.mjs\s*$/);
+  assert.match(pkg.scripts.build, /pagefind --site dist && node tools\/indice-codigos\.mjs && node tools\/lista-descarga\.mjs\s*$/);
   let base;
   try {
     base = JSON.parse(execFileSync("git", ["show", "465adc2:package.json"], { cwd: RAIZ, encoding: "utf8" }));
