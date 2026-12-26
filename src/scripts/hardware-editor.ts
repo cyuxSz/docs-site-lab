@@ -779,7 +779,8 @@ async function iniciar(root: HTMLElement) {
     void auto?.guardarYa();
     limpiarAvisoReconexion();
   });
-  escuchar(globalThis, "pagehide", () => void auto?.guardarYa());
+  // En pagehide el navegador puede irse sin acabar de escribir: con cambios, el aviso de beforeunload da tiempo.
+  for (const ev of ["beforeunload", "pagehide"]) escuchar(globalThis, ev, () => void auto?.guardarYa());
 
   // ---------- borradores: oferta al reabrir ----------
   function ocultarOferta() {
@@ -1432,7 +1433,8 @@ async function iniciar(root: HTMLElement) {
     }
     // Guardado: el borrador de esta sesión ya no hace falta. Con el editor abierto (Ctrl+S) empieza otra sesión
     // sobre la versión recién guardada.
-    void auto?.terminar({ borrar: true });
+    // Si se había guardado sin red, el contador deja de decir «1 cambio en cola».
+    void auto?.terminar({ borrar: true }).finally(() => void refrescarBorradores());
     if (editando) ponerTitulo(r.json.pagina.titulo);
     if (!salir && editando) iniciarBorrador(r.json.pagina);
     indice = actualizarTituloIndice(indice, r.json.pagina);

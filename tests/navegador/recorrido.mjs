@@ -20,7 +20,7 @@ after(async () => {
 function prueba(nombre, pantallas, fn) {
   for (const pantalla of pantallas) {
     test(`${nombre} (${pantalla})`, { skip }, async () => {
-      const p = await chrome.pagina({ pantalla, cookie: sitio.cookie, origen: sitio.origen });
+      const p = await chrome.pagina({ pantalla, cookie: await sitio.entrar(), origen: sitio.origen });
       try {
         await fn(p, pantalla);
       } finally {
@@ -30,6 +30,9 @@ function prueba(nombre, pantallas, fn) {
   }
 }
 const AMBAS = ["escritorio", "telefono"];
+const PLACA = "/uuv/electronica/?p=placa#s-conexiones";
+// ¿Está ese enlace entre las «Coincidencias exactas»?
+const sale = (href) => [...document.querySelectorAll("[data-busqueda-codigos-lista] a")].some((a) => a.getAttribute("href") === href);
 const pintada = (p) => p.hasta(() => document.querySelector("[data-hw-mencionada]")?.hidden === false);
 
 prueba("nada se sale de la pantalla, cada parada del Tab se ve y no hay errores", AMBAS, async (p) => {
@@ -54,7 +57,7 @@ prueba("buscar un tópico, abrir la sección de una página de hardware y seguir
   await p.tecla("/");
   await p.hasta(() => document.activeElement?.matches("input.pagefind-ui__search-input"));
   await p.escribir("/pose");
-  await p.hasta(() => document.querySelectorAll("[data-busqueda-codigos-lista] a").length === 2);
+  await p.hasta(sale, PLACA);
   assert.deepEqual(await p.desbordes(), { ancho: 0, malos: [] });
   await p.tabHasta(/^Placa de potencia$/);
   const antes = p.cargas;
@@ -67,7 +70,7 @@ prueba("buscar un tópico, abrir la sección de una página de hardware y seguir
     const r = h.getBoundingClientRect();
     return { url: location.pathname + location.search + location.hash, alto: innerHeight, top: r.top, tapada: !h.contains(document.elementFromPoint(r.x + 10, r.y + r.height / 2)) };
   });
-  assert.equal(s.url, "/uuv/electronica/?p=placa#s-conexiones");
+  assert.equal(s.url, PLACA);
   assert.ok(!s.tapada && s.top > 0 && s.top < s.alto / 2, JSON.stringify(s));
   // El siguiente Tab sale de la sección, no del principio de la página.
   await p.tecla("Tab");
@@ -89,15 +92,15 @@ prueba("sin red, la descarga encuentra códigos y palabras, y abre el resultado"
       await p.evaluar(() => document.querySelector("input.pagefind-ui__search-input").select());
       await p.escribir(texto);
     };
-    for (const [codigo, enlace] of [["0x1F", "/uuv/electronica/?p=placa#s-conexiones"], ["SKF6204", "/uuv/mecanica/?p=montaje#s-piezas"], ["/pose", "/uuv/control/#control-inventado|/uuv/electronica/?p=placa#s-conexiones"]]) {
+    for (const [codigo, enlace] of [["0x1F", PLACA], ["SKF6204", "/uuv/mecanica/?p=montaje#s-piezas"], ["/pose", "/uuv/control/#control-inventado"]]) {
       await buscar(codigo);
-      await p.hasta((e) => [...document.querySelectorAll("[data-busqueda-codigos-lista] a")].map((a) => a.getAttribute("href")).join("|") === e, enlace);
+      await p.hasta(sale, enlace);
     }
     // Una palabra cualquiera la busca Pagefind, con el índice descargado.
     await buscar("alberca");
     await p.hasta(() => [...document.querySelectorAll(".pagefind-ui__result-link")].some((a) => a.getAttribute("href").startsWith("/uuv/control/")));
     await buscar("/pose");
-    await p.hasta(() => document.querySelectorAll("[data-busqueda-codigos-lista] a").length === 2);
+    await p.hasta(sale, PLACA);
     await p.tabHasta(/^Placa de potencia$/);
     const antes = p.cargas;
     await p.tecla("Enter");
@@ -173,7 +176,26 @@ prueba("activar y soltar el grafo táctil no pierde el foco", ["telefono"], asyn
   assert.equal((await p.foco())?.nombre, "Tocar para explorar el grafo");
 });
 
-prueba("el menú de proyectos no tapa el botón que lo abre", AMBAS, async (p) => {
+prueba("recorrido del grafo: el foco pasa a la tarjeta, vuelve al botón y no se pierde al cambiar de rama", AMBAS, async (p) => {
+  await p.ir("/uuv/grafo/");
+  await p.hasta(() => [...document.querySelectorAll(".rg-tour-btn")].some((b) => /Recorrido/.test(b.textContent)));
+  await p.enfocar(".rg-tour-btn:not([aria-pressed])");
+  await p.tecla("Enter");
+  assert.equal((await p.foco())?.nombre, "Siguiente");
+  await p.tecla("Enter");
+  assert.match(await p.evaluar(() => document.querySelector(".rg-tour").textContent), /Paso 2 de 5/);
+  await p.enfocar(".rg-tour-actions button");
+  await p.tecla("Enter");
+  assert.match((await p.foco())?.nombre ?? "", /Recorrido/);
+  await p.enfocar("input[name^=rg-rama]:checked");
+  await p.tecla("ArrowDown");
+  await p.hasta(() => /rama=main/.test(location.search) && /Estás viendo main/.test(document.querySelector(".rama-aviso").textContent));
+  assert.equal((await p.foco()).nombre, "Desarrollo");
+  assert.deepEqual(await p.desbordes(), { ancho: 0, malos: [] });
+  assert.deepEqual(p.errores, []);
+});
+
+prueba("el menú de proyectos no tapa el botón que lo abre", AMBAS, async (p, pantalla) => {
   for (const ruta of ["/uuv/control/", "/uuv/electronica/"]) {
     await p.ir(ruta);
     const boton = await p.evaluar(() => [...document.querySelectorAll("[popovertarget=proy-menu]")].map((b, i) => ((b.dataset.n = i), b.getClientRects().length ? i : -1)).filter((i) => i >= 0));
@@ -184,6 +206,7 @@ prueba("el menú de proyectos no tapa el botón que lo abre", AMBAS, async (p) =
       const f = await p.foco();
       assert.ok(!f.tapado && !f.fuera, `${ruta} ${JSON.stringify(f)}`);
       assert.deepEqual(await p.desbordes(), { ancho: 0, malos: [] });
+      if (f.nombre === "UUV: cambiar de proyecto" && pantalla === "escritorio") assert.ok(Math.abs(f.rect[0] - (await p.evaluar(() => document.getElementById("proy-menu").getBoundingClientRect().x))) < 2, "sale bajo su botón");
       await p.tecla("Escape");
       assert.equal((await p.foco()).nombre, f.nombre);
     }
@@ -217,4 +240,58 @@ prueba("editar una página de hardware sin tocar el ratón", AMBAS, async (p, pa
   await p.hasta(() => !document.documentElement.hasAttribute("data-hw-editando") && document.querySelector("[data-hw-lectura]").textContent.includes("Nota de"));
   assert.equal((await p.foco()).nombre, "Editar");
   assert.deepEqual(p.errores, []);
+});
+
+prueba("escribir sin red, recuperar un borrador y resolver un conflicto con el editor visual", AMBAS, async (p, pantalla) => {
+  const PAGINA = { proyecto: "uuv", disciplina: "electronica", pagina: "red" };
+  const leer = async () => (await sitio.api("GET", `/api/hardware/?${new URLSearchParams(PAGINA)}`)).pagina;
+  const abrir = async () => {
+    await p.ir("/uuv/electronica/?p=red");
+    await p.hasta(() => Boolean(document.querySelector("[data-hw-editar]")?.offsetParent));
+    await p.quieta(600); // los borradores se preparan al saberse de quién es la sesión
+    await p.enfocar("[data-hw-editar]");
+    await p.tecla("Enter");
+    await p.hasta(() => Boolean(document.activeElement?.closest(".ProseMirror")));
+  };
+  const texto = (sel, t) => p.hasta((s, x) => document.querySelector(s).textContent.includes(x), sel, t);
+  await abrir();
+
+  // Sin red queda en cola; al volver, guardar otra vez lo sube y el contador se va.
+  await sitio.cortar();
+  try {
+    await p.escribir(`Sin red en ${pantalla}. `);
+    await p.tecla("s", "ctrl");
+    await texto("[data-hw-editor-error]", "se guardó en este dispositivo");
+    await texto("[data-hw-borradores-contador]", "1 cambio en cola");
+  } finally {
+    await sitio.volver();
+  }
+  await p.tecla("s", "ctrl");
+  await texto("[data-hw-estado]", "Guardado");
+  assert.match((await leer()).md, new RegExp(`Sin red en ${pantalla}`));
+  await p.hasta(() => document.querySelector("[data-hw-borradores-contador]").hidden);
+
+  // Salir sin guardar: al reabrir se ofrece lo escrito.
+  await p.escribir("Olvidé guardar. ");
+  await p.ir("/uuv/");
+  await abrir();
+  await p.hasta(() => !document.querySelector("[data-hw-oferta]").hidden);
+  await p.enfocar("[data-hw-oferta-recuperar]");
+  await p.tecla("Enter");
+  await texto(".ProseMirror", "Olvidé guardar.");
+  assert.ok(await p.evaluar(() => Boolean(document.activeElement?.closest(".ProseMirror"))));
+
+  // Otra persona guarda mientras tanto: se comparan las dos versiones y decide quien escribe.
+  const { titulo, version, md } = await leer();
+  await sitio.api("PUT", "/api/hardware/", { ...PAGINA, titulo, version, md: `Cambio de otra persona.\n\n${md}` });
+  await p.tecla("s", "ctrl");
+  await p.hasta(() => document.querySelector("#hw-conflicto").open && !document.querySelector("[data-hw-usar-mia]").disabled);
+  assert.deepEqual(await p.desbordes(), { ancho: 0, malos: [] });
+  const f = await p.tabHasta(/^Usar la mía$/);
+  assert.ok(!f.fuera && !f.tapado, JSON.stringify(f));
+  await p.tecla("Enter");
+  await p.hasta(() => !document.querySelector("#hw-conflicto").open && !document.documentElement.hasAttribute("data-hw-editando"));
+  const final = (await leer()).md;
+  assert.ok(final.includes("Olvidé guardar.") && !final.includes("otra persona"), final);
+  assert.ok(await p.foco(), "el foco no se pierde");
 });

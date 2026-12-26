@@ -7,11 +7,14 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ROS, ROS_MAIN } from "./ros-inventado.mjs";
 import { COOKIE, sign } from "../../lib/sesion.mjs";
 
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PROYECTO = "uuv";
 const PERSONA = "persona-de-prueba";
+// El portal limita las escrituras por persona y minuto: cada prueba entra con otra.
+const PERSONAS = [PERSONA, ...Array.from({ length: 40 }, (_, i) => `persona-${i + 1}`)];
 // Archivos subidos: uno por cada caso que distingue «Archivos sin usar».
 export const ARCHIVOS = {
   pagina: { id: "11111111-1111-4111-8111-111111111111", nombre: "foto-placa.png" },
@@ -28,6 +31,8 @@ const RELLENO = "Texto inventado para que la página sea más alta que la pantal
 const parrafos = (n) => Array.from({ length: n }, () => RELLENO).join("\n\n");
 
 const WIKI = {
+  ".graph/ros.json": JSON.stringify(ROS),
+  ".graph/ros-main.json": JSON.stringify(ROS_MAIN),
   "index.md": "# Vehículo inventado\n\nPortada de una wiki de prueba.\n\n- [Control](control.md)\n- [Visión](vision.md)\n",
   "control.md": `# Control inventado
 
@@ -82,6 +87,7 @@ U1,Sensor INA219 de corriente,1,5
 \`\`\`
 `,
     },
+    red: { titulo: "Prueba sin red", md: "Texto de partida.\n" },
     cableado: { titulo: "Cableado", md: `Sale de la [placa](/uuv/electronica/?p=placa).\n\n## Arneses\n\n${parrafos(4)}\n` },
   },
   mecanica: {
@@ -113,7 +119,7 @@ const puertoLibre = () =>
     });
   });
 
-/** Construye y levanta el sitio. Devuelve { origen, cookie, cortar, volver, cerrar }. */
+/** Construye y levanta el sitio. Devuelve { origen, entrar, api, cortar, volver, cerrar }. */
 export async function levantar() {
   const tmp = mkdtempSync(join(tmpdir(), "vtdocs-navegador-"));
   const secreto = randomBytes(32).toString("hex");
@@ -123,14 +129,16 @@ export async function levantar() {
   correr("npm", ["run", "build"], env);
 
   // `--env-file` sustituye a `.dev.vars`: nunca se usan las credenciales de quien corre la prueba.
-  writeFileSync(join(tmp, "vars"), `SESSION_SECRET=${secreto}\nGITHUB_CLIENT_ID=prueba\nGITHUB_CLIENT_SECRET=prueba\nALLOWED_USERS=${PERSONA}\nADMIN_USERS=${PERSONA}\n`);
+  writeFileSync(join(tmp, "vars"), `SESSION_SECRET=${secreto}\nGITHUB_CLIENT_ID=prueba\nGITHUB_CLIENT_SECRET=prueba\nALLOWED_USERS=${PERSONAS}\nADMIN_USERS=${PERSONAS}\n`);
   const estado = join(tmp, "estado");
   correr("npx", ["wrangler", "d1", "migrations", "apply", "docs-site", "--local", "--persist-to", estado], env);
   const puerto = await puertoLibre();
   const origen = `http://localhost:${puerto}`;
   let worker = null;
   let salida = "";
+  const vivo = () => worker && worker.exitCode === null && !worker.signalCode;
   const arrancar = async () => {
+    if (vivo()) return;
     const w = (worker = spawn(process.execPath, [join(RAIZ, "node_modules", "wrangler", "bin", "wrangler.js"), "dev", "--port", String(puerto), "--persist-to", estado, "--env-file", join(tmp, "vars"), "--show-interactive-dev-session=false"], { cwd: RAIZ, env, stdio: ["ignore", "pipe", "pipe"] }));
     for (const s of [w.stdout, w.stderr]) s.on("data", (d) => (salida = (salida + d).slice(-20000)));
     for (let i = 0; ; i++) {
@@ -142,7 +150,7 @@ export async function levantar() {
   };
   // Cortar la red es apagar el servidor: también se queda sin él el service worker, que no obedece a la emulación de la página.
   const cortar = async () => {
-    if (!worker || worker.exitCode !== null || worker.signalCode) return;
+    if (!vivo()) return;
     const fin = new Promise((r) => worker.once("exit", r));
     worker.kill("SIGTERM");
     if (!(await Promise.race([fin.then(() => true), new Promise((r) => setTimeout(r, 8000))]))) worker.kill("SIGKILL");
@@ -153,7 +161,9 @@ export async function levantar() {
   };
   try {
     await arrancar();
-    const cookie = { name: COOKIE, value: await sign({ login: PERSONA, iat: Date.now(), exp: Date.now() + 864e5 }, secreto) };
+    let entradas = 0;
+    const entrar = async () => ({ name: COOKIE, value: await sign({ login: PERSONAS[entradas++ % PERSONAS.length], iat: Date.now(), exp: Date.now() + 864e5 }, secreto) });
+    const cookie = await entrar();
     const api = async (metodo, ruta, cuerpo, tipo = "application/json") => {
       const r = await fetch(`${origen}${ruta}`, { method: metodo, headers: { cookie: `${cookie.name}=${cookie.value}`, origin: origen, ...(cuerpo !== undefined && { "content-type": tipo }) }, body: cuerpo === undefined ? undefined : tipo === "application/json" ? JSON.stringify(cuerpo) : cuerpo });
       const json = await r.json().catch(() => null);
@@ -162,7 +172,7 @@ export async function levantar() {
     };
     const sql = (texto) => correr("npx", ["wrangler", "d1", "execute", "docs-site", "--local", "--persist-to", estado, "--command", `"${texto}"`.slice(...(process.platform === "win32" ? [0] : [1, -1]))], env);
     await sembrar(api, sql);
-    return { origen, cookie, cortar, volver: arrancar, cerrar };
+    return { origen, entrar, api, cortar, volver: arrancar, cerrar };
   } catch (e) {
     await cerrar();
     throw e;
