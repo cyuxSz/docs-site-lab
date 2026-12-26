@@ -35,7 +35,7 @@ test("el navegador descarta lo que no tenga la forma esperada", () => {
 });
 
 test("la página las añade a las de hardware, como texto, y quedan aunque falle la consulta", async () => {
-  const src = readFileSync(join(RAIZ, "src/scripts/hardware-editor.ts"), "utf8");
+  const src = readFileSync(join(RAIZ, "src/scripts/hardware-editor.ts"), "utf8").replace(/\r\n/g, "\n");
   const [fn] = src.match(/ {2}async function pintarMencionada\([^]*?\n {2}\}\n/);
   const xss = "<img src=x onerror=alert(1)>";
   for (const [json, esperados] of [[{ mencionada: [{ disciplina: "mecanica", slug: "montaje", titulo: "Montaje" }] }, ["/uuv/mecanica/?p=montaje", "/uuv/control/"]], [null, ["/uuv/control/"]]]) {
