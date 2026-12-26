@@ -77,7 +77,8 @@ test("hardware-editor.ts: lógica en src/lib/hardware-editor.ts; fetch same-orig
   assert.match(js, /credentials:\s*["']same-origin["']/);
   assert.match(js, /cache:\s*["']no-store["']/);
   assert.match(js, /\.editable\b/, "usa `editable` del índice");
-  assert.doesNotMatch(js, /editores/);
+  assert.equal((js.match(/editores/g) ?? []).length, 1, "los editores solo se usan para decir a quién pedir permiso");
+  assert.match(js, /pPermiso\.textContent = [^;]*textoPermiso\(r\.json\.editores\)/, "entran como texto");
   for (const a of ["inicializar", "crear", "reordenar", "restaurar"]) assert.match(js, new RegExp(`accion:\\s*["']${a}["']`), a);
   assert.match(js, /"PUT"/);
   assert.match(js, /"DELETE"/);
