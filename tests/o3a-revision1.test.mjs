@@ -174,7 +174,7 @@ test("o3a r1 · pintarTexto nunca lanza y no interpreta lo que no es texto", asy
 test("o3a r1 · el aviso del editor (errorEditor, donde sale MENSAJE_EN_COLA) pasa por pintarTexto", () => {
   const src = readFileSync(new URL("../src/scripts/hardware-editor.ts", import.meta.url), "utf8");
   assert.ok(/import\s*\{[^}]*\bpintarTexto\b[^}]*\}\s*from "\.\.\/lib\/borradores"/.test(src), "el editor importa pintarTexto de ../lib/borradores");
-  assert.ok(/function errorEditor\(texto: string\)\s*\{\s*pintarTexto\(errEditor, texto\);?\s*\}/.test(src), "errorEditor delega en pintarTexto");
+  assert.ok(/function errorEditor\(texto: string\)\s*\{\s*pintarTexto\(errEditor, texto\);\s*conEnlaceSesion\(errEditor\);\s*\}/.test(src), "errorEditor delega en pintarTexto");
 });
 
 // ---------- 11. ninguna petición de la cola lleva Authorization ----------

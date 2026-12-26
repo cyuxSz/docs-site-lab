@@ -1,5 +1,6 @@
 // Borradores sin conexión del editor de hardware: autoguardado en este dispositivo, cola que sube lo guardado sin red, contador,
 // aviso y la oferta de recuperar uno al reabrir la página. Comparar y elegir en un conflicto está en hardware-conflicto.ts.
+import { conEnlaceSesion } from "./enlace-sesion";
 import { abrirTrasComprobar, type ResultadoApertura } from "../lib/abrir-borradores";
 import { abrirAlmacen, borradoresDe, crearAutoguardado, descartarBorrador, pintarTexto, type Almacen, type Borrador } from "../lib/borradores";
 import { conectarCola, conReintento, crearCola, esperarSesion } from "../lib/borradores-cola";
@@ -47,6 +48,7 @@ export function conectarBorradores({ proyecto, disciplina, senal, ed, api, conte
   const avisar = (texto: string) => {
     if ((avisoBorradores.textContent ?? "") === texto && avisoBorradores.hidden === !texto) return;
     pintarTexto(avisoBorradores, texto);
+    if (avisoBorradores) conEnlaceSesion(avisoBorradores);
   };
   const limpiarAvisoReconexion = () => {
     if (avisoBorradores.textContent === MENSAJE_RECONECTADO) avisar("");

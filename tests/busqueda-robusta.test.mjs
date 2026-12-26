@@ -41,3 +41,22 @@ test("si Pagefind no carga y hay red, el buscador lo dice", async (t) => {
   await new Promise((r) => setTimeout(r, 600));
   assert.match(d.querySelector("[data-busqueda-aviso]").textContent, /Recarga la página/);
 });
+
+test("los segmentos de muchas rutas se descartan sin volver al comienzo por cada código", () => {
+  const n = 500;
+  let visitas = 0;
+  const original = Array.prototype.some;
+  let codigos;
+  try {
+    // Contamos comparaciones de intervalos para no depender de la velocidad del equipo.
+    Array.prototype.some = function (fn, receptor) {
+      if (typeof this[0]?.inicio !== "number") return original.call(this, fn, receptor);
+      return original.call(this, (...args) => (++visitas, fn.apply(receptor, args)));
+    };
+    codigos = extraerCodigosTecnicos("/x/uuv_control ".repeat(n) + "0x1F motor_prueba");
+  } finally {
+    Array.prototype.some = original;
+  }
+  assert.deepEqual(codigos, ["/x/uuv_control", "0x1F", "motor_prueba"]);
+  assert.ok(visitas < 10 * n);
+});

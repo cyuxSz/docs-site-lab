@@ -4,6 +4,6 @@ export function textoEstadoWiki(json: unknown): string {
   if (!e || typeof e.activa !== "boolean") return "No se pudo comprobar. Recarga la página para intentarlo de nuevo.";
   if (e.activa) return "Activa: los editores ven «Proponer cambio» en las páginas de la wiki.";
   const faltan = Array.isArray(e.faltan) ? e.faltan.filter((x) => typeof x === "string") : [];
-  const motivo = faltan.length ? `Falta configurar en el Worker: ${faltan.join(", ")}.` : typeof e.problema === "string" && e.problema ? `${e.problema}.` : "";
+  const motivo = faltan.length ? `Falta configurar en Cloudflare: ${faltan.join(", ")}.` : typeof e.problema === "string" && e.problema ? `${e.problema}.` : "";
   return `Apagada. ${motivo} Mientras tanto, las páginas muestran «Editar en GitHub».`.replace(/ {2}/g, " ");
 }

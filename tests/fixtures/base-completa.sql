@@ -1,6 +1,10 @@
 -- Al menos una fila inventada en cada tabla, para ensayar la restauración de un respaldo.
 INSERT INTO claves (k, tipo, v, exp) VALUES ('ensayo:texto', 'string', 'it''s; -- ñ 🐠', 4102444800000), ('ensayo:hash', 'hash', NULL, NULL), ('ensayo:set', 'set', NULL, NULL), ('ensayo:lista', 'list', NULL, NULL);
 INSERT INTO hash (k, campo, v) VALUES ('ensayo:hash', 'a', '{"titulo":"Fuente; de «poder»"}'), ('ensayo:hash', 'vacio', '');
+INSERT INTO claves (k, tipo, v) VALUES ('hw:pag:ensayo:electronica:fuente', 'hash', NULL), ('hw:ensayo:electronica:indice', 'string', '[{"slug":"fuente","titulo":"Fuente"}]');
+INSERT INTO hash (k, campo, v) VALUES ('hw:pag:ensayo:electronica:fuente', 'titulo', 'Fuente'), ('hw:pag:ensayo:electronica:fuente', 'version', '1'), ('hw:pag:ensayo:electronica:fuente', 'md', 'Batería');
+INSERT INTO indice_hardware (k, proyecto, disciplina, slug, version, formato, titulo, titulo_plegado, texto, plegado, codigos, candidatos, enlaces, piezas)
+VALUES ('hw:pag:ensayo:electronica:fuente', 'ensayo', 'electronica', 'fuente', '1', 1, 'Fuente', 'fuente', 'Batería', 'fuente bateria', '[]', '', '[]', '[]');
 INSERT INTO conjunto (k, m) VALUES ('ensayo:set', 'uno'), ('ensayo:set', 'dos');
 INSERT INTO lista (k, pos, v) VALUES ('ensayo:lista', -1, 'primero'), ('ensayo:lista', 0, 'segundo');
 INSERT INTO tokens (hash, id, login, nombre, plataforma, tipo, alcance, creado, ultimo_uso, expira) VALUES ('hash-inventado', 't1', 'persona-tres', 'Mi portátil', 'windows', 'pat', 'lectura', 1, NULL, 2);

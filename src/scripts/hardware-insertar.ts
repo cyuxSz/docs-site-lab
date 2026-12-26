@@ -2,7 +2,7 @@
 // pegar o soltar archivos. Escribe en el editor activo (visual o Markdown).
 import { CATALOGO_INSERTAR, selectorInsercion } from "../lib/catalogo-insertar";
 import { mdEnlace } from "../lib/enlazar-pagina";
-import { fotoEnParrafo, insercionBloqueada, insertarEnTexto, mensajeError, type PaginaIndice } from "../lib/hardware-editor";
+import { insercionBloqueada, insertarEnTexto, mensajeError, type PaginaIndice } from "../lib/hardware-editor";
 import { archivosKicad, bloqueBom, bloqueKicad, bloquePdf, bomDeArchivo, cambiarPieza, insertarBloqueTexto, parsearKicad, parsearModelo, tituloDeArchivo } from "../lib/visores";
 import { conectarEnlazar } from "./hardware-enlazar";
 import { conectarInsertarModelo } from "./hardware-insertar-modelo";
@@ -60,7 +60,7 @@ export function conectarInsertar({ proyecto, disciplina, etiqueta, senal, ed, te
       return ok;
     }
     const { value, selectionStart: ini, selectionEnd: fin } = textarea;
-    const r = ini === fin && fotoEnParrafo(value, ini, texto) ? insertarBloqueTexto(value, ini, texto) : insertarEnTexto(value, ini, fin, texto);
+    const r = insertarEnTexto(value, ini, fin, texto);
     textarea.value = r.texto;
     textarea.setSelectionRange(r.cursor, r.cursor);
     previaViva();

@@ -26,7 +26,7 @@ export const CATALOGO_INSERTAR = [
   { id: "kicad", etiqueta: "Esquemático o PCB de KiCad", clase: "archivo" },
   { id: "modelo", etiqueta: "Modelo 3D (STL o GLB)", clase: "archivo" },
   { id: "bom", etiqueta: "Lista de materiales (CSV)", clase: "archivo" },
-  { id: "adjuntar", etiqueta: "Adjuntar archivo", clase: "archivo" },
+  { id: "adjuntar", etiqueta: "Adjuntar archivos", clase: "archivo" },
   { id: "diagrama", etiqueta: "Diagrama", clase: "dialogo" },
   { id: "flujo", etiqueta: "Diagrama de flujo", clase: "bloque", md: `\`\`\`flujo\n${EJEMPLO_FLUJO}\n\`\`\`\n`, deCrepe: true },
   { id: "mermaid", etiqueta: "Diagrama Mermaid", clase: "dialogo", deCrepe: true },

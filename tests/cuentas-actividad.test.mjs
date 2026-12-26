@@ -405,6 +405,8 @@ const CASOS = {
   "código sangrado, también si parece un cerco": ["    ```js\n    identificador\n    ```", ""],
   "código sangrado tras un título o una línea en blanco": ["# T\n    x\n\n\ty\n\nb", "T b"],
   "línea sangrada que continúa un párrafo": ["a\n    b", "a b"],
+  "tabulador después del marcador": ["-\tuno\n\n\tdos", "- uno dos"],
+  "cerco en cita": ["> ~~~\n> oculto\n> ~~~\nvisible", "visible"],
   "lista anidada y texto sangrado de una lista": ["- a\n    - b\n\n    c\n\nd\n\n    x", "- a - b c d"],
   "un cerco al margen termina la lista": ["- a\n```\nx\n    ```\ny\n```\nb", "- a b"],
   "cerco dentro de una lista": ["1. a\n\n    ```\n    x\n    ```\n\n    b", "1. a b"],

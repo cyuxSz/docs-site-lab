@@ -289,7 +289,7 @@ test("conectarInsertarModelo: archivo no válido o de más de 20 MB → error en
   const casos = [
     [[{ name: "pieza.step", size: 10 }], /\.stl.*\.glb|\.glb.*\.stl/],
     [[{ name: "a.stl", size: 10 }, { name: "b.glb", size: 10 }], /\.stl.*\.glb|\.glb.*\.stl/],
-    [[{ name: "enorme.glb", size: 20 * MB + 1 }], /^El visor muestra modelos de hasta 20 MB\. Súbelo con "Adjuntar archivo"\.$/],
+    [[{ name: "enorme.glb", size: 20 * MB + 1 }], /^El visor muestra modelos de hasta 20 MB\. Súbelo con "Adjuntar archivos"\.$/],
   ];
   for (const [archivos, re] of casos) {
     const c = conexion();

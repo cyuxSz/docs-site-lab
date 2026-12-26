@@ -9,7 +9,7 @@ export const VERSION_BD = 1;
 export const AUTOGUARDADO_MS = 5000;
 export const PLAZO_CANDADO_MS = 10_000; // espera máxima del candado de la cola al reemplazar el pendiente
 
-export const MENSAJE_EN_COLA = "Sin conexión: el cambio se guardó en este dispositivo. Cuando vuelva la red, guarda otra vez o sal de la página y se enviará solo.";
+export const MENSAJE_EN_COLA = "Sin conexión: el cambio se guardó en este dispositivo. Cuando vuelva la red, guarda otra vez para enviarlo.";
 export const MENSAJE_SESION = "Tu sesión venció. Entra de nuevo; tus borradores siguen guardados en este dispositivo.";
 // Candado de navigator.locks de la cola: también lo toma el editor al reemplazar su pendiente.
 export const CANDADO_COLA = "vtdocs-borradores-cola";

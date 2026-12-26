@@ -285,6 +285,24 @@ test("volver de Páginas a un enlace ROS retirado restaura solo su rama y admite
   }
 });
 
+test("seleccionar un vecino justo después de restaurar una cámara lo centra", async (t) => {
+  const fixture = (url) => ({ ...data(url), nodes: [nodos[0], { ...nodos[0], id: "otro", label: "Otro" }], edges: [{ source: "regular", target: "otro", kind: "topic" }] });
+  await conGrafo("?rama=a&config=all", { ramas }, async ({ app, win, click, montar }) => {
+    const camara = { x: 0.3, y: 0.4, ratio: 0.6 };
+    win.localStorage.setItem(claveVistas("uuv"), JSON.stringify([{ ...vistaAnterior, estado: { ...vistaAnterior.estado, camara } }]));
+    await montar();
+    await click(botonVistas(app));
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    win.animaciones = [];
+    await click(app.querySelector(".rg-vistas-nombre"));
+    assert.equal(win.camara.ratio, camara.ratio);
+    assert.equal(win.animaciones.length, 0);
+    await click(app.querySelector(".rg-drawer button.rg-link"));
+    assert.ok(app.querySelector('.rg-drawer[aria-label="Detalle de Otro"]'));
+    assert.ok(win.animaciones.length > 0);
+  }, fixture);
+});
+
 test("las vistas detectan una edición concurrente y recargan el menú sin pisarla", async () => {
   await conGrafo("?config=all", { ramas }, async ({ app, win, click, montar }) => {
     const clave = claveVistas("uuv");

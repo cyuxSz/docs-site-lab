@@ -41,6 +41,8 @@ node tools/respaldo-d1.mjs preparar "$DESTINO/$COPIA" "$DESTINO/restaurar.sql"
 
 `sha256sum` tiene que decir `OK`. `preparar` carga la copia en una base en memoria, comprueba que sus tablas e índices sean iguales a los de sus migraciones (columnas y restricciones incluidas), la restaura de prueba en otra y escribe `restaurar.sql`. Usa un `main` al día: rechaza una copia con migraciones que el repositorio no conoce. Importa ese archivo, no el `.sql` original: D1 rechaza sentencias de más de 100 KB y una página larga las supera, así que `preparar` las parte.
 
+Desde la migración 0009 se copia y verifica también `indice_hardware`. Su texto procede de las páginas de la misma base. Al consultar, el Worker descarta filas de otra versión o formato y rellena lo que falta por tandas. Para una copia anterior, aplica las migraciones pendientes en la base restaurada.
+
 ## Restaurar en una base de prueba
 
 Hazlo siempre antes de tocar producción, y también de vez en cuando para saber que los respaldos sirven.
@@ -56,7 +58,7 @@ La base tiene que estar vacía. Si la importación falla a medias, bórrala y em
 
 ### Ensayar en tu equipo, sin cuenta de Cloudflare
 
-Sirve para practicar los pasos con datos inventados. No toca nada publicado: todo lleva `--local`. Primero prepara el sitio con `npm run build` y un `.dev.vars` de prueba, y crea alguna página en `npx wrangler dev`. Después para el servidor y ejecuta:
+Sirve para practicar los pasos con datos inventados. No toca nada publicado: todo lleva `--local`. Primero prepara el sitio con `npm run build` y un `.dev.vars` de prueba. Aplica las migraciones con `npx wrangler d1 migrations apply docs-site --local` antes de iniciar `npx wrangler dev`. Crea alguna página y detén el servidor. Ejecuta estos pasos en la misma carpeta.
 
 ```sh
 DESTINO=../respaldo && mkdir -p "$DESTINO"
@@ -67,7 +69,7 @@ npx wrangler d1 execute docs-site --local --persist-to "$DESTINO/estado" --file 
 npx wrangler dev --persist-to "$DESTINO/estado"
 ```
 
-El último comando abre el sitio sobre la base restaurada: las páginas, sus versiones, los comentarios y los permisos deben estar como antes. Los adjuntos dan 404, porque los archivos de R2 van en otra copia. Borra `$DESTINO` al terminar; para repetirlo, usa una carpeta `estado` nueva.
+El último comando abre el sitio sobre la base restaurada: las páginas, sus versiones, los comentarios y los permisos deben estar como antes. Los adjuntos dan 404, porque los archivos de R2 van en otra copia. Carga `base-completa.sql` una sola vez por base de origen. Borrar `$DESTINO` deja intacta la base local de origen. Para repetir el ensayo, usa una carpeta de destino nueva y omite la carga de `base-completa.sql` si ya la hiciste.
 
 ## Restaurar los archivos
 

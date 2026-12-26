@@ -67,6 +67,9 @@ test("si D1 falla, las APIs se cortan y las páginas publicadas se siguen leyend
   env.DB = { prepare() { throw new Error("caído"); }, batch() { throw new Error("caído"); } };
   const c = await cookie("ana");
   assert.equal((await pedir("/uuv/", c)).status, 200);
+  const yo = await pedir("/auth/me", c);
+  assert.equal(yo.status, 503, "no confirma la cuenta ni dice que no hay sesión");
+  assert.deepEqual([yo.headers.get("set-cookie"), "login" in (await yo.json())], [null, false]);
   for (const ruta of ["/api/hardware/?proyecto=uuv&disciplina=electronica", "/%61pi/hardware/"]) assert.equal((await pedir(ruta, c)).status, 503, ruta);
 });
 
@@ -102,4 +105,23 @@ test("un token que se crea mientras se cierran las sesiones no sobrevive", async
   assert.ok(cerradas);
   assert.equal(r.status, 401);
   assert.equal((await env.DB.prepare("SELECT count(*) AS n FROM tokens").first()).n, 0);
+});
+
+test("un cierre retrasado no rehabilita una cookie anterior al último corte", async () => {
+  const { env, cerrar, cookie, pedir } = montar();
+  const t = Date.now() + HORA;
+  await env.DB.prepare("INSERT INTO claves(k,tipo,v) VALUES ('sesion:corte:ana','string',?)").bind(String(t)).run();
+  assert.equal((await cerrar("ANA")).status, 200);
+  assert.equal((await pedir("/api/hardware/?proyecto=uuv&disciplina=electronica", await cookie("ana", t - 1))).status, 401);
+});
+
+test("si falla el borrado de tokens, tampoco se cierran las sesiones: el error no deja la mitad hecha", async () => {
+  const { env, cerrar, cookie, pedir } = montar();
+  const c = await cookie("ana");
+  env.DB.sqlite.exec("ALTER TABLE tokens RENAME TO tokens_fuera");
+  assert.equal((await cerrar("ana")).status, 503);
+  assert.equal((await pedir("/uuv/", c)).status, 200);
+  env.DB.sqlite.exec("ALTER TABLE tokens_fuera RENAME TO tokens");
+  assert.equal((await cerrar("ana")).status, 200);
+  assert.equal((await pedir("/uuv/", c)).status, 302);
 });

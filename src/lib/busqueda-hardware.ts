@@ -55,11 +55,18 @@ export function filasCodigoHardware(codigos: unknown): Coincidencias {
   return { filas, total: Math.max(filas.length, Number.isInteger(total) ? (total as number) : 0) };
 }
 
-export function textoEstado(n: number | null, hayMas: boolean, parcial = false): string {
+const AVISO_PARCIAL = " No se pudo revisar todo: puede haber más.";
+
+export function estadoDescarga(parcial: boolean): string {
+  return "Sin conexión solo se buscan códigos, en lo que descargaste." + (parcial ? AVISO_PARCIAL : "");
+}
+
+export function textoEstado(n: number | null, hayMas: boolean, parcial = false, codigos = 0): string {
+  if (n === 0 && codigos) return "Solo en las coincidencias exactas." + (parcial ? AVISO_PARCIAL : "");
   if (n === null) return "No se pudo buscar en Electrónica y Mecánica.";
   if (parcial) {
     if (n === 0) return "No se pudo revisar todo y no encontramos nada en lo revisado. Prueba con otras palabras o más tarde.";
-    return `${textoEstado(n, hayMas)}${hayMas ? "" : "."} No se pudo revisar todo: puede haber más.`;
+    return `${textoEstado(n, hayMas)}${hayMas ? "" : "."}${AVISO_PARCIAL}`;
   }
   if (n === 0) return "Sin resultados en Electrónica y Mecánica.";
   if (hayMas) return `Primeros ${n} resultados: escribe más para afinar.`;

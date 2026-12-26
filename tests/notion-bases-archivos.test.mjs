@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { deflateRawSync } from "node:zlib";
+import { deflateRawSync, deflateSync } from "node:zlib";
 import { leerZip } from "../src/lib/importar-zip.ts";
 import { analizar } from "../src/lib/importar-plan.ts";
 import { csvDeBase, exportarNotion, main, pedirImagenFijada, valorPropiedad } from "../tools/importar-notion.mjs";
@@ -254,4 +254,20 @@ test("una descarga con «deflate» crudo también usa el tope de su tipo, no el 
   t.after(() => servidor.close());
   const res = await pedirImagenFijada(`http://notion.invalid:${servidor.address().port}/a.pdf`, { direcciones: [{ address: "127.0.0.1", family: 4 }], maximo: 50 * 1024 * 1024 });
   assert.equal((await res.arrayBuffer()).byteLength, datos.length);
+});
+
+test("un «deflate» que podría ser zlib o crudo también usa el tope de su tipo", async (t) => {
+  const datos = Buffer.alloc(11 * 1024 * 1024, "%PDF-1.7 ");
+  // Zlib cuyo primer bloque va almacenado con 0xfffe bytes: esos cinco primeros bytes también valen como DEFLATE crudo.
+  const cuerpo = Buffer.concat([Buffer.from("780100feff0100", "hex"), datos.subarray(0, 0xfffe), deflateRawSync(datos.subarray(0xfffe)), deflateSync(datos).subarray(-4)]);
+  assert.equal(cuerpo.readUInt16LE(1) ^ cuerpo.readUInt16LE(3), 0xffff);
+  const servidor = createServer((_req, res) => { res.setHeader("content-encoding", "deflate"); res.end(cuerpo); });
+  await new Promise((r) => servidor.listen(0, "127.0.0.1", r));
+  t.after(() => servidor.close());
+  const bajar = async (extra) => {
+    const res = await pedirImagenFijada(`http://notion.invalid:${servidor.address().port}/a.pdf`, { direcciones: [{ address: "127.0.0.1", family: 4 }], ...extra });
+    return Buffer.from(await res.arrayBuffer());
+  };
+  assert.ok((await bajar({ maximo: 50 * 1024 * 1024 })).equals(datos));
+  await assert.rejects(bajar(), { code: "IMAGEN_GRANDE" });
 });

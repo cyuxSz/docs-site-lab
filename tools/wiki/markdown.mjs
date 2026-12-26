@@ -1,5 +1,7 @@
 // Lectura de una página de la wiki línea por línea, con el número de línea real del archivo.
 
+import { ocultarCodigoEnLinea } from "../../lib/texto-md.mjs";
+
 // Las líneas con el código borrado (bloques ``` o ~~~ y `código en línea`) para no confundir ejemplos con contenido.
 // El frontmatter también queda en blanco.
 export function lineasSinCodigo(texto) {
@@ -19,13 +21,7 @@ export function lineasSinCodigo(texto) {
     }
     return linea;
   });
-  // El código en línea puede seguir en la línea siguiente, pero no pasa de su párrafo, su celda ni su elemento de lista.
-  const grupos = [];
-  for (const linea of sinBloques) {
-    if (!grupos.length || !linea.trim() || !grupos.at(-1).at(-1).trim() || /^\s*(?:#{1,6}\s|\||[-+*]\s|\d+[.)]\s)/.test(linea) || /^\s*#{1,6}\s/.test(grupos.at(-1).at(-1))) grupos.push([linea]);
-    else grupos.at(-1).push(linea);
-  }
-  return grupos.flatMap((g) => g.join("\n").replace(/(?<!`)(`+)(?!`)([^]*?)(?<!`)\1(?!`)/g, (codigo) => codigo.replace(/[^\n]/g, " ")).split("\n"));
+  return ocultarCodigoEnLinea(sinBloques);
 }
 
 // Enlaces e imágenes con destino dentro del repositorio: { linea, destino, ancla, imagen }.

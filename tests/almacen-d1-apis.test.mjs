@@ -192,12 +192,13 @@ for (const [nombre, crear] of Object.entries(BACKENDS)) {
     const b = await crear();
     let robar = false;
     const espia = {
-      async exec(cmds) {
+      ...b.almacen,
+      async exec(cmds, anexar) {
         if (robar && cmds.some((c) => c[0] === "EVAL" && String(c[1]).includes("FENCED"))) {
           robar = false;
           await b.almacen.exec([["SET", `hw:lock:uuv:electronica:${SLUG}`, "de-otro", "EX", 10]]);
         }
-        return b.almacen.exec(cmds);
+        return b.almacen.exec(cmds, anexar);
       },
     };
     const h = await hardware(b, espia);
@@ -208,6 +209,7 @@ for (const [nombre, crear] of Object.entries(BACKENDS)) {
     const p = await json(await h(req("/api/hardware/", "GET", { login: "ana", query: { ...BASE, pagina: SLUG } })));
     assert.equal(p.body.pagina.version, 1);
     assert.equal(p.body.pagina.md, electronica[0].md);
+    if (b.db) assert.equal(b.db.sqlite.prepare("SELECT version FROM indice_hardware WHERE slug=?").get(SLUG).version, "1");
     const [revs] = await b.almacen.exec([["LLEN", `hw:rev:uuv:electronica:${SLUG}`]]);
     assert.equal(revs, 0);
   });

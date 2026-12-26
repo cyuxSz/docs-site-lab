@@ -140,7 +140,7 @@ test("esRolRespaldo y etiquetaOrigenRol: distinguen roles D1 de respaldo (ADMIN_
 
   assert.match(origen({ origen: "env", rol: "admin" }), /ADMIN_USERS/);
   assert.match(origen({ origen: "projects.json", rol: "editor" }), /projects\.json/);
-  assert.equal(origen({ origen: "d1", rol: "editor" }), "Panel (D1)");
+  assert.equal(origen({ origen: "d1", rol: "editor" }), "Este panel");
 });
 
 test("agruparRolesPorProyecto: separa admins generales y agrupa editores por proyecto incluyendo huérfanos", () => {

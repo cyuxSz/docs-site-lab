@@ -38,16 +38,17 @@ test("la página las añade a las de hardware, como texto, y quedan aunque falle
   const src = readFileSync(join(RAIZ, "src/scripts/hardware-editor.ts"), "utf8").replace(/\r\n/g, "\n");
   const [fn] = src.match(/ {2}async function pintarMencionada\([^]*?\n {2}\}\n/);
   const xss = "<img src=x onerror=alert(1)>";
-  for (const [json, esperados] of [[{ mencionada: [{ disciplina: "mecanica", slug: "montaje", titulo: "Montaje" }] }, ["/uuv/mecanica/?p=montaje", "/uuv/control/"]], [null, ["/uuv/control/"]]]) {
+  for (const [json, esperados] of [[{ mencionada: [{ disciplina: "mecanica", slug: "montaje", titulo: "Montaje" }] }, ["/uuv/mecanica/?p=montaje", "/uuv/control/"]], [null, ["/uuv/control/"]], [{ mencionada: [], parcial: true }, []]]) {
     const d = new JSDOM("<div id=r></div><ul id=l></ul><section id=s hidden></section>").window.document;
     const [root, lista, sec] = ["r", "l", "s"].map((i) => d.getElementById(i));
-    root.dataset.hwMencionadaSoftware = JSON.stringify({ placa: [{ titulo: xss, href: "/uuv/control/" }] });
+    if (!json?.parcial) root.dataset.hwMencionadaSoftware = JSON.stringify({ placa: [{ titulo: xss, href: "/uuv/control/" }] });
     const pintar = new Function("api", "pagina", "proyecto", "root", "listaMencionada", "secMencionada", "editando", "document", "enlacesMencionada", "mencionesSoftware", `${transformSync(fn, { loader: "ts" }).code}\nreturn pintarMencionada;`)(
       async () => ({ json }), { slug: "placa" }, "uuv", root, lista, sec, false, d, enlacesMencionada, mencionesSoftware,
     );
     await pintar("placa");
     assert.deepEqual([...lista.querySelectorAll("a")].map((a) => a.getAttribute("href")), esperados);
-    assert.equal(lista.querySelector("li:last-child a").textContent, xss);
+    if (json?.parcial) assert.match(lista.textContent, /Faltan páginas por revisar/);
+    else assert.equal(lista.querySelector("li:last-child a").textContent, xss);
     assert.equal(sec.hidden, false);
   }
 });

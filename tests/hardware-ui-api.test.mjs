@@ -1,5 +1,5 @@
-// Lote 1b: cambios de API que necesita la interfaz. El índice trae `editable` (lote 1a): la interfaz lo usa y nunca
-// recibe la lista de editores. M2b: accion=previsualizar desaparece (la vista previa se renderiza en el navegador con
+// Lote 1b: cambios de API que necesita la interfaz. El índice trae `editable` (lote 1a): quien no puede editar
+// recibe además los editores del área, para saber a quién pedir permiso. M2b: accion=previsualizar desaparece (la vista previa se renderiza en el navegador con
 // src/lib/hardware-md.ts); el servidor la rechaza como cualquier acción desconocida.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -39,7 +39,7 @@ function req(method, { login, body, query = {} } = {}) {
 }
 const post = (h, body, login = EDITOR) => h(req("POST", { login, body: { ...BASE, ...body } }));
 
-test("índice: trae editable (boolean) y nunca la lista de editores", async () => {
+test("índice: trae editable (boolean); los editores del área, solo a quien entra al proyecto y no puede editar", async () => {
   const { handler } = await montar();
   for (const [login, esperado] of [[EDITOR, true], ["ana", false]]) {
     const res = await handler(req("GET", { login, query: BASE }));
@@ -47,7 +47,7 @@ test("índice: trae editable (boolean) y nunca la lista de editores", async () =
     const texto = await res.text();
     const j = JSON.parse(texto);
     assert.equal(j.editable, esperado);
-    assert.doesNotMatch(texto, /editores/);
+    assert.deepEqual(j.editores, esperado ? undefined : [EDITOR], "solo usuarios de GitHub, sin más datos");
   }
 });
 

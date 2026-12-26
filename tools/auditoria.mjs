@@ -35,6 +35,12 @@ export function leerEstado(v) {
   return { estado: null, aviso: aviso.slice(0, MAX_AVISO) };
 }
 
+function columnas(blancos, inicio = 0) {
+  let columna = inicio;
+  for (const c of blancos) columna += c === "\t" ? 4 - columna % 4 : 1;
+  return columna - inicio;
+}
+
 const RAYA = /^ {0,3}([-*])(?:[ \t]*\1){2,}[ \t]*$/; // «- - -» es una raya, no una lista
 
 // Títulos de los bloques (H2 con contenido) que no llevan su idea debajo: `> **Idea:** una frase.`
@@ -42,19 +48,25 @@ const RAYA = /^ {0,3}([-*])(?:[ \t]*\1){2,}[ \t]*$/; // «- - -» es una raya, n
 export function bloquesSinIdea(md) {
   const lineas = [];
   let cerco = "";
+  let parrafo = false;
   let lista = 0; // columna donde empieza el contenido de la lista abierta; 0 fuera de una lista
   for (const linea of String(md).split(/\r?\n/)) {
-    const [, marca = "", resto = ""] = linea.match(/^ {0,3}(`{3,}|~{3,})([^]*)$/) ?? [];
+    const [, marca = "", resto = ""] = linea.match(/^ {0,3}(`{3,}(?!`)(?!.*`)|~{3,})([^]*)$/) ?? [];
     // Cierra el mismo carácter, al menos igual de largo y sin nada detrás.
     if (cerco ? marca.startsWith(cerco) && !resto.trim() : marca) cerco = cerco ? "" : marca;
-    const sangria = linea.match(/^\s*/)[0].replace(/\t/g, "    ").length;
+    const sangria = columnas(linea.match(/^\s*/)[0]);
     const enLista = lista > 0 && sangria >= lista;
     if (linea.trim() && !enLista) {
       const [, sangrado, vineta, hueco] = (!cerco && !RAYA.test(linea) && linea.match(/^( {0,3})([-+*]|\d{1,9}[.)])([ \t]+|$)/)) || [];
-      lista = vineta ? sangrado.length + vineta.length + (/^ {1,4}$/.test(hueco) ? hueco.length : 1) : 0;
+      const inicio = vineta ? sangrado.length + vineta.length : 0;
+      const ancho = vineta ? columnas(hueco, inicio) : 0;
+      // Solo el número 1 puede interrumpir un párrafo.
+      lista = vineta && !(parrafo && /^\d/.test(vineta) && Number(vineta.slice(0, -1)) !== 1)
+        ? inicio + (ancho >= 1 && ancho <= 4 ? ancho : 1) : 0;
     }
     // Lo que va dentro de una lista o de un bloque de código, con cerco o sangrado, es contenido: ni título ni idea.
     const contenido = cerco || marca || enLista || /^(?: {4}| {0,3}\t)/.test(linea);
+    parrafo = !contenido && !lista && Boolean(linea.trim()) && !RAYA.test(linea) && !/^ {0,3}(?:#{1,6}(?:\s|$)|>)/.test(linea);
     lineas.push(contenido && linea.trim() ? "contenido" : linea.trim());
   }
   const conTexto = lineas.filter(Boolean);

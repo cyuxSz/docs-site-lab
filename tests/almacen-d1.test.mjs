@@ -404,3 +404,13 @@ test("archivos del lote: lib/almacen-d1.mjs y migraciones existen", () => {
   assert.ok(existe("lib/almacen-d1.mjs"));
   assert.ok(existe("migrations"));
 });
+
+test("SETMAX conserva el máximo numérico y su caducidad en ambos almacenes", async () => {
+  const p = await compararSecuencia([
+    [["SETMAX", "corte", 9, 3], ["SETMAX", "corte", 10, 5]],
+    1000,
+    [["SETMAX", "corte", 9, 1], ["SETMAX", "corte", 10, 1]],
+    2000,
+  ]);
+  for (const almacen of [p.redis, p.d1]) assert.deepEqual(await almacen.exec([["GET", "corte"], ["TTL", "corte"]]), ["10", 2]);
+});

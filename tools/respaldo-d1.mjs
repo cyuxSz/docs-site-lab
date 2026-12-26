@@ -133,8 +133,11 @@ export function sqlRestaurable(sql) {
       for (const fila of db.prepare(`SELECT * FROM ${t} ORDER BY rowid`).iterate()) {
         const pendientes = [];
         const valores = Object.entries(fila).map(([col, v]) => {
-          if (typeof v !== "string" || v.length <= TROZO) return literal(v);
-          const [primero, ...resto] = trozos(v);
+          // Varias columnas largas del índice juntas pueden superar los 100 KB ya en el INSERT.
+          const indice = name === "indice_hardware";
+          if (typeof v !== "string" || v.length <= (indice ? 1000 : TROZO)) return literal(v);
+          const resto = trozos(v);
+          const primero = indice ? "" : resto.shift();
           pendientes.push(...resto.map((r) => `UPDATE ${t} SET ${id(col)} = ${id(col)} || ${literal(r)} WHERE rowid = (SELECT MAX(rowid) FROM ${t})`));
           return literal(primero);
         });

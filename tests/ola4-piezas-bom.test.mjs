@@ -106,6 +106,24 @@ test("bom: un «Price» sin decir si es por unidad se muestra, no se suma; un co
   assert.match(v.parsearBom("Reference,Value,Qty,Unit Price\nR1,10k,2,barato\n").error, /Fila 2: costo/);
 });
 
+test("bom: «Precio» es el costo por unidad si todo son importes; si no, se queda como columna", () => {
+  const b = ok("Referencia;Descripción;Cantidad;Precio\nR1;10k;2;1,50\nR2;1k;1;\n");
+  assert.deepEqual([b.totales.costo, b.filas[0].costoUnitario, b.sinCosto, b.extras], [3, 1.5, 1, []]);
+  assert.deepEqual(ok("Referencia,Descripción,Cantidad,Precio\nR1,10k,2,por cotizar\n").extras, ["Precio"]);
+  const dos = ok("referencia,descripcion,cantidad,costo_unitario,precio\nR1,a,2,3,8\n");
+  assert.deepEqual([dos.totales.costo, dos.extras], [6, ["precio"]], "el nombre propio del portal gana");
+});
+
+test("bom: la coma decimal no se confunde con los miles ni con el separador de columnas", () => {
+  assert.equal(ok('referencia,descripcion,cantidad,costo_unitario\nR1,a,2,"1,50"\nR2,b,1,"$0,5"\n').totales.costo, 3.5);
+  for (const miles of ["1,500", "1,234.50", "1,234,567"]) {
+    assert.match(v.parsearBom(`referencia;descripcion;cantidad;costo_unitario\nR1;a;2;${miles}\n`).error, /Fila 2: costo.*miles sin coma/, miles);
+  }
+  for (const csv of ["referencia,descripcion,cantidad,precio\nR1,a,2,1,50\n", "referencia,descripcion,cantidad,costo_unitario,proveedor\nR1,a,2,1,50,Acme\n"]) {
+    assert.match(v.parsearBom(csv).error, /Fila 2: el costo parece llevar coma decimal/);
+  }
+});
+
 test("bom: no se pierde nada: celdas sin cabecera, cabeceras repetidas y textos largos en columnas adicionales", () => {
   const largo = "x".repeat(300);
   const b = ok(`referencia,descripcion,cantidad,notas,,cantidad,\nR1,a,2,${largo},suelta,9,\nR2,b,1,,,,,fuera\n`);

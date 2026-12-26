@@ -1,5 +1,7 @@
 // Lógica pura de la interfaz de hardware (Electrónica/Mecánica): slugs, URLs, reordenar, subida de archivos y mensajes.
 // Sin DOM: la usa src/scripts/hardware-editor.ts y la cubren tests/hardware-ui-logica.test.mjs.
+import { crearLector } from "./bloques-md.ts";
+import { insertarBloqueTexto } from "./visores.ts";
 import { extension, sanearNombre, TIPOS } from "../../lib/archivos-nombre.mjs";
 
 export interface PaginaIndice {
@@ -65,13 +67,24 @@ export function urlSubidaDirecta(proyecto: string, disciplina: string, id: strin
   return `/api/archivos/?${new URLSearchParams({ proyecto, disciplina, id, nombre: sanearNombre(nombre) }).toString()}`;
 }
 
+// Qué decir a quien solo puede leer el área. `editores` llega de la API; sin lista (fallo o versión anterior) no se afirma que no haya nadie.
+export function textoPermiso(editores: unknown): string {
+  const pedir = "Para editarla, pide permiso a un administrador del portal.";
+  if (!Array.isArray(editores)) return `Puedes leer esta área. ${pedir}`;
+  const logins = editores.filter((x) => typeof x === "string" && /^[a-z0-9-]{1,39}$/i.test(x)).map((x) => `@${x}`);
+  if (!logins.length) return `Puedes leer esta área; nadie la tiene asignada. ${pedir}`;
+  return `Puedes leer esta área. ${logins.length === 1 ? "La edita" : "La editan"} ${new Intl.ListFormat("es").format(logins)}. ${pedir}`;
+}
+
+export const TIPOS_ADMITIDOS = Object.keys(TIPOS).join(", ");
+
 const mb = (n: number): string => `${Math.round(n / (1024 * 1024))} MB`;
 
 export type ResultadoArchivo = { ok: true; tipo: string; imagen: boolean } | { ok: false; error: string };
 
 export function validarArchivo(archivo: { name: string; size: number }): ResultadoArchivo {
   const tipo = extension(sanearNombre(archivo.name));
-  if (!tipo || !Object.hasOwn(TIPOS, tipo)) return { ok: false, error: "Tipo de archivo no permitido" };
+  if (!tipo || !Object.hasOwn(TIPOS, tipo)) return { ok: false, error: `Tipo de archivo no permitido. Se admiten: ${TIPOS_ADMITIDOS}.` };
   if (!Number.isFinite(archivo.size) || archivo.size < 1) return { ok: false, error: "El archivo está vacío" };
   const max = (TIPOS as Record<string, { max: number }>)[tipo].max;
   if (archivo.size > max) return { ok: false, error: `El archivo es demasiado grande (máximo ${mb(max)})` };
@@ -85,6 +98,10 @@ export function enlaceArchivo({ proyecto, id, nombre, imagen }: { proyecto: stri
 }
 
 export function insertarEnTexto(texto: string, inicio: number, fin: number, insertar: string): { texto: string; cursor: number } {
+  if (inicio === fin && fotoEnParrafo(texto, inicio, insertar)) {
+    const salto = texto[inicio] === "\n" && texto[inicio + 1] !== "\n" ? "\n" : "";
+    return insertarBloqueTexto(texto, inicio, insertar + salto);
+  }
   return { texto: texto.slice(0, inicio) + insertar + texto.slice(fin), cursor: inicio + insertar.length };
 }
 
@@ -94,7 +111,16 @@ export function fotoEnParrafo(texto: string, cursor: number, insertar: string): 
   if (!insertar.startsWith("![")) return false;
   const linea = texto.slice(texto.lastIndexOf("\n", cursor - 1) + 1, cursor);
   const fin = cursor === texto.length || texto[cursor] === "\n";
-  return fin && /^[^\s|>`~]/.test(linea) && !/^(?:[-*+]|\d+[.)])\s/.test(linea);
+  if (!fin || !/^[^\s|>`~]/.test(linea) || /^(?:[-*+]|\d+[.)])\s/.test(linea)) return false;
+  // Una fila sin barras exteriores o el interior de un cerco parecen texto al mirar solo la línea.
+  let pos = 0;
+  for (const token of crearLector().lexer(texto)) {
+    const inicio = texto.indexOf(token.raw, pos);
+    if (inicio < 0) return false;
+    pos = inicio + token.raw.length;
+    if (inicio < cursor && cursor <= pos) return token.type === "paragraph";
+  }
+  return false;
 }
 
 export const AVISO_SUBIDAS = "Espera a que terminen las subidas";

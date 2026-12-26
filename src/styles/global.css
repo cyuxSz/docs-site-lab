@@ -1220,6 +1220,7 @@ figure.hw-modelo [role="status"] { margin: 0 0 8px; color: var(--muted); }
 :is(.prose.hw-lectura, .prose.hw-previa) th { color: var(--text); font-weight: 600; background: var(--surface); }
 @media (max-width: 640px) {
   :is(.prose.hw-lectura, .prose.hw-previa) table { display: block; overflow-x: auto; max-width: 100%; }
+  :is(.prose.hw-lectura, .prose.hw-previa) .hw-tabla > table { display: table; width: max-content; min-width: 100%; max-width: none; overflow: visible; }
   :is(.prose.hw-lectura, .prose.hw-previa) thead { position: static; display: table-header-group; width: auto; height: auto; overflow: visible; clip: auto; }
   :is(.prose.hw-lectura, .prose.hw-previa) tbody { display: table-row-group; }
   :is(.prose.hw-lectura, .prose.hw-previa) tr { display: table-row; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; }

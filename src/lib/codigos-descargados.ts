@@ -10,6 +10,7 @@ interface Deps {
   caches?: Pick<CacheStorage, "keys" | "open">;
   pedir: (url: string, init?: RequestInit) => Promise<Response>;
   origen: string;
+  signal?: AbortSignal; // la consulta ya no interesa: se deja de leer
 }
 
 /** ¿Se pueden buscar palabras sin red? Solo con el índice de Pagefind en una descarga vigente: lo visitado guarda trozos sueltos. */
@@ -25,12 +26,12 @@ export async function hayIndiceDescargado({ caches, pedir, origen }: Deps): Prom
 }
 
 /** Misma forma que `codigos` en la respuesta de /api/hardware?buscar=; null si no hay páginas descargadas que leer. */
-export async function buscarEnDescarga(texto: string, { caches, pedir, origen }: Deps): Promise<{ paginas: Record<string, unknown>[]; total: number } | null> {
+export async function buscarEnDescarga(texto: string, { caches, pedir, origen, signal }: Deps): Promise<{ paginas: Record<string, unknown>[]; total: number; parcial: boolean } | null> {
   const codigo = codigoDeConsulta(texto);
   if (!codigo || !caches) return null;
   const leer = async (url: string) => {
     try {
-      const r = await pedir(url, { credentials: "same-origin" });
+      const r = await pedir(url, { credentials: "same-origin", signal });
       return r.ok ? await r.json() : null;
     } catch {
       return null;
@@ -46,11 +47,12 @@ export async function buscarEnDescarga(texto: string, { caches, pedir, origen }:
   }
   const indices = await Promise.all([...areas.values()].map(async (a) => ({ ...a, indice: await leer(urlHardware(a.proyecto, a.disciplina)) })));
   if (!indices.some((a) => Array.isArray(a.indice?.paginas))) return null;
-  const paginas = indices
-    .flatMap(({ proyecto, disciplina, indice }) => (Array.isArray(indice?.paginas) ? indice.paginas : []).map((p: any) => ({ proyecto, disciplina, slug: String(p?.slug ?? "") })))
-    .slice(0, MAX_PAGINAS);
+  const todas = indices
+    .flatMap(({ proyecto, disciplina, indice }) => (Array.isArray(indice?.paginas) ? indice.paginas : []).map((p: any) => ({ proyecto, disciplina, slug: String(p?.slug ?? "") })));
+  const paginas = todas.slice(0, MAX_PAGINAS);
   const halladas: Record<string, unknown>[] = [];
   for (let i = 0; i < paginas.length; i += LOTE) {
+    if (signal?.aborted) return null;
     const lote = paginas.slice(i, i + LOTE);
     const leidas = await Promise.all(lote.map((p) => leer(urlHardware(p.proyecto, p.disciplina, p.slug))));
     lote.forEach((p, n) => {
@@ -59,5 +61,5 @@ export async function buscarEnDescarga(texto: string, { caches, pedir, origen }:
       if (hallado) halladas.push({ ...p, titulo, ...hallado });
     });
   }
-  return { paginas: halladas, total: halladas.length };
+  return { paginas: halladas, total: halladas.length, parcial: todas.length > MAX_PAGINAS };
 }

@@ -14,6 +14,10 @@ export function conectarSinUsar({ proyecto, disciplina, senal }: { proyecto: str
   const estado = dlg.querySelector<HTMLElement>("[data-hw-sin-usar-estado]")!;
   let vez = 0; // cada apertura: una respuesta de la anterior ya no pinta nada
 
+  let consulta = 0;
+  const query = new URLSearchParams({ proyecto, disciplina, lista: "1", sinusar: "1" });
+  const consultar = () => pedirApi((u, i) => fetch(u, i), `/api/archivos/?${query}`, { credentials: "same-origin", cache: "no-store" }, { senal });
+
   function fila(a: ArchivoSinUsar) {
     const li = document.createElement("li");
     li.className = "hw-papelera-item";
@@ -45,8 +49,7 @@ export function conectarSinUsar({ proyecto, disciplina, senal }: { proyecto: str
     nota.textContent = "";
     estado.textContent = "Cargando…";
     if (!dlg.open) dlg.showModal();
-    const query = new URLSearchParams({ proyecto, disciplina, lista: "1", sinusar: "1" });
-    const r = await pedirApi((u, i) => fetch(u, i), `/api/archivos/?${query}`, { credentials: "same-origin", cache: "no-store" }, { senal });
+    const r = await consultar();
     if (mia !== vez || !dlg.open) return;
     if (r.status !== 200 || !Array.isArray(r.json?.archivos)) {
       estado.textContent = mensajeRespuesta(r.status, r);
@@ -86,6 +89,13 @@ export function conectarSinUsar({ proyecto, disciplina, senal }: { proyecto: str
       const vecino = (li.nextElementSibling ?? li.previousElementSibling)?.querySelector<HTMLElement>("button");
       li.remove();
       (vecino ?? dlg.querySelector<HTMLElement>("#hw-sin-usar-titulo")!).focus();
+      if (r.status === 200 || r.status === 404) {
+        const turno = ++consulta;
+        nota.textContent = "";
+        const actual = await consultar();
+        if (mia !== vez || !dlg.open || turno !== consulta) return;
+        if (actual.status === 200 && Array.isArray(actual.json?.archivos)) nota.textContent = notaSinUsar(actual.json);
+      }
       return;
     }
     b.disabled = false;
