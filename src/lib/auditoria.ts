@@ -162,5 +162,7 @@ export function revisionesAbiertas(resp: unknown, disciplinas: string[] = []): R
   return out;
 }
 
-// Cuerpo del POST a /api/hardware/ que cambia el estado de una página (el permiso lo decide el servidor).
-export const cuerpoAuditoria = (proyecto: string, disciplina: string, pagina: string, estado: string) => ({ proyecto, disciplina, accion: "auditoria", pagina, estado });
+// Cuerpo del POST a /api/hardware/ que cambia el estado de una página (el permiso lo decide el servidor). `version` es la que se
+// leyó: si alguien guardó otra después, el servidor responde 409 y no marca un texto que nadie revisó.
+export const cuerpoAuditoria = (proyecto: string, disciplina: string, pagina: string, estado: string, version: number) => ({ proyecto, disciplina, accion: "auditoria", pagina, estado, version });
+export const MENSAJE_AUDITORIA_409 = "Alguien cambió la página después de que la abriste. Recárgala y revísala antes de cambiar su estado.";

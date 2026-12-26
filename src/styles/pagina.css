@@ -598,6 +598,15 @@ html[data-enfoque-wiki="1"] .topbar .migas li:first-child:not(:last-child) { dis
 html[data-enfoque-wiki="1"] .topbar .migas li:nth-child(2)::before { content: none; }
 @media (min-width: 761px) {
   html[data-enfoque-wiki="1"]:not([data-enfoque]):has(.doc-wiki) .topbar .brand { display: none; }
+  /* Aquí también se abre desde la cabecera: donde sale en las demás páginas taparía ese botón. */
+  html[data-enfoque-wiki="1"] .proy-menu:popover-open { top: 62px; }
+  @supports (top: anchor(bottom)) {
+    html[data-enfoque-wiki="1"] .proy-menu:popover-open {
+      position-anchor: auto; /* el botón que lo abrió */
+      top: calc(anchor(bottom, 54px) + 8px);
+      left: max(calc(var(--ancho-riel) + 8px), anchor(left, 0px));
+    }
+  }
 }
 
 html[data-enfoque-wiki="1"] .topbar > .cabecera-btn,

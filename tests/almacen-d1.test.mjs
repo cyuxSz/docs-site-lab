@@ -183,6 +183,16 @@ test("paridad: hashes (HSET cuenta campos nuevos, orden de inserción, HDEL vac�
   ]);
 });
 
+test("paridad: HSETSI y HDELSI solo escriben si lo leído sigue igual, y HDELSI no quita un campo que otro valor nombra", async () => {
+  await compararSecuencia([
+    [["HSET", "h", "a", "1", "b", "hijo de a"]],
+    [["HSETSI", "h", "a", "2", "a", "viejo"], ["HGET", "h", "a"]],
+    [["HSETSI", "h", "a", "2", "a", "1"], ["HSETSI", "h", "c", "nuevo", "a", "2"], ["HSETSI", "h", "d", "x", "nada", "x"], ["HGETALL", "h"]],
+    [["HSETSI", "vacio", "a", "x", "a", "x"], ["EXISTS", "vacio"]],
+    [["HDELSI", "h", "a", "1", "zzz"], ["HDELSI", "h", "a", "2", "hijo de a"], ["HGET", "h", "a"]],
+    [["HDELSI", "h", "b", "hijo de a", "zzz"], ["HDELSI", "h", "a", "2", "zzz"], ["HDELSI", "h", "c", "nuevo", "zzz"], ["EXISTS", "h"]],
+  ]);
+});
 test("paridad: conjuntos (SADD/SREM cuentan, SISMEMBER, SREM vacía la clave)", async () => {
   await compararSecuencia([
     [["SADD", "s", "/uuv/a/"], ["SADD", "s", "/uuv/a/"], ["SADD", "s", "/uuv/b/", "/uuv/c/"], ["SMEMBERS", "s"]],

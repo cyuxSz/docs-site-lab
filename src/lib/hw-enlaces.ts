@@ -9,6 +9,9 @@ const SLUG = /^[a-z0-9-]{1,60}$/;
 // Solo enlaces internos al grafo con ?node=; nada de javascript: ni //host.
 const HREF_NODO = /^\/[A-Za-z0-9_-]+\/grafo\/\?node=[A-Za-z0-9%._~!*'()-]+(?:&rama=[A-Za-z][A-Za-z0-9_-]{0,39})?$/;
 
+// Página del portal: /<proyecto>/<ruta>.
+const HREF_PAGINA = /^\/[A-Za-z0-9_-]+\/[^\s\\?#]*$/;
+
 const ETIQUETAS: Record<string, string> = { electronica: "Electrónica", mecanica: "Mecánica" };
 const nombreDisciplina = (d: string) => ETIQUETAS[d] ?? d.charAt(0).toUpperCase() + d.slice(1);
 
@@ -28,6 +31,12 @@ export interface UsoHw {
   id: string;
   label: string;
   nodos: NodoUso[];
+}
+
+// Página de la wiki de Software que enlaza a una de hardware (src/lib/menciones-software.ts).
+export interface MencionSoftware {
+  titulo: string;
+  href: string;
 }
 
 interface RosMin {
@@ -125,4 +134,17 @@ export function usoDePagina(texto: string | null | undefined, slug: string): Uso
     salida.push({ id: u.id, label: u.label, nodos });
   }
   return salida;
+}
+
+// Lo mismo con data-hw-mencionada-software: las páginas de Software que enlazan a esta.
+export function mencionesSoftware(texto: string | null | undefined, slug: string): MencionSoftware[] {
+  if (typeof texto !== "string" || !SLUG.test(slug)) return [];
+  try {
+    const datos = JSON.parse(texto);
+    const lista = datos && Object.hasOwn(datos, slug) ? datos[slug] : [];
+    if (!Array.isArray(lista)) return [];
+    return lista.flatMap((m) => (typeof m?.titulo === "string" && typeof m.href === "string" && HREF_PAGINA.test(m.href) ? [{ titulo: m.titulo, href: m.href }] : []));
+  } catch {
+    return [];
+  }
 }

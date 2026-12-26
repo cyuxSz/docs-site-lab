@@ -554,6 +554,13 @@ test("g2-offline · 3 · la caducidad no cambia: lo visitado vencido no se sirve
   assert.equal(await navegarSinRed(soloDescarga, "/uuv/"), "descargada");
 });
 
+test("g2-offline · 3 · sin red: un enlace a una sección de una página de hardware abre su copia", async () => {
+  const sw = cargarSW();
+  await sembrarSW(sw, { descargada: AHORA - DIA });
+  assert.equal(await navegarSinRed(sw, "/uuv/?p=placa#s-conexiones"), "descargada");
+  assert.equal(await navegarSinRed(sw, "/uuv/#s-conexiones"), "descargada");
+});
+
 test("g2-offline · 3 · copiaVigente (también la usa «red primero»): devuelve la más reciente de las dos", async () => {
   const sw = cargarSW();
   await sembrarSW(sw, { visitada: AHORA - 3 * DIA, descargada: AHORA - DIA });
@@ -817,8 +824,8 @@ test("g2-offline · 4 · abrirTrasComprobar con esperarUsuarioComprobado: compro
   assert.equal((await r.almacen.leer("p1")) ?? null, null, "no quedan borradores del usuario anterior");
 });
 
-test("g2-offline · 4 · hardware-editor.ts: prepararBorradores decide con abrirTrasComprobar y esperarUsuarioComprobado", () => {
-  const src = sinComentarios(readFileSync(new URL("../src/scripts/hardware-editor.ts", import.meta.url), "utf8"));
+test("g2-offline · 4 · hardware-borradores.ts: prepararBorradores decide con abrirTrasComprobar y esperarUsuarioComprobado", () => {
+  const src = sinComentarios(readFileSync(new URL("../src/scripts/hardware-borradores.ts", import.meta.url), "utf8"));
   assert.ok(/import\s*\{[^}]*\besperarUsuarioComprobado\b[^}]*\}\s*from\s*"\.\.\/lib\/pwa(?:\.ts)?"/.test(src), "esperarUsuarioComprobado se importa de src/lib/pwa.ts");
   assert.ok(/import\s*\{[^}]*\babrirTrasComprobar\b[^}]*\}\s*from\s*"\.\.\/lib\/abrir-borradores(?:\.ts)?"/.test(src), "abrirTrasComprobar se importa de src/lib/abrir-borradores.ts");
   const ini = src.indexOf("async function prepararBorradores(");

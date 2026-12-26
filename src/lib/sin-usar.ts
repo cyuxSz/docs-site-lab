@@ -19,12 +19,16 @@ export function tamanoLegible(bytes: number): string {
 export const notaSinUsar = (r: { ocupado: number; tope: number; dias: number }): string =>
   `Ninguna página los menciona. Los subidos en los últimos ${r.dias} días no aparecen: pueden estar en un borrador. El proyecto usa ${tamanoLegible(r.ocupado)} de ${tamanoLegible(r.tope)}.`;
 
+export const SIN_COMPROBAR = "Ahora no se puede saber si la wiki de Software usa estos archivos, así que no se puede borrar ninguno. Vuelve a intentarlo cuando termine la publicación del sitio.";
+
 // Qué hacer tras pedir el borrado. Sin `texto`, vale el mensaje general del estado.
 export function avisoSinUsar(nombre: string, status: number, codigo?: string): { texto?: string; quitar?: boolean; confirmarHistorial?: boolean } {
   if (status === 200) return { texto: `«${nombre}» borrado.`, quitar: true };
   if (status === 404) return { texto: `«${nombre}» ya no estaba.`, quitar: true };
   if (status !== 409) return {};
   if (codigo === "pagina") return { texto: `«${nombre}» se usa en una página: no se borró.`, quitar: true };
+  if (codigo === "software") return { texto: `«${nombre}» se usa en una página de Software: no se borró.`, quitar: true };
+  if (codigo === "sin-comprobar") return { texto: SIN_COMPROBAR };
   if (codigo === "historial") return { texto: `«${nombre}» aparece en una versión anterior o en la papelera. Si lo borras, esa versión se quedará sin el archivo. Pulsa otra vez para borrarlo de todos modos.`, confirmarHistorial: true };
   return { texto: `«${nombre}» es reciente y puede estar en un borrador: no se borró.` };
 }

@@ -11,6 +11,7 @@ export interface FilaCodigo {
   href: string;
   origen: string;
   extracto: string;
+  igual: boolean; // el código es el escrito, no uno que empieza así
 }
 
 export const MAX_CODIGOS = 6;
@@ -48,7 +49,20 @@ export function buscarCodigos(paginas: readonly PaginaCodigos[], texto: string, 
     const codigo = r.codigos.find((c) => codigoSolo(c) === t) ?? r.codigos.find((c) => codigoSolo(c).startsWith(t));
     if (!codigo || vistas.has(pagina)) continue;
     vistas.add(pagina);
-    filas.push({ titulo: pagina.titulo, href: pagina.ruta + (ancla ? `#${encodeURIComponent(ancla)}` : ""), origen: codigo, extracto: seccion === pagina.titulo ? "" : seccion });
+    filas.push({ titulo: pagina.titulo, href: pagina.ruta + (ancla ? `#${encodeURIComponent(ancla)}` : ""), origen: codigo, extracto: seccion === pagina.titulo ? "" : seccion, igual: codigoSolo(codigo) === t });
   }
   return { filas: filas.slice(0, max), total: filas.length };
+}
+
+export interface Coincidencias {
+  filas: FilaCodigo[];
+  total: number;
+}
+const RESERVA = 2;
+
+/** Wiki y hardware en una lista: primero lo igual. Con muchas páginas de la wiki, el hardware conserva dos filas. */
+export function unirCoincidencias(wiki: Coincidencias, hardware: Coincidencias, max = MAX_CODIGOS): Coincidencias {
+  const [wi, wp, hi, hp] = [wiki, hardware].flatMap(({ filas }) => [filas.filter((f) => f.igual), filas.filter((f) => !f.igual)]);
+  const libres = max - Math.min(RESERVA, hi.length);
+  return { filas: [...wi.slice(0, libres), ...hi, ...wi.slice(libres), ...wp, ...hp].slice(0, max), total: wiki.total + hardware.total };
 }

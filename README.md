@@ -86,6 +86,8 @@ Para dejar listo el repo de un proyecto de software:
 
 **Buscador.** Pagefind busca en la wiki; `GET /api/hardware?buscar=<texto>` busca en Electrónica y Mecánica (D1), solo en los proyectos que la persona puede leer, con un tope de páginas revisadas, de 8 resultados y de 30 búsquedas por minuto y login (`lib/buscar-hardware.mjs`).
 
+Con un solo código (`/pose`, `0x1F`, `uuv_control`, `INA219`), «Coincidencias exactas» enlaza a la sección que lo nombra. Los de la wiki salen de `dist/pagefind/codigos.json`, que escribe el build; los de Electrónica y Mecánica, de esa misma consulta a la API (`src/lib/codigos-hardware.ts`), así que siguen sus permisos y sus topes. Sin conexión se buscan en la descarga del dispositivo.
+
 Los comentarios de tipo `revision` los crean y los resuelven solo los editores; cualquiera con acceso responde.
 
 ## Comando `vanttec-wiki`
@@ -186,8 +188,9 @@ El Markdown de hardware se renderiza en el navegador con marked + DOMPurify (car
 Cada proyecto puede documentar disciplinas de hardware con contenido guardado solo en la web (no en el GitHub del proyecto). Se activan con la clave opcional `disciplinas` de `projects.json`: `"disciplinas": { "electronica": { "plantilla": "electronica", "editores": ["login"] } }`. `plantilla` es un archivo de `plantillas/` y `editores` son los únicos logins que pueden escribir; todos los que ven el proyecto leen. No se usa `secciones` (es del grafo).
 
 - **Páginas** (`/api/hardware/`): Markdown con versiones, revisiones y papelera, guardado en D1 (binding `DB`).
-- **Auditoría**: la acción `auditoria` de `/api/hardware` (`{ proyecto, disciplina, accion: "auditoria", pagina, estado }`) la usan solo los editores de la disciplina. En la web es el selector «Estado de auditoría» de cada página. El estado se guarda en la tabla `auditoria_paginas` (`migrations/0005_auditoria.sql`).
+- **Auditoría**: la acción `auditoria` de `/api/hardware` (`{ proyecto, disciplina, accion: "auditoria", pagina, estado, version }`) la usan solo los editores de la disciplina. `version` es la que se leyó: si alguien guardó otra después, responde 409 y no cambia el estado. En la web es el selector «Estado de auditoría» de cada página. El estado se guarda en la tabla `auditoria_paginas` (`migrations/0005_auditoria.sql`).
 - **Archivos** (`/api/archivos/`): se suben directo al Worker (`POST /api/archivos/`, binario) y se guardan en el bucket R2 privado `ARCHIVOS` (`docs-hardware`); sus metadatos van en D1. Sin el binding `ARCHIVOS` responde 503. Se sirven siempre por el portal, con sesión; el bucket no tiene acceso público.
+- **Archivos sin usar**: antes de listar o borrar se mira D1 y `dist/archivos-software.json`, que el build escribe con los archivos que nombra la wiki. Si falta, está incompleta (algún proyecto no se pudo leer) o es anterior a la última publicación pedida en el portal, no se borra nada.
 - **Interfaz**: cada disciplina configurada añade una pestaña (`/<proyecto>/electronica/?p=<pagina>`). Los editores ven Editar, Nueva página, Subir/Bajar, Borrar, Historial y Adjuntar; el resto solo lee.
 - **PDF y BOM (D1a)**: ```` ```pdf ```` (`archivo: <uuid>`, `titulo:` opcional) muestra el PDF en un `<iframe>` del mismo origen (solo `/api/archivos` de tipo PDF responde con `frame-ancestors 'self'` y `X-Frame-Options: SAMEORIGIN`) y siempre deja el enlace "Abrir PDF". ```` ```bom ```` lleva un CSV en línea (referencia, descripcion y cantidad; opcionales costo_unitario, proveedor y enlace; las demás columnas se conservan y se muestran, y se aceptan los nombres que exporta KiCad; si falta algún costo el total dice que está incompleto; máximo 500 filas, 100 columnas y 20 000 celdas por lista, y 40 000 celdas dibujadas entre todas las de la página: la que no cabe se queda a la vista como código) y se ve como tabla con totales y "Exportar CSV" (celdas neutralizadas contra inyección de fórmulas). El editor los inserta con "Insertar PDF" e "Insertar BOM".
 - **Diagramas**: un bloque ```` ```diagrama ```` (`editor: excalidraw|drawio`, `fuente: <uuid>`, `svg: <uuid>`, `titulo:` opcional) muestra un SVG editable; los editores lo crean con "Insertar diagrama" y lo editan desde la lectura (Excalidraw 0.18.0, cargado solo al editar y con sus fuentes en `dist/excalidraw/fonts/`; diagrams.net en un iframe de `embed.diagrams.net`). Cada guardado sube dos archivos nuevos (fuente y SVG). La CSP `<meta>` añade solo `frame-src 'self' https://embed.diagrams.net` (el `'self'` es para el visor de PDF, ver abajo): las cabeceras CSP globales (las del Worker) no deben definir directivas de carga.
@@ -287,6 +290,8 @@ npx wrangler d1 migrations apply docs-site --local   # crea las tablas de D1 loc
 npm run cf:dev                    # o `npx wrangler dev`: http://localhost:8787
 npm test
 ```
+`npm run test:navegador` recorre el portal con el teclado en el Chrome instalado (`CHROME_PATH` si no lo encuentra), en escritorio y a 390 px. Usa una wiki inventada y una carpeta temporal: no lee `.dev.vars` ni toca `.wrangler/`, pero rehace `.content/` y `dist/`, así que después vuelve a correr `npm run build`. La CI lo corre en cada PR.
+
 El login sí corre en local (es el del Worker); la OAuth App necesita el callback `http://localhost:8787/auth/callback`. Los builds que hacen `git fetch` pueden usar `DOCS_LOCAL_REPOS="<id>=<ruta>,..."` para tomar repos ya clonados. D1 y R2 son locales en `wrangler dev`.
 
 ## Copias de seguridad de D1

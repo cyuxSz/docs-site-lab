@@ -11,9 +11,10 @@
   },
   "scripts": {
     "fetch": "node tools/fetch.mjs",
-    "build": "node tools/fetch.mjs && astro build && node tools/postbuild.mjs && pagefind --site dist && node tools/indice-codigos.mjs && node tools/lista-descarga.mjs",
+    "build": "node tools/fetch.mjs && astro build && node tools/postbuild.mjs && node tools/archivos-software.mjs && pagefind --site dist && node tools/indice-codigos.mjs && node tools/lista-descarga.mjs",
     "dev": "astro dev",
     "test": "node --test \"tests/*.test.mjs\"",
+    "test:navegador": "node --test tests/navegador/recorrido.mjs",
     "cf:dev": "wrangler dev",
     "cf:deploy": "wrangler deploy"
   },
