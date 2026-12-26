@@ -60,6 +60,7 @@ const secciones = seccionesDe(disciplina);
               <button type="button" class="btn" data-hw-abrir-sin-usar aria-haspopup="dialog">Archivos sin usar</button>
               {tutorial && <a class="hw-tutorial" href={tutorial.route}>Tutorial: crea y edita una página</a>}
             </p>
+            <p class="hint" data-hw-permiso hidden></p>
             <HwDescargar />
           </div>
         </nav>
@@ -166,7 +167,7 @@ const secciones = seccionesDe(disciplina);
               <article class="prose hw-lectura" data-hw-hoja-contenido></article>
             </dialog>
             <div class="hw-subida">
-              <input type="file" id="hw-archivo" class="hw-archivo" tabindex="-1" aria-hidden="true" />
+              <input type="file" id="hw-archivo" class="hw-archivo" multiple tabindex="-1" aria-hidden="true" />
               <input type="file" class="hw-archivo" data-hw-archivo-imagen accept="image/png,image/jpeg,image/webp,image/heic,image/heif,.heic,.heif" multiple tabindex="-1" aria-hidden="true" />
               <input type="file" class="hw-archivo" data-hw-archivo-pdf accept=".pdf,application/pdf" tabindex="-1" aria-hidden="true" />
               <input type="file" class="hw-archivo" data-hw-archivo-bom accept=".csv,text/csv" tabindex="-1" aria-hidden="true" />
@@ -184,7 +185,7 @@ const secciones = seccionesDe(disciplina);
                   <button type="button" class="btn" data-hw-insertar-kicad role="menuitem" tabindex="-1">Esquemático o PCB de KiCad</button>
                   <button type="button" class="btn" data-hw-insertar-modelo role="menuitem" tabindex="-1">Modelo 3D (STL o GLB)</button>
                   <button type="button" class="btn" data-hw-insertar-bom role="menuitem" tabindex="-1">Lista de materiales (CSV)</button>
-                  <button type="button" class="btn" data-hw-adjuntar role="menuitem" tabindex="-1">Adjuntar archivo</button>
+                  <button type="button" class="btn" data-hw-adjuntar role="menuitem" tabindex="-1">Adjuntar archivos</button>
                   <button type="button" class="btn" data-hw-insertar-diagrama role="menuitem" tabindex="-1" aria-haspopup="dialog">Diagrama</button>
                   <button type="button" class="btn" data-hw-insertar-flujo role="menuitem" tabindex="-1">Diagrama de flujo</button>
                   <button type="button" class="btn" data-hw-insertar-mermaid role="menuitem" tabindex="-1" aria-haspopup="dialog">Diagrama Mermaid</button>

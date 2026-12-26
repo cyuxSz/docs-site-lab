@@ -67,13 +67,24 @@ export function urlSubidaDirecta(proyecto: string, disciplina: string, id: strin
   return `/api/archivos/?${new URLSearchParams({ proyecto, disciplina, id, nombre: sanearNombre(nombre) }).toString()}`;
 }
 
+// Qué decir a quien solo puede leer el área. `editores` llega de la API; sin lista (fallo o versión anterior) no se afirma que no haya nadie.
+export function textoPermiso(editores: unknown): string {
+  const pedir = "Para editarla, pide permiso a un administrador del portal.";
+  if (!Array.isArray(editores)) return `Puedes leer esta área. ${pedir}`;
+  const logins = editores.filter((x) => typeof x === "string" && /^[a-z0-9-]{1,39}$/i.test(x)).map((x) => `@${x}`);
+  if (!logins.length) return `Puedes leer esta área; nadie la tiene asignada. ${pedir}`;
+  return `Puedes leer esta área. ${logins.length === 1 ? "La edita" : "La editan"} ${new Intl.ListFormat("es").format(logins)}. ${pedir}`;
+}
+
+export const TIPOS_ADMITIDOS = Object.keys(TIPOS).join(", ");
+
 const mb = (n: number): string => `${Math.round(n / (1024 * 1024))} MB`;
 
 export type ResultadoArchivo = { ok: true; tipo: string; imagen: boolean } | { ok: false; error: string };
 
 export function validarArchivo(archivo: { name: string; size: number }): ResultadoArchivo {
   const tipo = extension(sanearNombre(archivo.name));
-  if (!tipo || !Object.hasOwn(TIPOS, tipo)) return { ok: false, error: "Tipo de archivo no permitido" };
+  if (!tipo || !Object.hasOwn(TIPOS, tipo)) return { ok: false, error: `Tipo de archivo no permitido. Se admiten: ${TIPOS_ADMITIDOS}.` };
   if (!Number.isFinite(archivo.size) || archivo.size < 1) return { ok: false, error: "El archivo está vacío" };
   const max = (TIPOS as Record<string, { max: number }>)[tipo].max;
   if (archivo.size > max) return { ok: false, error: `El archivo es demasiado grande (máximo ${mb(max)})` };

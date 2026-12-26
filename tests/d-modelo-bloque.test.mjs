@@ -95,12 +95,12 @@ test("archivoModelo: exactamente un .stl o .glb (sin distinguir mayúsculas) de 
   }
 });
 
-test("archivoModelo: más de 20 MB (o tamaño no numérico) → error que manda a «Adjuntar archivo», sin aceptar el archivo", async () => {
+test("archivoModelo: más de 20 MB (o tamaño no numérico) → error que manda a «Adjuntar archivos», sin aceptar el archivo", async () => {
   const archivoModelo = fn(await vis(), "archivoModelo");
   for (const size of [20 * MB + 1, 50 * MB, Number.NaN]) {
     const r = archivoModelo([{ name: "grande.glb", size }]);
     assert.equal(r.ok, false, String(size));
-    assert.equal(r.error, 'El visor muestra modelos de hasta 20 MB. Súbelo con "Adjuntar archivo".');
+    assert.equal(r.error, 'El visor muestra modelos de hasta 20 MB. Súbelo con "Adjuntar archivos".');
   }
 });
 

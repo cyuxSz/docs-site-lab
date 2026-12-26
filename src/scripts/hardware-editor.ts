@@ -1,6 +1,7 @@
 // Documentación de hardware (Electrónica / Mecánica): lectura, editor Markdown, índice, historial y subida de archivos.
 // Habla con /api/hardware/ (misma sesión) y sube los archivos directo al Worker (/api/archivos/). La lógica pura
 // está en src/lib/hardware-editor.ts. El Markdown se renderiza en el navegador (marked + DOMPurify, carga diferida) y entra al DOM por un único punto.
+import { conEnlaceSesion } from "./enlace-sesion";
 import { fechaRelativa } from "../lib/comentarios";
 import { mencionesSoftware, usoDePagina } from "../lib/hw-enlaces";
 import { conectarMenuInsertar, conectarPlegable, tomarReferenciaVisual } from "../lib/editor-controles";
@@ -24,6 +25,7 @@ import {
   estadoCancelar,
   MEDIA_LADO_A_LADO,
   mensajeError,
+  textoPermiso,
   mensajeRespuesta,
   paginaActual,
   pedirApi,
@@ -123,6 +125,7 @@ async function iniciar(root: HTMLElement) {
   const panelEscribir = $("#hw-panel-escribir");
   const pestanas = [...document.querySelectorAll<HTMLButtonElement>("[data-hw-tab]")];
   const errEditor = $("[data-hw-editor-error]");
+  const pPermiso = document.querySelector<HTMLElement>("[data-hw-permiso]");
   const btnGuardar = $<HTMLButtonElement>("[data-hw-guardar]");
   const btnCancelar = $<HTMLButtonElement>("[data-hw-cancelar]");
   const inputArchivo = $<HTMLInputElement>("#hw-archivo");
@@ -287,9 +290,11 @@ async function iniciar(root: HTMLElement) {
   function mostrarError(texto: string) {
     lblError.textContent = texto;
     lblError.hidden = !texto;
+    conEnlaceSesion(lblError);
   }
   function errorEditor(texto: string) {
     pintarTexto(errEditor, texto);
+    conEnlaceSesion(errEditor);
   }
   function vista(cual: "ninguna" | "panel" | "vacio" | "no-encontrada" | "pagina") {
     const tablero = cual === "panel";
@@ -533,6 +538,10 @@ async function iniciar(root: HTMLElement) {
     indice = r.json.paginas;
     editable = r.json.editable === true;
     for (const el of soloEditor) el.hidden = !editable;
+    if (pPermiso) {
+      pPermiso.hidden = editable;
+      pPermiso.textContent = editable ? "" : textoPermiso(r.json.editores);
+    }
     // Límite: si la sesión llega por reintento, la página sigue como la dejó el fallo de carga (hay que recargar para
     // ver el índice); solo se arman los borradores y su cola.
     borradores.alCargarSesion(r.json.yo);

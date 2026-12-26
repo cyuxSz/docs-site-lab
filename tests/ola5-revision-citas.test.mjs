@@ -180,7 +180,7 @@ test("textos: «Revisar: 2 citas cambiaron», sin comprobar, y nunca «al día»
   for (const nada of [undefined, null, {}, { cambiadas: [], sinComprobar: 0 }]) assert.equal(avisoRevision(nada), null);
   assert.equal(revisionSoftware({ pageList: [] }).comprobado, false, "sin dato no se da por comprobado");
   for (const f of ["src/lib/auditoria.ts", "src/pages/[project]/auditoria.astro", "src/pages/[project]/[...slug].astro"]) assert.doesNotMatch(leer(f).replace(/\/\/.*$/gm, ""), /al día/i, f);
-  assert.match(textoEstadoWiki({ activa: false, faltan: ["GITHUB_APP_ID"], problema: "" }), /Apagada\. Falta configurar en el Worker: GITHUB_APP_ID\./);
+  assert.match(textoEstadoWiki({ activa: false, faltan: ["GITHUB_APP_ID"], problema: "" }), /Apagada\. Falta configurar en Cloudflare: GITHUB_APP_ID\./);
   assert.match(textoEstadoWiki(null), /No se pudo comprobar/);
 });
 

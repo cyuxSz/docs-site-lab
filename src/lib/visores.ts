@@ -184,7 +184,7 @@ export function archivoModelo(lista: ArchivoLista[]): { ok: true; archivo: Archi
   const archivos = Array.from(lista ?? []);
   if (archivos.length !== 1 || !/\.(stl|glb)$/i.test(String(archivos[0]?.name ?? ""))) return { ok: false, error: "Elige exactamente un archivo .stl o .glb" };
   const archivo = archivos[0];
-  if (!Number.isFinite(archivo.size) || archivo.size > MAX_MODELO_VISOR) return { ok: false, error: 'El visor muestra modelos de hasta 20 MB. Súbelo con "Adjuntar archivo".' };
+  if (!Number.isFinite(archivo.size) || archivo.size > MAX_MODELO_VISOR) return { ok: false, error: 'El visor muestra modelos de hasta 20 MB. Súbelo con "Adjuntar archivos".' };
   return { ok: true, archivo };
 }
 
@@ -304,7 +304,7 @@ const limpiarCelda = (s: string) => s.replace(/[\u0000-\u001f\u007f-\u009f\u2028
 
 // Otros nombres de cada columna: los que exporta KiCad y sus traducciones. El nombre propio del portal gana siempre, y
 // dentro de cada lista gana el primero; las columnas que sobran se conservan como adicionales. Un «Price» o «Cost» a secas no
-// dice si es por unidad: se muestra, pero no se suma.
+// dice si es por unidad: se muestra, pero no se suma. «Precio» sí se toma por unidad, si todas sus celdas son importes.
 const ALIAS_BOM: Record<string, string[]> = {
   referencia: ["referencias", "reference", "references", "reference(s)", "ref", "refs", "designator", "designators"],
   descripcion: ["description", "designation", "value", "valor"],
@@ -349,7 +349,8 @@ function leerCsv(texto: string, sep: string): string[][] | null {
   return filas;
 }
 
-const COSTO = /^\$?(\d{1,9})(?:\.(\d{1,4}))?$/;
+// La coma vale como decimal salvo con tres cifras detrás: «1,500» también puede ser mil quinientos.
+const COSTO = /^\$?(\d{1,9})(?:\.(\d{1,4})|,(\d{1,2}|\d{4}))?$/;
 const fallo = (e: string): { ok: false; error: string } => ({ ok: false, error: e });
 
 function enlaceValido(v: string): boolean {
@@ -365,7 +366,7 @@ function enlaceValido(v: string): boolean {
 // Costo en diezmilésimos (entero), o null.
 const costoEntero = (v: string): bigint | null => {
   const m = COSTO.exec(v);
-  return m ? BigInt(m[1]) * 10000n + BigInt((m[2] ?? "").padEnd(4, "0")) : null;
+  return m ? BigInt(m[1]) * 10000n + BigInt((m[2] ?? m[3] ?? "").padEnd(4, "0")) : null;
 };
 
 // Diezmilésimos -> pesos redondeados a centavos.
@@ -439,7 +440,9 @@ export function parsearBom(csv: string): ResultadoBom {
   const iRef = columna("referencia")!;
   const iDes = columna("descripcion")!;
   const iCan = columna("cantidad")!;
-  const iCos = columna("costo unitario");
+  const iPrecio = registros[0].findIndex((h) => normalizarCabecera(h) === "precio");
+  const precios = iPrecio < 0 ? [] : registros.slice(1).map((r) => limpiarCelda(r[iPrecio] ?? "")).filter(Boolean);
+  const iCos = columna("costo unitario") ?? (precios.length && precios.every((v) => costoEntero(v) !== null) ? iPrecio : undefined);
   const iPro = columna("proveedor");
   const iEnl = columna("enlace");
   const usadas = [iRef, iDes, iCan, iCos, iPro, iEnl].filter((i): i is number => i !== undefined);
@@ -482,7 +485,12 @@ export function parsearBom(csv: string): ResultadoBom {
     if (cantidad < 0 || cantidad > MAX_CANTIDAD) return fallo(`Fila ${num}: cantidad no válida`);
     const costoTexto = celda(iCos);
     const costo = costoTexto ? costoEntero(costoTexto) : null;
+    if (/^\$?\d{1,3}(,\d{3})+(\.\d+)?$/.test(costoTexto)) return fallo(`Fila ${num}: costo unitario no válido: «${costoTexto}». Escribe los miles sin coma (1500) y los decimales con punto (1.5)`);
     if (costoTexto && costo === null) return fallo(`Fila ${num}: costo unitario no válido`);
+    // «R1,x,2,1,50»: la coma decimal partió el costo en dos celdas y corrió las siguientes.
+    if (iCos !== undefined && reg.length === registros[0].length + 1 && /^\$?\d+$/.test(costoTexto) && /^\d{1,2}$/.test(limpiarCelda(reg[iCos + 1] ?? ""))) {
+      return fallo(`Fila ${num}: el costo parece llevar coma decimal, y la coma también separa columnas. Escríbelo con punto (1.50) o entre comillas ("1,50")`);
+    }
     const enlace = celda(iEnl);
     if (enlace && !enlaceValido(enlace)) return fallo(`Fila ${num}: enlace no válido (solo http o https)`);
     const sub = costo === null ? null : BigInt(cantidad) * costo;
