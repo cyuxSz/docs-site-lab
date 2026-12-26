@@ -195,11 +195,11 @@ test("o4c r1-4 · mensajeCierreAlmacen: texto para base borrada y para base cerr
 });
 
 test("o4c r1-4 · el editor avisa siempre al cerrarse el almacén, con mensajeCierreAlmacen, y no lo reabre", () => {
-  const src = leer("src/scripts/hardware-editor.ts");
+  const src = leer("src/scripts/hardware-borradores.ts");
   const i = src.indexOf("function alCerrarAlmacen");
   assert.ok(i > 0, "falta alCerrarAlmacen");
   const cuerpo = src.slice(i, src.indexOf("\n  }\n", i) + 4);
-  assert.match(cuerpo, /avisar\(avisoBorradores,\s*mensajeCierreAlmacen\(/, "avisa en los dos casos");
+  assert.match(cuerpo, /avisar\(mensajeCierreAlmacen\(/, "avisa en los dos casos");
   assert.doesNotMatch(cuerpo, /if\s*\(\s*!?\s*borrada\s*\)\s*avisar/, "sin condición sobre borrada");
   assert.doesNotMatch(cuerpo, /abrirAlmacen|prepararBorradores/, "no reabre: tras salir en otra pestaña no se guarda nada");
 });

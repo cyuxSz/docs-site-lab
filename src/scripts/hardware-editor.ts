@@ -44,36 +44,19 @@ import { conectarImportar } from "./hardware-importar";
 import { conectarPapelera } from "./hardware-papelera";
 import { conectarSinUsar } from "./hardware-sin-usar";
 import { conectarAuditoria } from "./hardware-auditoria";
+import { conectarBorradores } from "./hardware-borradores";
 import { conectarConflicto } from "./hardware-conflicto";
 import { conectarDiagramas } from "./hardware-diagramas";
 import { conectarNueva } from "./hardware-nueva";
 import { conectarPintar } from "./hardware-pintar";
 import { preguntarEn } from "./hardware-preguntar";
 import { pintarPanelHardware, pintarPiezas } from "./hardware-panel";
-import { abrirAlmacen, borradoresDe, crearAutoguardado, descartarBorrador, pintarTexto, tituloValido, type Almacen, type Borrador } from "../lib/borradores";
-import { esperarUsuarioComprobado } from "../lib/pwa";
+import { pintarTexto, tituloValido, type Borrador } from "../lib/borradores";
 import { conCuenta } from "../lib/cuenta-lectura";
 import { marcarLeida, rutaParaMarcar } from "../lib/progreso-lectura";
 import { almacenSeguro } from "../lib/rutas";
 import { decodificarAncla } from "../lib/lectura";
-import { abrirTrasComprobar, type ResultadoApertura } from "../lib/abrir-borradores";
-import { conectarCola, conReintento, crearCola, esperarSesion } from "../lib/borradores-cola";
-import {
-  accionRecuperar,
-  avisoAlReconectar,
-  avisoCola,
-  avisoDescartar,
-  avisoTrasGuardar,
-  borradorParaOfrecer,
-  cuerpoGuardar,
-  mensajeCierreAlmacen,
-  MENSAJE_RECONECTADO,
-  pintarContador,
-  puedeOfrecer,
-  resumenBorradores,
-  textoBotonOferta,
-  textoOferta,
-} from "../lib/borradores-ui";
+import { avisoAlReconectar, avisoDescartar, avisoTrasGuardar, cuerpoGuardar } from "../lib/borradores-ui";
 
 export interface PaginaHw {
   slug: string;
@@ -172,24 +155,8 @@ async function iniciar(root: HTMLElement) {
   let generacionCarga = -1;
   const pestanasCaja = $(".hw-pestanas");
   const cuerpoEditor = $(".hw-editor-cuerpo");
-  // Borradores sin conexión: contador y aviso junto al estado, oferta al reabrir y diálogo de conflicto.
-  const contadorBorradores = $("[data-hw-borradores-contador]");
-  const avisoBorradores = $("[data-hw-borradores-aviso]");
-  const oferta = $("[data-hw-oferta]");
-  const ofertaTexto = $("[data-hw-oferta-texto]");
-  const btnOfertaRecuperar = $<HTMLButtonElement>("[data-hw-oferta-recuperar]");
-  const btnOfertaDescartar = $<HTMLButtonElement>("[data-hw-oferta-descartar]");
   const textoDescartar = $("[data-hw-descartar-texto]");
   const TEXTO_DESCARTAR = textoDescartar.textContent ?? "";
-  // Avisos en regiones que se anuncian: solo se escriben si el texto cambia (el lector lo dice una vez).
-  const avisar = (el: HTMLElement, texto: string) => {
-    if ((el.textContent ?? "") === texto && el.hidden === !texto) return;
-    pintarTexto(el, texto);
-  };
-  const limpiarAvisoReconexion = () => {
-    if (avisoBorradores.textContent === MENSAJE_RECONECTADO) avisar(avisoBorradores, "");
-  };
-
   // Alto del aviso de la vista de lector: el comentario enlazado deja ese espacio libre bajo la cabecera.
   const avisoLector = document.querySelector<HTMLElement>("[data-hw-aviso-lector]");
   if (avisoLector) {
@@ -257,8 +224,6 @@ async function iniciar(root: HTMLElement) {
     actualizarSinGuardar();
   }
   const enfocarActivo = () => (modoMarkdown || !visual ? textarea.focus() : visual.enfocar());
-  // Borrador ofrecido al reabrir el editor (se oculta en cuanto hay cambios: ya no se puede recuperar sin pisarlos).
-  let ofertaActual: Borrador | null = null;
   function contarSubidas(n: number) {
     subidasActivas += n;
     actualizarGuardar();
@@ -267,7 +232,7 @@ async function iniciar(root: HTMLElement) {
   function actualizarSinGuardar() {
     const t = textoSinGuardar({ editando, actual: contenidoActivo(), base: baseMd }) || (editando && tituloPendiente() !== undefined ? TEXTO_SIN_GUARDAR : "");
     if (lblSinGuardar.textContent !== t) lblSinGuardar.textContent = t;
-    if (t && ofertaActual) ocultarOferta();
+    if (t) borradores.retirarOferta();
   }
   const menuInsertarCtl = conectarMenuInsertar(btnMenuInsertar, menuInsertarEl, senal);
   conectarPlegable(btnAtajos, senal);
@@ -532,193 +497,19 @@ async function iniciar(root: HTMLElement) {
         mostrarPanel(null);
       } else mostrarError(msg(r));
       // Sin respuesta (página abierta desde la caché con el Worker caído): sin la sesión no hay cola; se reintenta sola.
-      if (r.status === 0 || r.status >= 500) esperarSesionBorradores();
+      if (r.status === 0 || r.status >= 500) borradores.esperarSesion();
       return false;
     }
     indice = r.json.paginas;
     editable = r.json.editable === true;
-    if (typeof r.json.yo === "string") usuarioSesion = r.json.yo;
     for (const el of soloEditor) el.hidden = !editable;
-    sesionViva?.cancelar();
-    sesionViva = null;
     // Límite: si la sesión llega por reintento, la página sigue como la dejó el fallo de carga (hay que recargar para
     // ver el índice); solo se arman los borradores y su cola.
-    void prepararBorradores();
+    borradores.alCargarSesion(r.json.yo);
     return true;
   }
 
   // ---------- borradores sin conexión ----------
-  // Autoguardado en este dispositivo (IndexedDB) y cola que sube lo guardado sin red. Sin IndexedDB o sin login, el
-  // editor funciona como siempre.
-  let usuarioSesion = "";
-  let borradoresPreparados = false;
-  // Mientras se decide si abrir la base (puede quedar esperando el aviso de la comprobación de usuario).
-  let preparandoBorradores = false;
-  let auto: ReturnType<typeof crearAutoguardado> | null = null;
-  let almacenBorradores: Almacen | null = null;
-  let colaViva: ReturnType<typeof conReintento> | null = null;
-  let sesionViva: ReturnType<typeof esperarSesion> | null = null;
-  // Los oyentes pasan por escuchar(): se quitan solos con la señal de la página.
-  const conSenal = (el: EventTarget) => ({
-    addEventListener: (tipo: string, fn: () => void) => escuchar(el, tipo, fn),
-    removeEventListener: (tipo: string, fn: () => void) => el.removeEventListener(tipo, fn),
-    get visibilityState() {
-      return document.visibilityState;
-    },
-  });
-  // La petición que trae `yo` falló por red: se reintenta con la espera de la cola, al volver la red y al volver la
-  // pestaña; con sesión válida se arman la cola y su reintento como si hubiera cargado a la primera.
-  function esperarSesionBorradores() {
-    if (usuarioSesion || sesionViva || senal.aborted) return;
-    sesionViva = esperarSesion({
-      pedir: () => api("GET"),
-      alSesion: (yo) => {
-        usuarioSesion = yo;
-        sesionViva = null;
-        void prepararBorradores();
-      },
-      visible: () => document.visibilityState === "visible",
-      senal,
-      win: conSenal(window),
-      doc: conSenal(document),
-    });
-    // La petición que acaba de fallar es la de cargarIndice: la primera espera (15 s) se arma ya.
-    sesionViva.programar();
-  }
-  // Otra pestaña cerró la base (subió su versión o la borró): se deja de autoguardar y, si no fue un borrado, se pide
-  // recargar. No se reabre sola.
-  function alCerrarAlmacen({ borrada }: { borrada: boolean }) {
-    sesionViva?.cancelar();
-    sesionViva = null;
-    almacenBorradores = null;
-    colaViva?.cancelar();
-    void auto?.terminar({ borrar: false });
-    auto = null;
-    avisar(avisoBorradores, mensajeCierreAlmacen({ borrada }));
-  }
-  // Cuenta los borradores de esta disciplina y pinta el contador. Nunca lanza.
-  async function refrescarBorradores() {
-    try {
-      const almacen = almacenBorradores;
-      if (!almacen) return;
-      const lista = await borradoresDe(almacen, usuarioSesion);
-      if (almacen !== almacenBorradores) return;
-      pintarContador(contadorBorradores, resumenBorradores(lista, { usuario: usuarioSesion, proyecto, disciplina }));
-    } catch {
-      // el contador se queda como estaba
-    }
-  }
-  async function terminarSesion(borrar: boolean) {
-    try {
-      await auto?.terminar({ borrar });
-      void colaViva?.ejecutar();
-    } finally {
-      void refrescarBorradores();
-    }
-  }
-  async function prepararBorradores() {
-    if (borradoresPreparados || preparandoBorradores || !usuarioSesion || senal.aborted) return;
-    preparandoBorradores = true;
-    let idb: IDBFactory | undefined;
-    try {
-      idb = globalThis.indexedDB;
-    } catch {
-      idb = undefined;
-    }
-    // En un login nuevo, comprobarUsuario (Base) borra la base del usuario anterior: se espera a que termine para no abrir
-    // un almacén que ese borrado cerraría. Solo se abre con el marcador del usuario de la sesión o sin localStorage; con
-    // «no-comprobado» se reintenta una vez al acabar la comprobación y, si tampoco, la base queda sin abrir.
-    let resultado: ResultadoApertura<Almacen>;
-    try {
-      resultado = await abrirTrasComprobar({
-        esperar: (maxMs) => esperarUsuarioComprobado(usuarioSesion, { almacen: () => localStorage, doc: document, maxMs }),
-        abrir: () => abrirAlmacen(idb, { alCerrar: alCerrarAlmacen }),
-        senal,
-        doc: document,
-      });
-    } finally {
-      preparandoBorradores = false;
-    }
-    if (!resultado.intentado) return;
-    borradoresPreparados = true;
-    const almacen = resultado.almacen;
-    if (!almacen || senal.aborted) return;
-    almacenBorradores = almacen;
-    // Si la página se reemplaza (señal abortada), el siguiente tick guarda lo último y cierra la sesión sin borrarla.
-    const tick = (fn: () => void) => () => {
-      if (!senal.aborted) return fn();
-      void auto?.guardarYa();
-      void auto?.terminar({ borrar: false });
-    };
-    auto = crearAutoguardado({
-      almacen,
-      usuario: usuarioSesion,
-      proyecto,
-      disciplina,
-      locks: navigator.locks,
-      intervalo: { iniciar: (fn, ms) => setInterval(tick(fn), ms), parar: (h) => clearInterval(h as ReturnType<typeof setInterval>) },
-    });
-    const cola = crearCola({
-      almacen,
-      usuario: usuarioSesion,
-      fetch: (url, init) => fetch(url, init),
-      enLinea: () => navigator.onLine !== false,
-      excluir: () => auto?.ids() ?? [],
-      locks: navigator.locks,
-    });
-    // Tras cada ejecución: su aviso (si tiene algo que decir) y el contador.
-    const colaConAviso = {
-      async ejecutar() {
-        const r = await cola.ejecutar();
-        const texto = avisoCola(r);
-        if (texto && almacenBorradores) avisar(avisoBorradores, texto);
-        void refrescarBorradores();
-        return r;
-      },
-    };
-    colaViva = conReintento(colaConAviso, { visible: () => document.visibilityState === "visible", senal });
-    void refrescarBorradores();
-    void colaViva.ejecutar();
-    conectarCola(conSenal(window), conSenal(document), colaViva);
-    if (editando) {
-      iniciarBorrador();
-      void ofrecerBorrador();
-    }
-  }
-  function iniciarBorrador(p: PaginaHw | null = pagina) {
-    if (!auto || !p) return;
-    auto.iniciar({ pagina: p.slug, version: p.version, base: p.md, leer: contenidoBorrador, leerTitulo: tituloPendiente });
-  }
-  // Al perder la red o al salir de la página, lo escrito se guarda al momento sin esperar al intervalo.
-  escuchar(globalThis, "offline", () => {
-    void auto?.guardarYa();
-    limpiarAvisoReconexion();
-  });
-  escuchar(globalThis, "pagehide", () => void auto?.guardarYa());
-
-  // ---------- borradores: oferta al reabrir ----------
-  function ocultarOferta() {
-    ofertaActual = null;
-    oferta.hidden = true;
-    pintarTexto(ofertaTexto, "");
-  }
-  // Al abrir el editor: si hay un borrador de esta página (sin guardar, que no se pudo enviar o en conflicto), se ofrece.
-  async function ofrecerBorrador() {
-    ocultarOferta();
-    const almacen = almacenBorradores;
-    if (!auto || !almacen || !pagina || !editando) return;
-    const sesion = sesionEdicion;
-    const lista = await borradoresDe(almacen, usuarioSesion);
-    if (sesion !== sesionEdicion || !editando || !pagina || !auto) return;
-    // Con cambios o con algo de la sesión en cola o en conflicto no se ofrece: «Recuperar» los pisaría.
-    if (!puedeOfrecer({ hayCambios: hayCambios(), congelados: auto.congelados() })) return;
-    const b = borradorParaOfrecer(lista, { usuario: usuarioSesion, proyecto, disciplina, pagina: pagina.slug, excluir: auto.ids(), mdActual: pagina.md, tituloActual: pagina.titulo });
-    if (!b) return;
-    ofertaActual = b;
-    btnOfertaRecuperar.textContent = textoBotonOferta(b);
-    pintarTexto(ofertaTexto, textoOferta(b));
-    oferta.hidden = false;
-  }
   // Pone un Markdown recuperado en el editor activo. La base sigue siendo la página: quedan cambios sin guardar.
   function ponerEnEditor(md: string) {
     if (!modoMarkdown && !visual) {
@@ -733,31 +524,32 @@ async function iniciar(root: HTMLElement) {
     } else visual!.reemplazarTodo(md);
     actualizarSinGuardar();
   }
-  escuchar(btnOfertaRecuperar, "click", async () => {
-    const b = ofertaActual;
-    if (!b || !pagina || !editando || guardando) return;
-    ocultarOferta();
-    // Con cambios o con algo en cola o en conflicto, recuperar pisaría lo de la sesión: no se hace nada.
-    if (!puedeOfrecer({ hayCambios: hayCambios(), congelados: auto ? auto.congelados() : [] })) return;
-    if (accionRecuperar(b, pagina.version) === "editar" && auto) {
-      const p = pagina;
-      const sesion = sesionEdicion;
-      // Lo de la sesión actual queda guardado antes de retomar el borrador (y sus congelados se heredan).
-      await auto.guardarYa();
-      if (!auto || pagina !== p || sesion !== sesionEdicion || !editando || guardando) return;
-      auto.iniciar({ pagina: p.slug, version: p.version, base: p.md, leer: contenidoBorrador, leerTitulo: tituloPendiente, desde: b });
-      ponerTitulo(p.titulo, b.titulo);
-      ponerEnEditor(b.md);
-      enfocarActivo();
-    } else void abrirConflicto(b);
-  });
-  escuchar(btnOfertaDescartar, "click", async () => {
-    const b = ofertaActual;
-    if (!b) return;
-    ocultarOferta();
-    enfocarActivo();
-    await descartarBorrador(almacenBorradores, b.id, usuarioSesion);
-    void refrescarBorradores();
+  const borradores = conectarBorradores({
+    proyecto,
+    disciplina,
+    senal,
+    ed: {
+      get pagina() {
+        return pagina;
+      },
+      get editando() {
+        return editando;
+      },
+      get guardando() {
+        return guardando;
+      },
+      get sesionEdicion() {
+        return sesionEdicion;
+      },
+    },
+    api,
+    contenidoBorrador,
+    tituloPendiente,
+    hayCambios: () => hayCambios(),
+    ponerTitulo,
+    ponerEnEditor,
+    enfocarActivo,
+    abrirConflicto: (b) => abrirConflicto(b),
   });
 
   // ---------- borradores: conflicto (comparar y elegir) ----------
@@ -765,10 +557,10 @@ async function iniciar(root: HTMLElement) {
     senal,
     ed: {
       get almacenBorradores() {
-        return almacenBorradores;
+        return borradores.almacen;
       },
       get usuarioSesion() {
-        return usuarioSesion;
+        return borradores.usuario;
       },
       get editando() {
         return editando;
@@ -779,17 +571,17 @@ async function iniciar(root: HTMLElement) {
     },
     api,
     msg,
-    idsSesion: () => auto?.ids() ?? [],
+    idsSesion: () => borradores.auto?.ids() ?? [],
     hayCambios: () => hayCambios(),
-    terminarSesion,
+    terminarSesion: borradores.terminarSesion,
     cerrarEditor,
     rebasarEditor,
     aplicarPaginaServidor,
-    refrescarBorradores,
+    refrescarBorradores: borradores.refrescar,
     refrescarHistorial: () => {
       if (historial.open) void cargarHistorial();
     },
-    avisar: (texto) => avisar(avisoBorradores, texto),
+    avisar: borradores.avisar,
     mostrarEstado,
     enfocarActivo: () => enfocarActivo(),
   });
@@ -817,7 +609,7 @@ async function iniciar(root: HTMLElement) {
       previaViva();
       actualizarSinGuardar();
     }
-    if (editando) auto?.iniciar({ pagina: nueva.slug, version: nueva.version, base: nueva.md, leer: contenidoBorrador, leerTitulo: tituloPendiente });
+    if (editando) borradores.iniciar(nueva);
     await pintarPagina(nueva);
     if (editando) enfocarActivo();
   }
@@ -949,8 +741,8 @@ async function iniciar(root: HTMLElement) {
     enfocarActivo();
   });
   escuchar(window, "online", () => {
-    const mensaje = avisoAlReconectar({ editando, hayCambios: hayCambios(), congelados: auto ? auto.congelados() : [] });
-    if (mensaje) avisar(avisoBorradores, mensaje);
+    const mensaje = avisoAlReconectar({ editando, hayCambios: hayCambios(), congelados: borradores.congelados() });
+    if (mensaje) borradores.avisar(mensaje);
   });
 
   // Escritorio: los dos paneles lado a lado (las pestañas se ocultan por CSS y nada lleva hidden). Móvil: pestañas.
@@ -1141,8 +933,8 @@ async function iniciar(root: HTMLElement) {
     for (const el of soloEditor) if (el.closest("[data-hw-pagina]")) el.hidden = true;
     mostrarModo();
     void montarVisual(pagina.md, ++generacionEditor);
-    iniciarBorrador();
-    void ofrecerBorrador();
+    borradores.iniciar(pagina);
+    void borradores.ofrecer();
   }
 
   async function cambiarModo() {
@@ -1193,13 +985,13 @@ async function iniciar(root: HTMLElement) {
     }
     previa.textContent = "";
     errorEditor("");
-    limpiarAvisoReconexion();
+    borradores.limpiarAvisoReconexion();
     for (const el of soloEditor) el.hidden = !editable;
     btnEditar.focus();
   }
 
   // Si la sesión tiene algo en cola o en conflicto, «Descartar» siempre pregunta con ese aviso (aunque no haya cambios).
-  const avisoAlDescartar = () => avisoDescartar(auto ? auto.congelados() : []);
+  const avisoAlDescartar = () => avisoDescartar(borradores.congelados());
   const textoAlDescartar = (aviso: string) => pintarTexto(textoDescartar, aviso || TEXTO_DESCARTAR);
 
   escuchar(btnEditar, "click", abrirEditor);
@@ -1213,8 +1005,8 @@ async function iniciar(root: HTMLElement) {
       return;
     }
     if (guardando) return;
-    void terminarSesion(true); // «Descartar» o cancelar sin cambios
-    ocultarOferta();
+    void borradores.terminarSesion(true); // «Descartar» o cancelar sin cambios
+    borradores.ocultarOferta();
     cerrarEditor();
   });
 
@@ -1261,7 +1053,7 @@ async function iniciar(root: HTMLElement) {
       actualizarGuardar();
       // Con el usuario de la sesión (si se conoce): si en otra pestaña se entró con otra cuenta, el servidor no escribe.
       // cuerpoGuardar decide si manda el usuario.
-      const r = await api("PUT", { cuerpo: cuerpoGuardar({ pagina: actual.slug, md, version: actual.version, usuario: usuarioSesion, titulo: titulo === undefined ? undefined : tituloValido(titulo) }) });
+      const r = await api("PUT", { cuerpo: cuerpoGuardar({ pagina: actual.slug, md, version: actual.version, usuario: borradores.usuario, titulo: titulo === undefined ? undefined : tituloValido(titulo) }) });
       guardando = false;
       actualizarGuardar();
       return r;
@@ -1272,20 +1064,20 @@ async function iniciar(root: HTMLElement) {
       // Con 409 (u otro error) el editor del modo activo conserva lo escrito.
       mostrarEstado("");
       // Sin red o con el tiempo agotado: queda en cola en este dispositivo y se sube solo al volver la red.
-      const enCola = r.status === 0 && auto ? await auto.marcarPendiente() : false;
-      if (enCola) ocultarOferta();
+      const enCola = r.status === 0 && borradores.auto ? await borradores.auto.marcarPendiente() : false;
+      if (enCola) borradores.ocultarOferta();
       const aviso = avisoTrasGuardar({ status: r.status, json: r.json, enCola });
       if (aviso.tipo === "cola") {
         errorEditor(aviso.mensaje);
-        void refrescarBorradores();
+        void borradores.refrescar();
       } else if (aviso.tipo === "conflicto") {
         // 409 de versión: lo escrito queda en conflicto y se abre al momento la comparación con la página actual.
-        const congelado = auto && (await auto.marcarConflicto(r.json?.version)) ? auto.congelados().filter((c) => c.estado === "conflicto").pop() : undefined;
-        if (congelado) ocultarOferta();
-        void refrescarBorradores();
+        const congelado = borradores.auto && (await borradores.auto.marcarConflicto(r.json?.version)) ? borradores.congelados().filter((c) => c.estado === "conflicto").pop() : undefined;
+        if (congelado) borradores.ocultarOferta();
+        void borradores.refrescar();
         let b: Borrador | null = null;
         try {
-          b = congelado && almacenBorradores ? await almacenBorradores.leer(congelado.id) : null;
+          b = congelado && borradores.almacen ? await borradores.almacen.leer(congelado.id) : null;
         } catch {
           b = null;
         }
@@ -1297,7 +1089,7 @@ async function iniciar(root: HTMLElement) {
         errorEditor(resultadoGuardado(r.status, r).mensaje);
       } else if (aviso.tipo === "sesion" || aviso.tipo === "otra-cuenta") {
         // Lo escrito queda en este dispositivo («local») y se ofrecerá al reabrir el editor.
-        void auto?.guardarYa();
+        void borradores.auto?.guardarYa();
         errorEditor(aviso.mensaje);
       } else errorEditor(resultadoGuardado(r.status, r).mensaje);
       enfocarActivo();
@@ -1305,9 +1097,9 @@ async function iniciar(root: HTMLElement) {
     }
     // Guardado: el borrador de esta sesión ya no hace falta. Con el editor abierto (Ctrl+S) empieza otra sesión
     // sobre la versión recién guardada.
-    void auto?.terminar({ borrar: true });
+    void borradores.auto?.terminar({ borrar: true });
     if (editando) ponerTitulo(r.json.pagina.titulo);
-    if (!salir && editando) iniciarBorrador(r.json.pagina);
+    if (!salir && editando) borradores.iniciar(r.json.pagina);
     indice = actualizarTituloIndice(indice, r.json.pagina);
     if (salir) {
       cerrarEditor();
@@ -1328,7 +1120,7 @@ async function iniciar(root: HTMLElement) {
       }
     }
     mostrarEstado("Guardado");
-    limpiarAvisoReconexion();
+    borradores.limpiarAvisoReconexion();
     if (historial.open) void cargarHistorial();
   }
   escuchar(form, "submit", (e) => {
@@ -1358,7 +1150,7 @@ async function iniciar(root: HTMLElement) {
       return;
     }
     salidaConfirmada = true;
-    void auto?.terminar({ borrar: true }); // eligió «Descartar»
+    void borradores.auto?.terminar({ borrar: true }); // eligió «Descartar»
     location.assign(a.href);
   });
 
