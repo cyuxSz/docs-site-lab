@@ -29,7 +29,6 @@ import { candidatosBusqueda, destinoBusqueda } from "../lib/busqueda";
 import { destinoVistaGuardada, urlVistaGrafo, vistaAplicable, type EstadoVista, type VistaGuardada } from "../lib/vistas";
 import { avisoRama, claveRama, conteoDeGrafo, ramaElegida, ramaExplicitaNoDisponible, sinContextoRama } from "../lib/rama-elegida";
 import { elegirRama } from "../scripts/rama";
-import { compartenConfiguracion } from "../lib/u5-dot";
 import { escapeDeselecciona } from "../lib/u6-escape";
 import { encuadrarDibujo, isNarrow, montarDibujo, reducedMotion, type EstadoDibujo } from "../lib/grafo-dibujo";
 import { cssVar, exportarPng, montarMinimapa, moverDesdeMinimapa } from "../lib/grafo-lienzo";
@@ -38,12 +37,11 @@ import { readParams, reemplazarParametros, writeParams, type CaminoSel, type Par
 import BuscadorGrafo, { useBuscador } from "./BuscadorGrafo";
 import DetalleNodo from "./DetalleNodo";
 import LeyendaGrafo from "./LeyendaGrafo";
+import MapaDependencias from "./MapaDependencias";
 import MenuGrafo, { useMenus } from "./MenuGrafo";
 import { PanelCamino, PanelComparar, PanelPanorama } from "./PanelesGrafo";
 import { BotonesRecorrido, TarjetaRecorrido } from "./RecorridoGrafo";
 import { AvisoRamaGrafo, AvisoRamaRetirada, SelectorRamaGrafo, type RamaGrafo } from "./RamaGrafo";
-import U5Map from "./U5Map";
-import U5CircuitPreview from "./U5CircuitPreview";
 import VistasGrafo, { useVistasGuardadas } from "./VistasGrafo";
 import "./RoboticsGraph.css";
 
@@ -333,23 +331,6 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     if (!capas || !planOn || secVariant || comparacion) return visiblesReales;
     return new Set([...idsConPlan(visiblesReales, planFlow, true)].filter((id) => !hiddenGroups.has(nodeById.get(id)?.group ?? "")));
   }, [visiblesReales, capas, planOn, secVariant, comparacion, planFlow, hiddenGroups, nodeById]);
-  const resumenU5 = useMemo(() => {
-    if (!mapasV02 || !data) return null;
-    const nodosU5 = data.nodes.filter((n) => visibleIds.has(n.id));
-    const visibles = (e: { source: string; target: string }) => visibleIds.has(e.source) && visibleIds.has(e.target);
-    const comparten = (e: { source: string; target: string }) =>
-      !comparacion || compartenConfiguracion(comparacion.lado.get(e.source), comparacion.lado.get(e.target));
-    const reales = (e: { source: string; target: string }) =>
-      visiblesReales.has(e.source) && visiblesReales.has(e.target) && comparten(e);
-    const flujo = data.flowEdges ?? data.edges;
-    const principales = capas ? flujo : data.edges;
-    const previstos = planOn ? (capas ? data.planFlowEdges : data.planEdges) ?? [] : [];
-    return {
-      nodes: nodosU5,
-      edgeDot: [...principales.filter(reales), ...previstos.filter((e) => visibles(e) && comparten(e))],
-      edgeCircuito: flujo.filter(reales),
-    };
-  }, [mapasV02, data, visibleIds, visiblesReales, capas, planOn, comparacion]);
   // Con pocos nodos se ven todas las etiquetas y más grandes.
   const pocos = visibleIds.size > 0 && visibleIds.size <= POCOS_NODOS;
   const letra = present ? 18 : pocos ? LETRA_POCOS : 12;
@@ -1019,25 +1000,18 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
         <PanelCamino projectId={projectId} camino={camino} ruta={ruta} data={data} nodeById={nodeById} candidatos={candidatos} onCambiar={setCamino} onSalir={salirCamino} onIr={irA} />
       )}
 
-      {mapasV02 && data && resumenU5 && !present && !fs && (
-        <section className="u5-overview" aria-labelledby="formato-mapa-titulo">
-          <header className="u5-overview-head">
-            <h2 id="formato-mapa-titulo">Mapa de dependencias</h2>
-            <a href="#grafo-interactivo">Ir al grafo interactivo ↓</a>
-          </header>
-          {data.view === "ros" && (
-            <div className="u5-map-switch" role="group" aria-label="Formato del mapa">
-              <button type="button" aria-pressed={!mapaCircuito} onClick={() => cambiarMapaU5(false)}>Por secciones</button>
-              <button type="button" aria-pressed={mapaCircuito} onClick={() => cambiarMapaU5(true)}>Circuito de puntos</button>
-            </div>
-          )}
-          {comparacion && <p className="u5-map-note">En comparación, solo se muestran conexiones cuyos dos extremos comparten al menos una configuración.</p>}
-          {mapaCircuito && data.view === "ros" ? (
-            <U5CircuitPreview nodes={resumenU5.nodes} edges={resumenU5.edgeCircuito} onSelect={seleccionarU5} />
-          ) : (
-            <U5Map nodes={resumenU5.nodes} edges={resumenU5.edgeDot} groups={data.groups} onSelect={seleccionarU5} />
-          )}
-        </section>
+      {mapasV02 && data && !present && !fs && (
+        <MapaDependencias
+          data={data}
+          capas={capas}
+          visibles={visibleIds}
+          reales={visiblesReales}
+          plan={planOn}
+          comparacion={comparacion}
+          circuito={mapaCircuito}
+          onCircuito={cambiarMapaU5}
+          onElegir={seleccionarU5}
+        />
       )}
       {!present && !fs && <h2 id="grafo-interactivo" className="u5-graph-title" tabIndex={-1}>Grafo interactivo</h2>}
       {!present && tarjetaRecorrido}

@@ -11,6 +11,7 @@ const PIEZAS = [
   "components/RecorridoGrafo.tsx",
   "components/RamaGrafo.tsx",
   "components/LeyendaGrafo.tsx",
+  "components/MapaDependencias.tsx",
   "components/VistasGrafo.tsx",
   "lib/grafo-dibujo.ts",
   "lib/grafo-url.ts",
