@@ -8,7 +8,7 @@ import { MAX_PAGINAS, textoPlano } from "../lib/buscar-hardware.mjs";
 import { crearHandler } from "../lib/hardware-core.mjs";
 import { MAX_CODIGOS, unirCoincidencias } from "../src/lib/busqueda-codigos.ts";
 import { filasCodigoHardware } from "../src/lib/busqueda-hardware.ts";
-import { buscarEnDescarga } from "../src/lib/codigos-descargados.ts";
+import { buscarEnDescarga, hayIndiceDescargado } from "../src/lib/codigos-descargados.ts";
 import { anclasDe, codigoDeConsulta, hallarCodigo, seccionesDeHardware } from "../src/lib/codigos-hardware.ts";
 import { anclarEncabezados, crearRenderizador } from "../src/lib/hardware-md.ts";
 import { crearD1 } from "./fixtures/d1-sqlite.mjs";
@@ -182,4 +182,17 @@ test("sin conexión: busca en la descarga y solo lee por el service worker", asy
   assert.equal(await buscarEnDescarga("0x2A", { ...deps, caches: caches("vtdocs-paginas-4") }), null, "sin descarga");
   // Copia vencida: el service worker no entrega nada.
   assert.equal(await buscarEnDescarga("0x2A", { ...deps, pedir: async () => { throw new TypeError("sin red"); } }), null);
+});
+
+test("hayIndiceDescargado: solo con el índice de Pagefind en una descarga vigente", async () => {
+  const ORIGEN = "https://docs.example";
+  const entrada = `${ORIGEN}/pagefind/pagefind-entry.json`;
+  const caches = (nombre, urls) => ({ keys: async () => [nombre], open: async () => ({ keys: async () => urls.map((url) => ({ url })) }) });
+  const pedir = async (u) => (u === entrada ? Response.json({}) : Response.error());
+  const deps = { caches: caches("vtdocs-descarga-0123456789abcdef-1", [`${ORIGEN}/uuv/`, entrada]), pedir, origen: ORIGEN };
+  assert.equal(await hayIndiceDescargado(deps), true);
+  assert.equal(await hayIndiceDescargado({ ...deps, caches: caches("vtdocs-paginas-4", [entrada]) }), false, "lo visitado puede estar a medias");
+  assert.equal(await hayIndiceDescargado({ ...deps, caches: caches("vtdocs-descarga-0123456789abcdef-1", [`${ORIGEN}/uuv/`]) }), false);
+  assert.equal(await hayIndiceDescargado({ ...deps, pedir: async () => { throw new TypeError("sin red"); } }), false, "descarga vencida");
+  assert.equal(await hayIndiceDescargado({ ...deps, caches: undefined }), false);
 });

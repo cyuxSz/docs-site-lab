@@ -824,8 +824,8 @@ test("g2-offline · 4 · abrirTrasComprobar con esperarUsuarioComprobado: compro
   assert.equal((await r.almacen.leer("p1")) ?? null, null, "no quedan borradores del usuario anterior");
 });
 
-test("g2-offline · 4 · hardware-editor.ts: prepararBorradores decide con abrirTrasComprobar y esperarUsuarioComprobado", () => {
-  const src = sinComentarios(readFileSync(new URL("../src/scripts/hardware-editor.ts", import.meta.url), "utf8"));
+test("g2-offline · 4 · hardware-borradores.ts: prepararBorradores decide con abrirTrasComprobar y esperarUsuarioComprobado", () => {
+  const src = sinComentarios(readFileSync(new URL("../src/scripts/hardware-borradores.ts", import.meta.url), "utf8"));
   assert.ok(/import\s*\{[^}]*\besperarUsuarioComprobado\b[^}]*\}\s*from\s*"\.\.\/lib\/pwa(?:\.ts)?"/.test(src), "esperarUsuarioComprobado se importa de src/lib/pwa.ts");
   assert.ok(/import\s*\{[^}]*\babrirTrasComprobar\b[^}]*\}\s*from\s*"\.\.\/lib\/abrir-borradores(?:\.ts)?"/.test(src), "abrirTrasComprobar se importa de src/lib/abrir-borradores.ts");
   const ini = src.indexOf("async function prepararBorradores(");

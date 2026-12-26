@@ -293,7 +293,8 @@ test("f1a · A9 · el editor aplica trasUsarMia: al «rebasar» repinta la pági
   const r = src.slice(k, src.indexOf("\n  }", k));
   assert.match(r, /\bpintarPagina\(/, "repinta la página (pagina.version pasa a la nueva)");
   assert.match(r, /\bbaseMd\s*=/, "la base del editor es el texto publicado");
-  assert.match(r, /auto\??\.iniciar\(\{[^}]*version:/, "la sesión de borradores empieza sobre la versión nueva");
+  assert.match(r, /borradores\.iniciar\(nueva\)/, "la sesión de borradores empieza sobre la versión nueva");
+  assert.match(sinComentarios(leer("../src/scripts/hardware-borradores.ts")), /function iniciarBorrador\(p[^]{0,120}auto\.iniciar\(\{ pagina: p\.slug, version: p\.version, base: p\.md/);
   assert.match(h, /\brebasarEditor\(/, "la rama «rebasar» la usa");
 });
 
@@ -338,13 +339,13 @@ test("f1a · F6 · el editor escucha «online» y pinta el aviso con avisoAlReco
 });
 
 test("f1a · F6 · al perder la red («offline»), si el aviso es MENSAJE_RECONECTADO se borra", () => {
-  const src = sinComentarios(leer("../src/scripts/hardware-editor.ts"));
+  const src = sinComentarios(leer("../src/scripts/hardware-borradores.ts"));
   const offline = /escuchar\(globalThis,\s*"offline",[\s\S]{0,300}?\n  \}\);/.exec(src);
   assert.ok(offline, "hay oyente globalThis «offline»");
   const helper = /const limpiarAvisoReconexion\s*=\s*\(\)\s*=>\s*\{[\s\S]{0,200}?\n  \};/.exec(src);
   assert.ok(helper, "hay limpiarAvisoReconexion");
   assert.match(helper[0], /avisoBorradores\.textContent\s*===\s*MENSAJE_RECONECTADO/);
-  assert.match(helper[0], /avisar\(avisoBorradores,\s*""\)/);
+  assert.match(helper[0], /avisar\(""\)/);
   assert.match(offline[0], /\blimpiarAvisoReconexion\(\)/);
 });
 

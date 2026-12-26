@@ -165,6 +165,10 @@ test("3 · despacho: mismos inputs (origen=portal, solicitante=<login de la sesi
   assert.equal(llamadas[0].url, "https://api.github.com/repos/cyuxSz/docs-site-lab/actions/workflows/deploy-cloudflare.yml/dispatches");
   assert.deepEqual(JSON.parse(llamadas[0].init.body), { ref: "main", inputs: { proyecto: "p-uno", origen: "portal", solicitante: "ana" } });
 
+  // Queda anotado cuándo se pidió: hasta que llegue ese despliegue no se borran archivos «sin usar».
+  const anotada = await env.DB.prepare("SELECT v FROM claves WHERE k = 'publicacion:pedida'").first();
+  assert.ok(Math.abs(Date.parse(anotada.v) - Date.now()) < 60_000);
+
   // El solicitante sale de la sesión: un campo del cuerpo no lo cambia.
   await pedir(env, RUTA, { login: "gina", method: "POST", body: { proyecto: "p-uno", solicitante: "otra" } });
   const ultimo = JSON.parse(llamadas.at(-1).init.body);

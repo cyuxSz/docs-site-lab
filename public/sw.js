@@ -334,7 +334,7 @@ async function purgar(peticion, decision) {
     const descargas = await cachesDescarga();
     for (const nombre of [CACHE_PAGINAS].concat(descargas)) {
       const cache = await caches.open(nombre);
-      await cache.delete(urlArchivo(peticion.url, self.location.origin) || peticion.url);
+      await cache.delete(urlArchivo(peticion.url, self.location.origin) || claveDe(peticion.url));
     }
     const indice = indiceHardware(peticion.url);
     if (!indice) return;
@@ -402,11 +402,18 @@ function copiaVencida() {
   return new Response(html, { status: 503, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
 }
 
+// Pagefind pide su archivo de entrada con ?ts=<ms>, distinto cada vez: se guarda y se busca sin él, o sin red la búsqueda
+// nunca encontraría su copia. Pura.
+function claveDe(entrada) {
+  const url = new URL(entrada);
+  return url.pathname === "/pagefind/pagefind-entry.json" ? url.origin + url.pathname : entrada;
+}
+
 async function guardar(peticion, respuesta) {
   if (saliendo) return;
   const cache = await caches.open(CACHE_PAGINAS);
   if (saliendo) return;
-  await cache.put(peticion.url, respuesta);
+  await cache.put(claveDe(peticion.url), respuesta);
 }
 
 async function navegar(event) {
@@ -490,7 +497,7 @@ async function redPrimero(event) {
   } catch (e) {
     const vig = await vigenciaActual();
     await atenderVencidas(event, vig);
-    return (await copiaVigente(peticion.url, vig)) || Response.error();
+    return (await copiaVigente(claveDe(peticion.url), vig)) || Response.error();
   }
 }
 

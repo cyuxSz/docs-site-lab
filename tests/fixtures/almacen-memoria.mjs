@@ -50,6 +50,8 @@ export function almacenMemoria() {
       case "HSETNX": { const h = hash(a[0]); if (h.has(a[1])) return 0; h.set(a[1], String(a[2])); return 1; }
       case "HINCRBY": { const h = hash(a[0]); const v = Number(h.get(a[1]) ?? 0) + Number(a[2]); h.set(a[1], String(v)); return v; }
       case "HDEL": { const h = data.get(a[0]); let n = 0; for (const f of a.slice(1)) if (h instanceof Map && h.delete(f)) n++; if (h instanceof Map && h.size === 0) data.delete(a[0]); return n; }
+      case "HSETSI": { const h = data.get(a[0]); if (!(h instanceof Map) || h.get(a[3]) !== a[4]) return 0; h.set(a[1], String(a[2])); return 1; }
+      case "HDELSI": { const h = data.get(a[0]); if (!(h instanceof Map) || h.get(a[1]) !== a[2] || [...h.values()].some((v) => v.includes(a[3]))) return 0; h.delete(a[1]); if (h.size === 0) data.delete(a[0]); return 1; }
       case "SADD": { if (!(data.get(a[0]) instanceof Set)) data.set(a[0], new Set()); let n = 0; for (const m of a.slice(1)) if (!data.get(a[0]).has(String(m))) { data.get(a[0]).add(String(m)); n++; } return n; }
       case "SREM": { const s = data.get(a[0]); let n = 0; for (const m of a.slice(1)) if (s instanceof Set && s.delete(String(m))) n++; if (s instanceof Set && s.size === 0) data.delete(a[0]); return n; }
       case "SISMEMBER": return data.get(a[0]) instanceof Set && data.get(a[0]).has(String(a[1])) ? 1 : 0;

@@ -115,10 +115,12 @@ export const CLAVE_GRANDE = "vt:tablero-grande";
 
 function estadoDe(p: ProyectoTablero | null, restringido: (id: string) => boolean): EstadoPieza {
   if (!p) return "sin-docs";
+  // Antes que nada: el motivo de un fallo nombra el repositorio y sus ramas, y la portada la ve todo el mundo. Quien tiene
+  // acceso lo lee en la página del proyecto.
+  if (restringido(p.id)) return "restringido";
   if (p.error) return "error";
   // Solo hardware: el build siempre deja pages a 0 porque sus documentos viven en la base de datos.
   if (p.empty || (!p.soloHardware && (p.pages ?? 0) <= 0)) return "vacio";
-  if (restringido(p.id)) return "restringido";
   return "ok";
 }
 

@@ -381,16 +381,16 @@ test("insignia de auditoría: el nombre accesible incluye «Estado de auditoría
   const slug = leer("src/pages/[project]/[...slug].astro");
   assert.match(slug, /<a class=\{claseEstado\(estado\)\}[^>]*><span class="sr-only">Estado de auditoría: <\/span>\{etiquetaEstado\(estado\)\}<\/a>/);
   assert.match(leer("src/styles/global.css"), /^\.sr-only\s*\{/m, "la clase sr-only ya existe");
-  const script = leer("src/scripts/hardware-editor.ts");
+  const script = leer("src/scripts/hardware-auditoria.ts");
   const pintar = script.slice(script.indexOf("function pintarAuditoria"), script.indexOf("let guardandoAuditoria"));
   assert.match(pintar, /setAttribute\(\s*"aria-label",\s*`Estado de auditoría: \$\{[^}]+\}`\s*\)/, "aria-label con el texto visible");
   assert.match(pintar, /textContent/);
 });
 
 test("hardware-editor: al guardar el estado de auditoría se anuncia «Estado guardado» en la región viva existente", () => {
-  const script = leer("src/scripts/hardware-editor.ts");
+  const script = leer("src/scripts/hardware-auditoria.ts");
   const cambio = script.slice(script.indexOf("let guardandoAuditoria"), script.indexOf("async function pintarPagina"));
-  assert.match(cambio, /pintarAuditoria\([^)]*\);\s*mostrarEstado\("Estado guardado"\)/);
+  assert.match(cambio, /fijarAuditoria\([^)]*\);\s*mostrarEstado\("Estado guardado"\)/);
   const disc = leer("src/pages/[project]/[disciplina].astro");
   assert.match(disc, /data-hw-estado[^>]*(aria-live="polite"|role="status")/, "la región viva ya existía");
 });

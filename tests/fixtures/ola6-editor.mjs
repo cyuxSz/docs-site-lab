@@ -1,6 +1,6 @@
 // Página de una disciplina en jsdom con el script real del editor. La API la pone cada prueba en `api(url, init)`; las subidas
 // (XHR) van a `subida({ id, nombre, archivo })`, que devuelve [estado, cabeceras] o "red". El editor visual no carga: se edita
-// en modo Markdown.
+// en modo Markdown. `antes(w)` prepara la ventana (localStorage, indexedDB) antes de que arranque el script.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -29,7 +29,7 @@ const script = () => (compilacion ??= build({
 }).then((r) => r.outputFiles[0].text));
 
 export const INDICE = [{ slug: "pcb", titulo: "PCB" }, { slug: "dos", titulo: "Dos" }];
-export async function abrirEditor(t, { api = () => null, subida = () => [201], tablero = false } = {}) {
+export async function abrirEditor(t, { api = () => null, subida = () => [201], tablero = false, antes } = {}) {
   const consola = new VirtualConsole();
   const errores = [];
   consola.on("jsdomError", (e) => { if (!/navigation/i.test(String(e.message))) errores.push(e); });
@@ -72,6 +72,7 @@ export async function abrirEditor(t, { api = () => null, subida = () => [201], t
       }, 1);
     }
   };
+  antes?.(w);
   t.after(() => { w.close(); assert.deepEqual(errores, []); });
   w.eval(await script());
   const hasta = async (cond, que) => {

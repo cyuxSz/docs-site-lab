@@ -140,8 +140,8 @@ test("texto: MAX_TEXTO 2000, textoValido tras trim y contador 'N/2000'", () => {
 // ---------- 4. Mensajes de error ----------
 test("mensajeError: textos fijos por código", () => {
   const { mensajeError } = L();
-  assert.equal(mensajeError(503), "Comentarios no configurados");
-  assert.equal(mensajeError("red"), "Comentarios no disponibles en local");
+  assert.equal(mensajeError(503), "Los comentarios no responden ahora. Inténtalo de nuevo en unos minutos.");
+  assert.equal(mensajeError("red"), "No hay conexión con el portal: los comentarios no se pueden cargar ni enviar ahora.");
   assert.match(mensajeError(401), /inicia sesión/i);
   assert.match(mensajeError(403), /permiso/i);
   assert.match(mensajeError(404), /ya no existe/i);

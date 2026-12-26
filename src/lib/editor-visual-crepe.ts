@@ -447,6 +447,27 @@ export async function montarCrepe(raiz: HTMLElement, md: string, opciones: Opcio
     const tr = vista.state.tr.insert(pos, vista.state.schema.nodes.paragraph.create());
     vista.dispatch(tr.setSelection(TextSelection.create(tr.doc, pos + 1)).scrollIntoView());
   };
+  // PDF, planos, modelos, listas de materiales y diagramas: siempre de primer nivel, porque dentro de una lista o una cita se
+  // verían como código. El cursor queda en un párrafo vacío debajo: lo siguiente que se inserte o escriba va detrás, no dentro.
+  const insertarBloque = (contenido: any): boolean => {
+    const { tr, schema, selection } = vista.state;
+    const $p = tr.doc.resolve(selection.to);
+    let pos = $p.depth ? $p.after(1) : $p.pos;
+    if ($p.depth === 1 && $p.parent.type.name === "paragraph") {
+      if (!$p.parent.content.size) tr.delete((pos = $p.before(1)), $p.after(1));
+      else if (!$p.parentOffset) pos = $p.before(1);
+      else if ($p.parentOffset < $p.parent.content.size) {
+        tr.split($p.pos);
+        pos = $p.pos + 1;
+      }
+    }
+    tr.insert(pos, contenido);
+    const fin = pos + contenido.size;
+    const sigue = tr.doc.resolve(fin).nodeAfter;
+    if (sigue?.type.name !== "paragraph" || sigue.content.size) tr.insert(fin, schema.nodes.paragraph.create());
+    vista.dispatch(tr.setSelection(TextSelection.create(tr.doc, fin + 1)).scrollIntoView());
+    return true;
+  };
   return {
     editor,
     vista,
@@ -461,6 +482,7 @@ export async function montarCrepe(raiz: HTMLElement, md: string, opciones: Opcio
         const parrafo = doc && doc.childCount === 1 && doc.firstChild?.type.name === "paragraph" ? doc.firstChild : null;
         if (!parrafo) {
           if (enLinea && vista.state.selection.$from.parent.type.spec.code) return false;
+          if (!enLinea && texto.startsWith("```")) return insertarBloque(ctx.get(parserCtx)(texto).content);
           if (!enLinea) {
             // Un bloque no reemplaza la selección: se colapsa a su final antes de insertar.
             const { selection, doc: d } = vista.state;
@@ -503,6 +525,12 @@ export async function montarCrepe(raiz: HTMLElement, md: string, opciones: Opcio
       }
       vista.dispatch(vista.state.tr.setSelection(TextSelection.near(doc.resolve(selection.to), -1)));
       return "";
+    },
+    // Página recién creada: se escribe debajo del título, no en él. El párrafo vacío no se guarda.
+    escribirBajoTitulo: () => {
+      if (vista.state.doc.firstChild?.type.name !== "heading") return;
+      vista.dispatch(vista.state.tr.setSelection(TextSelection.create(vista.state.doc, 1)));
+      abrirParrafo();
     },
     nuevoParrafo: () => {
       abrirParrafo();

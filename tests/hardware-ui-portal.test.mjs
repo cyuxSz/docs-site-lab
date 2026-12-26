@@ -71,7 +71,7 @@ test("[disciplina].astro: comentarios con clave por página que el script fija a
 
 // ---------- script ----------
 test("hardware-editor.ts: lógica en src/lib/hardware-editor.ts; fetch same-origin sin caché a /api/hardware/", () => {
-  const js = leer(SCRIPT) + leer("src/scripts/hardware-historial.ts") + leer(SUBIDAS) + leer("src/scripts/hardware-indice.ts");
+  const js = leer(SCRIPT) + leer("src/scripts/hardware-nueva.ts") + leer("src/scripts/hardware-historial.ts") + leer(SUBIDAS) + leer("src/scripts/hardware-indice.ts");
   assert.match(js, /from\s+["']\.\.\/lib\/hardware-editor(\.ts)?["']/);
   assert.match(js, /\/api\/hardware\//);
   assert.match(js, /credentials:\s*["']same-origin["']/);
@@ -86,7 +86,7 @@ test("hardware-editor.ts: lógica en src/lib/hardware-editor.ts; fetch same-orig
 });
 
 test("hardware-editor.ts: DOM seguro; el HTML (renderizado y saneado en el navegador, M2b) entra en un único punto", () => {
-  const js = leer(SCRIPT) + leer("src/scripts/hardware-insertar.ts") + leer("src/scripts/hardware-indice.ts") + leer("src/scripts/hardware-historial.ts") + leer(SUBIDAS) + leer("src/scripts/hardware-diagramas.ts") + leer("src/scripts/hardware-conflicto.ts");
+  const js = leer(SCRIPT) + leer("src/scripts/hardware-pintar.ts") + leer("src/scripts/hardware-insertar.ts") + leer("src/scripts/hardware-indice.ts") + leer("src/scripts/hardware-historial.ts") + leer(SUBIDAS) + leer("src/scripts/hardware-diagramas.ts") + leer("src/scripts/hardware-conflicto.ts");
   assert.doesNotMatch(js, /\.innerHTML\s*=|outerHTML|insertAdjacentHTML|document\.write|new DOMParser/);
   assert.equal((js.match(/\.fragmento\(/g) ?? []).length, 1, "un único punto de entrada de HTML");
   assert.match(js, /textContent/);
@@ -135,9 +135,9 @@ test("script: inicialización idempotente, listeners con señal de aborto y preg
   const src = leer(SCRIPT);
   assert.match(src, /__hwCtl\?\.abort\(\)/, "la instancia anterior se limpia");
   assert.match(src, /astro:before-swap/);
-  const fuera = src.split(/\r?\n/).filter((l) => !/const escuchar|astro:before-swap/.test(l)).join("\n").replace(/function preguntar[^]*?\r?\n  \}\r?\n/, "");
+  const fuera = src.split(/\r?\n/).filter((l) => !/const escuchar|astro:before-swap/.test(l)).join("\n");
   assert.doesNotMatch(fuera, /\.addEventListener\(/, "fuera de preguntar() todo listener pasa por escuchar()");
-  const preg = /function preguntar[^]*?\r?\n  \}\r?\n/.exec(src)?.[0] ?? "";
+  const preg = leer("src/scripts/hardware-preguntar.ts");
   assert.match(preg, /fin\(true\)/);
   assert.match(preg, /senal\.aborted/);
   assert.match(preg, /catch\s*\{\s*fin\(false\)/, "showModal que falla no deja la promesa colgada");

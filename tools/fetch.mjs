@@ -30,6 +30,7 @@ import { leerRegistro, lineasDeBytes, revisarPagina } from "./revision-citas.mjs
 import { pageRoute, parseRutas, parseTutorial } from "./rutas.mjs";
 import { corregirH1, tituloPagina } from "./titulos.mjs";
 
+const LEIDO_DESDE = new Date().toISOString(); // antes de leer ningún repo: lo publicado puede ser así de antiguo
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = join(ROOT, ".content");
 const WORK = join(ROOT, ".build");
@@ -626,7 +627,7 @@ function podar(vigentes) {
   }
 }
 if (previo) podar(projects.map((p) => p.id));
-writeFileSync(join(OUT, "projects.json"), JSON.stringify({ builtAt: new Date().toISOString(), alerts, projects: summary }, null, 2));
+writeFileSync(join(OUT, "projects.json"), JSON.stringify({ builtAt: new Date().toISOString(), leidoDesde: LEIDO_DESDE, alerts, projects: summary }, null, 2));
 rmSync(WORK, { recursive: true, force: true });
 
 // Sin token, los repos privados fallan por autenticación: eso solo avisa (ver tools/salida.mjs).

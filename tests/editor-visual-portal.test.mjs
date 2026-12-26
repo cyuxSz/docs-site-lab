@@ -87,7 +87,7 @@ test("CSP sin aflojar: estilos como hoy ('self' 'unsafe-inline'), sin unsafe-eva
 });
 
 test("las tarjetas de bloques salen del renderizador saneado de la lectura (vistaBloque + crearRenderizador)", () => {
-  const js = leer(SCRIPT);
+  const js = `${leer(SCRIPT)}\n${leer("src/scripts/hardware-pintar.ts")}`;
   // El `html` que recibe vistaBloque es el de cargarRender(), que es crearRenderizador(window, { proyecto }) (marked + DOMPurify).
   assert.match(js, /cargaRender \?\?= import\("\.\.\/lib\/hardware-md"\)\.then\(\(m\) => \(\{ \.\.\.m\.crearRenderizador\(window, \{ proyecto \}\)/);
   const montar = js.match(/async function montarVisual[^]*?\r?\n  \}\r?\n/)?.[0] ?? "";
