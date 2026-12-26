@@ -6,6 +6,8 @@ import { createHmac } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { buildSync } from "esbuild";
 import { JSDOM } from "jsdom";
 import { clienteD1 } from "../lib/almacen-d1.mjs";
 import { crearHandler, DIAS_RECIENTE, MAX_PROYECTO_BYTES } from "../lib/archivos-core.mjs";
@@ -49,7 +51,7 @@ async function montar({ alSubir, wiki = WIKI } = {}) {
     ["LPUSH", "hw:rev:uuv:electronica:placa", JSON.stringify({ md: enlace(EN_REVISION) })],
     ["HSET", "hw:papelera:uuv:electronica", "vieja:1", JSON.stringify({ md: enlace(EN_PAPELERA) })],
   ]);
-  return { h, DB, redis, objetos, guardar };
+  return { h, DB, redis, objetos, guardar, nube };
 }
 function req(method, login, { query = {}, body, headers = {} } = {}) {
   const b = Buffer.from(JSON.stringify({ login, exp: Date.now() + DIA })).toString("base64url");
@@ -93,19 +95,18 @@ test("borra el que nadie usa; el de una página no se borra ni confirmando", asy
 test("si alguien lo publica en una página entre la comprobación y el borrado, el archivo se queda", async () => {
   for (const historial of [false, true]) {
     const { h, DB, redis, objetos } = await montar();
-    const original = DB.prepare.bind(DB);
+    const lote = DB.batch.bind(DB);
     let publicado = false;
-    DB.prepare = (sql) => {
-      const s = original(sql);
-      if (publicado || !sql.startsWith("DELETE FROM hash WHERE k = ?1")) return s;
-      return { bind: (...a) => ({ all: async () => {
+    DB.batch = async (sentencias) => {
+      if (!publicado && sentencias.some((s) => s.sql.startsWith("DELETE FROM hash WHERE k = ?1"))) {
         publicado = true;
-        await redis.exec([["HSET", "hw:pag:uuv:electronica:nueva", "md", `![x](/api/archivos/?proyecto=uuv&id=${LIBRE})`]]);
-        return s.bind(...a).all();
-      } }) };
+        await redis.exec([["HSET", "hw:pag:uuv:electronica:nueva", "md", `id=${LIBRE.replace("f", "%46")}`]]);
+      }
+      return lote(sentencias);
     };
     const r = await borrar(h, LIBRE, { historial });
     assert.ok(publicado);
+    assert.deepEqual(await redis.exec([["EXISTS", "hw:arch:borrados:uuv"]]), [0]);
     assert.equal(r.status, 409);
     assert.ok(objetos.has(`o/${LIBRE}`));
     assert.equal((await redis.exec([["HEXISTS", "hw:arch:uuv", LIBRE]]))[0], 1);
@@ -228,16 +229,14 @@ test("esas formas abren el archivo en la página: por eso cuentan", () => {
 
 test("publicar el enlace codificado entre la comprobación y el borrado también lo conserva", async () => {
   const { h, DB, redis, objetos } = await montar();
-  const original = DB.prepare.bind(DB);
+  const lote = DB.batch.bind(DB);
   let publicado = false;
-  DB.prepare = (sql) => {
-    const s = original(sql);
-    if (publicado || !sql.startsWith("DELETE FROM hash WHERE k = ?1")) return s;
-    return { bind: (...a) => ({ all: async () => {
+  DB.batch = async (sentencias) => {
+    if (!publicado && sentencias.some((s) => s.sql.startsWith("DELETE FROM hash WHERE k = ?1"))) {
       publicado = true;
       await redis.exec([["HSET", "hw:pag:uuv:electronica:nueva", "md", `\`\`\`pdf\narchivo: ${LIBRE.toUpperCase()}\n\`\`\``]]);
-      return s.bind(...a).all();
-    } }) };
+    }
+    return lote(sentencias);
   };
   assert.equal((await borrar(h, LIBRE)).status, 409);
   assert.ok(publicado && objetos.has(`o/${LIBRE}`));
@@ -307,4 +306,64 @@ test("build: recoge los ids de todas las páginas en cualquier escritura, sin es
   } finally {
     rmSync(dist, { recursive: true, force: true });
   }
+});
+
+test("un UUID en mayúsculas con la F codificada sigue en uso", async () => {
+  const { h, guardar, redis } = await montar();
+  const n = id(99).toUpperCase();
+  await guardar(n);
+  await redis.exec([["HSET", "hw:pag:uuv:electronica:otra", "md", `[x](/api/archivos/?proyecto=uuv&id=${n.replace("F", "%46")})`]]);
+  assert.ok(!(await (await listar(h)).json()).archivos.some((a) => a.id === n));
+  assert.equal((await borrar(h, n)).status, 409);
+});
+
+test("si falla la marca se conserva el archivo y el reintento bloquea la reutilización", async () => {
+  const { h, DB, objetos, redis } = await montar();
+  DB.sqlite.exec("CREATE TRIGGER fallo BEFORE INSERT ON conjunto BEGIN SELECT RAISE(ABORT, 'fallo'); END");
+  assert.equal((await borrar(h, LIBRE)).status, 503);
+  assert.ok(objetos.has(`o/${LIBRE}`));
+  assert.deepEqual(await redis.exec([["HEXISTS", "hw:arch:uuv", LIBRE], ["EXISTS", "hw:arch:borrados:uuv"]]), [1, 0]);
+  DB.sqlite.exec("DROP TRIGGER fallo");
+  assert.equal((await borrar(h, LIBRE)).status, 200);
+  assert.equal((await subirPng(h, LIBRE)).status, 409);
+});
+
+test("un fallo de R2 después del lote deja el id bloqueado incluso al reintentar", async () => {
+  const { h, nube, redis } = await montar();
+  nube.borrar = async () => { throw new Error("sin servicio"); };
+  assert.equal((await borrar(h, LIBRE)).status, 503);
+  assert.equal((await borrar(h, LIBRE)).status, 404);
+  assert.deepEqual(await redis.exec([["HEXISTS", "hw:arch:uuv", LIBRE], ["SISMEMBER", "hw:arch:borrados:uuv", LIBRE]]), [0, 1]);
+  assert.equal((await subirPng(h, LIBRE)).status, 409);
+});
+
+test("el diálogo vuelve a consultar el espacio al borrar y respeta una apertura posterior", async (t) => {
+  const { window: w } = new JSDOM(`<button data-hw-abrir-sin-usar></button><dialog id="hw-sin-usar">
+    <h2 id="hw-sin-usar-titulo" tabindex="-1"></h2><p data-hw-sin-usar-nota></p><p data-hw-sin-usar-estado></p>
+    <ul data-hw-sin-usar-lista></ul><button data-hw-no></button></dialog>`, { url: ORIGIN, runScripts: "outside-only" });
+  t.after(() => w.close());
+  const js = buildSync({ entryPoints: [fileURLToPath(new URL("../src/scripts/hardware-sin-usar.ts", import.meta.url))], bundle: true, write: false, format: "iife", globalName: "dialogo" }).outputFiles[0].text;
+  w.eval(`${js}\nwindow.dialogo = dialogo;`); // en modo estricto, `var` no sale del eval
+  const $ = (s) => w.document.querySelector(s);
+  $("dialog").showModal = function () { this.open = true; };
+  const datos = (ocupado) => Response.json({ ocupado, dias: 7, tope: 8192, archivos: [LIBRE, EN_REVISION].map((id) => ({ id, nombre: "a.png", tamano: 1024 })) });
+  let resolver;
+  const respuestas = [datos(4096), datos(2048), new Promise((r) => { resolver = r; }), datos(8192)];
+  w.fetch = async (_, i) => i.method === "DELETE" ? Response.json({ ok: true }) : respuestas.shift();
+  w.dialogo.conectarSinUsar({ proyecto: "uuv", disciplina: "electronica", senal: new w.AbortController().signal });
+  const turno = () => new Promise((r) => setTimeout(r, 0));
+  const abrir = async () => { $("[data-hw-abrir-sin-usar]").click(); await turno(); };
+  const eliminar = async () => { const b = $("li button"); b.click(); b.click(); await turno(); };
+  const nota = () => $("[data-hw-sin-usar-nota]").textContent;
+  await abrir();
+  assert.match(nota(), /usa 4 KB/);
+  await eliminar();
+  assert.match(nota(), /usa 2 KB/);
+  await eliminar();
+  $("dialog").open = false;
+  $("dialog").dispatchEvent(new w.Event("close"));
+  await abrir();
+  resolver(datos(0));
+  await turno();
+  assert.match(nota(), /usa 8 KB/);
 });

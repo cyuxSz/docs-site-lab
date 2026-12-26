@@ -1,6 +1,7 @@
 // Importar páginas desde .md o .zip: lógica pura del plan. De las entradas ya leídas sale qué páginas se crean, qué
 // imágenes se suben y qué se omite (avisos). Sin DOM ni red: la usan importar-zip.ts, importar-cola.ts y
 // src/scripts/hardware-importar.ts, y la cubre tests/c1-importar-plan.test.mjs.
+import { bloquesDeCodigo } from "../../lib/texto-md.mjs";
 import { sanearNombre, TIPOS } from "../../lib/archivos-nombre.mjs";
 import { enlaceArchivo, slugDeTitulo, slugUnico, urlPagina } from "./hardware-editor.ts";
 
@@ -303,20 +304,29 @@ function conTabla(md: string, campos: Campo[]): string {
 export function notasACitas(md: string): string {
   const lineas = md.split("\n");
   const salida: string[] = [];
-  let cerco = "";
+  const bloques = bloquesDeCodigo(lineas);
   for (let i = 0; i < lineas.length; i++) {
-    const linea = lineas[i].replace(/\r$/, "");
-    const [, marca = "", resto = ""] = linea.match(/^\s*(`{3,}|~{3,})(.*)$/) ?? [];
-    if (cerco) {
-      if (marca.startsWith(cerco) && !resto.trim()) cerco = "";
-    } else if (marca) cerco = marca;
-    const sangria = cerco || marca ? null : linea.match(/^(\s*)<aside>\s*$/)?.[1];
-    const fin = sangria === undefined || sangria === null ? -1 : cierreDeNota(lineas, i);
-    if (fin < 0) {
+    const sangria = bloques[i] ? undefined : lineas[i].match(/^(\s*)<aside>\s*$/)?.[1];
+    if (sangria === undefined) {
       salida.push(lineas[i]);
       continue;
     }
-    const dentro = lineas.slice(i + 1, fin).map((l) => l.replace(/\r$/, "").replace(new RegExp(`^[ \\t]{0,${sangria!.length}}`), ""));
+    let nivel = 1, fin = i;
+    let anidada = false;
+    while (nivel && ++fin < lineas.length) {
+      if (bloques[fin]) continue;
+      const etiqueta = lineas[fin].trim();
+      if (etiqueta === "<aside>") {
+        nivel++;
+        anidada = true;
+      } else if (etiqueta === "</aside>") nivel--;
+    }
+    if (nivel || anidada) {
+      salida.push(lineas.slice(i, fin + 1).join("\n"));
+      i = fin;
+      continue;
+    }
+    const dentro = lineas.slice(i + 1, fin).map((l) => l.replace(/\r$/, "").replace(new RegExp(`^[ \\t]{0,${sangria.length}}`), ""));
     while (dentro.length && !dentro[0].trim()) dentro.shift();
     while (dentro.length && !dentro.at(-1)!.trim()) dentro.pop();
     if (salida.length && salida.at(-1)!.trim()) salida.push("");
@@ -325,19 +335,6 @@ export function notasACitas(md: string): string {
     i = fin;
   }
   return salida.join("\n");
-}
-
-// Línea que cierra la nota abierta en `desde`, o -1 si no se cierra o lleva otra dentro. Lo que haya en un bloque de código no cuenta.
-function cierreDeNota(lineas: string[], desde: number): number {
-  let cerco = "";
-  for (let n = desde + 1; n < lineas.length; n++) {
-    const [, marca = "", resto = ""] = lineas[n].trimEnd().match(/^\s*(`{3,}|~{3,})(.*)$/) ?? [];
-    if (cerco) {
-      if (marca.startsWith(cerco) && !resto.trim()) cerco = "";
-    } else if (marca) cerco = marca;
-    else if (/^\s*<\/?aside>\s*$/.test(lineas[n])) return lineas[n].includes("</") ? n : -1;
-  }
-  return -1;
 }
 
 // Fórmulas $…$ y $$…$$ fuera del código. «cuesta $5 y $10» no lo es: hace falta algo propio de una fórmula.
@@ -356,33 +353,18 @@ interface Tramo {
   codigo: boolean;
 }
 
-// Parte el md en tramos de texto y bloques de código cercados (``` o ~~~). Unidos con "\n" dan el md original.
+// Unidos con "\n" dan el Markdown original. Los cercos contiguos pueden nombrar adjuntos distintos.
 function tramos(md: string): Tramo[] {
+  const lineas = md.split("\n");
+  const bloques = bloquesDeCodigo(lineas);
   const salida: Tramo[] = [];
-  let lineas: string[] = [];
-  let cerca: string | null = null; // la cerca que abrió el bloque en curso
-  const cerrar = (codigo: boolean) => {
-    if (lineas.length) salida.push({ texto: lineas.join("\n"), codigo });
-    lineas = [];
-  };
-  for (const linea of md.split("\n")) {
-    const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(linea.replace(/\r$/, ""));
-    if (cerca === null) {
-      // Tras una cerca de ``` no puede haber más acentos graves: eso es código en línea, no un bloque.
-      if (m && !(m[1][0] === "`" && m[2].includes("`"))) {
-        cerrar(false);
-        cerca = m[1];
-      }
-      lineas.push(linea);
-    } else {
-      lineas.push(linea);
-      if (m && m[1][0] === cerca[0] && m[1].length >= cerca.length && m[2].trim() === "") {
-        cerrar(true);
-        cerca = null;
-      }
+  let inicio = 0;
+  for (let i = 1; i <= lineas.length; i++) {
+    if (i === lineas.length || bloques[i] === "inicio" || Boolean(bloques[i]) !== Boolean(bloques[inicio])) {
+      salida.push({ texto: lineas.slice(inicio, i).join("\n"), codigo: Boolean(bloques[inicio]) });
+      inicio = i;
     }
   }
-  cerrar(cerca !== null);
   return salida;
 }
 

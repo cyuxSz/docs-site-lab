@@ -52,23 +52,30 @@ export function extraerCodigosTecnicos(texto: string): string[] {
       inicio: t.index,
       fin: t.index + t[0].length,
     }));
-  const dentro = (lista: ReturnType<typeof tramos>, index: number) =>
-    lista.some(({ inicio, fin }) => index >= inicio && index < fin);
+  // Cada patrón recorre el texto en orden. Cada lista de intervalos avanza una sola vez por patrón.
+  const recorrido = (lista: ReturnType<typeof tramos>) => {
+    let i = 0;
+    return (index: number) => {
+      while (i < lista.length && lista[i].fin <= index) i++;
+      return i < lista.length && lista[i].inicio <= index;
+    };
+  };
   const urls = tramos(PATRON_URL);
-  const rutas = [
-    ...tramos(PATRON_RUTA),
-    ...tramos(PATRON_TOPICO).filter(({ inicio }) => !dentro(urls, inicio)),
-  ];
+  const enUrl = recorrido(urls);
+  const rutas = tramos(PATRON_RUTA);
+  const topicos = tramos(PATRON_TOPICO).filter(({ inicio }) => !enUrl(inicio));
 
   for (const patron of PATRONES_CODIGOS) {
     patron.lastIndex = 0;
+    const dentro = recorrido(patron === PATRON_TOPICO ? urls : rutas);
+    const enTopico = recorrido(topicos);
 
     for (const coincidencia of texto.matchAll(patron)) {
       const codigo = coincidencia[0];
       const { index } = coincidencia;
 
       // Un segmento de un tópico no es un código por sí solo, ni la ruta de una URL es un tópico.
-      if (dentro(patron === PATRON_TOPICO ? urls : rutas, index)) {
+      if (dentro(index) || (patron !== PATRON_TOPICO && enTopico(index))) {
         continue;
       }
 

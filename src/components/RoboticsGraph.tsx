@@ -107,7 +107,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   const [hiddenGroups, setHiddenGroups] = useState<Set<string>>(new Set());
   const [filtros, setFiltros] = useState<FiltrosEstado>(initial.filtros);
   const showOld = filtros.legado || filtros.sinUso;
-  const [selected, setSelected] = useState<string | null>(initial.node);
+  const [selected, seleccionar] = useState<string | null>(initial.node);
   useEffect(() => {
     if (!selected) volverDeDetalleU5.current = null;
   }, [selected]);
@@ -150,6 +150,11 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   const planInicialAplicado = useRef(false);
   const enfocarModo = useRef(false);
   const camaraPend = useRef<EstadoVista["camara"]>(undefined);
+  // Solo la selección restaurada conserva la cámara mientras se ajusta el alto.
+  const setSelected = (id: string | null) => {
+    camaraPend.current = undefined;
+    seleccionar(id);
+  };
   const saltarCentro = useRef(false);
   const vistaPend = useRef<{ estado: EstadoVista; url: string } | null>(null);
   const mini = useRef<HTMLCanvasElement>(null);
@@ -414,9 +419,10 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     r.getCamera().setState({ x: 0.5, y: 0.5, ratio: 1, angle: 0 });
     // Vista guardada con cámara: se aplica después del reset y el centrado del nodo no la pisa.
     if (camaraPend.current) {
-      r.getCamera().setState({ ...camaraPend.current, angle: 0 });
+      const camara = camaraPend.current;
+      r.getCamera().setState({ ...camara, angle: 0 });
       saltarCentro.current = true;
-      setTimeout(() => { camaraPend.current = undefined; }, 400);
+      setTimeout(() => { if (camaraPend.current === camara) camaraPend.current = undefined; }, 400);
     }
     r.refresh();
     // Si el primer dibujo cae justo cuando Sigma termina de montarse se pierde: se repite en el siguiente cuadro.

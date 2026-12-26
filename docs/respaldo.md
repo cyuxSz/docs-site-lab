@@ -56,7 +56,7 @@ La base tiene que estar vacía. Si la importación falla a medias, bórrala y em
 
 ### Ensayar en tu equipo, sin cuenta de Cloudflare
 
-Sirve para practicar los pasos con datos inventados. No toca nada publicado: todo lleva `--local`. Primero prepara el sitio con `npm run build` y un `.dev.vars` de prueba, y crea alguna página en `npx wrangler dev`. Después para el servidor y ejecuta:
+Sirve para practicar los pasos con datos inventados. No toca nada publicado: todo lleva `--local`. Primero prepara el sitio con `npm run build` y un `.dev.vars` de prueba. Aplica las migraciones con `npx wrangler d1 migrations apply docs-site --local` antes de iniciar `npx wrangler dev`. Crea alguna página y detén el servidor. Ejecuta estos pasos en la misma carpeta.
 
 ```sh
 DESTINO=../respaldo && mkdir -p "$DESTINO"
@@ -67,7 +67,7 @@ npx wrangler d1 execute docs-site --local --persist-to "$DESTINO/estado" --file 
 npx wrangler dev --persist-to "$DESTINO/estado"
 ```
 
-El último comando abre el sitio sobre la base restaurada: las páginas, sus versiones, los comentarios y los permisos deben estar como antes. Los adjuntos dan 404, porque los archivos de R2 van en otra copia. Borra `$DESTINO` al terminar; para repetirlo, usa una carpeta `estado` nueva.
+El último comando abre el sitio sobre la base restaurada: las páginas, sus versiones, los comentarios y los permisos deben estar como antes. Los adjuntos dan 404, porque los archivos de R2 van en otra copia. Carga `base-completa.sql` una sola vez por base de origen. Borrar `$DESTINO` deja intacta la base local de origen. Para repetir el ensayo, usa una carpeta de destino nueva y omite la carga de `base-completa.sql` si ya la hiciste.
 
 ## Restaurar los archivos
 

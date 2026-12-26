@@ -7,7 +7,7 @@ import { almacenSeguro } from "../lib/rutas.ts";
 import { fijarRamaResultado } from "../lib/pagefind-grafo.ts";
 import { enComponente, escribiendoEn } from "../lib/atajos";
 import { buscarCodigos, leerIndice, pareceCodigo, unirCoincidencias, type Coincidencias, type PaginaCodigos } from "../lib/busqueda-codigos.ts";
-import { filasCodigoHardware, filasHardware, MIN_LETRAS, textoEstado } from "../lib/busqueda-hardware.ts";
+import { estadoDescarga, filasCodigoHardware, filasHardware, MIN_LETRAS, textoEstado } from "../lib/busqueda-hardware.ts";
 
 // Búsquedas recientes de esta cuenta. Si el buscador ya estaba abierto al saberse cuál es, se pintan entonces.
 const { alm, cambiar } = almacenPersonal(document, almacenSeguro(() => localStorage), () => {
@@ -97,7 +97,7 @@ function buscarHw() {
       pintarCod();
       const filas = filasHardware(datos);
       // Un código que solo está en una tabla de materiales o en un bloque sale arriba, no aquí: «Sin resultados» lo negaría.
-      estadoHw.textContent = filas?.length === 0 && codigosHw.total ? "Solo en las coincidencias exactas." : textoEstado(filas?.length ?? null, datos?.hayMas === true, datos?.parcial === true);
+      estadoHw.textContent = textoEstado(filas?.length ?? null, datos?.hayMas === true, datos?.parcial === true, codigosHw.total);
       listaHw.replaceChildren(...(filas ?? []).map(filaHw));
     } catch {
       if (peticion.signal.aborted) return;
@@ -108,7 +108,7 @@ function buscarHw() {
         .catch(() => [null, false] as const);
       if (peticion.signal.aborted) return;
       avisarIndice(hayIndice);
-      estadoHw.textContent = local ? "Sin conexión solo se buscan códigos, en lo que descargaste." : textoEstado(null, false);
+      estadoHw.textContent = local ? estadoDescarga(local.parcial) : textoEstado(null, false);
       codigosHw = filasCodigoHardware(local);
       pintarCod();
     }

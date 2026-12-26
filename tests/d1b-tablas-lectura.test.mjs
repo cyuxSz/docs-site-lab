@@ -165,3 +165,9 @@ test("C16 docs intactas: ningún selector sin .hw-lectura/.hw-previa/.hw-visual 
   assert.match(prose(".prose table"), /display: block; overflow-x: auto/, "las tablas de docs no cambian en este lote");
   assert.match(prose(".prose th"), /color: var\(--muted\)/);
 });
+
+test("en móvil solo la caja enfocada desplaza una tabla envuelta", () => {
+  assert.match(css, /\.hw-tabla\s*\{[^}]*overflow-x:\s*auto/);
+  assert.match(css, /@media[^{}]*max-width:\s*640px[^{}]*\{[^@]*?\.hw-tabla > table\s*\{[^}]*display:\s*table[^}]*width:\s*max-content[^}]*overflow:\s*visible/);
+  assert.match(css, /\.prose\.hw-previa\) table\s*\{[^}]*overflow-x:\s*auto/);
+});

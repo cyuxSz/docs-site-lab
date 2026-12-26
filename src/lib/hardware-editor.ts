@@ -1,5 +1,7 @@
 // Lógica pura de la interfaz de hardware (Electrónica/Mecánica): slugs, URLs, reordenar, subida de archivos y mensajes.
 // Sin DOM: la usa src/scripts/hardware-editor.ts y la cubren tests/hardware-ui-logica.test.mjs.
+import { crearLector } from "./bloques-md.ts";
+import { insertarBloqueTexto } from "./visores.ts";
 import { extension, sanearNombre, TIPOS } from "../../lib/archivos-nombre.mjs";
 
 export interface PaginaIndice {
@@ -85,6 +87,10 @@ export function enlaceArchivo({ proyecto, id, nombre, imagen }: { proyecto: stri
 }
 
 export function insertarEnTexto(texto: string, inicio: number, fin: number, insertar: string): { texto: string; cursor: number } {
+  if (inicio === fin && fotoEnParrafo(texto, inicio, insertar)) {
+    const salto = texto[inicio] === "\n" && texto[inicio + 1] !== "\n" ? "\n" : "";
+    return insertarBloqueTexto(texto, inicio, insertar + salto);
+  }
   return { texto: texto.slice(0, inicio) + insertar + texto.slice(fin), cursor: inicio + insertar.length };
 }
 
@@ -94,7 +100,16 @@ export function fotoEnParrafo(texto: string, cursor: number, insertar: string): 
   if (!insertar.startsWith("![")) return false;
   const linea = texto.slice(texto.lastIndexOf("\n", cursor - 1) + 1, cursor);
   const fin = cursor === texto.length || texto[cursor] === "\n";
-  return fin && /^[^\s|>`~]/.test(linea) && !/^(?:[-*+]|\d+[.)])\s/.test(linea);
+  if (!fin || !/^[^\s|>`~]/.test(linea) || /^(?:[-*+]|\d+[.)])\s/.test(linea)) return false;
+  // Una fila sin barras exteriores o el interior de un cerco parecen texto al mirar solo la línea.
+  let pos = 0;
+  for (const token of crearLector().lexer(texto)) {
+    const inicio = texto.indexOf(token.raw, pos);
+    if (inicio < 0) return false;
+    pos = inicio + token.raw.length;
+    if (inicio < cursor && cursor <= pos) return token.type === "paragraph";
+  }
+  return false;
 }
 
 export const AVISO_SUBIDAS = "Espera a que terminen las subidas";

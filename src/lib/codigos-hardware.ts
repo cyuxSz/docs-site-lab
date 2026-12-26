@@ -117,7 +117,7 @@ export function seccionesDeHardware(titulo: string, md: string): SeccionHardware
 /** La primera sección que nombra el código (en minúsculas) o, si ninguna, la primera con uno que empieza así. */
 export function hallarCodigo(titulo: string, md: string, codigo: string): CodigoHallado | null {
   // Leer el Markdown cuesta: antes se mira si el texto está. El editor visual escribe «uuv\_control».
-  if (!`${titulo}\n${md}`.replaceAll("\\", "").toLowerCase().includes(codigo)) return null;
+  if (!`${titulo}\n${md}`.replaceAll("\\", "").toLowerCase().includes(codigo) && !/[*~]|__|!\[/.test(md)) return null;
   let parecido: CodigoHallado | null = null;
   for (const { ancla, seccion, codigos } of seccionesDeHardware(titulo, md)) {
     for (const c of codigos) {
