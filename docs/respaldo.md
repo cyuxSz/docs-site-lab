@@ -1,8 +1,8 @@
-# Respaldo y restauración de D1
+# Respaldo y restauración
 
 `.github/workflows/respaldo-d1.yml` copia la base `docs-site` cada domingo a las 09:17 UTC en un bucket R2 privado, `docs-respaldos`. La base tiene los comentarios, las páginas de hardware con sus revisiones y papelera, los roles y el registro de proyectos.
 
-**Los archivos de R2 (`docs-hardware`: PDF, imágenes, KiCad, modelos 3D) aún no se respaldan.** Una base restaurada conserva los enlaces a esos archivos, no los archivos.
+Después copia los archivos de R2 (`docs-hardware`: PDF, imágenes, KiCad, modelos 3D) en la carpeta `archivos/` de ese mismo bucket. Son dos copias separadas: una base restaurada conserva los enlaces, y los archivos se devuelven aparte ([Restaurar los archivos](#restaurar-los-archivos)).
 
 El repositorio es público. No subas una copia al repo, a un artefacto de Actions ni a un issue: contiene nombres de usuario y contenido privado.
 
@@ -11,7 +11,7 @@ El repositorio es público. No subas una copia al repo, a un artefacto de Action
 1. Crea el bucket: `npx wrangler r2 bucket create docs-respaldos`.
 2. Déjalo privado: en el panel, *R2 → docs-respaldos → Settings*, sin dominio propio y con la URL pública `r2.dev` desactivada. El workflow lo comprueba y, si no puede confirmarlo, falla sin subir nada.
 3. Comprueba que el secret `CLOUDFLARE_API_TOKEN` de GitHub Actions tenga permiso de edición en D1 y en R2, y que exista `CLOUDFLARE_ACCOUNT_ID`. Son los mismos del despliegue.
-4. Lanza el primero a mano: `gh workflow run respaldo-d1.yml --ref main`. Tiene que terminar en verde y decir «Respaldo guardado y verificado».
+4. Lanza el primero a mano: `gh workflow run respaldo-d1.yml --ref main`. Tiene que terminar en verde y decir «Respaldo guardado y verificado» y cuántos archivos copió. La primera vez los copia todos y tarda más.
 
 Si falta un secret o el bucket, el workflow termina en rojo y dice cuál. GitHub desactiva los workflows programados de un repositorio público tras 60 días sin actividad: si pasa, vuelve a activarlo en la pestaña *Actions*.
 
@@ -21,6 +21,8 @@ Si falta un secret o el bucket, el workflow termina en rojo y dice cuál. GitHub
 - Se conserva la última copia verificada de cada una de las 8 semanas más recientes y de cada uno de los 6 meses más recientes. Si lanzas varias en una semana, queda la última.
 - Una copia sin verificar no cuenta para esas 8 y 6: la borra la limpieza del siguiente respaldo correcto.
 - La limpieza solo borra objetos con ese formato de nombre, y nunca la copia más reciente.
+
+De los archivos solo se copian los nuevos: cada subida al portal tiene su propio nombre y no se reescribe. Lo que alguien borra en el portal se queda 90 días más en la copia; la cuenta va en `archivos/bajas.json`. Si `docs-hardware` aparece vacío, el workflow falla y no borra ninguna copia. El bucket de respaldos ocupa, por tanto, algo más que el de archivos: cuenta con ello para el plan de R2.
 
 La base puede no atender consultas mientras se exporta. Por eso corre de madrugada.
 
@@ -65,7 +67,20 @@ npx wrangler d1 execute docs-site --local --persist-to "$DESTINO/estado" --file 
 npx wrangler dev --persist-to "$DESTINO/estado"
 ```
 
-El último comando abre el sitio sobre la base restaurada: las páginas, sus versiones, los comentarios y los permisos deben estar como antes. Los adjuntos dan 404, porque los archivos de R2 no van en la copia. Borra `$DESTINO` al terminar; para repetirlo, usa una carpeta `estado` nueva.
+El último comando abre el sitio sobre la base restaurada: las páginas, sus versiones, los comentarios y los permisos deben estar como antes. Los adjuntos dan 404, porque los archivos de R2 van en otra copia. Borra `$DESTINO` al terminar; para repetirlo, usa una carpeta `estado` nueva.
+
+## Restaurar los archivos
+
+Devuelve a `docs-hardware` los que falten o estén dañados. No pisa los que están bien ni devuelve los que alguien borró en el portal. Hazlo después de restaurar la base, con un token de Cloudflare que pueda editar R2, solo en las variables de esa terminal:
+
+```sh
+read -rs CLOUDFLARE_API_TOKEN && export CLOUDFLARE_API_TOKEN
+export CLOUDFLARE_ACCOUNT_ID=<id de la cuenta> BUCKET_RESPALDOS=docs-respaldos
+node tools/respaldo-archivos.mjs restaurar
+unset CLOUDFLARE_API_TOKEN
+```
+
+Se puede repetir si se corta: solo copia lo que falte.
 
 ## Restaurar en producción
 
