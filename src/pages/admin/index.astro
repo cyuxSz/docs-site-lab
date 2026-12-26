@@ -4,7 +4,14 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import Base from "../../layouts/Base.astro";
+import { portal } from "../../lib/data";
 
+let construido = "";
+try {
+  construido = portal().builtAt;
+} catch {
+  // Sin .content/ (astro dev recién clonado) el panel dice que no sabe la fecha.
+}
 let proyectosIniciales: { id: string; name: string; disciplinas: string[] }[] = [];
 try {
   const rutaContent = join(process.cwd(), ".content", "projects.json");
@@ -119,6 +126,12 @@ try {
         <h2 id="admin-editores-titulo">Editores por proyecto</h2>
         <p class="hint">Permisos por proyecto completo o por disciplina concreta.</p>
         <div class="admin-proyectos" data-admin-lista-proyectos></div>
+      </section>
+
+      <section class="admin-bloque" aria-labelledby="admin-estado-titulo">
+        <h2 id="admin-estado-titulo">Estado del portal</h2>
+        <p class="hint">La publicación diaria y las copias corren solas en GitHub Actions. GitHub las apaga si el repositorio pasa 60 días sin cambios: se vuelven a activar en la pestaña <em>Actions</em>. Qué cuentas y secretos hay que pasar al equipo siguiente está en <code>docs/relevo.md</code>.</p>
+        <div class="estado-portal" role="status" data-estado-portal="todo" data-construido={construido}>Comprobando…</div>
       </section>
 
       <section class="admin-bloque" aria-labelledby="admin-sesiones-titulo">

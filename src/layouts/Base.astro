@@ -291,7 +291,8 @@ const nombreSelector = project ? nombreCorto(project.name) : "";
       import { registrarServiceWorker, conectarAvisoVersion, conectarSalir, alCargarUsuario, conectarConexion, sincronizarThemeColor, CLAVE_USUARIO } from "../lib/pwa";
       import { hayTextoEscrito, invalidarCuenta } from "../lib/cuenta-lectura.ts";
       import { almacenSeguro } from "../lib/rutas.ts";
-      import { conectarEnlaceAdmin } from "../lib/enlace-admin.ts";
+      import { conectarEnlaceAdmin, esAdminSesion } from "../lib/enlace-admin.ts";
+      import { avisarEstadoPortal } from "../scripts/estado-portal.ts";
       import { pintarCuenta } from "../lib/riel.ts";
       // En pantallas estrechas las pestañas desbordan: la activa se acerca a la vista (sin animar si se pidió menos movimiento).
       // Solo se desplaza .ptabs en horizontal (scrollIntoView podía mover también ancestros verticales).
@@ -417,6 +418,7 @@ const nombreSelector = project ? nombreCorto(project.name) : "";
       conectarEnlaceAdmin(document, window, { pedir: (u, i) => fetch(u, i), alResponder })
         .then((me) => {
           pintarCuenta(document, me);
+          if (esAdminSesion(me)) void avisarEstadoPortal(document);
           return alCargarUsuario(me, { doc: document, caches: window.caches, almacen: () => localStorage, idb: () => indexedDB, sesion: () => sesion, alAbrir });
         })
         .catch(() => {});
