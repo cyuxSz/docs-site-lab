@@ -1,4 +1,4 @@
-# Respaldo semanal de la base D1 en un bucket R2 privado. Preparación, comprobación y restauración: docs/respaldo.md.
+# Respaldo semanal de la base D1 y de los archivos de hardware en un bucket R2 privado. Preparación, comprobación y restauración: docs/respaldo.md.
 # El repositorio es público: aquí no se usan artefactos y ningún paso imprime contenido de la base.
 name: respaldo-d1
 on:
@@ -16,7 +16,7 @@ permissions:
 jobs:
   respaldo:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60 # la primera vez copia todos los archivos; después, solo los nuevos
     steps:
       - name: Solo respaldar desde main
         if: github.ref != 'refs/heads/main'
@@ -59,5 +59,17 @@ jobs:
         run: |
           if ! npx wrangler d1 execute docs-site --remote --command "INSERT INTO claves (k, tipo, v) VALUES ('mantenimiento:base', 'string', strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) ON CONFLICT (k) DO UPDATE SET v = excluded.v" > /dev/null 2>&1; then
             echo "::error::La copia está guardada, pero no se pudo apuntar su fecha en D1"
+            exit 1
+          fi
+      # Va después: si falla, la copia de la base ya está hecha y apuntada.
+      - name: Copiar los archivos
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BUCKET_RESPALDOS: docs-respaldos
+        run: |
+          node tools/respaldo-archivos.mjs guardar
+          if ! npx wrangler d1 execute docs-site --remote --command "INSERT INTO claves (k, tipo, v) VALUES ('mantenimiento:archivos', 'string', strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) ON CONFLICT (k) DO UPDATE SET v = excluded.v" > /dev/null 2>&1; then
+            echo "::error::Los archivos están copiados, pero no se pudo apuntar la fecha en D1"
             exit 1
           fi

@@ -5,6 +5,8 @@ import { extension, sanearNombre, TIPOS } from "../../lib/archivos-nombre.mjs";
 export interface PaginaIndice {
   slug: string;
   titulo: string;
+  /** Sección del tablero elegida a mano (secciones-hardware.ts). */
+  seccion?: string;
 }
 
 const MAX_SLUG = 60;

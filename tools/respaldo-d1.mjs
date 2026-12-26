@@ -195,7 +195,7 @@ export function crearR2({ cuenta, token, bucket, fetch = globalThis.fetch }) {
   async function pedir(que, ruta, init = {}) {
     let res;
     try {
-      res = await fetch(base + ruta, { ...init, headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(300_000) });
+      res = await fetch(base + ruta, { ...init, headers: { authorization: `Bearer ${token}`, ...init.headers }, signal: AbortSignal.timeout(300_000) });
     } catch {
       throw new Fallo(`No se pudo ${que}: Cloudflare no responde.`);
     }
@@ -204,7 +204,8 @@ export function crearR2({ cuenta, token, bucket, fetch = globalThis.fetch }) {
     if (res.status === 404 && ruta === "") throw new Fallo(`No existe el bucket R2 «${bucket}». Créalo como indica docs/respaldo.md.`);
     throw new Fallo(`No se pudo ${que} (HTTP ${res.status}).`);
   }
-  const objeto = (nombre) => `/objects/${encodeURIComponent(nombre)}`;
+  // Las barras de la clave van tal cual, como hace Wrangler.
+  const objeto = (nombre) => `/objects/${nombre.split("/").map(encodeURIComponent).join("/")}`;
   return {
     // El bucket existe y no se puede leer desde fuera: ni por su URL r2.dev ni por un dominio propio. Ante la duda, falla.
     async comprobar() {
@@ -216,23 +217,29 @@ export function crearR2({ cuenta, token, bucket, fetch = globalThis.fetch }) {
         throw new Fallo(`No hay garantía de que el bucket «${bucket}» sea privado: desactiva su URL r2.dev y quita sus dominios propios (docs/respaldo.md).`);
       }
     },
-    subir: (nombre, cuerpo) => pedir("subir el respaldo", objeto(nombre), { method: "PUT", body: cuerpo }),
+    subir: (nombre, cuerpo, tipo) => pedir("subir el respaldo", objeto(nombre), { method: "PUT", body: cuerpo, ...(tipo && { headers: { "content-type": tipo } }) }),
+    async bajarConTipo(nombre) {
+      const res = await pedir("leer un archivo", objeto(nombre));
+      return { cuerpo: Buffer.from(await res.arrayBuffer()), tipo: res.headers.get("content-type") ?? undefined };
+    },
     bajar: async (nombre) => Buffer.from(await (await pedir("releer el respaldo", objeto(nombre))).arrayBuffer()),
     borrar: (nombre) => pedir("borrar un respaldo viejo", objeto(nombre), { method: "DELETE" }),
-    async listar() {
-      const nombres = [];
-      let cursor = "";
-      do {
-        const q = new URLSearchParams({ prefix: PREFIJO, per_page: "1000", ...(cursor && { cursor }) });
-        const json = await (await pedir("listar los respaldos", `/objects?${q}`)).json().catch(() => null);
-        if (!Array.isArray(json?.result)) throw new Fallo("No se pudo listar los respaldos: respuesta inesperada.");
-        nombres.push(...json.result.map((o) => String(o.key)));
-        const siguiente = json.result_info?.cursor;
-        cursor = json.result.length && siguiente !== cursor ? (siguiente ?? "") : "";
-      } while (cursor);
-      return nombres;
-    },
+    listar: async () => (await todos(PREFIJO)).map((o) => o.key),
+    listarObjetos: todos,
   };
+  async function todos(prefijo) {
+    const objetos = [];
+    let cursor = "";
+    do {
+      const q = new URLSearchParams({ prefix: prefijo, per_page: "1000", ...(cursor && { cursor }) });
+      const json = await (await pedir("listar los respaldos", `/objects?${q}`)).json().catch(() => null);
+      if (!Array.isArray(json?.result)) throw new Fallo("No se pudo listar los respaldos: respuesta inesperada.");
+      objetos.push(...json.result.map((o) => ({ key: String(o.key), size: o.size, etag: o.etag })));
+      const siguiente = json.result_info?.cursor;
+      cursor = json.result.length && siguiente !== cursor ? (siguiente ?? "") : "";
+    } while (cursor);
+    return objetos;
+  }
 }
 
 // La suma se sube al final, cuando la copia ya se releyó: una copia sin su .sha256 no está verificada.

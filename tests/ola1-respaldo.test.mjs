@@ -301,10 +301,10 @@ test("respaldo-d1.yml: la salida de Wrangler (lleva una URL firmada de la base) 
   assert.match(y, /if ! npx wrangler d1 export [^\n]*--output "\$RUNNER_TEMP\/[^\n]*> \/dev\/null 2>&1; then\n\s+echo "::error::[^\n]+\n\s+exit 1/);
 });
 
-test("docs/respaldo.md: preparación, comprobación, base de prueba antes que producción y archivos de R2 sin respaldo", () => {
+test("docs/respaldo.md: preparación, comprobación, base de prueba antes que producción y cómo devolver los archivos", () => {
   const d = leer("docs/respaldo.md");
   for (const t of ["r2 bucket create docs-respaldos", "sha256sum -c", "respaldo-d1.mjs preparar", "d1 create docs-site-prueba"]) assert.ok(d.includes(t), t);
-  assert.match(d, /archivos de R2[^\n]*aún no se respaldan/);
+  assert.match(d, /respaldo-archivos\.mjs restaurar/);
   assert.ok(d.indexOf("## Restaurar en una base de prueba") < d.indexOf("## Restaurar en producción"));
 });
 

@@ -2,13 +2,14 @@
 // La publicación se mide con la fecha del build que se está viendo; las copias, con la que apunta cada workflow al terminar bien.
 
 export type Tarea = { nombre: string; texto: string; atrasada: boolean };
-export type Fechas = { construido?: unknown; base?: unknown };
+export type Fechas = { construido?: unknown; base?: unknown; archivos?: unknown };
 
 const DIA = 864e5;
 // Con margen: la publicación es diaria y las copias, semanales.
 const TAREAS = [
   { clave: "construido", nombre: "Publicación", dias: 3, nunca: "No se sabe cuándo se publicó por última vez." },
   { clave: "base", nombre: "Copia de la base", dias: 10, nunca: "Todavía no hay ninguna copia guardada." },
+  { clave: "archivos", nombre: "Copia de los archivos", dias: 10, nunca: "Todavía no hay ninguna copia guardada." },
 ] as const;
 
 function hace(ms: number): string {
