@@ -453,7 +453,7 @@ test("cliente: hardware-md.ts usa marked y DOMPurify (sin eval ni new Function) 
 // ======================================================================================================
 
 test("cliente: hardware-editor.ts carga el render con import() diferido y no importa marked/dompurify de forma estática", () => {
-  const js = leer("src/scripts/hardware-editor.ts");
+  const js = `${leer("src/scripts/hardware-editor.ts")}\n${leer("src/scripts/hardware-pintar.ts")}`;
   assert.match(js, /import\(\s*["']\.\.\/lib\/hardware-md(\.ts)?["']\s*\)/, "import() dinámico de ../lib/hardware-md");
   assert.doesNotMatch(js, /^\s*import\s[^;]*from\s+["'](marked|dompurify|\.\.\/lib\/hardware-md(\.ts)?)["']/m, "sin import estático");
   assert.match(js.replace(/^\s*\/\/.*$/gm, ""), /crearRenderizador\(window\s*(\)|,\s*\{)/, "crearRenderizador(window) o crearRenderizador(window, { ...opciones })");
@@ -461,7 +461,7 @@ test("cliente: hardware-editor.ts carga el render con import() diferido y no imp
 });
 
 test("cliente: el HTML entra al DOM por un único punto (pintarMd) y la vista previa ya no va al servidor", () => {
-  const js = leer("src/scripts/hardware-editor.ts");
+  const js = `${leer("src/scripts/hardware-editor.ts")}\n${leer("src/scripts/hardware-pintar.ts")}`;
   assert.doesNotMatch(js, /\.innerHTML\s*=|outerHTML|insertAdjacentHTML|document\.write|new DOMParser/);
   assert.equal((js.match(/\.fragmento\(/g) ?? []).length, 1, "un único punto de entrada de HTML");
   assert.match(js, /pintarMd\(lectura,\s*p\.md,\s*p\.titulo\)/);
@@ -493,7 +493,7 @@ test("cliente: solo el editor de hardware y sus diagramas importan hardware-md, 
   for (const f of archivosSrc("src")) {
     const src = readFileSync(join(raiz, f), "utf8");
     if (["src/scripts/hardware-diagramas.ts", "src/scripts/hardware-insertar.ts"].includes(f)) assert.doesNotMatch(src, /from\s+["'][^"']*lib\/hardware-md["']/, "los diagramas y la inserción lo cargan solo al usarlo");
-    else if (f !== "src/scripts/hardware-editor.ts") assert.doesNotMatch(src, /lib\/hardware-md/, `${f} no debe importar hardware-md`);
+    else if (f !== "src/scripts/hardware-pintar.ts") assert.doesNotMatch(src, /lib\/hardware-md/, `${f} no debe importar hardware-md`);
     if (f !== "src/lib/hardware-md.ts") assert.doesNotMatch(src, /from\s+["']dompurify["']|import\(\s*["']dompurify["']/, `${f} no debe importar dompurify`);
     // G3: bloques-md.ts usa el lexer de marked para que el Worker localice bloques igual que la web.
     if (f !== "src/lib/hardware-md.ts" && f !== "src/lib/bloques-md.ts") assert.doesNotMatch(src, /from\s+["']marked["']|import\(\s*["']marked["']/, `${f} no debe importar marked`);

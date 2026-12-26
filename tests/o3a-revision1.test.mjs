@@ -376,7 +376,7 @@ test("o3a r1 · procesarCola acepta en excluir() una lista de ids (la sesión ab
 });
 
 test("o3a r1 · el editor excluye de la cola todas las sesiones del autoguardado (ids())", () => {
-  const src = readFileSync(new URL("../src/scripts/hardware-editor.ts", import.meta.url), "utf8");
+  const src = readFileSync(new URL("../src/scripts/hardware-borradores.ts", import.meta.url), "utf8");
   assert.ok(/excluir:\s*\(\)\s*=>\s*auto\?\.ids\(\)/.test(src), "excluir: () => auto?.ids() ?? []");
 });
 
