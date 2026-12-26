@@ -114,6 +114,46 @@ prueba("sin red, la descarga encuentra códigos y palabras, y abre el resultado"
   }
 });
 
+prueba("sin red y sin la descarga, buscar palabras avisa en vez de quedarse en «Buscando…»", AMBAS, async (p) => {
+  const buscar = async (texto) => {
+    await p.tecla("/");
+    await p.hasta(() => document.activeElement?.matches("[data-busqueda-provisional], input.pagefind-ui__search-input"));
+    await p.escribir(texto);
+  };
+  const aviso = (inicio) => p.hasta((t) => {
+    const a = document.querySelector("[data-busqueda-aviso]");
+    const m = document.querySelector(".pagefind-ui__message");
+    return Boolean(a?.offsetParent) && a.textContent.startsWith(t) && !m?.offsetParent;
+  }, inicio);
+  await p.ir("/uuv/");
+  await p.hasta(() => navigator.serviceWorker.ready.then(() => true));
+  // La segunda visita ya pasa por el service worker y queda guardada. Sin usar el buscador, sus archivos no.
+  await p.ir("/uuv/");
+  await p.quieta();
+  await sitio.cortar();
+  try {
+    await p.ir("/uuv/");
+    await buscar("alberca");
+    await aviso("Sin conexión no se pueden buscar palabras");
+    assert.deepEqual(await p.desbordes(), { ancho: 0, malos: [] });
+  } finally {
+    await sitio.volver();
+  }
+  // Con el buscador ya usado, Pagefind carga a medias desde lo visitado.
+  await p.ir("/uuv/");
+  await buscar("alberca");
+  await p.hasta(() => Boolean(document.querySelector(".pagefind-ui__result-link")));
+  assert.equal(await p.evaluar(() => document.querySelector("[data-busqueda-aviso]").textContent), "");
+  await sitio.cortar();
+  try {
+    await p.ir("/uuv/");
+    await buscar("tornillo");
+    await aviso("Sin conexión no se pueden buscar palabras");
+  } finally {
+    await sitio.volver();
+  }
+});
+
 prueba("«Mencionada en» lista Software y las otras áreas, y se recorre con teclado", AMBAS, async (p) => {
   await p.ir("/uuv/electronica/?p=placa");
   await pintada(p);
