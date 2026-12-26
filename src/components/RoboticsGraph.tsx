@@ -702,7 +702,18 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     });
   };
 
+  // Al empezar se quita el botón pulsado y al terminar, la tarjeta: el foco pasa de uno a otra. En presentación lo lleva «Salir».
+  const moverFocoRecorrido = useRef(false);
+  useEffect(() => {
+    if (!moverFocoRecorrido.current) return;
+    moverFocoRecorrido.current = false;
+    if (present || document.activeElement !== document.body) return;
+    const destino = tourStep !== null || secStep !== null ? ".rg-tour .rg-primary" : ".rg-tour-btn:not([aria-pressed])";
+    root.current?.querySelector<HTMLElement>(destino)?.focus({ preventScroll: true });
+  }, [tourStep, secStep]);
+
   const startTour = (from = 0) => {
+    moverFocoRecorrido.current = true;
     setComparar(null);
     setCamino(null);
     setSelected(null);
@@ -712,6 +723,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     setTourStep(from);
   };
   const endTour = () => {
+    moverFocoRecorrido.current = true;
     // Solo el recorrido global se marca como visto; el de una sección se puede repetir sin efectos.
     conPropio((alm) => {
       if (activo.tipo === "global") alm.set(tourSeen, "1");
@@ -732,6 +744,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     if (id) setConfig("all");
   };
   const startSecTour = (from = 0) => {
+    moverFocoRecorrido.current = true;
     setComparar(null);
     setCamino(null);
     setSelected(null);
