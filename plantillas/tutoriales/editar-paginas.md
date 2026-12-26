@@ -1,7 +1,7 @@
 ---
 type: tutorial
 title: Crea y edita tu primera página
-description: Crea una página, pega una foto, inserta una tabla y guarda. Sin instalar nada ni escribir código.
+description: Crea una página, pega una foto, inserta una tabla y guarda. Sin instalar nada ni escribir código. Necesitas permiso de edición: lo da un administrador del portal.
 ---
 # Crea y edita tu primera página
 

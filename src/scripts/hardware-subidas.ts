@@ -75,7 +75,7 @@ export function conectarSubidas({ proyecto, disciplina, senal, corteEdicion, mis
     let temporizador: ReturnType<typeof setTimeout> | undefined;
     try {
       const v = validarArchivo(archivo);
-      if (!v.ok || (bloque && !bloque.tipos.includes(v.tipo))) return fallar(!v.ok ? v.error : "Tipo de archivo no admitido aquí");
+      if (!v.ok || (bloque && !bloque.tipos.includes(v.tipo))) return fallar(!v.ok ? v.error : `Tipo de archivo no admitido aquí. Usa: ${bloque!.tipos.join(", ")}.`);
       const id = diagrama?.id ?? enFila?.turno.id ?? crypto.randomUUID();
       const rotulo = diagrama ? "Guardando el diagrama…" : `Subiendo ${enFila?.cuenta ?? ""}${nombre}…`;
       lblSubiendo.textContent = rotulo;

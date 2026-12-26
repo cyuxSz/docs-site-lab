@@ -80,7 +80,7 @@ function montarMenu({ ocultar = [], deshabilitar = [] } = {}) {
       <div class="hw-insertar">
         <button type="button" class="btn" data-hw-menu-insertar aria-haspopup="menu" aria-expanded="false" aria-controls="hw-insertar-menu">Insertar</button>
         <div class="hw-insertar-menu" id="hw-insertar-menu" role="menu" aria-label="Insertar" hidden>
-          <button type="button" class="btn" data-hw-adjuntar role="menuitem" tabindex="-1">Adjuntar archivo</button>
+          <button type="button" class="btn" data-hw-adjuntar role="menuitem" tabindex="-1">Adjuntar archivos</button>
           <button type="button" class="btn" data-hw-insertar-diagrama role="menuitem" tabindex="-1" aria-haspopup="dialog">Diagrama</button>
           <button type="button" class="btn" data-hw-insertar-pdf role="menuitem" tabindex="-1">PDF</button>
           <button type="button" class="btn" data-hw-insertar-bom role="menuitem" tabindex="-1">BOM (CSV)</button>
@@ -178,7 +178,7 @@ test("C2b página: el menú tiene las 14 acciones del catálogo en orden, como m
     // Lote d-modelo-3d: sexto ítem (su marcado lo fija tests/d-modelo-portal.test.mjs).
     ["data-hw-insertar-modelo", "Modelo 3D (STL o GLB)"],
     ["data-hw-insertar-bom", "Lista de materiales (CSV)"],
-    ["data-hw-adjuntar", "Adjuntar archivo"],
+    ["data-hw-adjuntar", "Adjuntar archivos"],
     ["data-hw-insertar-diagrama", "Diagrama"],
     ["data-hw-insertar-flujo", "Diagrama de flujo"],
     ["data-hw-insertar-mermaid", "Diagrama Mermaid"],
@@ -393,7 +393,7 @@ test("C2f con AbortSignal: al abortar se quitan los oyentes", () => {
 
 // ---------- C2g: integración en el script ----------
 
-test("C2g script: usa conectarMenuInsertar, «Adjuntar archivo» abre #hw-archivo y el diagrama devuelve el foco al botón «Insertar»", () => {
+test("C2g script: usa conectarMenuInsertar, «Adjuntar archivos» abre #hw-archivo y el diagrama devuelve el foco al botón «Insertar»", () => {
   assert.match(SCRIPT, /import\s*\{[^}]*\bconectarMenuInsertar\b[^}]*\}\s*from\s*["']\.\.\/lib\/editor-controles(\.ts)?["']/);
   assert.match(SCRIPT, /conectarMenuInsertar\(/);
   assert.match(SCRIPT, /\[data-hw-adjuntar\]/);

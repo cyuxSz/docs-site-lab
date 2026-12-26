@@ -213,13 +213,13 @@ export function esRolRespaldo(item: Pick<RolItem, "origen" | "fijo" | "borrable"
   return false;
 }
 
-/** Etiqueta corta que distingue el origen del permiso (D1 vs respaldo). */
+/** Etiqueta corta que distingue el origen del permiso (este panel o la configuración). */
 export function etiquetaOrigenRol(item: Pick<RolItem, "origen" | "fijo" | "borrable" | "rol">): string {
-  if (!esRolRespaldo(item)) return "Panel (D1)";
+  if (!esRolRespaldo(item)) return "Este panel";
   const o = typeof item.origen === "string" ? item.origen.trim().toLowerCase() : "";
-  if (o.includes("admin_users") || o === "env" || o === "entorno") return "Entorno (ADMIN_USERS)";
-  if (o.includes("projects.json") || o === "config") return "Respaldo (projects.json)";
-  return item.rol === "admin" ? "Entorno (ADMIN_USERS)" : "Respaldo (projects.json)";
+  if (o.includes("admin_users") || o === "env" || o === "entorno") return "Configuración (ADMIN_USERS)";
+  if (o.includes("projects.json") || o === "config") return "Configuración (projects.json)";
+  return item.rol === "admin" ? "Configuración (ADMIN_USERS)" : "Configuración (projects.json)";
 }
 
 function parsearTiempo(valor: string | number | null | undefined): number {

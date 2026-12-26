@@ -1,4 +1,5 @@
 // Conflicto entre un borrador y la página publicada: compara las dos versiones y aplica la que elija la persona.
+import { conEnlaceSesion } from "./enlace-sesion";
 import { MENSAJE_EN_COLA, MENSAJE_SESION, pintarTexto, type Almacen, type Borrador } from "../lib/borradores";
 import { resolverConflicto, type ResultadoConflicto } from "../lib/borradores-cola";
 import { efectoConflicto, MENSAJE_BORRADOR_CAMBIO, MENSAJE_BORRADOR_PUBLICADO, MENSAJE_BORRADOR_PUBLICADO_EDITOR, MENSAJE_BORRADOR_PUBLICADO_LECTURA, MENSAJE_CARGANDO_SERVIDOR, MENSAJE_CONFLICTO, MENSAJE_SERVIDOR_NO_CARGO, pintarComparacion, textoMotivo, trasUsarMia } from "../lib/borradores-ui";
@@ -175,7 +176,10 @@ export function conectarConflicto({ senal, ed, api, msg, idsSesion, hayCambios, 
       if (await cargarServidorConflicto()) pintarTexto(conflictoError, MENSAJE_CONFLICTO);
     } else {
       ocuparConflicto(false);
-      if (r.tipo === "sesion") pintarTexto(conflictoError, MENSAJE_SESION);
+      if (r.tipo === "sesion") {
+        pintarTexto(conflictoError, MENSAJE_SESION);
+        conEnlaceSesion(conflictoError);
+      }
       else if (r.tipo === "bloqueado") pintarTexto(conflictoError, textoMotivo(r.motivo));
       else pintarTexto(conflictoError, "No se pudo usar tu versión. Cierra y vuelve a intentarlo.");
     }
