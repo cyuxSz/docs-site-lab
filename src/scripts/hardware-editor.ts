@@ -29,8 +29,6 @@ import {
   pedirApi,
   resultadoBorrado,
   resultadoGuardado,
-  slugDeTitulo,
-  slugUnico,
   TEXTO_SIN_GUARDAR,
   textoSinGuardar,
   enlacesMencionada,
@@ -49,6 +47,7 @@ import { conectarSinUsar } from "./hardware-sin-usar";
 import { conectarAuditoria } from "./hardware-auditoria";
 import { conectarConflicto } from "./hardware-conflicto";
 import { conectarDiagramas } from "./hardware-diagramas";
+import { conectarNueva } from "./hardware-nueva";
 import { preguntarEn } from "./hardware-preguntar";
 import { pintarPanelHardware, pintarPiezas } from "./hardware-panel";
 import { abrirAlmacen, borradoresDe, crearAutoguardado, descartarBorrador, pintarTexto, tituloValido, type Almacen, type Borrador } from "../lib/borradores";
@@ -115,7 +114,6 @@ async function iniciar(root: HTMLElement) {
   const btnInicializar = $<HTMLButtonElement>("[data-hw-inicializar]");
   const panel = $("[data-hw-panel]");
   const volverPanel = $("[data-hw-volver-panel]");
-  const btnPanelNueva = $<HTMLButtonElement>("[data-hw-panel-nueva]");
   const btnPanelInicializar = $<HTMLButtonElement>("[data-hw-panel-inicializar]");
   const tienePanel = disciplina === "electronica" || disciplina === "mecanica";
   const esTablero = () => tienePanel && !new URLSearchParams(location.search).has("p");
@@ -134,7 +132,6 @@ async function iniciar(root: HTMLElement) {
   const btnBorrar = $<HTMLButtonElement>("[data-hw-borrar]");
   const btnVerLector = $<HTMLButtonElement>("[data-hw-ver-lector]");
   const btnSalirLector = $<HTMLButtonElement>("[data-hw-salir-lector]");
-  const btnNueva = $<HTMLButtonElement>("[data-hw-nueva]");
   const form = $<HTMLFormElement>("[data-hw-editor]");
   const inputTitulo = $<HTMLInputElement>("#hw-titulo");
   const textarea = $<HTMLTextAreaElement>("#hw-md");
@@ -150,7 +147,6 @@ async function iniciar(root: HTMLElement) {
   const metaFecha = $<HTMLTimeElement>("[data-hw-actualizado]");
   const metaVersion = $("[data-hw-version]");
   const historial = $<HTMLDetailsElement>("[data-hw-historial]");
-  const dlgNueva = $<HTMLDialogElement>("#hw-nueva");
   const dlgBorrar = $<HTMLDialogElement>("#hw-borrar");
   const dlgDescartar = $<HTMLDialogElement>("#hw-descartar");
   const btnMenuInsertar = $<HTMLButtonElement>("[data-hw-menu-insertar]");
@@ -1421,49 +1417,7 @@ async function iniciar(root: HTMLElement) {
   });
 
   // ---------- crear página ----------
-  const formNueva = dlgNueva.querySelector<HTMLFormElement>("[data-hw-nueva-form]")!;
-  const inputNueva = $<HTMLInputElement>("#hw-nueva-nombre");
-  const errNueva = $("[data-hw-nueva-error]");
-  let origenNueva: HTMLButtonElement | null = null;
-  function abrirNueva(e: Event) {
-    if (!puedeEscribir() || dlgNueva.open) return;
-    origenNueva = e.currentTarget as HTMLButtonElement;
-    mostrarEstado("");
-    formNueva.reset();
-    errNueva.hidden = true;
-    dlgNueva.showModal();
-    inputNueva.focus();
-  }
-  escuchar(btnNueva, "click", abrirNueva);
-  if (btnPanelNueva) escuchar(btnPanelNueva, "click", abrirNueva);
-  escuchar(dlgNueva, "close", () => origenNueva?.focus());
-  escuchar(dlgNueva.querySelector("[data-hw-no]")!, "click", () => dlgNueva.close());
-  escuchar(formNueva, "submit", async (e) => {
-    e.preventDefault();
-    if (!puedeEscribir() || !dlgNueva.open) return;
-    const titulo = inputNueva.value.trim();
-    const base = slugDeTitulo(titulo);
-    if (!base) {
-      errNueva.textContent = "Escribe un título con letras o números.";
-      errNueva.hidden = false;
-      inputNueva.focus();
-      return;
-    }
-    const slug = slugUnico(
-      base,
-      indice.map((p) => p.slug),
-    );
-    const plantilla = String(new FormData(formNueva).get("plantilla") ?? "blanco");
-    const r = await api("POST", { cuerpo: { accion: "crear", pagina: slug, titulo, ...(plantilla !== "blanco" ? { plantilla } : {}) } });
-    if (r.status !== 201) {
-      errNueva.textContent = msg(r);
-      errNueva.hidden = false;
-      return;
-    }
-    dlgNueva.close();
-    const destino = urlPagina(proyecto, disciplina, slug);
-    location.assign(tienePanel ? destino + "&editar=1" : destino);
-  });
+  conectarNueva({ proyecto, disciplina, senal, slugs: () => indice.map((p) => p.slug), editarAlCrear: tienePanel, api, msg, puedeEscribir, mostrarEstado });
 
   // ---------- borrar ----------
   escuchar(btnBorrar, "click", async () => {
