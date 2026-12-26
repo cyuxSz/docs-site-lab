@@ -288,7 +288,7 @@ test("un código sin filas de texto también avisa si quedan páginas pendientes
   p.ctrlK();
   p.teclear("INA219");
   await esperar(400);
-  assert.match(p.d.querySelector("[data-busqueda-hw-estado]").textContent, /Faltan páginas por revisar/);
+  assert.match(p.d.querySelector("[data-busqueda-hw-estado]").textContent, /No se pudo revisar todo/);
 });
 
 test("si la búsqueda de hardware falla, lo dice y la de la wiki sigue", async () => {
