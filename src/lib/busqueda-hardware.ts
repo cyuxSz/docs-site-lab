@@ -1,5 +1,7 @@
 // Resultados de Electrónica y Mecánica en el buscador. Lógica pura: valida la respuesta de /api/hardware?buscar= y da
 // texto y rutas internas; quien pinta usa textContent.
+import type { Coincidencias } from "./busqueda-codigos.ts";
+
 export const MIN_LETRAS = 2;
 
 const ID = /^[A-Za-z0-9_-]+$/;
@@ -17,16 +19,40 @@ export function filasHardware(respuesta: unknown): FilaHardware[] | null {
   const lista = (respuesta as { resultados?: unknown } | null)?.resultados;
   if (!Array.isArray(lista)) return null;
   return lista.flatMap((r) => {
-    const validos = [r?.proyecto, r?.disciplina, r?.slug].every((x) => typeof x === "string" && ID.test(x));
-    if (!validos) return [];
-    const proyecto = typeof r.nombre === "string" && r.nombre ? r.nombre.split(" · ")[0] : r.proyecto;
+    const base = filaBase(r);
+    return base ? [{ ...base, extracto: typeof r.extracto === "string" ? r.extracto : "" }] : [];
+  });
+}
+
+function filaBase(r: any): Omit<FilaHardware, "extracto"> | null {
+  const validos = [r?.proyecto, r?.disciplina, r?.slug].every((x) => typeof x === "string" && ID.test(x));
+  if (!validos) return null;
+  const proyecto = typeof r.nombre === "string" && r.nombre ? r.nombre.split(" · ")[0] : r.proyecto;
+  return {
+    titulo: typeof r.titulo === "string" && r.titulo ? r.titulo : r.slug,
+    href: `/${r.proyecto}/${r.disciplina}/?p=${r.slug}`,
+    origen: `${proyecto} · ${Object.hasOwn(AREAS, r.disciplina) ? AREAS[r.disciplina] : r.disciplina}`,
+  };
+}
+
+const ANCLA = /^s-[a-z0-9-]+$/;
+
+/** Filas de «Coincidencias exactas» a partir de `codigos` de la respuesta. Lo mal formado se descarta. */
+export function filasCodigoHardware(codigos: unknown): Coincidencias {
+  const { paginas, total } = (codigos ?? {}) as { paginas?: unknown; total?: unknown };
+  const filas = (Array.isArray(paginas) ? paginas : []).flatMap((r) => {
+    const base = filaBase(r);
+    if (!base || typeof r.codigo !== "string") return [];
+    const seccion = typeof r.seccion === "string" && r.seccion !== base.titulo ? r.seccion : "";
     return [{
-      titulo: typeof r.titulo === "string" && r.titulo ? r.titulo : r.slug,
-      href: `/${r.proyecto}/${r.disciplina}/?p=${r.slug}`,
-      origen: `${proyecto} · ${Object.hasOwn(AREAS, r.disciplina) ? AREAS[r.disciplina] : r.disciplina}`,
-      extracto: typeof r.extracto === "string" ? r.extracto : "",
+      titulo: base.titulo,
+      href: base.href + (typeof r.ancla === "string" && ANCLA.test(r.ancla) ? `#${r.ancla}` : ""),
+      origen: r.codigo,
+      extracto: base.origen + (seccion ? ` · ${seccion}` : ""),
+      igual: r.igual === true,
     }];
   });
+  return { filas, total: Math.max(filas.length, Number.isInteger(total) ? (total as number) : 0) };
 }
 
 export function textoEstado(n: number | null, hayMas: boolean, parcial = false): string {

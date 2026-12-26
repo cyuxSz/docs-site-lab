@@ -411,6 +411,8 @@ async function guardar(peticion, respuesta) {
 
 async function navegar(event) {
   const peticion = event.request;
+  // El fragmento no forma parte de lo guardado: sin quitarlo, un enlace a una sección de hardware no encontraba su copia.
+  const url = peticion.url.split("#", 1)[0];
   let red = null;
   try {
     red = await fetch(peticion);
@@ -421,9 +423,9 @@ async function navegar(event) {
   let copia = null;
   if (!red) {
     vig = await vigenciaActual();
-    copia = (await copiaVigente(peticion.url, vig)) || null;
+    copia = (await copiaVigente(url, vig)) || null;
     if (!copia) {
-      const urlRespaldo = urlSinPaginaHardware(peticion.url) || urlSinRama(peticion.url);
+      const urlRespaldo = urlSinPaginaHardware(url) || urlSinRama(url);
       if (urlRespaldo) copia = (await copiaVigente(urlRespaldo, vig)) || null;
     }
   }
