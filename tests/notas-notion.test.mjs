@@ -7,6 +7,8 @@ test("una nota pasa a cita, con sus párrafos, listas y enlaces", () => {
   assert.equal(notasACitas("Antes\n\n<aside>\n💡 No conectar.\n\n- [uno](a.md)\n\n</aside>\n\nDespués\n"), "Antes\n\n> 💡 No conectar.\n>\n> - [uno](a.md)\n\nDespués\n");
   assert.equal(notasACitas("Antes\n<aside>\nx\n</aside>\nDespués"), "Antes\n\n> x\n\nDespués");
   assert.equal(notasACitas("<aside>\r\nx\r\n</aside>\r\nfin"), "> x\n\nfin");
+  assert.equal(notasACitas("<aside>\n\n \nx\n\n\ny\n \n\n</aside>"), "> x\n>\n>\n> y");
+  assert.equal(notasACitas(`<aside>${"\n".repeat(5000)}</aside>`), "");
   assert.equal(notasACitas("- a\n    <aside>\n    x\n    </aside>"), "- a\n\n    > x");
 });
 

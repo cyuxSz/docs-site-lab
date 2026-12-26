@@ -2,7 +2,7 @@
 // Mecánica viven en D1: las busca la API, que solo devuelve lo que esta persona puede leer.
 // El texto de localStorage se pinta solo con textContent; nunca con HTML.
 import { agregarReciente, borrarRecientes, PARAM_RESALTADO, recientes } from "../lib/lectura.ts";
-import { almacenPersonal } from "../lib/cuenta-lectura.ts";
+import { almacenPersonal, EVENTO_CUENTA_INVALIDADA } from "../lib/cuenta-lectura.ts";
 import { almacenSeguro } from "../lib/rutas.ts";
 import { fijarRamaResultado } from "../lib/pagefind-grafo.ts";
 import { enComponente, escribiendoEn } from "../lib/atajos";
@@ -102,7 +102,7 @@ function buscarHw() {
     } catch {
       if (peticion.signal.aborted) return;
       // Sin red, los códigos se buscan en lo descargado. El módulo solo se carga entonces.
-      const deps = { caches: globalThis.caches, pedir: (u: string, i?: RequestInit) => fetch(u, i), origen: location.origin };
+      const deps = { caches: globalThis.caches, pedir: (u: string, i?: RequestInit) => fetch(u, i), origen: location.origin, signal: peticion.signal };
       const [local, hayIndice] = await import("../lib/codigos-descargados.ts")
         .then((m) => Promise.all([m.buscarEnDescarga(texto, deps), m.hayIndiceDescargado(deps)]))
         .catch(() => [null, false] as const);
@@ -254,6 +254,18 @@ borrar?.addEventListener("click", () => {
   pintarRecientes();
   actualizarPanel();
   campo()?.focus();
+});
+// La sesión ya no es de la cuenta de esta página: fuera lo que encontró y lo que esté por llegar, aunque no se pueda recargar.
+document.addEventListener(EVENTO_CUENTA_INVALIDADA, () => {
+  clearTimeout(esperaHw);
+  peticionHw?.abort();
+  ultimaHw = "";
+  codigosHw = SIN_CODIGOS;
+  pintarCod();
+  if (cajaHw) cajaHw.hidden = true;
+  if (estadoHw) estadoHw.textContent = "";
+  listaHw?.replaceChildren();
+  pintarRecientes();
 });
 dialog.addEventListener("close", () => {
   clearTimeout(esperaHw);
