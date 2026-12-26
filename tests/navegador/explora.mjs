@@ -48,7 +48,7 @@ for (const pantalla of ["escritorio", "telefono"]) await paso(`${pantalla} edito
   await s.api("POST", "/api/hardware/", { proyecto: "uuv", disciplina: "mecanica", pagina: pag, accion: "crear", titulo: `Prueba ${pantalla}` });
   await p.ir(`/uuv/mecanica/?p=${pag}`); await p.quieta(1200);
   await p.evaluar(() => document.querySelector("[data-hw-editar]").focus()); await p.tecla("Enter");
-  await p.hasta(() => document.querySelector(".ProseMirror") && document.activeElement?.closest(".ProseMirror"));
+  await p.hasta(() => document.querySelector(".ProseMirror") && !!document.activeElement?.closest(".ProseMirror"));
   await D(p, "abierto");
   await p.escribir("Texto con foco "); await D(p, "escrito");
   await foto(p, `editor-${pantalla}`);
@@ -82,12 +82,13 @@ for (const pantalla of ["escritorio", "telefono"]) await paso(`${pantalla} edito
   await p.cerrar();
 });
 for (const pantalla of ["escritorio", "telefono"]) await paso(`${pantalla} sin conexión`, async () => {
-  const p = await nueva(pantalla);
+  const p = await nueva(pantalla); try {
   await p.ir("/leer-sin-conexion/"); await p.quieta(800);
   await p.evaluar(() => navigator.serviceWorker.ready.then(() => 1));
+  for (let i = 0; i < 8; i++) { const t = await p.evaluar(() => document.querySelector(".lsc").innerText.replace(/\n+/g, " | ") + navigator.serviceWorker.controller); d("  estado", t); if (await p.evaluar(() => !!document.querySelector("[data-lsc-descargar]").offsetParent)) break; await p.quieta(1000); }
   await p.evaluar(() => document.querySelector("[data-lsc-descargar]").focus()); d("  boton", corto(await p.foco()));
   await p.tecla("Enter"); await p.quieta(100); d("  descargando, foco", corto(await p.foco()));
-  await p.hasta(() => /Lista|Parcial|No se/i.test(document.querySelector("[data-lsc-insignia]").textContent) || document.querySelector("[data-lsc-borrar]").offsetParent);
+  await p.hasta(() => !!document.querySelector("[data-lsc-borrar]").offsetParent);
   await p.quieta(400); d("  fin", await p.evaluar(() => document.querySelector(".lsc").innerText.replace(/\n+/g, " | ")), "|| foco", corto(await p.foco())); await foto(p, `descarga-${pantalla}`);
   await s.cortar();
   p.errores.length = 0;
@@ -109,7 +110,7 @@ for (const pantalla of ["escritorio", "telefono"]) await paso(`${pantalla} sin c
     for (const r of ["/uuv/control/", "/uuv/grafo/", "/uuv/mecanica/", "/uuv/software/", "/no-guardada/"]) { await p.ir(r).catch((e) => d("   ", e.message)); await p.quieta(500); d("  " + r, await p.evaluar(() => document.title + " | " + document.querySelector("main")?.innerText.slice(0, 90).replace(/\n+/g, " / "))); }
     d("  ERRORES", JSON.stringify([...new Set(p.errores.map((e) => e.replace(/localhost:\d+/g, "S")))]).slice(0, 3000));
   } finally { await s.volver(); }
-  await p.cerrar();
+  } finally { if (p.errores.length) d("  err", JSON.stringify(p.errores).slice(0, 1500)); await foto(p, `fin-sinred-${pantalla}`); await p.cerrar(); }
 });
 await paso("negativas de borrado", async () => {
   const p = await nueva("telefono");
