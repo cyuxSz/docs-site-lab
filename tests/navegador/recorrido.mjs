@@ -20,7 +20,7 @@ after(async () => {
 function prueba(nombre, pantallas, fn) {
   for (const pantalla of pantallas) {
     test(`${nombre} (${pantalla})`, { skip }, async () => {
-      const p = await chrome.pagina({ pantalla, cookie: sitio.cookie, origen: sitio.origen });
+      const p = await chrome.pagina({ pantalla, cookie: await sitio.entrar(), origen: sitio.origen });
       try {
         await fn(p, pantalla);
       } finally {

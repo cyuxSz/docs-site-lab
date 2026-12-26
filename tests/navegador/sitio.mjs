@@ -13,6 +13,8 @@ import { COOKIE, sign } from "../../lib/sesion.mjs";
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PROYECTO = "uuv";
 const PERSONA = "persona-de-prueba";
+// El portal limita las escrituras por persona y minuto: cada prueba entra con otra.
+const PERSONAS = [PERSONA, ...Array.from({ length: 40 }, (_, i) => `persona-${i + 1}`)];
 // Archivos subidos: uno por cada caso que distingue «Archivos sin usar».
 export const ARCHIVOS = {
   pagina: { id: "11111111-1111-4111-8111-111111111111", nombre: "foto-placa.png" },
@@ -117,7 +119,7 @@ const puertoLibre = () =>
     });
   });
 
-/** Construye y levanta el sitio. Devuelve { origen, cookie, api, cortar, volver, cerrar }. */
+/** Construye y levanta el sitio. Devuelve { origen, entrar, api, cortar, volver, cerrar }. */
 export async function levantar() {
   const tmp = mkdtempSync(join(tmpdir(), "vtdocs-navegador-"));
   const secreto = randomBytes(32).toString("hex");
@@ -127,7 +129,7 @@ export async function levantar() {
   correr("npm", ["run", "build"], env);
 
   // `--env-file` sustituye a `.dev.vars`: nunca se usan las credenciales de quien corre la prueba.
-  writeFileSync(join(tmp, "vars"), `SESSION_SECRET=${secreto}\nGITHUB_CLIENT_ID=prueba\nGITHUB_CLIENT_SECRET=prueba\nALLOWED_USERS=${PERSONA}\nADMIN_USERS=${PERSONA}\n`);
+  writeFileSync(join(tmp, "vars"), `SESSION_SECRET=${secreto}\nGITHUB_CLIENT_ID=prueba\nGITHUB_CLIENT_SECRET=prueba\nALLOWED_USERS=${PERSONAS}\nADMIN_USERS=${PERSONAS}\n`);
   const estado = join(tmp, "estado");
   correr("npx", ["wrangler", "d1", "migrations", "apply", "docs-site", "--local", "--persist-to", estado], env);
   const puerto = await puertoLibre();
@@ -159,7 +161,9 @@ export async function levantar() {
   };
   try {
     await arrancar();
-    const cookie = { name: COOKIE, value: await sign({ login: PERSONA, iat: Date.now(), exp: Date.now() + 864e5 }, secreto) };
+    let entradas = 0;
+    const entrar = async () => ({ name: COOKIE, value: await sign({ login: PERSONAS[entradas++ % PERSONAS.length], iat: Date.now(), exp: Date.now() + 864e5 }, secreto) });
+    const cookie = await entrar();
     const api = async (metodo, ruta, cuerpo, tipo = "application/json") => {
       const r = await fetch(`${origen}${ruta}`, { method: metodo, headers: { cookie: `${cookie.name}=${cookie.value}`, origin: origen, ...(cuerpo !== undefined && { "content-type": tipo }) }, body: cuerpo === undefined ? undefined : tipo === "application/json" ? JSON.stringify(cuerpo) : cuerpo });
       const json = await r.json().catch(() => null);
@@ -168,7 +172,7 @@ export async function levantar() {
     };
     const sql = (texto) => correr("npx", ["wrangler", "d1", "execute", "docs-site", "--local", "--persist-to", estado, "--command", `"${texto}"`.slice(...(process.platform === "win32" ? [0] : [1, -1]))], env);
     await sembrar(api, sql);
-    return { origen, cookie, api, cortar, volver: arrancar, cerrar };
+    return { origen, entrar, api, cortar, volver: arrancar, cerrar };
   } catch (e) {
     await cerrar();
     throw e;
