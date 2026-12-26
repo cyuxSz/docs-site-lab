@@ -14,17 +14,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type Graph from "graphology";
 import type Sigma from "sigma";
-import type { GraphData, GraphNode } from "../lib/graph";
+import type { GraphData } from "../lib/graph";
 import { almacenSeguro, type Almacen } from "../lib/rutas";
 import { conCuenta } from "../lib/cuenta-lectura";
 import { cambiaElAncho, fueraDeVista, zonaLibre, LETRA_POCOS, POCOS_NODOS } from "../lib/encuadre-pocos";
-import { ocultoPorEstado, GRIS_SIN_USO, type FiltrosEstado } from "../lib/estados";
+import { GRIS_SIN_USO, type FiltrosEstado } from "../lib/estados";
 import { minimapaVisible, claveMinimapa, type Encuadre } from "../lib/minimapa";
 import { claveRecorrido, claveRecorridoVisto, guardarPaso, pasoGuardado, borrarPaso, textoRetomar, accionTecla } from "../lib/recorrido";
 import { idsConPlan, planDisponible, planInicialParaNodo, claveLayout, LEYENDA_PLAN } from "../lib/plan";
 import { AVISO_LEGADO, configDelRecorrido, configInicial, recorridoActivo } from "../lib/legado";
 import { compararConfigs, miembrosConfig, leerCompararUrl } from "../lib/comparar";
-import { caminoMasCorto, aristasCamino, leerCaminoUrl, modoInicialUrl } from "../lib/camino";
+import { caminoMasCorto, leerCaminoUrl, modoInicialUrl } from "../lib/camino";
 import { candidatosBusqueda, destinoBusqueda } from "../lib/busqueda";
 import { destinoVistaGuardada, urlVistaGrafo, vistaAplicable, type EstadoVista, type VistaGuardada } from "../lib/vistas";
 import { avisoRama, AVISO_RAMA_NO_DISPONIBLE, buscarConRamaExplicita, claveRama, conteoDeGrafo, ramaElegida, ramaExplicitaNoDisponible, sinContextoRama } from "../lib/rama-elegida";
@@ -33,6 +33,7 @@ import { compartenConfiguracion } from "../lib/u5-dot";
 import { escapeDeselecciona } from "../lib/u6-escape";
 import { BROKEN, CONTEXT, encuadrarDibujo, isNarrow, montarDibujo, reducedMotion, type EstadoDibujo } from "../lib/grafo-dibujo";
 import { cssVar, exportarPng, isDark, montarMinimapa, moverDesdeMinimapa } from "../lib/grafo-lienzo";
+import { DUENOS, nodosVisibles, resalteDeRuta } from "../lib/grafo-visibles";
 import { readParams, reemplazarParametros, writeParams, type CaminoSel, type ParConfigs } from "../lib/grafo-url";
 import BuscadorGrafo, { useBuscador } from "./BuscadorGrafo";
 import DetalleNodo from "./DetalleNodo";
@@ -56,8 +57,6 @@ interface Props {
   ramas?: { id: string; etiqueta: string; principal: boolean; url: string }[];
   principalId?: string | null;
 }
-
-const OWNERS = new Set(["node", "hardware", "page"]);
 
 // Preferencias del aparato (rama, minimapa). Las vistas guardadas y los recorridos van por cuenta: `propio`, en el componente.
 const storage = almacenSeguro(() => localStorage);
@@ -322,40 +321,11 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     [data, comparar],
   );
 
-  // Qué se ve con los filtros actuales. Un topic o servicio solo se muestra si algún nodo visible lo usa,
-  // para que al ocultar el legado no queden topics sueltos. En el diseño A los topics no son nodos.
-  const visiblesReales = useMemo(() => {
-    const ids = new Set<string>();
-    if (!data) return ids;
-    // Con sección: solo su núcleo, canales y contexto (la variante con legado si "mostrar legado" está activo).
-    if (secVariant) {
-      const inSec = new Set([...secVariant.core, ...secVariant.channels, ...secVariant.context]);
-      for (const n of data.nodes) if (inSec.has(n.id) && !hiddenGroups.has(n.group) && !ocultoPorEstado(n, filtros) && (!capas || OWNERS.has(n.kind))) ids.add(n.id);
-      return ids;
-    }
-    if (comparacion) {
-      for (const id of comparacion.lado.keys()) {
-        const n = nodeById.get(id);
-        if (n && !hiddenGroups.has(n.group) && (!capas || OWNERS.has(n.kind))) ids.add(id);
-      }
-      return ids;
-    }
-    const passes = (n: GraphNode) => {
-      if (hiddenGroups.has(n.group) || n.soloPlan) return false;
-      if (config === "all" && ocultoPorEstado(n, filtros)) return false;
-      if (config !== "all" && !n.configs.includes(config)) return false;
-      return true;
-    };
-    for (const n of data.nodes) if (OWNERS.has(n.kind) && passes(n)) ids.add(n.id);
-    if (capas) return ids;
-    for (const e of data.edges) {
-      for (const [a, b] of [[e.source, e.target], [e.target, e.source]]) {
-        const other = nodeById.get(b);
-        if (ids.has(a) && other && !OWNERS.has(other.kind) && passes(other)) ids.add(b);
-      }
-    }
-    return ids;
-  }, [data, config, hiddenGroups, filtros, capas, secVariant, comparacion, nodeById]);
+  // Qué se ve con los filtros actuales; el plan suma los suyos aparte.
+  const visiblesReales = useMemo(
+    () => (data ? nodosVisibles({ data, nodeById, config, ocultos: hiddenGroups, filtros, capas, seccion: secVariant, comparacion }) : new Set<string>()),
+    [data, config, hiddenGroups, filtros, capas, secVariant, comparacion, nodeById],
+  );
   const visibleIds = useMemo(() => {
     if (!capas || !planOn || secVariant || comparacion) return visiblesReales;
     return new Set([...idsConPlan(visiblesReales, planFlow, true)].filter((id) => !hiddenGroups.has(nodeById.get(id)?.group ?? "")));
@@ -386,17 +356,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     const permitidos = miembrosConfig(data.nodes, data.edges, config, filtros);
     return caminoMasCorto(data.nodes, data.edges, camino.desde, camino.hasta, permitidos);
   }, [data, camino, config, filtros]);
-  const resalte = useMemo(() => {
-    if (!data || !ruta) return null;
-    const nodos = new Set(capas ? ruta.pasos.filter((id) => OWNERS.has(nodeById.get(id)?.kind ?? "")) : ruta.pasos);
-    if (!capas) return { nodos, aristas: new Set(aristasCamino(ruta.pasos, data.edges)) };
-    // Por capas las flechas van entre dueños: las de dueños consecutivos del camino.
-    const flechas = new Set((data.flowEdges ?? []).map((e) => `${e.source}>${e.target}`));
-    const duenos = ruta.pasos.filter((id) => nodos.has(id));
-    const aristas = new Set<string>();
-    for (let i = 0; i + 1 < duenos.length; i++) for (const k of [`${duenos[i]}>${duenos[i + 1]}`, `${duenos[i + 1]}>${duenos[i]}`]) if (flechas.has(k)) aristas.add(k);
-    return { nodos, aristas };
-  }, [data, ruta, capas, nodeById]);
+  const resalte = useMemo(() => (data && ruta ? resalteDeRuta(ruta.pasos, data, nodeById, capas) : null), [data, ruta, capas, nodeById]);
   const contexto = useMemo(() => new Set(secVariant?.context ?? []), [secVariant]);
   // Lo que el dibujo consulta en cada cuadro: se actualiza al pintar, sin volver a crear Sigma.
   const vivo = useRef<EstadoDibujo>(null!);
@@ -1085,7 +1045,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
           {sec && contexto.size > 0 && <span className="rg-chip rg-static"><span className="rg-dot" style={{ background: isDark() ? CONTEXT.dark : CONTEXT.light }} />En gris: lo que conecta con la sección</span>}
         </div>
       )}
-      <span className="rg-count" aria-live="polite">{data ? `${visibleCount} de ${data.nodes.filter((n) => !capas || OWNERS.has(n.kind)).length}` : ""}</span>
+      <span className="rg-count" aria-live="polite">{data ? `${visibleCount} de ${data.nodes.filter((n) => !capas || DUENOS.has(n.kind)).length}` : ""}</span>
       {configObj?.legado && (
         <p className="rg-legado" role="note">
           {AVISO_LEGADO}

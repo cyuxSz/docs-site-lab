@@ -11,6 +11,7 @@ const PIEZAS = [
   "components/VistasGrafo.tsx",
   "lib/grafo-dibujo.ts",
   "lib/grafo-url.ts",
+  "lib/grafo-visibles.ts",
 ];
 
 export const FUENTE_GRAFO = PIEZAS.map((f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8")).join("\n");
