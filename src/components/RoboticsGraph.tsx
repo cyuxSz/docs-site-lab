@@ -27,7 +27,7 @@ import { compararConfigs, miembrosConfig, leerCompararUrl } from "../lib/compara
 import { caminoMasCorto, leerCaminoUrl, modoInicialUrl } from "../lib/camino";
 import { candidatosBusqueda, destinoBusqueda } from "../lib/busqueda";
 import { destinoVistaGuardada, urlVistaGrafo, vistaAplicable, type EstadoVista, type VistaGuardada } from "../lib/vistas";
-import { avisoRama, AVISO_RAMA_NO_DISPONIBLE, buscarConRamaExplicita, claveRama, conteoDeGrafo, ramaElegida, ramaExplicitaNoDisponible, sinContextoRama } from "../lib/rama-elegida";
+import { avisoRama, claveRama, conteoDeGrafo, ramaElegida, ramaExplicitaNoDisponible, sinContextoRama } from "../lib/rama-elegida";
 import { elegirRama } from "../scripts/rama";
 import { compartenConfiguracion } from "../lib/u5-dot";
 import { escapeDeselecciona } from "../lib/u6-escape";
@@ -40,6 +40,7 @@ import DetalleNodo from "./DetalleNodo";
 import MenuGrafo, { useMenus } from "./MenuGrafo";
 import { PanelCamino, PanelComparar, PanelPanorama } from "./PanelesGrafo";
 import { BotonesRecorrido, TarjetaRecorrido } from "./RecorridoGrafo";
+import { AvisoRamaGrafo, AvisoRamaRetirada, SelectorRamaGrafo, type RamaGrafo } from "./RamaGrafo";
 import U5Map from "./U5Map";
 import U5CircuitPreview from "./U5CircuitPreview";
 import VistasGrafo, { useVistasGuardadas } from "./VistasGrafo";
@@ -55,7 +56,7 @@ interface Props {
   projectId: string;
   views: View[];
   mapasV02?: boolean;
-  ramas?: { id: string; etiqueta: string; principal: boolean; url: string }[];
+  ramas?: RamaGrafo[];
   principalId?: string | null;
 }
 
@@ -886,24 +887,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
               </div>
             )}
             {hidratado && view === "ros" && ramas && ramas.length > 0 && (
-              <fieldset className="rama-selector" style={{ "--rama-n": ramas.length } as React.CSSProperties}>
-                <legend>Rama del código</legend>
-                {ramas.map((r) => (
-                  <label key={r.id}>
-                    <input
-                      type="radio"
-                      name={`rg-rama-${projectId}`}
-                      value={r.id}
-                      checked={rama === r.id}
-                      onChange={() => cambiarRama(r.id)}
-                      onClick={() => { if (enlaceRamaRetirada && r.id === rama) cambiarRama(r.id); }}
-                    />
-                    <span className="rama-etiqueta">
-                      <span>{r.etiqueta}</span>
-                    </span>
-                  </label>
-                ))}
-              </fieldset>
+              <SelectorRamaGrafo projectId={projectId} ramas={ramas} rama={rama} retirada={enlaceRamaRetirada} onElegir={cambiarRama} />
             )}
           </div>
         )}
@@ -988,33 +972,13 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
         )}
       </div>
 
-      {hidratado && view === "ros" && enlaceRamaRetirada && (
-        <p className="rama-aviso" role="status">
-          {AVISO_RAMA_NO_DISPONIBLE}{" "}
-          <a href={location.pathname + (principalId
-            ? buscarConRamaExplicita(sinContextoRama(location.search), [{ id: principalId }], principalId)
-            : sinContextoRama(location.search)) + location.hash}>Abrir el grafo disponible</a>
-        </p>
-      )}
+      {hidratado && view === "ros" && enlaceRamaRetirada && <AvisoRamaRetirada principalId={principalId} />}
       {!enlaceRamaRetirada && view === "ros" && ramas && ramas.length > 0 && (
-        <p className="rama-aviso" role="status">
-          {avisoDeRama && (
-            <>
-              {avisoDeRama.texto}{" "}
-              <a
-                href={`${location.pathname}${buscarConRamaExplicita(location.search, ramas, avisoDeRama.principal)}`}
-                onClick={(e) => {
-                  e.preventDefault();
-                  cambiarRama(avisoDeRama.principal);
-                  const esc = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(avisoDeRama.principal) : avisoDeRama.principal;
-                  root.current?.querySelector<HTMLInputElement>(`.rama-selector input[value="${esc}"]`)?.focus();
-                }}
-              >
-                {avisoDeRama.enlace}
-              </a>
-            </>
-          )}
-        </p>
+        <AvisoRamaGrafo ramas={ramas} aviso={avisoDeRama} onVolver={(id) => {
+          cambiarRama(id);
+          const esc = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(id) : id;
+          root.current?.querySelector<HTMLInputElement>(`.rama-selector input[value="${esc}"]`)?.focus();
+        }} />
       )}
 
       <p className="rg-copied rg-aviso" role="status" aria-live="polite">{aviso}</p>
