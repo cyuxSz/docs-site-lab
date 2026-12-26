@@ -5,6 +5,8 @@ import { createHmac } from "node:crypto";
 import { crearHandler } from "../lib/hardware-core.mjs";
 import { enlazaA } from "../lib/enlaces-hardware.mjs";
 import { enlacesMencionada } from "../src/lib/hardware-editor.ts";
+import { clienteD1 } from "../lib/almacen-d1.mjs";
+import { crearD1 } from "./fixtures/d1-sqlite.mjs";
 import { almacenMemoria } from "./fixtures/almacen-memoria.mjs";
 
 const SECRET = "s".repeat(40);
@@ -62,6 +64,33 @@ test("las menciones omiten el código multilínea y los cercos de citas", () => 
     assert.equal(enlazaA(md, destino), false);
     assert.equal(enlazaA(md + "\n" + p, destino), true);
   }
+});
+
+test("D1: Mencionada en llega a la última de más de 200 páginas y omite enlaces propios y en código", async (t) => {
+  const DB = crearD1();
+  t.after(() => DB.cerrar());
+  const redis = clienteD1(DB);
+  const proyectos = [{ id: "uuv", disciplinas: { electronica: {}, mecanica: {} } }];
+  const h = crearHandler({ env: { DB, SESSION_SECRET: SECRET }, redis, proyectos, restringidos: {} });
+  const paginas = Array.from({ length: 203 }, (_, i) => ({ slug: `p${i}`, titulo: `Hoja ${i}` }));
+  const enlace = "[x](../electronica/?p=%70laca)";
+  await redis.exec([
+    ["SET", "hw:uuv:electronica:indice", JSON.stringify([{ slug: "placa", titulo: "Placa" }])],
+    ["HSET", "hw:pag:uuv:electronica:placa", "version", 1, "md", "[yo](?p=placa)"],
+    ["SET", "hw:uuv:mecanica:indice", JSON.stringify(paginas)],
+    ...paginas.map(({ slug }) => ["HSET", `hw:pag:uuv:mecanica:${slug}`, "version", 1, "md",
+      slug === "p202" ? `${enlace} ${enlace}` : slug === "p201" ? "[x](https://docs.example/uuv/electronica/?p=placa) [y](https://otro.example/uuv/electronica/?p=nada)" : "`" + enlace + "` [otro](?p=placa)"]),
+  ]);
+  const b = Buffer.from(JSON.stringify({ login: "ana", exp: Date.now() + 864e5 })).toString("base64url");
+  const cookie = `docs_session=${b}.${createHmac("sha256", SECRET).update(b).digest("base64url")}`;
+  const consultar = async () => (await h(new Request("https://docs.example/api/hardware/?proyecto=uuv&disciplina=electronica&menciona=placa", { headers: { cookie } }))).json();
+  let r = await consultar();
+  assert.deepEqual(r, { mencionada: [], parcial: true });
+  for (let i = 0; i < 25 && r.parcial; i++) r = await consultar();
+  const [p201, p202] = ["p201", "p202"].map((slug) => ({ disciplina: "mecanica", slug, titulo: slug.replace("p", "Hoja ") }));
+  assert.deepEqual(r, { mencionada: [p201, p202] });
+  await redis.exec([["HSET", "hw:pag:uuv:mecanica:p202", "version", 2, "md", "nada"], ["HSET", "hw:pag:uuv:mecanica:p201", "version", 2, "md", "[x](https://otro.example/uuv/electronica/?p=placa)"]]);
+  assert.deepEqual(await consultar(), { mencionada: [] });
 });
 
 test("enlacesMencionada: arma la dirección y descarta lo que no tenga la forma esperada", () => {

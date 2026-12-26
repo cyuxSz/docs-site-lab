@@ -261,7 +261,22 @@ test("sqlRestaurable: con filas en todas las tablas del esquema, la base restaur
   assert.equal(b.prepare("SELECT id FROM roles WHERE login='persona-cinco'").get().id, 10);
   assert.throws(() => b.exec("INSERT INTO roles(login,rol,otorgado_por,creado) VALUES ('PERSONA-TRES','admin','x',1)"), /UNIQUE/);
   b.exec("DELETE FROM claves WHERE k='ensayo:hash'");
-  assert.equal(b.prepare("SELECT COUNT(*) AS n FROM hash").get().n, 0, "borrar una clave borra lo suyo");
+  assert.equal(b.prepare("SELECT COUNT(*) AS n FROM hash WHERE k='ensayo:hash'").get().n, 0, "borrar una clave borra lo suyo");
+  assert.equal(b.prepare("SELECT texto FROM indice_hardware").get().texto, "Batería");
+  b.exec("DELETE FROM claves WHERE k='hw:pag:ensayo:electronica:fuente'");
+  assert.equal(b.prepare("SELECT count(*) AS n FROM indice_hardware").get().n, 0);
+});
+
+test("sqlRestaurable: las columnas largas del índice juntas superan los 100 KB", () => {
+  const largo = "漢".repeat(14_000);
+  const sql = exportacion({ datos: false, cambio: leer("tests/fixtures/base-completa.sql") +
+    `UPDATE indice_hardware SET texto='${largo}', plegado='${largo}', candidatos='${largo}'` });
+  const restaurable = sqlRestaurable(sql);
+  const b = new DatabaseSync(":memory:");
+  b.exec(`BEGIN;${restaurable}COMMIT;`);
+  const fila = b.prepare("SELECT texto, plegado, candidatos FROM indice_hardware").get();
+  assert.deepEqual(Object.values(fila), [largo, largo, largo]);
+  b.close();
 });
 
 test("sqlRestaurable: un texto con NUL, corto o largo, se restaura igual y sin NUL en el SQL", () => {

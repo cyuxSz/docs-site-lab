@@ -12,8 +12,8 @@ lib/                         login-core.mjs (login con GitHub), almacen-d1.mjs y
                              y el núcleo de las APIs de comentarios, hardware y archivos
 migrations/                  esquema de D1: 0001 almacén (comentarios, hardware, archivos), 0002 tokens,
                              0003 roles, 0004 proyectos (registro), 0005 auditoría de páginas, 0006 papelera de proyectos
-                             0007 (borra las filas de tokens de alcance completo, que ya no se admiten)
-                             y 0008 (índice de editores globales)
+                             0007 (borra las filas de tokens de alcance completo, que ya no se admiten),
+                             0008 (índice de editores globales) y 0009 (búsqueda de hardware)
 plantillas/                  plantillas de Electrónica y Mecánica
 plantillas/kit/              kit que se copia al repo de un proyecto: PROMPT-WIKI.md y skills de Claude Code
 tools/fetch.mjs              paso 1: clona solo openwiki/ y docs/arch/ de cada repo y deja todo en .content/
@@ -152,6 +152,8 @@ El Worker `docs` (`worker/index.mjs`, `wrangler.jsonc`) sirve los assets de `dis
 | `DOCS_GITHUB_TOKEN` | Token *fine-grained* de solo lectura (Contents: Read) sobre los repos privados de `projects.json`; también lo usa `build.yml` en push a `main` |
 
 La base D1 ya existe (se creó con `npx wrangler d1 create docs-site`) y su `database_id` está en `d1_databases` de `wrangler.jsonc` (no es un secreto). El workflow aplica las migraciones (`d1 migrations apply docs-site --remote`) después de un build correcto y justo antes de cada deploy. Para probar en local, `npm run cf:dev` con `.dev.vars` (ver «CI y probar en local»). En local, antes de `wrangler dev`: `npx wrangler d1 migrations apply docs-site --local`.
+
+La migración `0009_indice_hardware.sql` guarda en `indice_hardware` el texto, los códigos, los enlaces y las piezas de cada página de Electrónica y Mecánica. La búsqueda, «Mencionada en» y el tablero revisan todas las páginas visibles. Cada consulta prepara una tanda de las que faltan y devuelve `parcial: true` mientras queden pendientes. Sin la migración se mantiene la lectura anterior de hasta 200 páginas.
 
 **Tokens de subida** (para clientes que no son un navegador, como la CLI de dibujo). La tabla `tokens` (`migrations/0002_tokens.sql`) solo guarda el SHA-256 del token. El token (`vts_…`, `tipo='subida'`, `alcance='subida'`) sirve para subir adjuntos de hardware, leer hardware y guardar diagramas, y para nada más. No hay otra credencial de Bearer: cualquier otro valor responde 401.
 

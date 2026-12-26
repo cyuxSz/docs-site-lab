@@ -96,7 +96,7 @@ async function montar(areas) {
   const pedidos = [];
   const handler = crearHandler({
     env,
-    redis: { exec: (cmds) => (pedidos.push(...cmds), almacen.exec(cmds)) },
+    redis: { ...almacen, exec: (cmds, anexar) => (pedidos.push(...cmds), almacen.exec(cmds, anexar)) },
     proyectos: [
       { id: "abierto", name: "Abierto · sw", disciplinas: { electronica: {}, mecanica: {} } },
       { id: "secreto", name: "Secreto", disciplinas: { electronica: {} } },
@@ -107,13 +107,19 @@ async function montar(areas) {
     const r = await handler(new Request(`https://docs.ejemplo/api/hardware/?${new URLSearchParams({ buscar: texto })}`, { headers: login ? { cookie: galleta(login) } : {} }));
     return { status: r.status, json: await r.json() };
   };
-  return { buscar, pedidos };
+  return { buscar, pedidos, db: env.DB };
 }
 
 test("API: dice página y sección, primero lo igual aunque esté en la última; una búsqueda corriente no trae códigos", async () => {
   const muchas = Array.from({ length: 30 }, (_, i) => [`p${i}`, `Hoja ${i}`, `/pose_${i}`]);
   const { buscar } = await montar({ "abierto/electronica": muchas, "abierto/mecanica": [["placa", "Placa", MD]] });
-  const { codigos } = (await buscar("/POSE")).json;
+  let r;
+  for (let i = 0; i < 5; i++) {
+    r = (await buscar("/POSE")).json;
+    if (!r.parcial) break;
+  }
+  assert.equal(r.parcial, false);
+  const { codigos } = r;
   assert.equal(codigos.total, 31);
   assert.equal(codigos.paginas.length, MAX_CODIGOS);
   assert.deepEqual(codigos.paginas[0], { proyecto: "abierto", nombre: "Abierto · sw", disciplina: "mecanica", slug: "placa", titulo: "Placa", ancla: "", seccion: "", codigo: "/pose", igual: true });
@@ -133,8 +139,9 @@ test("API: un proyecto restringido no se nota ni se lee, y sin sesión no hay na
   assert.equal((await con.buscar("/pose", null)).status, 401);
 });
 
-test("API: el tope de páginas leídas también vale para los códigos", async () => {
-  const { buscar, pedidos } = await montar({ "abierto/electronica": Array.from({ length: MAX_PAGINAS + 5 }, (_, i) => [`p${i}`, `H ${i}`, i > MAX_PAGINAS ? "/aguja" : "paja"]) });
+test("API: sin migrar el tope también vale para los códigos", async () => {
+  const { buscar, pedidos, db } = await montar({ "abierto/electronica": Array.from({ length: MAX_PAGINAS + 5 }, (_, i) => [`p${i}`, `H ${i}`, i > MAX_PAGINAS ? "/aguja" : "paja"]) });
+  db.sqlite.exec("DROP TABLE indice_hardware");
   const { codigos, parcial } = (await buscar("/aguja")).json;
   assert.deepEqual([codigos.total, parcial], [0, true]);
   assert.equal(pedidos.filter((c) => c[0] === "HGET").length, MAX_PAGINAS);
@@ -142,7 +149,8 @@ test("API: el tope de páginas leídas también vale para los códigos", async (
 
 test("aunque sobren resultados de texto puede faltar el código exacto", async () => {
   const paginas = Array.from({ length: MAX_PAGINAS + 1 }, (_, i) => [`p${i}`, "Hoja", i === MAX_PAGINAS ? "/pose" : "/pose_0"]);
-  const { buscar } = await montar({ "abierto/electronica": paginas });
+  const { buscar, db } = await montar({ "abierto/electronica": paginas });
+  db.sqlite.exec("DROP TABLE indice_hardware"); // sin migrar: con el índice se miran todas
   const { hayMas, parcial, codigos } = (await buscar("/pose")).json;
   assert.deepEqual([hayMas, parcial, codigos.total], [true, true, MAX_PAGINAS]);
 });
@@ -152,6 +160,27 @@ test("el aviso de búsqueda parcial se conserva con solo códigos y sin conexió
   assert.equal(textoEstado(0, false, false, 1), "Solo en las coincidencias exactas.");
   assert.match(estadoDescarga(true), /Sin conexión.*No se pudo revisar todo/);
   assert.doesNotMatch(estadoDescarga(false), /No se pudo revisar todo/);
+});
+
+test("D1: paridad con la lectura directa en orden, extractos, códigos exactos y prefijos", async () => {
+  const areas = {
+    "abierto/electronica": [
+      ["caja", "Caja", "Árbol ".repeat(3400) + "batería y regulador. \n\n/pose_x\n\n## Dos\n\n/pose"],
+      ["placa", "Placa STM32F4", MD],
+      ["oculto", "Otro", "```c\n0x2A\n```\n\n[letras](https://x.y/otro_paquete)"],
+      ["largo", "Muy largo", "ñ".repeat(70) + " %_ "],
+    ],
+    "abierto/mecanica": [["pose", "Lista /pose", "Sellada."], ["negrita", "Micro", "STM**32**F4"], ["bateria", "Batería", "Regulador. /pose_extra"]],
+  };
+  const actual = await montar(areas);
+  const anterior = await montar(areas);
+  anterior.db.sqlite.exec("DROP TABLE indice_hardware");
+  for (const texto of ["bateria", "BATERÍA regulador", "0x2A", "/pose", "/pos", "uuv_control", "otro_paquete", "INA219", "STM32", "STM32F4", "placa_potencia", "ñ".repeat(70), "%_", "no aparece"]) {
+    const esperado = await anterior.buscar(texto);
+    assert.equal(esperado.status, 200);
+    assert.deepEqual(await actual.buscar(texto), esperado, texto);
+  }
+  assert.equal(actual.db.sqlite.prepare("SELECT count(*) AS n FROM indice_hardware").get().n, 7);
 });
 
 // ---------- Navegador ----------
