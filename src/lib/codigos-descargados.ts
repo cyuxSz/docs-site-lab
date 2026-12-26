@@ -12,6 +12,18 @@ interface Deps {
   origen: string;
 }
 
+/** ¿Se pueden buscar palabras sin red? Solo con el índice de Pagefind en una descarga vigente: lo visitado guarda trozos sueltos. */
+export async function hayIndiceDescargado({ caches, pedir, origen }: Deps): Promise<boolean> {
+  if (!caches) return false;
+  const url = `${origen}/pagefind/pagefind-entry.json`;
+  for (const nombre of (await caches.keys()).filter((n) => n.startsWith(PREFIJO_DESCARGA))) {
+    for (const clave of await (await caches.open(nombre)).keys()) {
+      if (clave.url === url) return pedir(url, { credentials: "same-origin" }).then((r) => r.ok, () => false);
+    }
+  }
+  return false;
+}
+
 /** Misma forma que `codigos` en la respuesta de /api/hardware?buscar=; null si no hay páginas descargadas que leer. */
 export async function buscarEnDescarga(texto: string, { caches, pedir, origen }: Deps): Promise<{ paginas: Record<string, unknown>[]; total: number } | null> {
   const codigo = codigoDeConsulta(texto);

@@ -340,6 +340,10 @@ a.badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Campo que recibe las teclas mientras carga Pagefind. */
 .busqueda-provisional { display: block; box-sizing: border-box; width: calc(100% - 28px); min-height: 48px; margin: 14px 14px 0; padding: 8px 14px; border: 2px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; }
 .busqueda-provisional:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Sin red y sin la descarga, Pagefind se queda en «Buscando…»: habla el aviso, salvo que ya haya resultados cargados. */
+.busqueda-aviso { margin: 0; padding: 12px 14px; color: var(--muted); font-size: 14px; }
+.busqueda-aviso:empty, #pagefind[data-sin-indice]:has(.pagefind-ui__result-link) ~ .busqueda-aviso { display: none; }
+#pagefind[data-sin-indice]:not(:has(.pagefind-ui__result-link)) .pagefind-ui__message { display: none; }
 .busqueda-hw { flex: 0 1 auto; min-height: 0; max-height: 36vh; max-height: 36dvh; padding: 12px 14px; border-top: 1px solid var(--line); overflow-y: auto; }
 .busqueda-hw[hidden] { display: none; }
 #pagefind .busqueda-codigos { max-height: none; margin-top: 12px; padding-inline: 0; border-top: 0; }
