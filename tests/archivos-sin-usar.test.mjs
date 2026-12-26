@@ -195,6 +195,7 @@ test("el id en mayúsculas, con entidades HTML o con «\\-» también cuenta com
     "bloque pdf en mayúsculas": `\`\`\`pdf\narchivo: ${LIBRE.toUpperCase()}\n\`\`\``,
     "entidad decimal": enlace(LIBRE.replace(/^3/, "&#51;")),
     "entidad con ceros": enlace(LIBRE.replace(/^3f/, "&#0051;&#x0066;")),
+    "entidad con todos los ceros que caben": enlace(LIBRE.replace(/^3f/, "&#0000051;&#x000066;")),
     "todo en entidades decimales": enlace(entidades(LIBRE, (n) => `&#${n};`)),
     "todo en entidades hexadecimales": enlace(entidades(LIBRE, (n) => `&#X${n.toString(16).toUpperCase()};`)),
     "el % como entidad": enlace(LIBRE.replace(/^3f/, "&percnt;33&#37;66")),
