@@ -10,9 +10,9 @@ import { fileURLToPath } from "node:url";
 import { ROS, ROS_MAIN } from "./ros-inventado.mjs";
 import { COOKIE, sign } from "../../lib/sesion.mjs";
 
-export const RAIZ = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-export const PROYECTO = "uuv";
-export const PERSONA = "persona-de-prueba";
+const RAIZ = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const PROYECTO = "uuv";
+const PERSONA = "persona-de-prueba";
 // Archivos subidos: uno por cada caso que distingue «Archivos sin usar».
 export const ARCHIVOS = {
   pagina: { id: "11111111-1111-4111-8111-111111111111", nombre: "foto-placa.png" },
@@ -57,7 +57,7 @@ ${parrafos(3)}
   "vision.md": `# Visión inventada\n\nUsa \`/camera/right\`. Vuelve a [Control](control.md#ganancias).\n\n${parrafos(4)}\n`,
 };
 
-export const PAGINAS = {
+const PAGINAS = {
   electronica: {
     placa: {
       titulo: "Placa de potencia",
@@ -85,6 +85,7 @@ U1,Sensor INA219 de corriente,1,5
 \`\`\`
 `,
     },
+    red: { titulo: "Prueba sin red", md: "Texto de partida.\n" },
     cableado: { titulo: "Cableado", md: `Sale de la [placa](/uuv/electronica/?p=placa).\n\n## Arneses\n\n${parrafos(4)}\n` },
   },
   mecanica: {
@@ -116,14 +117,14 @@ const puertoLibre = () =>
     });
   });
 
-/** Construye y levanta el sitio. Devuelve { origen, cookie, api, sql, cortar, volver, cerrar }. */
+/** Construye y levanta el sitio. Devuelve { origen, cookie, api, cortar, volver, cerrar }. */
 export async function levantar() {
   const tmp = mkdtempSync(join(tmpdir(), "vtdocs-navegador-"));
   const secreto = randomBytes(32).toString("hex");
   const env = { ...process.env, DOCS_LOCAL_REPOS: `${PROYECTO}=${join(tmp, "wiki")}`, CI: "1", WRANGLER_SEND_METRICS: "false" };
   for (const k of ["DOCS_GITHUB_TOKEN", "DOCS_SOLO_PROYECTO", "DOCS_STRICT"]) delete env[k];
   crearWiki(join(tmp, "wiki"));
-  if (process.env.NAVEGADOR_SIN_BUILD !== "1") correr("npm", ["run", "build"], env);
+  correr("npm", ["run", "build"], env);
 
   // `--env-file` sustituye a `.dev.vars`: nunca se usan las credenciales de quien corre la prueba.
   writeFileSync(join(tmp, "vars"), `SESSION_SECRET=${secreto}\nGITHUB_CLIENT_ID=prueba\nGITHUB_CLIENT_SECRET=prueba\nALLOWED_USERS=${PERSONA}\nADMIN_USERS=${PERSONA}\n`);
@@ -133,7 +134,9 @@ export async function levantar() {
   const origen = `http://localhost:${puerto}`;
   let worker = null;
   let salida = "";
+  const vivo = () => worker && worker.exitCode === null && !worker.signalCode;
   const arrancar = async () => {
+    if (vivo()) return;
     const w = (worker = spawn(process.execPath, [join(RAIZ, "node_modules", "wrangler", "bin", "wrangler.js"), "dev", "--port", String(puerto), "--persist-to", estado, "--env-file", join(tmp, "vars"), "--show-interactive-dev-session=false"], { cwd: RAIZ, env, stdio: ["ignore", "pipe", "pipe"] }));
     for (const s of [w.stdout, w.stderr]) s.on("data", (d) => (salida = (salida + d).slice(-20000)));
     for (let i = 0; ; i++) {
@@ -145,7 +148,7 @@ export async function levantar() {
   };
   // Cortar la red es apagar el servidor: también se queda sin él el service worker, que no obedece a la emulación de la página.
   const cortar = async () => {
-    if (!worker || worker.exitCode !== null || worker.signalCode) return;
+    if (!vivo()) return;
     const fin = new Promise((r) => worker.once("exit", r));
     worker.kill("SIGTERM");
     if (!(await Promise.race([fin.then(() => true), new Promise((r) => setTimeout(r, 8000))]))) worker.kill("SIGKILL");
@@ -165,7 +168,7 @@ export async function levantar() {
     };
     const sql = (texto) => correr("npx", ["wrangler", "d1", "execute", "docs-site", "--local", "--persist-to", estado, "--command", `"${texto}"`.slice(...(process.platform === "win32" ? [0] : [1, -1]))], env);
     await sembrar(api, sql);
-    return { origen, cookie, api, sql, cortar, volver: arrancar, cerrar };
+    return { origen, cookie, api, cortar, volver: arrancar, cerrar };
   } catch (e) {
     await cerrar();
     throw e;

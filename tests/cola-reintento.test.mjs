@@ -524,7 +524,7 @@ test("cola-reintento · 7 · conReintento nunca lanza: cola que falla, cola nula
 // ---------- 8. cableado en el editor (guarda documental) ----------
 
 test("cola-reintento · 8 · el editor envuelve la cola con conReintento (visibilidad y señal de la página) y la usa al abrir, en conectarCola y al terminar la sesión; al cerrarse el almacén cancela", () => {
-  const src = sinComentarios(readFileSync(new URL("../src/scripts/hardware-borradores.ts", import.meta.url), "utf8"));
+  const src = sinComentarios(readFileSync(new URL("../src/scripts/hardware-editor.ts", import.meta.url), "utf8"));
   assert.ok(/import\s*\{[^}]*\bconReintento\b[^}]*\}\s*from\s*"\.\.\/lib\/borradores-cola"/.test(src), "importa conReintento");
   const m = /(\w+)\s*=\s*conReintento\(\s*colaConAviso\s*,\s*\{([^}]*)\}/.exec(src);
   assert.ok(m, "nombre = conReintento(colaConAviso, { … })");

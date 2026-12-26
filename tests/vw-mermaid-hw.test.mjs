@@ -214,8 +214,8 @@ test("C1: actúa solo dentro de la raíz dada; la vista previa se dibuja igual q
   assert.equal(crudos(fuera).length, 1);
 });
 
-test("C1: pintarMd de hardware-pintar.ts llama a dibujarMermaidEn(destino) después de destino.replaceChildren(frag)", () => {
-  const fuente = leer("src/scripts/hardware-pintar.ts");
+test("C1: pintarMd de hardware-editor.ts llama a dibujarMermaidEn(destino) después de destino.replaceChildren(frag)", () => {
+  const fuente = leer("src/scripts/hardware-editor.ts");
   assert.match(fuente, /import\s*\{[^}]*\bdibujarMermaidEn\b[^}]*\}\s*from\s*["']\.\/mermaid["']|import\(\s*["']\.\/mermaid["']\s*\)/, "importa ./mermaid");
   const inicio = fuente.indexOf("async function pintarMd(");
   assert.ok(inicio >= 0);

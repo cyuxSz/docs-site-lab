@@ -1,6 +1,6 @@
 // Maneja el Chrome ya instalado por el protocolo de DevTools (CDP), sin paquetes: `fetch` y `WebSocket` son de Node.
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -13,7 +13,7 @@ export function buscarChrome(env = process.env) {
   return rutas.find((r) => r && existsSync(r)) ?? null;
 }
 
-export const PANTALLAS = {
+const PANTALLAS = {
   escritorio: { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false },
   telefono: { width: 390, height: 844, deviceScaleFactor: 2, mobile: true },
 };
@@ -23,15 +23,7 @@ const TECLAS = {
   Tab: { code: "Tab", windowsVirtualKeyCode: 9 },
   Enter: { code: "Enter", windowsVirtualKeyCode: 13, text: "\r" },
   Escape: { code: "Escape", windowsVirtualKeyCode: 27 },
-  " ": { code: "Space", windowsVirtualKeyCode: 32, text: " " },
-  Backspace: { code: "Backspace", windowsVirtualKeyCode: 8 },
-  ArrowUp: { code: "ArrowUp", windowsVirtualKeyCode: 38 },
   ArrowDown: { code: "ArrowDown", windowsVirtualKeyCode: 40 },
-  ArrowLeft: { code: "ArrowLeft", windowsVirtualKeyCode: 37 },
-  ArrowRight: { code: "ArrowRight", windowsVirtualKeyCode: 39 },
-  Home: { code: "Home", windowsVirtualKeyCode: 36 },
-  End: { code: "End", windowsVirtualKeyCode: 35 },
-  k: { code: "KeyK", windowsVirtualKeyCode: 75 },
   s: { code: "KeyS", windowsVirtualKeyCode: 83 },
   "/": { code: "Slash", windowsVirtualKeyCode: 191, text: "/" },
 };
@@ -113,11 +105,8 @@ class Pagina {
     if (metodo === "Page.loadEventFired") this.#cargas++;
     else if (metodo === "Runtime.exceptionThrown") this.errores.push(`excepción: ${a.exceptionDetails.exception?.description ?? a.exceptionDetails.text}`);
     else if (metodo === "Runtime.consoleAPICalled" && a.type === "error") this.errores.push(`console.error: ${a.args.map((x) => x.value ?? x.description).join(" ")}`);
+    else if (metodo === "Page.javascriptDialogOpening") void this.cdp("Page.handleJavaScriptDialog", { accept: true }); // «¿Salir sin guardar?»
     else if (metodo === "Log.entryAdded" && a.entry.level === "error") this.errores.push(`${a.entry.source}: ${a.entry.text} ${a.entry.url ?? ""}`);
-    else if (metodo === "Page.javascriptDialogOpening") {
-      this.dialogos = [...(this.dialogos ?? []), a.message];
-      void this.cdp("Page.handleJavaScriptDialog", { accept: true });
-    }
   }
   /** Ejecuta `fn` en la página con argumentos que se puedan pasar a JSON. */
   async evaluar(fn, ...args) {
@@ -157,7 +146,7 @@ class Pagina {
     await this.quieta();
   }
   /** Dos cuadros seguidos y un respiro: el foco y el desplazamiento ya se aplicaron. */
-  async quieta(ms = 80) {
+  async quieta(ms = 50) {
     await espera(ms);
     await this.evaluar(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))).catch(() => {});
   }
@@ -195,21 +184,6 @@ class Pagina {
       vistos.push(f?.nombre ?? "(nada)");
     }
     throw new Error(`Con Tab no se llega a ${patron}: ${vistos.join(" · ")}`);
-  }
-  /** Clic de verdad, en el centro del elemento. Falla si otra cosa lo tapa. */
-  async clic(selector) {
-    const p = await this.evaluar((s) => {
-      const el = document.querySelector(s);
-      if (!el) return { mal: "no existe" };
-      el.scrollIntoView({ block: "center", inline: "center" });
-      const r = el.getBoundingClientRect();
-      const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
-      const encima = document.elementFromPoint(x, y);
-      return r.width && encima && (el.contains(encima) || encima.contains(el)) ? { x, y } : { mal: `lo tapa ${encima?.outerHTML.slice(0, 120)}` };
-    }, selector);
-    if (p.mal) throw new Error(`${selector}: ${p.mal}`);
-    for (const type of ["mousePressed", "mouseReleased"]) await this.cdp("Input.dispatchMouseEvent", { type, x: p.x, y: p.y, button: "left", clickCount: 1 });
-    await this.quieta();
   }
   /** Lo que tiene el foco: quién es, si se ve entero, si algo lo tapa y si el foco se nota. */
   foco() {
@@ -264,10 +238,5 @@ class Pagina {
       }
       return { ancho: document.documentElement.scrollWidth - w, malos: malos.slice(0, 8) };
     });
-  }
-  async captura(archivo) {
-    const { data } = await this.cdp("Page.captureScreenshot", { format: "png" });
-    mkdirSync(join(archivo, ".."), { recursive: true });
-    writeFileSync(archivo, Buffer.from(data, "base64"));
   }
 }

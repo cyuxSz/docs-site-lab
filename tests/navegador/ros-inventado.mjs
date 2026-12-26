@@ -1,3 +1,4 @@
+// Grafo ROS inventado, con las ids que usa el recorrido de projects.json.
 const nodo = (id, layer, status = "en_uso") => ({ id, label: id.split("/").pop(), category: "ros2_node", package: id.split("/")[0], layer, status, configs: ["jetson"] });
 const t = (n) => ({ id: `topic:${n}`, label: n, category: "ros2_topic", configs: ["jetson"] });
 const e = (source, target, kind, label) => ({ source, target, kind, label, file: "src/x.py", line: 1 });
