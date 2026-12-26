@@ -40,7 +40,7 @@ const MODS = { alt: 1, ctrl: 2, meta: 4, shift: 8 };
 export async function abrirChrome(ruta = buscarChrome()) {
   if (!ruta) throw new Error("No hay Chrome instalado (CHROME_PATH lo indica)");
   const perfil = mkdtempSync(join(tmpdir(), "vtdocs-chrome-"));
-  const proceso = spawn(ruta, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${perfil}`, "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-component-update", "--disable-sync", ...(process.env.CI ? ["--no-sandbox"] : []), "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
+  const proceso = spawn(ruta, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${perfil}`, "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-component-update", "--disable-sync", "--enable-unsafe-swiftshader", "--use-angle=swiftshader", ...(process.env.CI ? ["--no-sandbox"] : []), "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
   const ws = await new Promise((ok, mal) => {
     let texto = "";
     const t = setTimeout(() => mal(new Error(`Chrome no arrancó\n${texto}`)), 30000);
