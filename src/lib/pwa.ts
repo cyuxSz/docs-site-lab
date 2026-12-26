@@ -462,11 +462,12 @@ export async function esperarUsuarioComprobado(
 
 // Muestra @login en la cabecera, comprueba si cambió el usuario y, si el login guardado es el de la sesión, renueva la
 // marca de caducidad de las copias (src/lib/caducidad.ts). Al terminar la comprobación avisa en `doc`
-// (EVENTO_USUARIO_COMPROBADO) para esperarUsuarioComprobado. `rechazada` dice si el servidor negó la sesión: `me` llega
-// null tanto en ese caso como sin conexión. Nunca lanza.
+// (EVENTO_USUARIO_COMPROBADO) para esperarUsuarioComprobado. `sesion` da lo último que dijo el servidor (el login, null si no
+// hay sesión, undefined si no ha respondido): `me` llega null tanto sin sesión como sin conexión. `alAbrir` es el usuario
+// guardado cuando se abrió la página. Nunca lanza.
 export async function alCargarUsuario(
   me: any,
-  { doc, caches, almacen, idb, ahora = Date.now, rechazada }: { doc: any; caches: CachesLike; almacen: AlmacenOFn; idb?: IdbOFn; ahora?: () => number; rechazada?: () => boolean },
+  { doc, caches, almacen, idb, ahora = Date.now, sesion, alAbrir }: { doc: any; caches: CachesLike; almacen: AlmacenOFn; idb?: IdbOFn; ahora?: () => number; sesion?: () => string | null | undefined; alAbrir?: string | null },
 ): Promise<boolean> {
   try {
     const login = typeof me?.login === "string" && me.login ? me.login : null;
@@ -475,12 +476,19 @@ export async function alCargarUsuario(
       if (el) el.textContent = `@${login}`;
     }
     const resultado = await comprobarUsuario(login, { caches, almacen, idb });
-    // Sin respuesta de la sesión (sin conexión) la página es de la última cuenta comprobada. Si el servidor respondió que
-    // no hay sesión, no es de nadie: no se muestra ni se guarda historial.
-    const sinRespuesta = (me === null || me === undefined) && !rechazada?.();
-    fijarCuenta(doc, login ?? (sinRespuesta ? almacenSeguro(() => resolverAlmacen(almacen)).get(CLAVE_USUARIO) : null));
+    // De quién es el historial de esta página. Con respuesta, del login, si no ha cambiado mientras se comprobaba. Sin ella (sin
+    // conexión), de la última cuenta comprobada, si es la misma que al abrir la página: si otra pestaña la cambió, no se sabe.
+    // En cualquier otro caso no es de nadie: no se muestra ni se guarda.
+    const dicho = sesion?.();
+    let cuenta: string | null = null;
+    if (login) cuenta = dicho === undefined || dicho?.toLowerCase() === login.toLowerCase() ? login : null;
+    else if ((me === null || me === undefined) && dicho === undefined) {
+      const guardada = almacenSeguro(() => resolverAlmacen(almacen)).get(CLAVE_USUARIO);
+      if (guardada && guardada === alAbrir) cuenta = guardada;
+    }
+    fijarCuenta(doc, cuenta);
     avisarComprobado(doc);
-    if (login) {
+    if (login && cuenta) {
       let guardado: string | null = null;
       try {
         guardado = resolverAlmacen(almacen).getItem(CLAVE_USUARIO);

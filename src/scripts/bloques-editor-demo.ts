@@ -40,6 +40,7 @@ function conectar(root: HTMLElement) {
   let contexto: Contexto = "tablero";
   const borradores = { tablero: leer(valores.tablero), pagina: leer(valores.pagina) };
   let propio: Almacen | null = null; // lo de esta cuenta; null hasta saber cuál es
+  const sinMostrar = new Set<Contexto>(); // borradores guardados que no se abrieron porque ya se estaba editando
   const actuales = () => borradores[contexto];
   function guardado(alm: Almacen, c: Contexto): Bloque[] | null {
     try { const txt = alm.get(clave + c); return txt === null ? null : leer(JSON.parse(txt)); } catch { return null; }
@@ -122,8 +123,13 @@ function conectar(root: HTMLElement) {
   });
   $("guardar").addEventListener("click",()=>{
     const alm=propio;
+    if(sinMostrar.size&&!confirm("Ya tenías un borrador guardado que no se ha abierto. ¿Reemplazarlo por lo que ves ahora?")){
+      estado.textContent="No se guardó: tu borrador anterior sigue intacto. Para verlo, recarga la página.";
+      return;
+    }
     // El almacén seguro no lanza: se comprueba que lo escrito quedó.
     const ok=alm!==null&&(["tablero","pagina"] as const).map(c=>{const txt=JSON.stringify(leer(borradores[c]));alm.set(clave+c,txt);return alm.get(clave+c)===txt;}).every(Boolean);
+    if(ok)sinMostrar.clear();
     estado.textContent=ok?"Borrador guardado en este navegador.":"No se pudo guardar el borrador.";
   });
   pintar();
@@ -132,10 +138,12 @@ function conectar(root: HTMLElement) {
     let cambio=false;
     for(const c of ["tablero","pagina"] as const){
       const suyo=guardado(alm,c);
-      // Lo que se haya editado mientras se comprobaba la cuenta no se pisa.
-      if(!suyo||JSON.stringify(borradores[c])!==JSON.stringify(leer(valores[c])))continue;
+      if(!suyo)continue;
+      // Lo que se haya editado mientras se comprobaba la cuenta no se pisa, ni tampoco lo guardado: se pregunta al guardar.
+      if(JSON.stringify(borradores[c])!==JSON.stringify(leer(valores[c]))){sinMostrar.add(c);continue;}
       borradores[c]=suyo;cambio=true;
     }
+    if(sinMostrar.size)estado.textContent="Tienes un borrador guardado que no se abrió para no borrar lo que escribes.";
     if(!cambio)return;
     if(hoja.hidden)pintar();else lectura();
   });

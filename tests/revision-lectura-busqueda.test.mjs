@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
-import { JSDOM } from "jsdom";
+import { JSDOM, VirtualConsole } from "jsdom";
 import { buscarHardware, MAX_PAGINAS, MAX_RESULTADOS } from "../lib/buscar-hardware.mjs";
 import { clienteD1 } from "../lib/almacen-d1.mjs";
 import { crearHandler } from "../lib/hardware-core.mjs";
@@ -44,20 +44,25 @@ const PAGINA = '<h1>P</h1><h2 id="uno">Uno</h2><p id="d1">a</p><h2 id="dos">Dos<
 const CLAVE = "lectura:bloques:/uuv/p/";
 
 // Una pestaña del portal sobre un localStorage compartido, como dos pestañas del mismo perfil.
-function pestana(datos, { hash = "" } = {}) {
-  const { window: w } = new JSDOM(`<!doctype html><html data-enfoque-wiki="1" data-enfoque="1"><body><main><div data-pagina data-route="/uuv/p/"></div>
-    <article class="prose"><div class="wiki-cuerpo">${partirLectura(PAGINA).cuerpo}</div>${NAV}</article><button data-boton-enfoque></button></main>
-    <div data-resaltado hidden><span data-resaltado-texto></span></div>${CABECERA}</body></html>`, { url: `https://docs.ejemplo/uuv/p/${hash}`, runScripts: "outside-only", pretendToBeVisual: true });
+function pestana(datos, { hash = "", enfoque = true } = {}) {
+  // jsdom no recarga: avisa de que no sabe navegar, y así se cuentan las recargas.
+  let recargas = 0;
+  const virtualConsole = new VirtualConsole();
+  virtualConsole.on("jsdomError", (e) => { if (/navigation/.test(e.message)) recargas++; else throw e; });
+  const { window: w } = new JSDOM(`<!doctype html><html data-enfoque-wiki="1"${enfoque ? ' data-enfoque="1"' : ""}><body><main><div data-pagina data-route="/uuv/p/"></div>
+    <article class="prose"><div class="wiki-cuerpo">${partirLectura(PAGINA).cuerpo}</div>${NAV}</article><button data-barra="izq"></button><button data-boton-enfoque></button></main>
+    <div data-resaltado hidden><span data-resaltado-texto></span></div>${CABECERA}</body></html>`, { url: `https://docs.ejemplo/uuv/p/${hash}`, runScripts: "outside-only", pretendToBeVisual: true, virtualConsole });
   ventanas.push(w);
   Object.defineProperty(w, "localStorage", { value: almacenLocal(datos) });
-  datos.set("wiki:enfoque", "1");
+  const alAbrir = datos.get(CLAVE_USUARIO) ?? null;
+  if (enfoque) datos.set("wiki:enfoque", "1");
   w.matchMedia = () => ({ matches: false, addEventListener() {} });
   w.Element.prototype.scrollIntoView = () => {};
   BLOQUES.forEach((js) => w.eval(js));
   const d = w.document;
   return {
     w, d,
-    entrar: (login) => alCargarUsuario(login && { login }, { doc: d, caches: undefined, almacen: w.localStorage }),
+    entrar: (login) => alCargarUsuario(login && { login }, { doc: d, caches: undefined, almacen: w.localStorage, alAbrir }),
     // Carga Base.astro con `pedir` como respuesta del servidor y espera a que termine de comprobar la sesión.
     cargarBase: async (pedir) => {
       const pedidas = [];
@@ -67,6 +72,9 @@ function pestana(datos, { hash = "" } = {}) {
       await comprobada;
       return pedidas;
     },
+    recargas: () => recargas,
+    // Otra pestaña cambió el usuario guardado: el navegador avisa y se vuelve a preguntar de quién es la sesión.
+    avisar: () => w.dispatchEvent(new w.StorageEvent("storage", { key: CLAVE_USUARIO })),
     marcas: () => [...d.querySelectorAll(".wiki-revisado")].map((m) => m.closest("summary").querySelector("h2").id),
     visible: () => [...d.querySelectorAll(".wiki-estacion > details")].filter((p) => !p.closest("[hidden]")).map((p) => p.querySelector("h2").id),
     siguiente: () => d.querySelector("[data-paso-siguiente]").click(),
@@ -194,6 +202,106 @@ test("sesión rechazada: no recupera el historial de la cuenta anterior ni escri
     assert.deepEqual(JSON.parse(datos.get(PAGINAS)).sort(), recupera ? ["/uuv/a/", "/uuv/p/"] : ["/uuv/a/"], `${nombre}: páginas leídas`);
     assert.equal(datos.get(CLAVE_USUARIO), "ana", `${nombre}: no se toca el usuario guardado`);
   }
+});
+
+const deSesion = (login) => ({ ok: Boolean(login), status: login ? 200 : 401, json: async () => ({ login }) });
+const turno = () => new Promise((r) => setTimeout(r, 0));
+const conHistorial = () => new Map([[CLAVE_USUARIO, "ana"], [claveDeCuenta("ana", CLAVE), '["uno"]']]);
+
+test("rechazo después de cargar: la página deja de usar el historial y se recarga; sin respuesta, sigue igual", async () => {
+  const casos = [
+    ["401", async () => deSesion(null), 1],
+    ["entró otra cuenta", async () => deSesion("beto"), 1],
+    ["la misma cuenta", async () => deSesion("ANA"), 0],
+    ["sin red", async () => { throw new TypeError("Failed to fetch"); }, 0],
+    ["servidor caído", async () => ({ ok: false, status: 503, json: async () => ({}) }), 0],
+  ];
+  for (const [nombre, despues, recargas] of casos) {
+    const datos = conHistorial();
+    const p = pestana(datos);
+    let pedir = async () => deSesion("ana");
+    await p.cargarBase(() => pedir());
+    assert.deepEqual(p.marcas(), ["uno"], nombre);
+    pedir = despues;
+    p.avisar();
+    await turno();
+    assert.equal(p.recargas(), recargas, nombre);
+    p.siguiente();
+    assert.equal(datos.get(claveDeCuenta("ana", CLAVE)), recargas ? '["uno"]' : '["uno","dos"]', nombre);
+  }
+});
+
+test("rechazo después de cargar con un comentario a medias: no se recarga, pero el historial ya no se usa", async () => {
+  const datos = conHistorial();
+  const p = pestana(datos);
+  let login = "ana";
+  await p.cargarBase(async () => deSesion(login));
+  p.d.querySelector("main").append(Object.assign(p.d.createElement("textarea"), { value: "a medias" }));
+  login = null;
+  p.avisar();
+  await turno();
+  p.siguiente();
+  assert.equal(p.recargas(), 0);
+  assert.equal(datos.get(claveDeCuenta("ana", CLAVE)), '["uno"]');
+});
+
+test("dos consultas de la sesión a la vez: manda la última, llegue cuando llegue", async () => {
+  for (const primeroLaVieja of [false, true]) {
+    const datos = conHistorial();
+    const p = pestana(datos);
+    const cola = [];
+    const cargada = p.cargarBase(() => new Promise((r) => cola.push(r)));
+    p.avisar();
+    const respuestas = [() => cola[0](deSesion("ana")), () => cola[1](deSesion(null))];
+    for (const responder of primeroLaVieja ? respuestas : respuestas.reverse()) {
+      responder();
+      await turno();
+    }
+    await cargada;
+    p.siguiente();
+    assert.deepEqual([p.marcas(), datos.get(claveDeCuenta("ana", CLAVE))], [["uno"], '["uno"]'], "solo lo de esta página, sin guardar");
+    assert.equal(p.d.documentElement.dataset.cuentaLectura, undefined);
+  }
+});
+
+test("rechazo mientras se comprueba la cuenta: no llega a usarse su historial", async () => {
+  const d = new JSDOM("").window.document;
+  const almacen = almacenLocal(conHistorial());
+  for (const [dicho, cuenta] of [["ana", "ana"], [null, undefined], ["beto", undefined]]) {
+    delete d.documentElement.dataset.cuentaLectura;
+    await alCargarUsuario({ login: "ana" }, { doc: d, caches: undefined, almacen, sesion: () => dicho });
+    assert.equal(d.documentElement.dataset.cuentaLectura, cuenta, String(dicho));
+  }
+});
+
+test("sin conexión, si otra pestaña cambió de cuenta mientras cargaba, el historial no es de nadie", async () => {
+  const datos = conHistorial();
+  datos.set(claveDeCuenta("beto", CLAVE), '["dos"]');
+  const p = pestana(datos);
+  p.siguiente();
+  await p.cargarBase(async () => {
+    datos.set(CLAVE_USUARIO, "beto");
+    throw new TypeError("Failed to fetch");
+  });
+  assert.deepEqual(p.marcas(), ["uno"], "solo lo marcado en esta página");
+  assert.deepEqual([datos.get(claveDeCuenta("ana", CLAVE)), datos.get(claveDeCuenta("beto", CLAVE))], ['["uno"]', '["dos"]']);
+});
+
+test("Enfoque antes de saber la cuenta: pasa al primer pendiente con su foco, salvo que la persona elija o cierre", async () => {
+  const p = pestana(conHistorial(), { enfoque: false });
+  p.d.querySelector("[data-boton-enfoque]").click();
+  assert.deepEqual(p.visible(), ["uno"]);
+  await p.entrar("ana");
+  assert.deepEqual(p.visible(), ["dos"]);
+  assert.equal(p.d.activeElement.querySelector("h2")?.id, "dos", "el foco va con el bloque");
+
+  const cerrado = pestana(conHistorial());
+  await turno(); // el aviso de apertura llega después
+  const panel = cerrado.d.querySelector(".wiki-estacion > details");
+  panel.open = false;
+  await turno();
+  await cerrado.entrar("ana");
+  assert.deepEqual([cerrado.visible(), panel.open], [["uno"], false]);
 });
 
 // ---------- Buscador ----------
@@ -364,7 +472,8 @@ test("grafo: centra solo lo que no se ve y rehace el encuadre solo si cambia el 
   assert.equal(cambiaElAncho(328, 0), false, "oculto");
   const s = leer("src/components/RoboticsGraph.tsx");
   assert.match(s, /new ResizeObserver\(\(\) => \{\n\s*if \(!cambiaElAncho\(ancho, el\.clientWidth\)\) return;/);
-  assert.equal(s.match(/, anchoTick\]\);/g).length, 2, "alto y encuadre, y tamaño de Sigma");
+  assert.equal(s.match(/, anchoTick\]\);/g).length, 3, "alto y encuadre, tamaño de Sigma y minimapa");
+  assert.match(s, /fueraDeVista\(r\.framedGraphToViewport\(pos\), r\.scaleSize\(pos\.size\), libre\.ancho, libre\.alto\)/, "el radio que se dibuja, con el zoom");
 });
 
 // ---------- Auditoría ----------
@@ -375,6 +484,9 @@ const CASOS_MD = {
   "código sangrado con espacios o tabulador": ["# P\n\ntexto\n\n    ## no\n    x\n\n\t## tampoco\n\ty\n", []],
   "idea sangrada: es código, no idea": ["## A\n\n    > **Idea:** no.\n", ["A"]],
   "tres espacios sí es título": ["   ## A\n\nx\n", ["A"]],
+  "título dentro de una lista: no es un bloque": ["- a\n\n  ## no\n\n    > **Idea:** x.\n\n1. b\n\n   ## tampoco\n\n   y\n", []],
+  "una lista es contenido del bloque y termina al volver al margen": ["## A\n\n- a\n\n  ## no\n\n## B\n\n    > **Idea:** no.\n", ["A", "B"]],
+  "una raya no abre una lista": ["- - -\n  ## A\n\nx\n", ["A"]],
   "cerco sin cerrar": ["## A\n\n~~~\n## no\n", ["A"]],
   vacío: ["", []],
 };

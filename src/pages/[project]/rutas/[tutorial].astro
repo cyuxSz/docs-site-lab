@@ -1,18 +1,18 @@
 ---
-// Tutorial para editar Electrónica y Mecánica (/<id>/rutas/editar-paginas/), con el mismo checklist que los mini tutoriales.
+// Tutorial para editar Electrónica y Mecánica (/<id>/rutas/editar-paginas/ y, si tiene las dos áreas, /<id>/rutas/editar-paginas-mecanica/), con el mismo checklist que los mini tutoriales.
 import Base from "../../../layouts/Base.astro";
 import TutorialPasos from "../../../components/TutorialPasos.astro";
 import "../../../styles/pagina.css";
 import { builtProjects, project as load, projectNav } from "../../../lib/data";
-import { tutorialEditar } from "../../../lib/tutorial-editar";
+import { tutorialesEditar } from "../../../lib/tutorial-editar";
 import md from "../../../../plantillas/tutoriales/editar-paginas.md?raw";
 
 export function getStaticPaths() {
-  return builtProjects().filter((p) => tutorialEditar(load(p.id), md)).map((p) => ({ params: { project: p.id } }));
+  return builtProjects().flatMap((p) => tutorialesEditar(load(p.id), md).map((t) => ({ params: { project: p.id, tutorial: t.id } })));
 }
 
 const p = load(Astro.params.project!);
-const tutorial = tutorialEditar(p, md)!;
+const tutorial = tutorialesEditar(p, md).find((t) => t.id === Astro.params.tutorial)!;
 ---
 <Base title={`${tutorial.titulo} · ${p.name}`} description={tutorial.descripcion} project={projectNav(p)}>
   <div class="container">

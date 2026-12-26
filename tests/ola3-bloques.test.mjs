@@ -198,6 +198,19 @@ test("Enfoque: salir vuelve al mismo bloque, abierto y a la vista; entrar con un
   assert.equal(p.nav.hidden, true);
 });
 
+test("Enfoque: al salir con el foco en la barra de pasos, el foco pasa al bloque; si estaba en otro sitio no se mueve", () => {
+  const p = abrir();
+  p.pulsar("[data-boton-enfoque]");
+  p.d.querySelector("[data-paso-siguiente]").focus();
+  p.pulsar("[data-boton-enfoque]");
+  assert.equal(p.d.activeElement, p.paneles[0].querySelector("summary"));
+  const boton = p.d.querySelector("[data-boton-enfoque]");
+  p.pulsar("[data-boton-enfoque]");
+  boton.focus();
+  p.pulsar("[data-boton-enfoque]");
+  assert.equal(p.d.activeElement, boton);
+});
+
 test("Enfoque recordado: empieza en el primer bloque sin revisar; un guardado roto no rompe la página", () => {
   assert.deepEqual(abrir({ enfoque: true, guardado: { "cuenta:ana:lectura:bloques:/uuv/p/": '["uno"]' } }).visibles(), ["dos"]);
   assert.deepEqual(abrir({ enfoque: true, guardado: { "cuenta:ana:lectura:bloques:/uuv/p/": "{roto" } }).visibles(), ["uno"]);

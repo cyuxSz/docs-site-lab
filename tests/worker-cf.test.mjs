@@ -481,3 +481,12 @@ test("README: sección Cloudflare (Worker y entorno local) con npm run cf:dev y 
   assert.match(sec, /\.dev\.vars/);
   assert.match(sec, /SESSION_SECRET/);
 });
+
+test("/_astro/ se reutiliza sin preguntar; páginas, errores y visitas sin sesión siguen sin guardarse", async () => {
+  const { env } = crearEnv();
+  const cookie = sesion("ana");
+  const cc = async (path, c = cookie) => (await pedir(path, { env, cookie: c })).headers.get("cache-control");
+  assert.equal(await cc("/_astro/Base.a1b2.js"), "private, max-age=31536000, immutable");
+  for (const p of ["/_astro/no-existe.js", "/uuv/", "/vendor/three/x.js", "/_astrox/a.js"]) assert.match(await cc(p), /no-store/, p);
+  assert.doesNotMatch((await cc("/_astro/Base.a1b2.js", "")) ?? "", /immutable/);
+});

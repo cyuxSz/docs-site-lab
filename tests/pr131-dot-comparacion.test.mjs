@@ -16,7 +16,7 @@ test("Mapa por secciones: el plan en comparación solo conecta nodos que compart
       setup(api) {
         api.onResolve({ filter: /^sigma$/ }, () => ({ path: "sigma", namespace: "stub" }));
         api.onLoad({ filter: /.*/, namespace: "stub" }, () => ({
-          contents: "export default class { on() {} kill() {} resize() {} refresh() {} setSetting() {} setCustomBBox() {} getCamera(){ return {setState(){}, on(){}, off(){}}; } }",
+          contents: "export default class { graphToViewport(p) { return p; } on() {} kill() {} resize() {} refresh() {} setSetting() {} setCustomBBox() {} getCamera(){ return {setState(){}, on(){}, off(){}}; } }",
         }));
       },
     }],

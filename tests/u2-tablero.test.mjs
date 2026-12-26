@@ -13,6 +13,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { hashEnLinea } from "../tools/hash-csp.mjs";
 import { readFileSync, existsSync, statSync, readdirSync } from "node:fs";
 import { JSDOM } from "jsdom";
 
@@ -485,7 +486,7 @@ test("14 · CSP: astro.config incluye el hash de tablero-inline.js y todo script
   const config = (await import("../astro.config.mjs")).default;
   const hashes = config.security.csp.scriptDirective.hashes;
   for (const rel of ["src/scripts/tema-inline.js", "src/scripts/tablero-inline.js"]) {
-    const h = `sha256-${createHash("sha256").update(readFileSync(new URL(rel, raiz), "utf8")).digest("base64")}`;
+    const h = hashEnLinea(readFileSync(new URL(rel, raiz), "utf8"));
     assert.ok(hashes.includes(h), `falta el sha256 de ${rel} en astro.config.mjs`);
   }
   if (!existe("dist/index.html")) {
@@ -559,4 +560,10 @@ test("3 · piezasTablero: un proyecto solo de hardware (pages 0 en el build) con
   assert.equal(piezasTablero([{ ...hw, error: true }], opciones()).at(-1).estado, "error");
   assert.equal(piezasTablero([{ ...hw, empty: true }], opciones()).at(-1).estado, "vacio");
   assert.match(INDEX(), /\{rutas\.length > 0 && \(/, "sin páginas de wiki no se pinta un anillo 0/0");
+});
+
+test("14 · CSP: el hash es el mismo con saltos de Windows, porque el navegador lo calcula con LF", () => {
+  const lf = "a();\nb();\n";
+  assert.equal(hashEnLinea(lf.replace(/\n/g, "\r\n")), hashEnLinea(lf));
+  assert.equal(hashEnLinea(lf), `sha256-${createHash("sha256").update(lf).digest("base64")}`);
 });

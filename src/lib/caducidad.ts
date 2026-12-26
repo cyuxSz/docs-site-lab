@@ -5,7 +5,7 @@
 // no crear un ciclo de importación). Nada aquí lanza.
 export const CACHE_SESION = "vtdocs-sesion";
 export const CLAVE_SESION = "/__vtdocs/sesion";
-// Igual a SESSION_DAYS de lib/login-core.mjs.
+// Igual a SESSION_DAYS de lib/sesion.mjs.
 export const DIAS_PAGINAS = 7;
 export const DIAS_DESCARGA = 30;
 const PREFIJO_PAGINAS = "vtdocs-paginas-";

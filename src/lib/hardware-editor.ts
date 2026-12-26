@@ -87,6 +87,14 @@ export function insertarEnTexto(texto: string, inicio: number, fin: number, inse
 }
 
 // Subidas activas: mientras haya alguna, Guardar queda deshabilitado (el enlace aún no está en el Markdown).
+// ¿La foto va en un párrafo nuevo? Sí al final de una línea de texto; no a mitad de línea ni en listas, citas, tablas o código.
+export function fotoEnParrafo(texto: string, cursor: number, insertar: string): boolean {
+  if (!insertar.startsWith("![")) return false;
+  const linea = texto.slice(texto.lastIndexOf("\n", cursor - 1) + 1, cursor);
+  const fin = cursor === texto.length || texto[cursor] === "\n";
+  return fin && /^[^\s|>`~]/.test(linea) && !/^(?:[-*+]|\d+[.)])\s/.test(linea);
+}
+
 export const AVISO_SUBIDAS = "Espera a que terminen las subidas";
 export function estadoGuardar(subidasActivas: number, guardando: boolean, cargandoVisual = false): { deshabilitado: boolean; aviso: string } {
   const subiendo = subidasActivas > 0;
@@ -108,9 +116,9 @@ export function estadoCancelar(guardando: boolean): { deshabilitado: boolean; ar
 export const MENSAJE_TITULO = "El título debe tener entre 1 y 120 caracteres, en una sola línea. Tu texto sigue aquí.";
 
 // El título de la página también suele ser su primer encabezado. Si la primera línea con texto es «# <anterior>», pasa a
-// «# <nuevo>»; en cualquier otro caso el Markdown vuelve igual.
+// «# <nuevo>»; en cualquier otro caso el Markdown vuelve igual. Con cuatro espacios o un tabulador delante es código, no encabezado.
 export function cambiarEncabezado(md: string, anterior: string, nuevo: string): string {
-  const m = /^(\s*)# +([^\r\n]*)/.exec(md);
+  const m = /^((?:[^\S\r\n]*\r?\n)*\uFEFF? {0,3})#[ \t]+([^\r\n]*)/.exec(md);
   if (!m || m[2].trim() !== anterior.trim()) return md;
   return `${m[1]}# ${nuevo}${md.slice(m[0].length)}`;
 }
@@ -179,6 +187,7 @@ export function mensajeError(estado: number | string): string {
     case 409: return "Alguien cambió la página mientras editabas. Copia tu texto si lo necesitas y recarga la página para ver la versión nueva.";
     case 413: return "El contenido es demasiado grande.";
     case 429: return "Demasiadas acciones seguidas. Espera un momento y vuelve a intentarlo.";
+    case 507: return "El proyecto llegó a su tope de espacio. Borra archivos en «Archivos sin usar» e inténtalo de nuevo.";
     case 503: return "El servicio no está disponible. Inténtalo más tarde.";
     case "timeout": return "El servidor tardó demasiado en responder (más de 20 s). Inténtalo de nuevo.";
     case "red": return "No hay conexión con el servidor. Revisa tu red e inténtalo de nuevo.";
@@ -258,6 +267,14 @@ export function debeAvisarSalida({ editando, actual, base }: { editando: boolean
 export const TEXTO_SIN_GUARDAR = "Cambios sin guardar";
 export function textoSinGuardar(c: { editando: boolean; actual: string; base: string }): string {
   return debeAvisarSalida(c) ? TEXTO_SIN_GUARDAR : "";
+}
+
+// Enlaces de «Mencionada en» a partir de la respuesta de la API; descarta lo que no tenga la forma esperada.
+export function enlacesMencionada(proyecto: string, lista: unknown): { titulo: string; href: string }[] {
+  if (!Array.isArray(lista)) return [];
+  return lista.flatMap((p) =>
+    p && typeof p.titulo === "string" && typeof p.slug === "string" && /^[a-z0-9-]{1,30}$/.test(p.disciplina) ? [{ titulo: p.titulo, href: urlPagina(proyecto, p.disciplina, p.slug) }] : [],
+  );
 }
 
 // Enlace que navega dentro de la misma disciplina (mismo origen y ruta /<proyecto>/<disciplina>/), sin anclas.

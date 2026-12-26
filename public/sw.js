@@ -19,7 +19,7 @@ const CABECERA_DESCARGA = "x-vtdocs-descarga";
 // página. Igual que en src/lib/caducidad.ts.
 const CACHE_SESION = PREFIJO + "sesion";
 const CLAVE_SESION = PREFIJO_INTERNO + "sesion";
-// Días que duran sin comprobar la sesión lo visitado (SESSION_DAYS de lib/login-core.mjs) y la descarga.
+// Días que duran sin comprobar la sesión lo visitado (SESSION_DAYS de lib/sesion.mjs) y la descarga.
 const DIAS_PAGINAS = 7;
 const DIAS_DESCARGA = 30;
 const PREFIJO_PAGINAS = PREFIJO + "paginas-";

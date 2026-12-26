@@ -194,9 +194,9 @@ test("o2b · VERSION sube a 4 y el service worker declara los plazos, la caché 
   assert.equal(leer("CLAVE_SESION"), CLAVE);
   assert.ok(leer("CLAVE_SESION").startsWith(leer("PREFIJO_INTERNO")), "la clave es interna: nunca se pide a la red");
   assert.equal(leer("DIAS_DESCARGA"), 30);
-  const login = readFileSync(new URL("../lib/login-core.mjs", import.meta.url), "utf8");
+  const login = readFileSync(new URL("../lib/sesion.mjs", import.meta.url), "utf8");
   const dias = Number(/const\s+SESSION_DAYS\s*=\s*(\d+)/.exec(login)?.[1]);
-  assert.ok(dias > 0, "lib/login-core.mjs define SESSION_DAYS");
+  assert.ok(dias > 0, "lib/sesion.mjs define SESSION_DAYS");
   assert.equal(leer("DIAS_PAGINAS"), dias, "las páginas visitadas duran lo mismo que la sesión");
 });
 

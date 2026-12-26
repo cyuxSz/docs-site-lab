@@ -2,13 +2,14 @@
 // el color, la atenuación y el foco se verifican en el navegador (## Verificación de la spec).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { FUENTE_GRAFO } from "./fuente-grafo.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const read = (p) => readFileSync(join(ROOT, p), "utf8");
-const TSX = ["src/components/RoboticsGraph.tsx", "src/components/ComboNodo.tsx", "src/lib/grafo-url.ts"].map((f) => read(f)).join("\n");
+const TSX = FUENTE_GRAFO;
 const CSS = read("src/components/RoboticsGraph.css");
 
 test("comparar: usa src/lib/comparar, entrada en el menú Vista y estado en la URL", () => {
@@ -71,7 +72,7 @@ test("CSS: reglas de los paneles, oculto en presentación y sin colores fijos nu
   for (const r of reglas) assert.doesNotMatch(r, /#[0-9a-f]{3,8}\b/i, `color fijo en: ${r.trim().slice(0, 60)}`);
 });
 
-test("el resalte actualiza las refs y repinta en el mismo efecto; resumen anunciado", () => {
-  assert.match(TSX, /resalteRef\.current = resalte;\s*ladosRef\.current = [^\n]*\n\s*sigma\.current\?\.refresh/);
+test("el resalte y los lados llegan al dibujo en cada pintado; resumen anunciado", () => {
+  assert.match(TSX, /vivo\.current = \{[^\n]*lados: comparacion\?\.lado \?\? null, resalte,/);
   assert.match(TSX, /className="rg-comparar-resumen" role="status" aria-live="polite"/);
 });

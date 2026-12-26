@@ -41,6 +41,17 @@ export function rectVista(t: Encuadre, v: { x0: number; y0: number; x1: number; 
   return { x: l, y: u, w: Math.max(0, r - l), h: Math.max(0, d - u) };
 }
 
+export type Esquina = "" | "arriba" | "izquierda"; // "" es abajo a la derecha, la de siempre
+const SEPARACION = 10; // px hasta el borde, como en RoboticsGraph.css
+
+/** Esquina donde el minimapa tapa menos nodos (px del lienzo). Si empatan, gana la primera: abajo a la derecha. */
+export function esquinaLibre(nodos: { x: number; y: number; radio: number }[], lienzo: { ancho: number; alto: number }, mini: { ancho: number; alto: number }): Esquina {
+  const derecha = lienzo.ancho - SEPARACION - mini.ancho;
+  const sitios: [Esquina, number, number][] = [["", derecha, lienzo.alto - SEPARACION - mini.alto], ["arriba", derecha, SEPARACION], ["izquierda", SEPARACION, SEPARACION]];
+  const tapados = sitios.map(([, x, y]) => nodos.filter((n) => n.x + n.radio > x && n.x - n.radio < x + mini.ancho && n.y + n.radio > y && n.y - n.radio < y + mini.alto).length);
+  return sitios[tapados.indexOf(Math.min(...tapados))][0];
+}
+
 export function minimapaVisible(guardado: string | null, anchoVentana: number): boolean {
   if (guardado === "1") return true;
   if (guardado === "0") return false;

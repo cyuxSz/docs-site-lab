@@ -535,4 +535,19 @@ test("avance de la checklist: es de cada cuenta y lo marcado antes de saber cuá
   assert.deepEqual([casillaDe(zona, "kit").checked, casillaDe(zona, "notion").checked], [true, true]);
   assert.deepEqual(JSON.parse(ana.w.localStorage.getItem(K("usv"))), ["kit", "notion"]);
   assert.equal(ana.w.localStorage.getItem("admin-proyectos:pasos:usv"), '["kit"]', "lo anterior sin cuenta sigue igual");
+
+  // Marcar y desmarcar antes de saber la cuenta: manda lo último.
+  const otra = await abrir({ [K("usv")]: '["kit","notion"]' });
+  const zonaOtra = otra.verChecklist("usv");
+  casillaDe(zonaOtra, "kit").click();
+  casillaDe(zonaOtra, "kit").click();
+  await entrar(otra, "ana");
+  assert.deepEqual([casillaDe(zonaOtra, "kit").checked, casillaDe(zonaOtra, "notion").checked], [false, true]);
+  assert.deepEqual(JSON.parse(otra.w.localStorage.getItem(K("usv"))), ["notion"]);
+
+  // La sesión del navegador pasa a otra persona: lo que se marque ya no va al avance de la anterior.
+  const { invalidarCuenta } = await import("../src/lib/cuenta-lectura.ts");
+  assert.equal(invalidarCuenta(otra.doc, "beto"), true);
+  casillaDe(zonaOtra, "kit").click();
+  assert.deepEqual(JSON.parse(otra.w.localStorage.getItem(K("usv"))), ["notion"]);
 });

@@ -143,6 +143,9 @@ export function crearWorker({ restringidos, proyectos = PROYECTOS } = {}) {
           else res = await env.ASSETS.fetch(request);
         }
         const fijas = { ...GLOBALES, ...extras };
+        // El nombre de /_astro/ lleva un hash del contenido: el navegador lo reutiliza sin preguntar. `private`: ninguna caché
+        // compartida lo guarda. Al cerrar la sesión, Clear-Site-Data lo borra. Los errores siguen sin guardarse.
+        if (path.startsWith("/_astro/") && (res.status === 200 || res.status === 304)) fijas["Cache-Control"] = "private, max-age=31536000, immutable";
         if (esSandbox(path)) fijas["Content-Security-Policy"] = SANDBOX;
         const out = conCabeceras(res, fijas);
         propias.add(out);

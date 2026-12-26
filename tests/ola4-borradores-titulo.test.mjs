@@ -122,5 +122,6 @@ test("reemplazarEncabezado: también con formato o subrayado; el resto queda byt
 test("cambiarEncabezado: solo el primer encabezado y solo si era el título; el resto queda byte a byte", () => {
   assert.equal(cambiarEncabezado("# PCB\r\n\r\nPCB\r\n# PCB\r\n", "PCB", "Placa"), "# Placa\r\n\r\nPCB\r\n# PCB\r\n");
   assert.equal(cambiarEncabezado("\n# PCB", "PCB", "$& $1"), "\n# $& $1");
-  for (const md of ["", "Texto\n# PCB\n", "## PCB\n", "# PCB v2\n", "#PCB\n"]) assert.equal(cambiarEncabezado(md, "PCB", "Placa"), md);
+  assert.equal(cambiarEncabezado(" \r\n   # PCB\r\nx", "PCB", "Placa"), " \r\n   # Placa\r\nx");
+  for (const md of ["", "Texto\n# PCB\n", "## PCB\n", "# PCB v2\n", "#PCB\n", "    # PCB\n", "\t# PCB\n", "\n    # PCB\n", "# **PCB**\n"]) assert.equal(cambiarEncabezado(md, "PCB", "Placa"), md);
 });

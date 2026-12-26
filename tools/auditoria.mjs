@@ -35,18 +35,27 @@ export function leerEstado(v) {
   return { estado: null, aviso: aviso.slice(0, MAX_AVISO) };
 }
 
+const RAYA = /^ {0,3}([-*])(?:[ \t]*\1){2,}[ \t]*$/; // «- - -» es una raya, no una lista
+
 // Títulos de los bloques (H2 con contenido) que no llevan su idea debajo: `> **Idea:** una frase.`
 // Mismo criterio que src/lib/wiki-lectura.mjs. Solo sirve para avisar: la idea la escribe el autor.
 export function bloquesSinIdea(md) {
   const lineas = [];
   let cerco = "";
+  let lista = 0; // columna donde empieza el contenido de la lista abierta; 0 fuera de una lista
   for (const linea of String(md).split(/\r?\n/)) {
     const [, marca = "", resto = ""] = linea.match(/^ {0,3}(`{3,}|~{3,})([^]*)$/) ?? [];
     // Cierra el mismo carácter, al menos igual de largo y sin nada detrás.
     if (cerco ? marca.startsWith(cerco) && !resto.trim() : marca) cerco = cerco ? "" : marca;
-    // Lo que va dentro de un bloque de código, con cerco o sangrado, no cuenta como título.
-    const codigo = cerco || marca || /^(?: {4}| {0,3}\t)/.test(linea);
-    lineas.push(codigo && linea.trim() ? "código" : linea.trim());
+    const sangria = linea.match(/^\s*/)[0].replace(/\t/g, "    ").length;
+    const enLista = lista > 0 && sangria >= lista;
+    if (linea.trim() && !enLista) {
+      const [, sangrado, vineta, hueco] = (!cerco && !RAYA.test(linea) && linea.match(/^( {0,3})([-+*]|\d{1,9}[.)])([ \t]+|$)/)) || [];
+      lista = vineta ? sangrado.length + vineta.length + (/^ {1,4}$/.test(hueco) ? hueco.length : 1) : 0;
+    }
+    // Lo que va dentro de una lista o de un bloque de código, con cerco o sangrado, es contenido: ni título ni idea.
+    const contenido = cerco || marca || enLista || /^(?: {4}| {0,3}\t)/.test(linea);
+    lineas.push(contenido && linea.trim() ? "contenido" : linea.trim());
   }
   const conTexto = lineas.filter(Boolean);
   return conTexto.flatMap((linea, i) => {
