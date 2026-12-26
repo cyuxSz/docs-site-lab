@@ -136,7 +136,7 @@ test("revisionesAbiertas: descarta páginas o ids que no tengan la forma esperad
 });
 
 test("cuerpoAuditoria: el cuerpo exacto del POST accion=auditoria", () => {
-  assert.deepEqual(aud("cuerpoAuditoria")("uuv", "electronica", "pcb", "auditada"), { proyecto: "uuv", disciplina: "electronica", accion: "auditoria", pagina: "pcb", estado: "auditada" });
+  assert.deepEqual(aud("cuerpoAuditoria")("uuv", "electronica", "pcb", "auditada", 3), { proyecto: "uuv", disciplina: "electronica", accion: "auditoria", pagina: "pcb", estado: "auditada", version: 3 });
 });
 
 // ---------- 2. src/lib/comentarios.ts ----------
