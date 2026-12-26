@@ -99,16 +99,16 @@ test("si borran un adjunto justo antes de guardar su diagrama, la página no cam
   await guardar(fuente, { nombre: "a.drawio", tipo: "drawio" });
   await guardar(svg, { nombre: "a.svg", tipo: "svg" });
   await redis.exec([
-    ["SET", "hw:uuv:electronica:indice", JSON.stringify([{ slug: "placa", titulo: "Placa" }])],
-    ["HSET", "hw:pag:uuv:electronica:placa", "titulo", "Placa", "version", 1, "md", "Texto"],
+    ["SET", "hw:uuv:electronica:indice", JSON.stringify([{ slug: "motor", titulo: "Motor" }])],
+    ["HSET", "hw:pag:uuv:electronica:motor", "titulo", "Motor", "version", 1, "md", "Texto"],
   ]);
   const hw = crearHardware({ env: { SESSION_SECRET: SECRET, DB }, redis, proyectos: PROYECTOS, restringidos: {} });
-  const insertar = () => hw(req("POST", "edi", { body: { proyecto: "uuv", disciplina: "electronica", accion: "diagrama", pagina: "placa", version: 1, fuenteAnterior: null, fuente, svg } }));
+  const insertar = () => hw(req("POST", "edi", { body: { proyecto: "uuv", disciplina: "electronica", accion: "diagrama", pagina: "motor", version: 1, fuenteAnterior: null, fuente, svg } }));
   const lote = DB.batch.bind(DB);
   let borrado = null;
   DB.batch = async (sentencias) => {
     // El borrado completo ocurre después de comprobar los adjuntos y antes de escribir la página.
-    if (borrado === null && sentencias.some((s) => s.sql.startsWith("INSERT INTO hash") && s.params?.includes("hw:pag:uuv:electronica:placa"))) {
+    if (borrado === null && sentencias.some((s) => s.sql.startsWith("INSERT INTO hash") && s.params?.includes("hw:pag:uuv:electronica:motor"))) {
       borrado = 0;
       borrado = (await borrar(h, svg)).status;
     }
@@ -117,7 +117,7 @@ test("si borran un adjunto justo antes de guardar su diagrama, la página no cam
   const r = await insertar();
   assert.equal(borrado, 200);
   assert.deepEqual([r.status, (await r.json()).codigo], [400, "adjunto"]);
-  assert.deepEqual(await redis.exec([["HGET", "hw:pag:uuv:electronica:placa", "md"], ["EXISTS", "hw:rev:uuv:electronica:placa"]]), ["Texto", 0]);
+  assert.deepEqual(await redis.exec([["HGET", "hw:pag:uuv:electronica:motor", "md"], ["EXISTS", "hw:rev:uuv:electronica:motor"]]), ["Texto", 0]);
   await guardar(svg, { nombre: "a.svg", tipo: "svg" });
   assert.equal((await insertar()).status, 200);
 });

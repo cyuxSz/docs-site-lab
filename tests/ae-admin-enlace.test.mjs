@@ -70,12 +70,18 @@ test("1 · /auth/me con cookie devuelve admin: false a editores (de proyecto, de
   }
 });
 
-test("1 · /auth/me falla cerrado: con D1 caído o sin D1 responde 200 con admin: false (la sesión sigue valiendo)", async () => {
+test("1 · /auth/me falla cerrado: con D1 caído responde 503 sin decir de quién es; si solo fallan los roles o no hay D1, 200 con admin: false", async () => {
   const caido = crearEnv({ ADMIN_USERS: "" });
   caido.DB = { prepare() { throw new Error("D1 caído"); } };
   const r = await me(caido, { login: "dina" });
-  assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { login: "dina", admin: false });
+  assert.equal(r.status, 503, "no se sabe si un administrador cerró esta sesión");
+  assert.deepEqual(await r.json(), { error: "No se pudo comprobar la sesión" });
+  const sinRoles = crearEnv({ ADMIN_USERS: "" });
+  const { DB } = sinRoles;
+  sinRoles.DB = { prepare(sql) { if (/\broles\b/.test(sql)) throw new Error("D1 caído"); return DB.prepare(sql); } };
+  const r1 = await me(sinRoles, { login: "dina" });
+  assert.equal(r1.status, 200);
+  assert.deepEqual(await r1.json(), { login: "dina", admin: false });
   const sinDb = crearEnv({ ADMIN_USERS: "" });
   delete sinDb.DB;
   const r2 = await me(sinDb, { login: "dina" });
