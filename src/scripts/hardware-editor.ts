@@ -3,7 +3,7 @@
 // está en src/lib/hardware-editor.ts. El Markdown se renderiza en el navegador (marked + DOMPurify, carga diferida) y entra al DOM por un único punto.
 import { fechaRelativa } from "../lib/comentarios";
 import { mencionesSoftware, usoDePagina } from "../lib/hw-enlaces";
-import { cambioTrasAuditoria, claseEstado, cuerpoAuditoria, etiquetaEstado } from "../lib/auditoria";
+import { cambioTrasAuditoria, claseEstado, cuerpoAuditoria, etiquetaEstado, MENSAJE_AUDITORIA_409 } from "../lib/auditoria";
 import { conectarMenuInsertar, conectarPlegable, tomarReferenciaVisual } from "../lib/editor-controles";
 import {
   actualizarTituloIndice,
@@ -517,14 +517,14 @@ async function iniciar(root: HTMLElement) {
     guardandoAuditoria = true;
     selAuditoria.setAttribute("aria-busy", "true");
     mostrarError("");
-    const r = await api("POST", { cuerpo: cuerpoAuditoria(proyecto, disciplina, slug, nuevo) });
+    const r = await api("POST", { cuerpo: cuerpoAuditoria(proyecto, disciplina, slug, nuevo, pagina!.version) });
     guardandoAuditoria = false;
     selAuditoria.removeAttribute("aria-busy");
     // Si mientras tanto se abrió otra página, su estado ya está pintado: no se toca.
     if (pagina?.slug !== slug) return;
     if (r.status !== 200) {
       selAuditoria.value = estadoAuditoria;
-      mostrarError(msg(r));
+      mostrarError(r.json?.codigo === "version" ? MENSAJE_AUDITORIA_409 : msg(r));
       return;
     }
     auditoriaPagina = r.json?.auditoria;
