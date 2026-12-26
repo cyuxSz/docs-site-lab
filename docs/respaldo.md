@@ -41,6 +41,8 @@ node tools/respaldo-d1.mjs preparar "$DESTINO/$COPIA" "$DESTINO/restaurar.sql"
 
 `sha256sum` tiene que decir `OK`. `preparar` carga la copia en una base en memoria, comprueba que sus tablas e índices sean iguales a los de sus migraciones (columnas y restricciones incluidas), la restaura de prueba en otra y escribe `restaurar.sql`. Usa un `main` al día: rechaza una copia con migraciones que el repositorio no conoce. Importa ese archivo, no el `.sql` original: D1 rechaza sentencias de más de 100 KB y una página larga las supera, así que `preparar` las parte.
 
+Desde la migración 0009 se copia y verifica también `indice_hardware`. Su texto procede de las páginas de la misma base. Al consultar, el Worker descarta filas de otra versión o formato y rellena lo que falta por tandas. Para una copia anterior, aplica las migraciones pendientes en la base restaurada.
+
 ## Restaurar en una base de prueba
 
 Hazlo siempre antes de tocar producción, y también de vez en cuando para saber que los respaldos sirven.

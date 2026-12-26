@@ -1146,7 +1146,7 @@
   {
     "id": "buscar-hardware",
     "nombre": "El buscador incluye Electrónica y Mecánica, solo con lo que la persona puede leer",
-    "ubicacion": "lib/buscar-hardware.mjs:103",
+    "ubicacion": "lib/buscar-hardware.mjs:105",
     "codigo": [
       {
         "archivo": "lib/buscar-hardware.mjs",

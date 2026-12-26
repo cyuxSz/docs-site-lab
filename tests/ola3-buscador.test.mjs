@@ -38,13 +38,13 @@ async function montar(paginas) {
     ]);
   }
   const pedidos = [];
-  const espia = { exec: (cmds) => (pedidos.push(...cmds), almacen.exec(cmds)) };
+  const espia = { ...almacen, exec: (cmds, anexar) => (pedidos.push(...cmds), almacen.exec(cmds, anexar)) };
   const handler = crearHandler({ env, redis: espia, proyectos: PROYECTOS, restringidos: { secreto: ["Jefa"] } });
   const buscar = async (texto, login = "ana") => {
     const res = await handler(new Request(`https://docs.ejemplo/api/hardware/?${new URLSearchParams({ buscar: texto })}`, { headers: login ? { cookie: galleta(login) } : {} }));
     return { status: res.status, texto: await res.text(), espera: res.headers.get("retry-after") };
   };
-  return { buscar, pedidos };
+  return { buscar, pedidos, db: env.DB };
 }
 const datos = (r) => JSON.parse(r.texto);
 
@@ -74,6 +74,7 @@ test("un proyecto restringido no se filtra: ni resultados, ni conteos, ni consul
   assert.equal(datos(await con.buscar("motor")).hayMas, false, "«hay más» no cuenta lo restringido");
   assert.ok(con.pedidos.length > 0);
   assert.ok(con.pedidos.every((c) => !JSON.stringify(c).includes("secreto")), "ni siquiera se lee");
+  assert.equal(con.db.sqlite.prepare("SELECT count(*) AS n FROM indice_hardware WHERE proyecto='secreto'").get().n, 0);
   // Quien sí tiene acceso lo encuentra (el login no distingue mayúsculas).
   assert.ok(datos(await con.buscar("secreto", "jefa")).resultados.every((x) => x.proyecto === "secreto"));
   assert.equal(datos(await con.buscar("secreto", "jefa")).hayMas, true);
@@ -87,9 +88,10 @@ test("sin sesión 401; una consulta vacía, de una letra o demasiado larga da 40
   assert.equal(permitidaConSubida("GET", "/api/hardware", new URLSearchParams({ buscar: "hola" })), false);
 });
 
-test("límites: resultados y páginas revisadas tienen tope; una página del índice ya borrada se salta", async () => {
+test("sin 0009 se conserva el tope anterior y se omite la página borrada", async () => {
   const muchas = Array.from({ length: MAX_PAGINAS + 30 }, (_, i) => [`p${i}`, `Hoja ${i}`, i === MAX_PAGINAS + 5 ? "aguja" : "paja"]);
-  const { buscar, pedidos } = await montar({ "abierto/electronica": [["fantasma", "Paja borrada", undefined], ...muchas] });
+  const { buscar, pedidos, db } = await montar({ "abierto/electronica": [["fantasma", "Paja borrada", undefined], ...muchas] });
+  db.sqlite.exec("DROP TABLE indice_hardware");
   const r = datos(await buscar("paja"));
   assert.equal(r.resultados.length, MAX_RESULTADOS);
   assert.equal(r.hayMas, true);
@@ -97,6 +99,45 @@ test("límites: resultados y páginas revisadas tienen tope; una página del ín
   pedidos.length = 0;
   assert.equal(datos(await buscar("aguja")).resultados.length, 0);
   assert.equal(pedidos.filter((c) => c[0] === "HGET").length, MAX_PAGINAS);
+});
+
+test("D1: el relleno avanza por petición, llega a la última página y no reabre los Markdown", async () => {
+  const muchas = Array.from({ length: 211 }, (_, i) => [`p${i}`, `Hoja ${i}`, i === 210 ? "aguja" : "paja"]);
+  const { buscar, pedidos, db } = await montar({ "abierto/electronica": [["borrada", "Aguja", undefined], ...muchas] });
+  const cuenta = () => db.sqlite.prepare("SELECT count(*) AS n FROM indice_hardware").get().n;
+  const r = datos(await buscar("paja"));
+  assert.deepEqual([r.resultados.length, r.hayMas, r.parcial], [MAX_RESULTADOS, true, true]);
+  const tanda = cuenta();
+  assert.ok(tanda >= MAX_RESULTADOS + 1 && tanda <= 20);
+  let respuesta;
+  for (let n = 1; n < MAX_BUSQUEDAS - 1; n++) {
+    const antes = cuenta();
+    respuesta = datos(await buscar("aguja"));
+    assert.ok(cuenta() > antes && cuenta() <= antes + tanda);
+    if (!respuesta.parcial) break;
+    assert.deepEqual(respuesta.resultados, []);
+  }
+  assert.equal(cuenta(), muchas.length);
+  assert.equal(respuesta.parcial, false);
+  assert.deepEqual(respuesta.resultados.map((p) => p.slug), ["p210"]);
+  db.stats.sql.length = 0;
+  assert.deepEqual(datos(await buscar("aguja")), respuesta);
+  assert.equal(pedidos.some(([op]) => op === "HGET"), false);
+  assert.ok(db.stats.sql.some((sql) => sql.includes("instr(i.plegado")));
+  assert.ok(!db.stats.sql.some((sql) => /INSERT.*indice_hardware/.test(sql)));
+});
+
+test("D1: solo se rellenan las páginas visibles, aunque las ocultas falten o ya estén indexadas", async () => {
+  const datosAbiertos = { "abierto/mecanica": [["caja", "Caja", "/pose"]] };
+  const con = await montar({ ...datosAbiertos, "secreto/electronica": Array.from({ length: 26 }, (_, i) => [`s${i}`, "Privada", "/pose"]) });
+  const sin = await montar(datosAbiertos);
+  const normal = await sin.buscar("/pose");
+  assert.deepEqual(await con.buscar("/pose"), normal);
+  assert.equal(datos(normal).parcial, false);
+  assert.equal(datos(await con.buscar("/pose", "jefa")).parcial, true);
+  assert.deepEqual(await con.buscar("/pose"), normal);
+  assert.equal(datos(await con.buscar("privada")).parcial, false);
+  assert.equal(datos(await con.buscar("privada")).resultados.length, 0);
 });
 
 test("límite por persona: pasado el tope da 429 sin leer índices ni páginas, y no afecta a otra persona ni a escribir", async () => {
@@ -240,6 +281,14 @@ test("un código de Electrónica sale en las coincidencias exactas; pulsar la se
   p.ctrlK();
   p.teclear("x");
   assert.equal(caja.hidden, true, "al cambiar el texto se quita lo anterior");
+});
+
+test("un código sin filas de texto también avisa si quedan páginas pendientes", async () => {
+  const p = abrir({ resultados: [], hayMas: false, parcial: true, codigos: { paginas: [], total: 1 } });
+  p.ctrlK();
+  p.teclear("INA219");
+  await esperar(400);
+  assert.match(p.d.querySelector("[data-busqueda-hw-estado]").textContent, /No se pudo revisar todo/);
 });
 
 test("si la búsqueda de hardware falla, lo dice y la de la wiki sigue", async () => {

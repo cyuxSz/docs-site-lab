@@ -350,7 +350,12 @@ async function iniciar(root: HTMLElement) {
         return li;
       }),
     );
-    secMencionada.hidden = editando || !enlaces.length;
+    if (r.json?.parcial === true) {
+      const aviso = document.createElement("li");
+      aviso.textContent = "Faltan páginas por revisar. Puede haber más menciones.";
+      listaMencionada.append(aviso);
+    }
+    secMencionada.hidden = editando || !listaMencionada.childElementCount;
   }
   const primera = () => (indice[0] ? urlPagina(proyecto, disciplina, indice[0].slug) : `/${proyecto}/${disciplina}/`);
 
