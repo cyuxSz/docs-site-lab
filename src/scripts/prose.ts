@@ -4,6 +4,15 @@
 import { urlReportar } from "../lib/acciones.ts";
 import { haceDias } from "../lib/novedades.ts";
 import { decodificarAncla, enlaceGlosario } from "../lib/lectura.ts";
+import {
+  MENSAJE_SIN_COPIA,
+  claveDeEnlace,
+  etiquetaLineas,
+  filasVista,
+  modoVista,
+  posicionVista,
+  type ClaveEnlace,
+} from "../lib/vista-codigo.ts";
 
 const prose = document.querySelector<HTMLElement>(".prose");
 
@@ -82,7 +91,9 @@ if (prose) {
         setTimeout(() => delete a.dataset.copiado, 1800);
       }
     });
-    h.append(a);
+    // El acceso para copiar queda separado del control plegable, incluso con la tarjeta cerrada.
+    const estacion = h.closest(".wiki-estacion > details > summary")?.closest(".wiki-estacion");
+    (estacion ?? h).append(a);
   });
 }
 
@@ -165,50 +176,225 @@ const hoverDevice = matchMedia("(hover: hover) and (pointer: fine)");
 const templates = new Map<string, HTMLTemplateElement>();
 document.querySelectorAll<HTMLTemplateElement>("template[data-cita]").forEach((t) => templates.set(t.dataset.cita!, t));
 
-function citaKey(a: HTMLAnchorElement) {
-  const m = a.hash.match(/^#L(\d+)(?:-L(\d+))?$/);
-  const rest = a.pathname.split("/blob/")[1];
-  if (!m || !rest || a.host !== "github.com") return null;
-  let file: string;
-  try {
-    file = decodeURIComponent(rest.slice(rest.indexOf("/") + 1));
-  } catch {
-    return null;
-  }
-  const x = Number(m[1]);
-  const y = m[2] ? Number(m[2]) : x;
-  return `${file}#L${Math.min(x, y)}-L${Math.max(x, y)}`;
+const MARGEN_BORDE = 16;
+
+const vista = document.createElement("div");
+vista.id = "vista-codigo";
+vista.className = "vista-codigo";
+vista.hidden = true;
+document.body.append(vista);
+
+// Hoja inferior sobre <dialog> con showModal() para atrapar el foco y marcar el fondo como inert.
+const hoja = document.createElement("dialog");
+hoja.className = "vista-codigo vista-codigo-hoja";
+hoja.setAttribute("role", "dialog");
+hoja.setAttribute("aria-modal", "true");
+hoja.setAttribute("aria-label", "Vista previa de código");
+
+let vistaAncla: HTMLAnchorElement | null = null;
+let vistaTimer = 0;
+let vistaEsHoja = false;
+
+function placeVista(el: HTMLElement) {
+  if (vistaEsHoja) return;
+  const r = el.getBoundingClientRect();
+  const pos = posicionVista(
+    { top: r.top, bottom: r.bottom, left: r.left },
+    { ancho: vista.offsetWidth, alto: vista.offsetHeight },
+    { ancho: innerWidth, alto: innerHeight },
+  );
+  const maxLeft = Math.max(MARGEN_BORDE, innerWidth - vista.offsetWidth - MARGEN_BORDE);
+  const left = Math.max(MARGEN_BORDE, Math.min(pos.left, maxLeft));
+  vista.style.left = `${left}px`;
+  vista.style.top = `${pos.top}px`;
+  vista.dataset.lado = pos.lado;
 }
 
-function showCita(a: HTMLAnchorElement, t: HTMLTemplateElement) {
-  show(a, (box) => {
-    const head = document.createElement("p");
-    head.className = "popover-head";
-    head.textContent = `Líneas ${t.dataset.start}–${t.dataset.end} de ${t.dataset.file}`;
-    const code = t.content.querySelector("code")?.textContent ?? "";
-    const pre = document.createElement("pre");
-    const c = document.createElement("code");
-    c.textContent = code;
-    pre.append(c);
-    box.append(head, pre);
+function hideVista(delay = 0) {
+  clearTimeout(vistaTimer);
+  const cerrar = () => {
+    const ancla = vistaAncla;
+    const eraHoja = vistaEsHoja;
+    vistaEsHoja = false;
+    vistaAncla = null;
+    vista.hidden = true;
+    vista.classList.add("vista-codigo");
+    vista.style.left = "";
+    vista.style.top = "";
+    delete vista.dataset.lado;
+    ancla?.removeAttribute("aria-describedby");
+    if (eraHoja) {
+      if (hoja.open && typeof hoja.close === "function") hoja.close();
+      else hoja.removeAttribute("open");
+      hoja.remove();
+      ancla?.focus();
+    }
+  };
+  if (delay > 0) vistaTimer = window.setTimeout(cerrar, delay);
+  else cerrar();
+}
+
+function showCita(
+  a: HTMLAnchorElement,
+  clave: ClaveEnlace,
+  t: HTMLTemplateElement | undefined,
+  modo: "panel" | "hoja" = modoVista(innerWidth),
+) {
+  hide();
+  clearTimeout(vistaTimer);
+  if (vistaAncla && vistaAncla !== a) vistaAncla.removeAttribute("aria-describedby");
+  vistaAncla = a;
+  vistaEsHoja = modo === "hoja";
+  const contenedor = vistaEsHoja ? hoja : vista;
+  contenedor.replaceChildren();
+
+  if (vistaEsHoja) {
+    vista.hidden = true;
+    vista.classList.remove("vista-codigo");
+    const asa = document.createElement("div");
+    asa.className = "vista-codigo-asa";
+    asa.setAttribute("aria-hidden", "true");
+    hoja.append(asa);
+  } else {
+    if (hoja.open && typeof hoja.close === "function") hoja.close();
+    else hoja.removeAttribute("open");
+    hoja.remove();
+    vista.className = "vista-codigo";
+    vista.setAttribute("role", "tooltip");
+    vista.setAttribute("aria-label", "Vista previa de código");
+  }
+
+  const start = t ? Number(t.dataset.start ?? clave.start) : clave.start;
+  const end = t ? Number(t.dataset.end ?? clave.end) : clave.end;
+
+  const cab = document.createElement("div");
+  cab.className = "vista-codigo-cabecera";
+  const ruta = document.createElement("span");
+  ruta.className = "vista-codigo-ruta";
+  ruta.textContent = t?.dataset.file ?? clave.file;
+  const etiq = document.createElement("span");
+  etiq.className = "vista-codigo-etiqueta";
+  etiq.textContent = etiquetaLineas(start, end);
+  cab.append(ruta, etiq);
+  contenedor.append(cab);
+
+  const cuerpo = document.createElement("div");
+  cuerpo.className = "vista-codigo-lineas";
+  if (t) {
+    const raw = t.content.querySelector("code")?.textContent ?? "";
+    const lines = raw ? raw.split(/\r?\n/) : [];
+    const desde = t.dataset.desde !== undefined ? Number(t.dataset.desde) : undefined;
+    const filas = filasVista({
+      start,
+      end,
+      lines,
+      ...(desde !== undefined ? { desde, contexto: lines } : {}),
+    });
+    const bloque = document.createElement("div");
+    bloque.className = "vista-codigo-bloque";
+    for (const f of filas) {
+      const fila = document.createElement("div");
+      fila.className = f.citada ? "vista-codigo-fila vista-codigo-citada" : "vista-codigo-fila";
+      if (f.citada) fila.dataset.citada = "";
+      const num = document.createElement("span");
+      num.className = "vista-codigo-num";
+      num.textContent = String(f.n);
+      const txt = document.createElement("code");
+      txt.className = "vista-codigo-texto";
+      txt.textContent = f.texto;
+      fila.append(num, txt);
+      bloque.append(fila);
+    }
+    cuerpo.append(bloque);
     if (t.dataset.truncated) {
       const more = document.createElement("p");
-      more.className = "popover-more";
+      more.className = "vista-codigo-mas";
       more.textContent = "…";
-      box.append(more);
+      cuerpo.append(more);
     }
-  });
+  } else {
+    const aviso = document.createElement("p");
+    aviso.className = "vista-codigo-sin-copia";
+    aviso.textContent = MENSAJE_SIN_COPIA;
+    cuerpo.append(aviso);
+  }
+  contenedor.append(cuerpo);
+
+  if (vistaEsHoja) {
+    const acciones = document.createElement("div");
+    acciones.className = "vista-codigo-acciones";
+    const abrir = document.createElement("a");
+    abrir.className = "vista-codigo-abrir";
+    abrir.href = a.href;
+    abrir.target = "_blank";
+    abrir.rel = "noopener noreferrer";
+    abrir.textContent = "Abrir en GitHub";
+    const cerrar = document.createElement("button");
+    cerrar.type = "button";
+    cerrar.className = "vista-codigo-cerrar";
+    cerrar.textContent = "Cerrar";
+    cerrar.addEventListener("click", () => hideVista());
+    acciones.append(abrir, cerrar);
+    hoja.append(acciones);
+    if (!hoja.isConnected) document.body.append(hoja);
+    if (typeof hoja.showModal === "function") {
+      if (!hoja.open) hoja.showModal();
+    } else {
+      hoja.setAttribute("open", "");
+    }
+    cerrar.focus();
+  } else {
+    vista.hidden = false;
+    a.setAttribute("aria-describedby", vista.id);
+    placeVista(a);
+  }
 }
 
+vista.addEventListener("mouseenter", () => {
+  if (!vistaEsHoja) clearTimeout(vistaTimer);
+});
+vista.addEventListener("mouseleave", () => {
+  if (!vistaEsHoja) hideVista(120);
+});
+hoja.addEventListener("cancel", (e) => {
+  e.preventDefault();
+  hideVista();
+});
+hoja.addEventListener("close", () => {
+  if (vistaEsHoja) hideVista();
+});
+hoja.addEventListener("click", (e) => {
+  if (e.target !== hoja || e.detail === 0) return;
+  const r = hoja.getBoundingClientRect();
+  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) hideVista();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && (!vista.hidden || hoja.isConnected)) hideVista();
+});
+addEventListener("scroll", () => !vista.hidden && !vistaEsHoja && vistaAncla && placeVista(vistaAncla), { passive: true });
+
 prose?.querySelectorAll<HTMLAnchorElement>("a[href*='/blob/']").forEach((a) => {
-  const key = citaKey(a);
-  const t = key ? templates.get(key) : undefined;
-  if (!t) return;
-  // Solo cursor fino y teclado: en táctil el toque abre el enlace como siempre.
-  a.addEventListener("mouseenter", () => hoverDevice.matches && showCita(a, t));
-  a.addEventListener("mouseleave", () => hide(120));
-  a.addEventListener("focus", () => a.matches(":focus-visible") && showCita(a, t));
-  a.addEventListener("blur", () => hide());
+  const clave = claveDeEnlace(a.getAttribute("href") ?? a.href);
+  if (!clave) return;
+  const t = templates.get(clave.key);
+  a.addEventListener("mouseenter", () => {
+    if (hoverDevice.matches && modoVista(innerWidth) === "panel") showCita(a, clave, t, "panel");
+  });
+  a.addEventListener("mouseleave", () => {
+    if (!vistaEsHoja) hideVista(120);
+  });
+  a.addEventListener("focus", () => {
+    if (a.matches(":focus-visible") && modoVista(innerWidth) === "panel") showCita(a, clave, t, "panel");
+  });
+  a.addEventListener("blur", () => {
+    if (!vistaEsHoja) hideVista();
+  });
+  a.addEventListener("click", (e) => {
+    if (modoVista(innerWidth) === "hoja" && !hoverDevice.matches) {
+      e.preventDefault();
+      showCita(a, clave, t, "hoja");
+    }
+  });
 });
 
 // --- Glosario: <abbr class="glosa" data-def> con la definición en un tooltip ---

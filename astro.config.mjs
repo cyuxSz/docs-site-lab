@@ -1,17 +1,21 @@
 // Sitio estático: el login lo hace el Worker (worker/index.mjs), no Astro.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { defineConfig } from "astro/config";
+import { defineConfig, logHandlers } from "astro/config";
 import react from "@astrojs/react";
 
-// Astro no calcula el hash de los is:inline, así que va a mano: script en línea del tema claro/oscuro: se aplica en <head> antes de pintar, para que no parpadee.
+// Astro no calcula el hash de los is:inline, así que va a mano: script en línea del tema claro/oscuro (antes de pintar) y orden inicial del tablero.
 const temaHash = `sha256-${createHash("sha256").update(readFileSync(new URL("./src/scripts/tema-inline.js", import.meta.url), "utf8")).digest("base64")}`;
+const tableroHash = `sha256-${createHash("sha256").update(readFileSync(new URL("./src/scripts/tablero-inline.js", import.meta.url), "utf8")).digest("base64")}`;
 
 export default defineConfig({
   output: "static",
   trailingSlash: "always",
   build: { format: "directory" },
   integrations: [react()],
+  // Los registros de GitHub Actions de este repo son públicos y Astro escribe la ruta de cada página: ahí, solo errores
+  // (el aviso de dos páginas con la misma dirección también lleva la ruta).
+  logger: process.env.GITHUB_ACTIONS === "true" ? logHandlers.node({ level: "error" }) : undefined,
   // Prefetch solo al pasar el cursor por enlaces marcados con data-astro-prefetch (nunca /auth/*: /auth/logout cierra la sesión).
   // Sin ClientRouter: el cambio de página entre documentos lo suaviza CSS (@view-transition en global.css).
   prefetch: { prefetchAll: false, defaultStrategy: "hover" },
@@ -33,7 +37,7 @@ export default defineConfig({
     // de carga (se intersecarían con el <meta>).
     // frame-ancestors no funciona en <meta>: lo pone la cabecera del Worker.
     csp: {
-      scriptDirective: { resources: ["'self'", "'wasm-unsafe-eval'"], hashes: [temaHash] },
+      scriptDirective: { resources: ["'self'", "'wasm-unsafe-eval'"], hashes: [temaHash, tableroHash] },
       styleDirective: { resources: ["'self'", "'unsafe-inline'"] },
       directives: [
         "default-src 'self'",

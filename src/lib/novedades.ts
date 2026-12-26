@@ -34,3 +34,10 @@ export function haceDias(iso: string | null | undefined, now: Date | number = Da
   if (dias <= 0) return "hoy";
   return dias === 1 ? "ayer" : `hace ${dias} días`;
 }
+
+/** Frase de cabecera de Novedades según cuántas páginas haya (vacía con 0). */
+export function textoNovedades(n: number): string {
+  if (n <= 0) return "";
+  if (n === 1) return "La página de la wiki con cambios más recientes, según el historial de git del repo.";
+  return `Las ${n} páginas de la wiki con cambios más recientes, según el historial de git del repo.`;
+}

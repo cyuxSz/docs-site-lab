@@ -8,3 +8,7 @@ dist/
 .dev.vars
 .wrangler/
 .registro-d1.json
+tools/no-perdida/salida/
+tools/no-perdida/local/
+tools/no-perdida/base/
+tools/no-perdida/vivas/

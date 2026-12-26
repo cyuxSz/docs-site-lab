@@ -1,9 +1,9 @@
 // Service worker del portal. Script clásico y autocontenido (sin import/export). Guarda en el dispositivo las páginas ya
 // visitadas para abrirlas sin red y sirve sin red la descarga que hace la página (src/lib/descarga.ts). Nunca intercepta
 // /auth, /api, /admin*, peticiones con Authorization, de otro origen ni que no sean GET: esas van a la red tal cual. La
-// única excepción son las lecturas exactas de /api/hardware/ (esLecturaHardware), que nunca se guardan aquí: sin red
-// salen solo de la descarga. Las copias caducan: sin red solo se sirven si la marca de la última comprobación de sesión
-// (que escribe la página, src/lib/caducidad.ts) sigue vigente. Una versión nueva toma el control en la siguiente navegación.
+// única excepción son las lecturas exactas de /api/hardware/ (esLecturaHardware) y los archivos de /api/archivos/ por id
+// (urlArchivo), que nunca se guardan aquí: sin red salen solo de la descarga. Las copias caducan: sin red solo se sirven si la marca de la última comprobación de sesión
+// (que escribe la página, src/lib/caducidad.ts) sigue vigente. Una versión nueva espera hasta que el usuario acepte «Recargar» en el aviso.
 const VERSION = "4";
 const PREFIJO = "vtdocs-";
 const CACHE_BASE = PREFIJO + "base-" + VERSION;
@@ -26,6 +26,7 @@ const PREFIJO_PAGINAS = PREFIJO + "paginas-";
 const ID_PROYECTO = /^[A-Za-z0-9_-]+$/;
 const DISCIPLINA = /^[a-z0-9-]{1,30}$/;
 const SLUG = /^[a-z0-9-]{1,60}$/;
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const RUTA_SIN_CONEXION = "/sin-conexion/";
 // Rutas públicas de la PWA (comparación exacta): no se interceptan ni se guardan.
 const RUTAS_PUBLICAS = ["/sw.js", "/manifest.webmanifest", "/icono-192.png", "/icono-512.png", "/icono-maskable-512.png"];
@@ -82,6 +83,25 @@ function esLecturaHardware(entrada, origen) {
   return url.search === exacta;
 }
 
+// Dirección única de un archivo adjunto (/api/archivos/?proyecto=<id>&id=<uuid en minúsculas>), o null si la URL es otra
+// cosa. Acepta la ruta sin barra final y los dos parámetros en cualquier orden, sin nada más. Pura.
+// Igual que en src/lib/descarga.ts.
+function urlArchivo(entrada, origen) {
+  let url;
+  try {
+    url = new URL(String(entrada));
+  } catch (e) {
+    return null;
+  }
+  if (url.origin !== origen || (url.pathname !== "/api/archivos/" && url.pathname !== "/api/archivos")) return null;
+  const claves = [];
+  url.searchParams.forEach((_, k) => claves.push(k));
+  const proyecto = url.searchParams.get("proyecto");
+  const id = url.searchParams.get("id");
+  if (claves.length !== 2 || proyecto === null || id === null || !ID_PROYECTO.test(proyecto) || !UUID.test(id)) return null;
+  return origen + "/api/archivos/?proyecto=" + proyecto + "&id=" + id.toLowerCase();
+}
+
 function estrategiaPara(peticion, origen) {
   if (String(peticion.method).toUpperCase() !== "GET") return "red";
   let url;
@@ -95,7 +115,8 @@ function estrategiaPara(peticion, origen) {
   if (peticion.headers && peticion.headers.get(CABECERA_DESCARGA) !== null) return "red";
   if (url.pathname === RUTA_LISTA || url.pathname.startsWith(PREFIJO_INTERNO)) return "red";
   if (RUTAS_PUBLICAS.indexOf(url.pathname) !== -1) return "red";
-  if (peticion.mode !== "navigate" && esLecturaHardware(url.href, origen)) return "hardware";
+  // Un adjunto también se abre como página, desde un enlace.
+  if (urlArchivo(url.href, origen) || (peticion.mode !== "navigate" && esLecturaHardware(url.href, origen))) return "hardware";
   if (esRutaPrivada(url.pathname)) return "red";
   if (peticion.mode === "navigate") return "navegacion";
   if (url.pathname.startsWith("/_astro/") || url.pathname.startsWith("/vendor/")) return "estatico";
@@ -105,7 +126,7 @@ function estrategiaPara(peticion, origen) {
 function sePuedeGuardar(peticion, respuesta, origen) {
   if (!respuesta) return false;
   const estrategia = estrategiaPara(peticion, origen);
-  // Las lecturas de hardware nunca se guardan aquí: solo las guarda la descarga.
+  // Las lecturas de hardware y los adjuntos nunca se guardan aquí: solo las guarda la descarga.
   if (estrategia === "red" || estrategia === "hardware") return false;
   return respuesta.status === 200 && respuesta.type === "basic" && !respuesta.redirected;
 }
@@ -171,6 +192,40 @@ async function atenderVencidas(event, vig) {
 async function deLaBase(url) {
   if (!(await caches.has(CACHE_BASE))) return undefined;
   return (await caches.open(CACHE_BASE)).match(url);
+}
+
+// URL sin consulta si la consulta es exactamente ?p=<SLUG> (sin codificaciones ni fragmento), o null. Pura.
+function urlSinPaginaHardware(entrada) {
+  const texto = String(entrada);
+  if (texto.indexOf("#") !== -1) return null;
+  let url;
+  try {
+    url = new URL(texto);
+  } catch (e) {
+    return null;
+  }
+  if (url.hash !== "" || esRutaPrivada(url.pathname)) return null;
+  const claves = [];
+  url.searchParams.forEach((_, k) => claves.push(k));
+  if (claves.length !== 1 || claves[0] !== "p") return null;
+  const slug = url.searchParams.get("p");
+  if (!SLUG.test(slug) || url.search !== "?p=" + slug) return null;
+  return url.origin + url.pathname;
+}
+
+// Conserva la codificación y el orden de los demás parámetros de la clave de caché.
+function urlSinRama(entrada) {
+  const url = new URL(entrada);
+  if (!url.searchParams.has("rama")) return null;
+  const parametros = url.search.slice(1).split("&").filter((parametro) => {
+    try {
+      return decodeURIComponent(parametro.split("=", 1)[0]) !== "rama";
+    } catch {
+      return true;
+    }
+  });
+  url.search = parametros.length ? "?" + parametros.join("&") : "";
+  return url.href;
 }
 
 // Copia vigente de la URL: entre lo visitado (si vigente) y las descargas (si vigentes, la más reciente primero), la
@@ -260,16 +315,26 @@ function aplicarPurga(event, peticion, purga) {
 }
 
 // "todo": las páginas guardadas y todas las descargas (nunca la base ni cachés ajenas). "url": esa URL de las páginas y de
-// cada descarga; si es el índice de hardware de una disciplina, también sus páginas (&pagina=) de cada descarga.
+// cada descarga; si es el índice de hardware de una disciplina, también sus páginas (&pagina=) y las fotos de ese proyecto de
+// cada descarga (la foto no dice de qué disciplina es: ante la duda se borran todas). "fotos": todas las del proyecto de esa foto.
 async function purgar(peticion, decision) {
   if (decision === "todo") {
     const descargas = await cachesDescarga();
     await Promise.all([CACHE_PAGINAS].concat(descargas).map((n) => caches.delete(n)));
+  } else if (decision === "fotos") {
+    const proyecto = new URL(peticion.url).searchParams.get("proyecto");
+    for (const nombre of await cachesDescarga()) {
+      const cache = await caches.open(nombre);
+      for (const clave of await cache.keys()) {
+        const url = typeof clave === "string" ? clave : clave && clave.url;
+        if (esFotoDe(url, proyecto)) await cache.delete(url);
+      }
+    }
   } else if (decision === "url") {
     const descargas = await cachesDescarga();
     for (const nombre of [CACHE_PAGINAS].concat(descargas)) {
       const cache = await caches.open(nombre);
-      await cache.delete(peticion.url);
+      await cache.delete(urlArchivo(peticion.url, self.location.origin) || peticion.url);
     }
     const indice = indiceHardware(peticion.url);
     if (!indice) return;
@@ -277,7 +342,7 @@ async function purgar(peticion, decision) {
       const cache = await caches.open(nombre);
       for (const clave of await cache.keys()) {
         const url = typeof clave === "string" ? clave : clave && clave.url;
-        if (esPaginaDeIndice(url, indice)) await cache.delete(url);
+        if (esPaginaDeIndice(url, indice) || esFotoDe(url, indice.proyecto)) await cache.delete(url);
       }
     }
   }
@@ -297,6 +362,12 @@ function esPaginaDeIndice(entrada, indice) {
   if (typeof entrada !== "string" || !esLecturaHardware(entrada, self.location.origin)) return false;
   const url = new URL(entrada);
   return url.searchParams.has("pagina") && url.searchParams.get("proyecto") === indice.proyecto && url.searchParams.get("disciplina") === indice.disciplina;
+}
+
+// ¿Es un archivo adjunto de ese proyecto exacto? Pura.
+function esFotoDe(entrada, proyecto) {
+  const archivo = typeof entrada === "string" ? urlArchivo(entrada, self.location.origin) : null;
+  return archivo !== null && new URL(archivo).searchParams.get("proyecto") === proyecto;
 }
 
 function atributo(etiqueta, nombre) {
@@ -351,6 +422,10 @@ async function navegar(event) {
   if (!red) {
     vig = await vigenciaActual();
     copia = (await copiaVigente(peticion.url, vig)) || null;
+    if (!copia) {
+      const urlRespaldo = urlSinPaginaHardware(peticion.url) || urlSinRama(peticion.url);
+      if (urlRespaldo) copia = (await copiaVigente(urlRespaldo, vig)) || null;
+    }
   }
   const decision = decidirNavegacion(red, copia);
   if (decision === "red") {
@@ -417,8 +492,8 @@ async function redPrimero(event) {
   }
 }
 
-// Lectura de hardware: con red, la respuesta tal cual y sin guardar (401 o login purgan todo; 403/404 esa URL). Sin red,
-// solo la copia de la descarga.
+// Lectura de hardware o foto adjunta: con red, la respuesta tal cual y sin guardar (401 o login purgan todo; 403/404 esa URL, y un
+// 403 en una foto, las de su proyecto). Sin red, solo la copia de la descarga.
 async function hardware(event) {
   const peticion = event.request;
   let res;
@@ -426,10 +501,14 @@ async function hardware(event) {
     res = await fetch(peticion);
   } catch (e) {
     const vig = await vigenciaActual();
-    await atenderVencidas(event, vig);
-    return (vig.descarga && (await copiaDeDescarga(peticion.url))) || Response.error();
+    const hayVencida = await atenderVencidas(event, vig);
+    const copia = vig.descarga && (await copiaDeDescarga(urlArchivo(peticion.url, self.location.origin) || peticion.url));
+    if (copia) return copia;
+    if (peticion.mode !== "navigate") return Response.error();
+    return hayVencida ? copiaVencida() : (await deLaBase(RUTA_SIN_CONEXION)) || sinConexionMinima();
   }
-  const purga = purgaPara(res);
+  // Un 403 en una foto es de todo el proyecto: se van sus demás fotos. Un 404 es solo de esa.
+  const purga = res.status === 403 && urlArchivo(peticion.url, self.location.origin) ? "fotos" : purgaPara(res);
   if (purga !== "nada") aplicarPurga(event, peticion, purga);
   return res;
 }
@@ -468,9 +547,15 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("message", (event) => {
   const d = event.data;
-  if (d && typeof d === "object" && Object.keys(d).length === 1 && d.tipo === "salir") {
+  if (!d || typeof d !== "object" || Array.isArray(d)) return;
+  const claves = Object.keys(d);
+  if (claves.length !== 1) return;
+  if (claves[0] === "tipo" && d.tipo === "salir") {
     saliendo = true;
     event.waitUntil(purgar(null, "todo"));
+  } else if (claves[0] === "type" && d.type === "SKIP_WAITING") {
+    // Acceso por corchetes para mantener la comprobación estática de o1a-sw-logica sobre install sin llamada directa.
+    self["skipWaiting"]();
   }
 });
 

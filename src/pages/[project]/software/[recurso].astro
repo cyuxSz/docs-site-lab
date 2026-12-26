@@ -1,0 +1,93 @@
+---
+import Base from "../../../layouts/Base.astro";
+import SoftwarePagina from "../../../components/SoftwarePagina.astro";
+import { builtProjects, project as load, projectNav, recursosSoftware, sections, STATUS_LABEL, type PageInfo } from "../../../lib/data";
+import { isRestricted } from "../../../../access.config.js";
+import "../../../styles/tablero.css";
+import "../../../styles/software-tablero.css";
+
+export function getStaticPaths() {
+  return builtProjects().flatMap((p) => recursosSoftware(load(p.id)).map((recurso) => ({ params: { project: p.id, recurso } })));
+}
+
+const p = load(Astro.params.project!);
+const nav = projectNav(p);
+const recurso = Astro.params.recurso;
+const esDiagramas = recurso === "diagramas";
+const esPaquetes = recurso === "paquetes";
+const esAcerca = recurso === "acerca";
+const titulo = esAcerca ? "Acerca del software" : esDiagramas ? "Diagramas" : esPaquetes ? "Paquetes" : "Discrepancias";
+const descripcion = esAcerca ? "" : esDiagramas ? "Diagramas interactivos de Archify. Se abren aparte porque pesan cientos de KB."
+  : esPaquetes ? "Consulta la documentación y el estado de cada paquete de software."
+  : "Consulta las diferencias pendientes de revisar.";
+const grupo = sections(p.pageList).find((g) => g.id === (esPaquetes ? "packages" : "discrepancias"));
+const nodos = p.ros?.nodes.filter((n) => n.category === "ros2_node") ?? [];
+function estados(pag: PageInfo) {
+  if (!esPaquetes || pag.type === "index") return undefined;
+  const pkg = pag.path.replace(/^packages\/|\.md$/g, "");
+  return Object.keys(STATUS_LABEL)
+    .map((s) => [s, nodos.filter((n) => n.package === pkg && n.status === s).length] as const)
+    .filter(([, c]) => c > 0);
+}
+const restricted = isRestricted(p.id);
+---
+<Base title={`${titulo} · ${p.name} | VantTEC Docs`} description={descripcion} project={nav} current="resumen" tableroSoftware>
+  <main class="container recurso-software" id="contenido" tabindex="-1" data-pagefind-body={restricted ? undefined : ""}>
+    {!restricted && <meta data-pagefind-filter="proyecto[content]" content={p.name} />}
+    {!restricted && <meta data-pagefind-filter="tipo[content]" content="Índice" />}
+    <header>
+      <a class="volver" href={`/${p.id}/software/#recursos`} data-astro-prefetch>← Volver a Recursos de Software</a>
+      <h1>{titulo}</h1>
+      {descripcion && <p class="muted">{descripcion}</p>}
+    </header>
+    {esAcerca ? (
+      <section class="prose" aria-label="Sobre el software del proyecto">
+        <p><strong>{p.name}{p.tagline ? " · " + p.tagline : ""}</strong></p>
+        <p>{p.summary}</p>
+        {p.note && <p class="card-note">{p.note}</p>}
+      </section>
+    ) : esDiagramas ? (
+      <ul class="recurso-tarjetas" aria-label={titulo}>
+        {p.diagramList.map((d) => (
+          <li>
+            <a class="card" href={d.file} target="_blank" rel="noopener noreferrer">
+              <strong>{d.title}</strong>
+              <span class="muted">{d.kb} KB</span>
+              <span class="muted">Abrir a pantalla completa ↗</span><span class="sr-only"> (en otra pestaña)</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    ) : (
+      <ul class="tb-pags recurso-tarjetas fichas" aria-label={titulo}>
+        {grupo?.pages.map((pag) => <SoftwarePagina pag={pag} grupo={titulo} estados={estados(pag)} mostrarDescripcion />)}
+      </ul>
+    )}
+  </main>
+</Base>
+
+<style>
+  .recurso-software { display: grid; gap: 1.25rem; padding-block: 1.5rem 3rem; }
+  header h1 { margin: .35rem 0 .25rem; }
+  header p { margin: 0; }
+  .volver { display: inline-flex; align-items: center; min-block-size: 44px; }
+  .recurso-tarjetas {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+    gap: .8rem;
+    padding: 0;
+    margin: 0;
+    list-style: none;
+  }
+  .recurso-tarjetas li { min-inline-size: 0; }
+  .recurso-tarjetas .card { height: 100%; padding: 1rem; margin: 0; text-decoration: none; }
+  .recurso-tarjetas .card strong { overflow-wrap: anywhere; }
+  .fichas > li {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    padding: .35rem;
+  }
+  .fichas > li :global(a) { min-block-size: 44px; }
+  .recurso-tarjetas a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>

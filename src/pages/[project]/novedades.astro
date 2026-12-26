@@ -1,9 +1,9 @@
 ---
 // Qué cambió en la wiki: las páginas más recientes según git. Sin data-pagefind-body: no entra al buscador.
 import Base from "../../layouts/Base.astro";
-import SideNav from "../../components/SideNav.astro";
-import { builtProjects, project as load, fmtDate, projectNav } from "../../lib/data";
-import { novedades } from "../../lib/novedades.ts";
+import { builtProjects, project as load, fmtDate, nombreCorto, projectNav } from "../../lib/data";
+import { novedades, textoNovedades } from "../../lib/novedades.ts";
+import "../../styles/software-tablero.css";
 
 export function getStaticPaths() {
   return builtProjects().filter((p) => Boolean(p.repo)).map((p) => ({ params: { project: p.id } }));
@@ -11,44 +11,47 @@ export function getStaticPaths() {
 
 const p = load(Astro.params.project!);
 const items = novedades(p.pageList, p.repoUrl ?? "", 20);
-const route = `/${p.id}/novedades/`;
+const hint = textoNovedades(items.length);
 ---
-<Base title={`Novedades · ${p.name}`} description={`Páginas de la wiki de ${p.name} actualizadas más recientemente.`} project={projectNav(p)} current="wiki">
-  <div class="container">
-    <div class="doc">
-      <SideNav projectId={p.id} projectName={p.name} pages={p.pageList} rutas={p.rutas?.length ? `/${p.id}/rutas/` : undefined} currentRoute={route} hasDiagrams={p.diagramList.length > 0} />
-      <main id="contenido" tabindex="-1">
-        <nav class="migas" aria-label="Migas">
-          <ol>
-            <li><a href={`/${p.id}/`} data-astro-prefetch>{p.name}</a></li>
-            <li><span aria-current="page">Novedades</span></li>
-          </ol>
-        </nav>
-        <section class="prose">
-          <p class="eyebrow page-eyebrow">{p.tagline ?? p.name}</p>
-          <h1>Novedades</h1>
-          <p class="hint">Las {items.length} páginas de la wiki con cambios más recientes, según el historial de git del repo.</p>
-          {p.novedadesNota && <p class="notice" role="note"><span class="notice-ico" aria-hidden="true">ⓘ</span><span>{p.novedadesNota}</span></p>}
-          {items.length === 0 ? (
-            <p>Todavía no hay fechas de cambio para esta wiki.</p>
-          ) : (
-            <ol class="novedades">
-              {items.map((x) => (
-                <li>
-                  <a href={x.route} data-astro-prefetch>{x.title}</a>
-                  <span class="muted">
-                    <time datetime={x.updated} data-hace>{fmtDate(x.updated)}</time>{x.author && ` · ${x.author}`}
-                    {x.commitUrl && <> · <a href={x.commitUrl}><code>{x.commit?.slice(0, 7)}</code></a></>}
-                  </span>
-                </li>
-              ))}
-            </ol>
-          )}
-        </section>
-      </main>
-    </div>
-  </div>
+<Base title={`Novedades · ${p.name}`} description={`Páginas de la wiki de ${p.name} actualizadas más recientemente.`} project={projectNav(p)} current="wiki" tableroSoftware>
+  <main class="container historial-novedades" id="contenido" tabindex="-1">
+    <header>
+      <a class="volver-proyecto" href={`/${p.id}/`} data-astro-prefetch>← Volver al proyecto {nombreCorto(p.name)}</a>
+      <h1>Novedades</h1>
+      {hint && <p class="hint">{hint}</p>}
+    </header>
+    <section class="prose" aria-label="Historial de cambios">
+      {p.novedadesNota && <p class="notice" role="note"><span class="notice-ico" aria-hidden="true">ⓘ</span><span>{p.novedadesNota}</span></p>}
+      {items.length === 0 ? (
+        <p>Todavía no hay fechas de cambio para esta wiki.</p>
+      ) : (
+        <ol class="novedades">
+          {items.map((x) => (
+            <li>
+              <a href={x.route} data-astro-prefetch>{x.title}</a>
+              <span class="muted">
+                <time datetime={x.updated} data-hace>{fmtDate(x.updated)}</time>{x.author && ` · ${x.author}`}
+                {x.commitUrl && <> · <a href={x.commitUrl}><code>{x.commit?.slice(0, 7)}</code></a></>}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  </main>
   <script>
     import "../../scripts/prose";
   </script>
 </Base>
+
+<style>
+  .historial-novedades { max-inline-size: 66rem; padding-block: 1.5rem 3rem; overflow-wrap: anywhere; }
+  .historial-novedades header { margin-block-end: 1rem; }
+  .historial-novedades h1 { margin-block: .35rem .25rem; }
+  .historial-novedades .hint { margin: 0; }
+  .historial-novedades .prose { max-inline-size: none; min-inline-size: 0; }
+  .volver-proyecto, .novedades li > a { display: flex; align-items: center; min-block-size: 44px; }
+  .novedades li { min-inline-size: 0; }
+  .novedades li > a { line-height: 1.3; }
+  .historial-novedades a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
