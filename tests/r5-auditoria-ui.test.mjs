@@ -221,7 +221,7 @@ test("[disciplina].astro: en la barra de editor, un <select> con <label> visible
 });
 
 test("hardware-editor: pinta la insignia con texto (sin HTML) y guarda el cambio con accion=auditoria", () => {
-  const script = leer("src/scripts/hardware-editor.ts");
+  const script = leer("src/scripts/hardware-auditoria.ts");
   const logica = leer("src/lib/hardware-editor.ts");
   assert.match(script, /data-hw-auditoria-insignia|hwAuditoriaInsignia/);
   assert.match(script, /data-hw-auditoria\]|hwAuditoria\b/);
