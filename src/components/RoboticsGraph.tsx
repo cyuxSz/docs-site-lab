@@ -18,10 +18,10 @@ import type { GraphData } from "../lib/graph";
 import { almacenSeguro, type Almacen } from "../lib/rutas";
 import { conCuenta } from "../lib/cuenta-lectura";
 import { cambiaElAncho, fueraDeVista, zonaLibre, LETRA_POCOS, POCOS_NODOS } from "../lib/encuadre-pocos";
-import { GRIS_SIN_USO, type FiltrosEstado } from "../lib/estados";
+import type { FiltrosEstado } from "../lib/estados";
 import { minimapaVisible, claveMinimapa, type Encuadre } from "../lib/minimapa";
 import { claveRecorrido, claveRecorridoVisto, guardarPaso, pasoGuardado, borrarPaso, accionTecla } from "../lib/recorrido";
-import { idsConPlan, planDisponible, planInicialParaNodo, claveLayout, LEYENDA_PLAN } from "../lib/plan";
+import { idsConPlan, planDisponible, planInicialParaNodo, claveLayout } from "../lib/plan";
 import { AVISO_LEGADO, configDelRecorrido, configInicial, recorridoActivo } from "../lib/legado";
 import { compararConfigs, miembrosConfig, leerCompararUrl } from "../lib/comparar";
 import { caminoMasCorto, leerCaminoUrl, modoInicialUrl } from "../lib/camino";
@@ -31,12 +31,13 @@ import { avisoRama, claveRama, conteoDeGrafo, ramaElegida, ramaExplicitaNoDispon
 import { elegirRama } from "../scripts/rama";
 import { compartenConfiguracion } from "../lib/u5-dot";
 import { escapeDeselecciona } from "../lib/u6-escape";
-import { BROKEN, CONTEXT, encuadrarDibujo, isNarrow, montarDibujo, reducedMotion, type EstadoDibujo } from "../lib/grafo-dibujo";
-import { cssVar, exportarPng, isDark, montarMinimapa, moverDesdeMinimapa } from "../lib/grafo-lienzo";
+import { encuadrarDibujo, isNarrow, montarDibujo, reducedMotion, type EstadoDibujo } from "../lib/grafo-dibujo";
+import { cssVar, exportarPng, montarMinimapa, moverDesdeMinimapa } from "../lib/grafo-lienzo";
 import { DUENOS, nodosVisibles, resalteDeRuta } from "../lib/grafo-visibles";
 import { readParams, reemplazarParametros, writeParams, type CaminoSel, type ParConfigs } from "../lib/grafo-url";
 import BuscadorGrafo, { useBuscador } from "./BuscadorGrafo";
 import DetalleNodo from "./DetalleNodo";
+import LeyendaGrafo from "./LeyendaGrafo";
 import MenuGrafo, { useMenus } from "./MenuGrafo";
 import { PanelCamino, PanelComparar, PanelPanorama } from "./PanelesGrafo";
 import { BotonesRecorrido, TarjetaRecorrido } from "./RecorridoGrafo";
@@ -984,19 +985,18 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
       <p className="rg-copied rg-aviso" role="status" aria-live="polite">{aviso}</p>
 
       {data && (
-        <div className="rg-legend" id={`rg-leyenda-${projectId}`} aria-label="Capas" hidden={!leyendaOn || Boolean(comparar)}>
-          {data.groups.filter((gr) => !capas || !["topic", "service"].includes(gr.id)).map((gr) => (
-            <button key={gr.id} className="rg-chip" aria-pressed={!hiddenGroups.has(gr.id)} title={gr.hint} onClick={() => toggleGroup(gr.id)}>
-              <span className="rg-dot" style={{ background: groupColor.get(gr.id) }} />
-              {gr.label}
-            </button>
-          ))}
-          {data.view === "ros" && <span className="rg-chip rg-static"><span className="rg-dot" style={{ background: BROKEN }} aria-hidden="true" />Roto{conteoRama ? ` · ${conteoRama.rotos}` : ""}</span>}
-          {data.view === "ros" && <span className="rg-chip rg-chip-legado rg-static" title="Solo lo lanza el sistema anterior"><span className="rg-reloj" aria-hidden="true">◷</span>Legado{conteoRama ? ` · ${conteoRama.legado}` : ""}</span>}
-          {data.view === "ros" && <span className="rg-chip rg-chip-sin_uso rg-static" title="Ningún launch file lo lanza"><span className="rg-dot" style={{ background: GRIS_SIN_USO }} aria-hidden="true" />Sin uso{conteoRama ? ` · ${conteoRama.sinUso}` : ""}</span>}
-          {planOn && <span className="rg-chip rg-static"><span className="rg-dot rg-dot-plan" />{LEYENDA_PLAN}</span>}
-          {sec && contexto.size > 0 && <span className="rg-chip rg-static"><span className="rg-dot" style={{ background: isDark() ? CONTEXT.dark : CONTEXT.light }} />En gris: lo que conecta con la sección</span>}
-        </div>
+        <LeyendaGrafo
+          id={`rg-leyenda-${projectId}`}
+          oculta={!leyendaOn || Boolean(comparar)}
+          data={data}
+          capas={capas}
+          ocultos={hiddenGroups}
+          color={groupColor}
+          conteo={conteoRama}
+          plan={planOn}
+          contexto={Boolean(sec && contexto.size > 0)}
+          onAlternar={toggleGroup}
+        />
       )}
       <span className="rg-count" aria-live="polite">{data ? `${visibleCount} de ${data.nodes.filter((n) => !capas || DUENOS.has(n.kind)).length}` : ""}</span>
       {configObj?.legado && (
