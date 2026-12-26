@@ -290,6 +290,8 @@ npx wrangler d1 migrations apply docs-site --local   # crea las tablas de D1 loc
 npm run cf:dev                    # o `npx wrangler dev`: http://localhost:8787
 npm test
 ```
+`npm run test:navegador` recorre el portal con el teclado en el Chrome instalado (`CHROME_PATH` si no lo encuentra), en escritorio y a 390 px. Usa una wiki inventada y una carpeta temporal: no lee `.dev.vars` ni toca `.wrangler/`, pero rehace `.content/` y `dist/`, así que después vuelve a correr `npm run build`. La CI lo corre en cada PR.
+
 El login sí corre en local (es el del Worker); la OAuth App necesita el callback `http://localhost:8787/auth/callback`. Los builds que hacen `git fetch` pueden usar `DOCS_LOCAL_REPOS="<id>=<ruta>,..."` para tomar repos ya clonados. D1 y R2 son locales en `wrangler dev`.
 
 ## Copias de seguridad de D1

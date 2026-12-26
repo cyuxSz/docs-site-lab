@@ -115,6 +115,18 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
   const [tourStep, setTourStep] = useState<number | null>(null);
   const [touch, setTouch] = useState(false);
   const [active, setActive] = useState(true);
+  // «Tocar para explorar» y «Listo» se sustituyen uno al otro: el que aparece hereda el foco del que se quita.
+  const botonTactil = useRef<HTMLButtonElement>(null);
+  const heredarFoco = useRef(false);
+  function alternarTactil(activo: boolean) {
+    heredarFoco.current = true;
+    setActive(activo);
+  }
+  useEffect(() => {
+    if (!heredarFoco.current) return;
+    heredarFoco.current = false;
+    botonTactil.current?.focus({ preventScroll: true });
+  }, [active]);
   const [ready, setReady] = useState(0);
   const [stageHeight, setStageHeight] = useState<number | null>(null);
   const [anchoTick, setAnchoTick] = useState(0); // sube al cambiar el ancho del lienzo (girar el teléfono)
@@ -1023,7 +1035,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
         {!data && !error && <p className="rg-msg">Cargando el grafo…</p>}
         {error && <p className="rg-msg">No se pudo cargar el grafo ({error}).</p>}
         {touch && !active && data && !step && (
-          <button className="rg-shield" onClick={() => setActive(true)}>Tocar para explorar el grafo</button>
+          <button ref={botonTactil} className="rg-shield" onClick={() => alternarTactil(true)}>Tocar para explorar el grafo</button>
         )}
         {miniOn && data && (
           <canvas
@@ -1038,7 +1050,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
         )}
         {present && <button className="rg-exit" type="button" onClick={exitPresent}>Salir (Esc)</button>}
         <div className="rg-zoom" hidden={!active || Boolean(step)}>
-          {touch && active && <button onClick={() => { setActive(false); setSelected(null); }} aria-label="Soltar el grafo y volver a desplazar la página">Listo</button>}
+          {touch && active && <button ref={botonTactil} onClick={() => { alternarTactil(false); setSelected(null); }} aria-label="Soltar el grafo y volver a desplazar la página">Listo</button>}
           <button onClick={() => camera("in")} aria-label="Acercar">+</button>
           <button onClick={() => camera("out")} aria-label="Alejar">−</button>
           <button onClick={() => camera("reset")} aria-label="Encuadrar todo">⤢</button>

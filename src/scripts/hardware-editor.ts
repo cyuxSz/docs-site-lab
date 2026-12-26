@@ -672,7 +672,15 @@ async function iniciar(root: HTMLElement) {
     }
     // La página se pinta después de cargar: el navegador ya no salta solo a la sección del enlace.
     const ancla = decodificarAncla(location.hash);
-    if (ancla.startsWith("s-")) lectura.querySelector(`#${CSS.escape(ancla)}`)?.scrollIntoView({ block: "start" });
+    const seccion = ancla.startsWith("s-") ? lectura.querySelector<HTMLElement>(`#${CSS.escape(ancla)}`) : null;
+    if (seccion) {
+      // Tampoco lleva allí el teclado: sin foco, el siguiente Tab empezaría por arriba. Si la persona ya está en otra cosa, no se toca.
+      if (document.activeElement === document.body) {
+        seccion.tabIndex = -1;
+        seccion.focus({ preventScroll: true });
+      }
+      seccion.scrollIntoView({ block: "start" });
+    }
     pintarUsadoPor(r.json.pagina.slug);
     void pintarMencionada(r.json.pagina.slug);
     historial.hidden = false;
