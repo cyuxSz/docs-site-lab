@@ -44,6 +44,7 @@ import { conectarImportar } from "./hardware-importar";
 import { conectarPapelera } from "./hardware-papelera";
 import { conectarSinUsar } from "./hardware-sin-usar";
 import { conectarAuditoria } from "./hardware-auditoria";
+import { conectarSeccion } from "./hardware-seccion";
 import { conectarBorradores } from "./hardware-borradores";
 import { conectarConflicto } from "./hardware-conflicto";
 import { conectarDiagramas } from "./hardware-diagramas";
@@ -395,6 +396,28 @@ async function iniciar(root: HTMLElement) {
     }
   }
 
+  // ---------- sección del tablero ----------
+  const { pintarSeccion } = conectarSeccion({
+    disciplina,
+    senal,
+    ed: {
+      get pagina() {
+        return pagina;
+      },
+      get editable() {
+        return editable;
+      },
+      get indice() {
+        return indice;
+      },
+    },
+    api,
+    msg,
+    alCambiar: (paginas) => (indice = paginas),
+    mostrarEstado,
+    mostrarError,
+  });
+
   // ---------- estado de auditoría ----------
   const { fijarAuditoria, pintarCambioAuditoria, ocultarAuditoria } = conectarAuditoria({
     proyecto,
@@ -666,6 +689,7 @@ async function iniciar(root: HTMLElement) {
     vista("pagina");
     mostrarEstado("");
     fijarAuditoria(r.json.auditoria);
+    pintarSeccion();
     const abierta = rutaParaMarcar(location.pathname, location.search);
     const pintada = await pintarPagina(r.json.pagina);
     if (pintada && abierta) {

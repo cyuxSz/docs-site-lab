@@ -292,6 +292,8 @@ prueba("crear una página, insertar dos listas seguidas, encontrar una pieza y m
   await p.tecla("Enter");
   await p.enfocar("#hw-nueva-nombre");
   await p.escribir(titulo);
+  await p.evaluar(() => (document.querySelector("#hw-nueva-seccion").value = "piezas"));
+  assert.deepEqual(await p.desbordes(), { ancho: 0, malos: [] });
   let antes = p.cargas;
   await p.tecla("Enter");
   await p.cargada(antes);
@@ -316,6 +318,9 @@ prueba("crear una página, insertar dos listas seguidas, encontrar una pieza y m
   const { md } = (await sitio.api("GET", `/api/hardware/?${new URLSearchParams({ proyecto: "uuv", disciplina: "mecanica", pagina: slug })}`)).pagina;
   assert.ok(!/^#.*casco/m.test(md), `lo escrito no va en un título: ${md}`);
   assert.equal(md.match(/^```bom$/gm)?.length, 2, md);
+
+  assert.equal(await p.evaluar(() => document.querySelector("[data-hw-seccion]").value), "piezas");
+  assert.deepEqual(await p.desbordes(), { ancho: 0, malos: [] });
 
   // La pieza solo está en la lista de materiales y se encuentra por su nombre.
   await p.tecla("/");

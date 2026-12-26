@@ -9,6 +9,7 @@ import HwImportar from "../../components/HwImportar.astro";
 import HwDescargar from "../../components/HwDescargar.astro";
 import HwEnlazar from "../../components/HwEnlazar.astro";
 import "../../styles/hardware-panel.css";
+import { seccionesDe } from "../../lib/secciones-hardware";
 import { principalPublicada } from "../../lib/ramas";
 import { tutorialEditar } from "../../lib/tutorial-editar";
 import mdTutorial from "../../../plantillas/tutoriales/editar-paginas.md?raw";
@@ -34,6 +35,7 @@ const wiki = p.pageList.filter((x) => x.path !== "index.md" && docs.has(x.path) 
 const menciones = mencionesDeSoftware(p.id, disciplina, wiki.map((x) => ({ titulo: x.title, href: x.route, md: docs.get(x.path)!, tutorial: p.tutoriales?.find((t) => t.page === x.path) })));
 const tutorial = tutorialEditar(p, mdTutorial, disciplina);
 const urlTablero = `/${p.id}/${disciplina}/`;
+const secciones = seccionesDe(disciplina);
 ---
 <Base title={`${etiqueta} · ${p.name}`} description={`Documentación de ${etiqueta.toLowerCase()} de ${p.name}.`} project={projectNav(p)} current={disciplina}>
   <div class="container">
@@ -120,6 +122,10 @@ const urlTablero = `/${p.id}/${disciplina}/`;
               <option value="sin-auditar">Sin auditar</option>
               <option value="en-revision">En revisión</option>
               <option value="auditada">Auditada</option>
+            </select>
+            <label for="hw-seccion">Sección del tablero</label>
+            <select id="hw-seccion" data-hw-seccion>
+              {secciones.map((s) => <option value={s.id}>{s.titulo}</option>)}
             </select>
           </div>
           <a class="badge hw-auditoria-insignia" href={`/${p.id}/auditoria/`} title="Estado de auditoría: ver lo pendiente del proyecto" data-hw-auditoria-insignia hidden></a>
@@ -253,6 +259,11 @@ const urlTablero = `/${p.id}/${disciplina}/`;
       <div class="campo hw-dialogo-cuerpo">
         <label for="hw-nueva-nombre">Título de la página</label>
         <input type="text" id="hw-nueva-nombre" name="titulo" maxlength="120" autocomplete="off" />
+        <label for="hw-nueva-seccion">Sección del tablero</label>
+        <select id="hw-nueva-seccion" name="seccion">
+          <option value="">Elegir después</option>
+          {secciones.map((s) => <option value={s.id}>{s.titulo}</option>)}
+        </select>
         <fieldset class="hw-diag-opciones hw-plantillas">
           <legend>Empezar con</legend>
           <label><input type="radio" name="plantilla" value="blanco" checked /> En blanco</label>
