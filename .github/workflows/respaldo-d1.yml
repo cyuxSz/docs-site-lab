@@ -51,3 +51,13 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           BUCKET_RESPALDOS: docs-respaldos
         run: node tools/respaldo-d1.mjs guardar "$RUNNER_TEMP/docs-site.sql"
+      # /admin/ avisa si esta fecha se queda vieja. Solo se escribe con la copia ya verificada.
+      - name: Apuntar la fecha de la copia
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if ! npx wrangler d1 execute docs-site --remote --command "INSERT INTO claves (k, tipo, v) VALUES ('mantenimiento:base', 'string', strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) ON CONFLICT (k) DO UPDATE SET v = excluded.v" > /dev/null 2>&1; then
+            echo "::error::La copia está guardada, pero no se pudo apuntar su fecha en D1"
+            exit 1
+          fi

@@ -297,6 +297,8 @@ El login sí corre en local (es el del Worker); la OAuth App necesita el callbac
 ## Copias de seguridad de D1
 Cada domingo, y a mano desde la pestaña *Actions*, un workflow guarda una copia comprimida y verificada de la base en un bucket R2 privado, distinto del de archivos. Hay que crear ese bucket una vez; sin él, o sin los secrets de Cloudflare, el workflow falla. Cómo prepararlo, comprobar una copia y restaurarla está explicado en [`docs/`](docs/). Los archivos de R2 aún no se copian.
 
+**Aviso si algo se detiene.** `/admin/` enseña de cuándo son la última publicación (la fecha del build que se está viendo) y la última copia de la base (la apunta el workflow en la clave `mantenimiento:base` de D1; se lee con `GET /api/admin/roles?estado=1`). Si pasan más de 3 días sin publicar o más de 10 sin copia, la portada también lo avisa, solo a los administradores. Qué cuentas y secretos pasar al equipo siguiente está en [`docs/relevo.md`](docs/relevo.md).
+
 ## Despliegue en Cloudflare
 `.github/workflows/deploy-cloudflare.yml` corre `npm test`, construye el portal, aplica las migraciones de D1 y despliega con `wrangler-action`; si algo falla, no pasa al siguiente paso. El registro se exporta con el esquema previo a las migraciones: si una migración añade una columna a `proyectos_registro`, despliégala antes de usarla en la consulta del workflow. Solo despliega desde `main`. Se dispara con:
 - push a `main` (build completo). Con `concurrency`, un deploy pendiente sustituye al anterior (que aparece como cancelado);
