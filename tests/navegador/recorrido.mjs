@@ -321,6 +321,7 @@ prueba("crear una página, insertar dos listas seguidas, encontrar una pieza y m
   await p.tecla("/");
   await p.hasta(() => document.activeElement?.matches("input.pagefind-ui__search-input"));
   await p.escribir(pieza.toLowerCase());
+  assert.ok(await p.evaluar(() => document.querySelector("input.pagefind-ui__search-input").getAttribute("aria-label")), "el buscador tiene nombre");
   await p.hasta((href) => [...document.querySelectorAll("dialog[open] a")].some((a) => a.getAttribute("href")?.startsWith(href)), `/uuv/mecanica/?p=${slug}`);
   await p.tecla("Escape");
   await p.tecla("Escape");
@@ -336,6 +337,9 @@ prueba("crear una página, insertar dos listas seguidas, encontrar una pieza y m
   assert.ok(await p.evaluar(() => document.querySelector("[data-hw-estado]").getClientRects().length > 0), "el aviso se ve");
   assert.equal(await p.evaluar(() => document.activeElement.id), "hw-panel-titulo");
   assert.deepEqual(p.errores, []);
+  // Su dirección ya no lleva a nada, y se dice con un encabezado.
+  await p.ir(`/uuv/mecanica/?p=${slug}`);
+  await p.hasta(() => [...document.querySelectorAll("h1")].some((h) => h.getClientRects().length && h.textContent === "Página no encontrada"));
 });
 
 prueba("escribir sin red, recuperar un borrador y resolver un conflicto con el editor visual", AMBAS, async (p, pantalla) => {
