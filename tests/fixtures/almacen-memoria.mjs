@@ -27,6 +27,9 @@ export function almacenMemoria() {
   const run = ([cmd, ...a]) => {
     switch (String(cmd).toUpperCase()) {
       case "GET": return typeof data.get(a[0]) === "string" ? data.get(a[0]) : null;
+      case "SETMAX":
+        if (data.has(a[0]) && Number(data.get(a[0])) >= Number(a[1])) return null;
+        return run(["SET", a[0], a[1], "EX", a[2]]);
       case "SET": {
         const opts = a.slice(2).map((x) => String(x).toUpperCase());
         if (opts.includes("NX") && data.has(a[0])) return null;

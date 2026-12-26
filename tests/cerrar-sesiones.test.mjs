@@ -103,3 +103,11 @@ test("un token que se crea mientras se cierran las sesiones no sobrevive", async
   assert.equal(r.status, 401);
   assert.equal((await env.DB.prepare("SELECT count(*) AS n FROM tokens").first()).n, 0);
 });
+
+test("un cierre retrasado no rehabilita una cookie anterior al último corte", async () => {
+  const { env, cerrar, cookie, pedir } = montar();
+  const t = Date.now() + HORA;
+  await env.DB.prepare("INSERT INTO claves(k,tipo,v) VALUES ('sesion:corte:ana','string',?)").bind(String(t)).run();
+  assert.equal((await cerrar("ANA")).status, 200);
+  assert.equal((await pedir("/api/hardware/?proyecto=uuv&disciplina=electronica", await cookie("ana", t - 1))).status, 401);
+});
