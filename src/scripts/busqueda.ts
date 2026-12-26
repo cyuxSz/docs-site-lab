@@ -82,7 +82,8 @@ function buscarHw() {
       codigosHw = filasCodigoHardware(datos?.codigos);
       pintarCod();
       const filas = filasHardware(datos);
-      estadoHw.textContent = textoEstado(filas?.length ?? null, datos?.hayMas === true, datos?.parcial === true);
+      // Un código que solo está en una tabla de materiales o en un bloque sale arriba, no aquí: «Sin resultados» lo negaría.
+      estadoHw.textContent = filas?.length === 0 && codigosHw.total ? "Solo en las coincidencias exactas." : textoEstado(filas?.length ?? null, datos?.hayMas === true, datos?.parcial === true);
       listaHw.replaceChildren(...(filas ?? []).map(filaHw));
     } catch {
       if (peticion.signal.aborted) return;
