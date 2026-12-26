@@ -63,8 +63,7 @@ test("leyenda plegada por defecto en todas las pantallas (sin depender del ancho
   assert.match(TSX, /const \[leyendaOn, setLeyendaOn\] = useState\(false\)/);
   assert.doesNotMatch(TSX, /setLeyendaOn\(\s*innerWidth/);
   assert.match(TSX, /aria-expanded=\{leyendaOn\}/);
-  assert.match(TSX, /hidden=\{oculta\}/);
-  assert.match(TSX, /oculta=\{!leyendaOn \|\| Boolean\(comparar\)\}/);
+  assert.match(TSX, /hidden=\{!leyendaOn \|\| Boolean\(comparar\)\}/);
 });
 
 test("chip Roto: misma estructura que los demás y sin solaparse (nowrap, sin posición absoluta en la leyenda)", () => {

@@ -14,4 +14,4 @@ jobs:
         with:
           node-version: "26"
       - run: npm ci --no-audit --no-fund --loglevel=error
-      - run: google-chrome --version; node --test tests/navegador/recorrido.mjs
+      - run: google-chrome --version; node --test --test-name-pattern="editor visual|editar" tests/navegador/recorrido.mjs

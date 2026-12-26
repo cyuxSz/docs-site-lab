@@ -1,14 +1,36 @@
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { test } from "node:test";
-import { act } from "react";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+import { JSDOM } from "jsdom";
+import { act, createElement } from "react";
 import { claveDeCuenta } from "../src/lib/cuenta-lectura.ts";
 import * as V from "../src/lib/vistas.ts";
-import { conGrafo as montarGrafo } from "./fixtures/grafo.mjs";
 import { comprobarDosPestanas } from "../tools/smoke-v01-navegador.mjs";
 
 const { leerVistas } = V;
 const claveVistas = (p) => claveDeCuenta("ana", V.claveVistas(p));
 const claveRamasVistas = (p) => claveDeCuenta("ana", V.claveRamasVistas(p));
+
+const bundle = build({
+  entryPoints: [fileURLToPath(new URL("../src/components/RoboticsGraph.tsx", import.meta.url))],
+  bundle: true, platform: "node", format: "cjs", jsx: "automatic",
+  external: ["react", "react/jsx-runtime"], loader: { ".css": "empty" }, write: false,
+  plugins: [{
+    name: "sin-webgl",
+    setup(api) {
+      api.onResolve({ filter: /^sigma$/ }, () => ({ path: "sigma", namespace: "stub" }));
+      api.onLoad({ filter: /.*/, namespace: "stub" }, () => ({
+        contents: `export default class {
+          graphToViewport(p) { return p; } on() {} kill() {} resize() {} refresh() {} setSetting() {} setCustomBBox() {}
+          getCamera() { return { setState() {}, getState() { return { x: 0.5, y: 0.5, ratio: 1 }; }, on() {}, off() {}, animate() {} }; }
+          getNodeDisplayData() { return null; }
+        }`,
+      }));
+    },
+  }],
+});
 
 const reglas = [{ id: "actual", label: "Actual" }, { id: "anterior", label: "Anterior", legado: true }];
 const vistas = [{ id: "ros", label: "Nodos ROS", url: "/uuv/ros.json" }];
@@ -26,7 +48,72 @@ const data = (title) => ({
   groups: [{ id: "grupo", label: "Grupo", color: "#333" }], configs: reglas,
 });
 
-const conGrafo = (search, props, ejecutar, fixture = data) => montarGrafo(search, { views: vistas, ...props }, ejecutar, fixture);
+async function conGrafo(search, props, ejecutar, fixture = data) {
+  const { outputFiles } = await bundle;
+  const mod = { exports: {} };
+  new Function("require", "module", "exports", outputFiles[0].text)(createRequire(import.meta.url), mod, mod.exports);
+  const win = new JSDOM('<main id="app"></main>', { url: "https://docs.example/uuv/grafo/" + search }).window;
+  win.document.documentElement.dataset.cuentaLectura = "ana";
+  win.HTMLCanvasElement.prototype.getContext = () => null;
+  const frames = new Map();
+  let frameId = 0;
+  const requests = [];
+  const copiados = [];
+  Object.defineProperty(win.navigator, "clipboard", { value: { writeText: async (url) => { copiados.push(url); } } });
+  const globals = {
+    window: win, document: win.document, location: win.location, history: win.history, navigator: win.navigator,
+    localStorage: win.localStorage, MutationObserver: win.MutationObserver, CustomEvent: win.CustomEvent,
+    HTMLElement: win.HTMLElement, Element: win.Element, innerWidth: 700, innerHeight: 800, devicePixelRatio: 1,
+    matchMedia: (query) => ({ matches: query.includes("reduced-motion") }),
+    requestAnimationFrame: (callback) => { frames.set(++frameId, callback); return frameId; },
+    cancelAnimationFrame: (id) => frames.delete(id),
+    getComputedStyle: win.getComputedStyle.bind(win),
+    IntersectionObserver: class { observe() {} disconnect() {} },
+    fetch: async (url) => {
+      requests.push(url);
+      return { ok: true, json: async () => fixture(url) };
+    },
+    IS_REACT_ACT_ENVIRONMENT: true,
+  };
+  const prev = Object.fromEntries(Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  for (const [key, val] of Object.entries(globals)) {
+    Object.defineProperty(globalThis, key, { value: val, configurable: true, writable: true });
+  }
+  const { createRoot } = await import("react-dom/client");
+  const app = win.document.querySelector("#app");
+  const root = createRoot(app);
+  const click = (el) => act(async () => el.click());
+  const pintar = () => act(async () => {
+    const pendientes = [...frames.values()];
+    frames.clear();
+    for (const callback of pendientes) callback(1000);
+  });
+  let montaje = 0;
+  const montar = (cambios = {}) => act(async () => root.render(createElement(mod.exports.default, {
+    projectId: "uuv", views: vistas, ...props, ...cambios, key: ++montaje,
+  })));
+  const raices = [root];
+  // Otra instancia de la interfaz con el mismo almacenamiento; el <form> aísla su grupo de radios.
+  const otraPestana = async () => {
+    const otra = win.document.body.appendChild(win.document.createElement("form"));
+    raices.push(createRoot(otra));
+    await act(async () => raices.at(-1).render(createElement(mod.exports.default, { projectId: "uuv", views: vistas, ...props })));
+    return otra;
+  };
+  try {
+    await montar();
+    await ejecutar({ app, win, click, pintar, requests, copiados, montar, otraPestana });
+  } finally {
+    try { await act(async () => { for (const r of raices) r.unmount(); }); }
+    finally {
+      for (const [key, desc] of Object.entries(prev)) {
+        if (desc) Object.defineProperty(globalThis, key, desc);
+        else delete globalThis[key];
+      }
+      win.close();
+    }
+  }
+}
 
 test("el detalle devuelve el foco al disparador conectado y al grafo si ya desapareció", async () => {
   await conGrafo("?config=all", { mapasV02: true }, async ({ app, win, click, pintar }) => {

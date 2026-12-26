@@ -127,7 +127,8 @@ class Pagina {
       }
       await espera(50);
     }
-    throw new Error(`No se cumplió en 20 s: ${fn} ${JSON.stringify(args)}${ultimo ? `\n${ultimo.message}` : ""}`);
+    const visible = await this.evaluar(() => `${location.href}\n${(document.querySelector("dialog[open]") ?? document.querySelector("main") ?? document.body).innerText.replace(/\n+/g, " · ").slice(0, 600)}`).catch((e) => e.message);
+    throw new Error(`No se cumplió en 20 s: ${fn} ${JSON.stringify(args)}${ultimo ? `\n${ultimo.message}` : ""}\nSe veía: ${visible}\n${this.errores.slice(-5).join("\n")}`);
   }
   async ir(ruta) {
     const antes = this.#cargas;
