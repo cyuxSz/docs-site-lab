@@ -5,6 +5,7 @@ import { type Diagrama } from "./diagramas.ts";
 import { localizarBloques } from "./bloques-md.ts";
 import { construirFlujo, type Flujo } from "./flujo.ts";
 export { cabeBom, reemplazarDiagrama, diagramaReemplazable } from "./bloques-md.ts";
+export { anclarEncabezados } from "./codigos-hardware.ts";
 import { csvBom, ETIQUETAS_PIEZA, formatoCantidad, formatoCosto, formatoUnitario, nombreCsvBom, tipoKicad, MAX_KICAD_VISOR, type Bom, type DatosKicad, type DatosModelo, type DatosPdf, type DatosPieza } from "./visores.ts";
 import { cargarThree, leerArchivoModelo, liberarModelos, montarModelo, soportaWebgl, type OpcionesModelo } from "./modelo-visor.ts";
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");

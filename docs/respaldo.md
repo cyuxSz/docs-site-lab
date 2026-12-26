@@ -52,6 +52,21 @@ npx wrangler d1 execute docs-site-prueba --remote --command "SELECT id, estado F
 
 La base tiene que estar vacía. Si la importación falla a medias, bórrala y empieza con otra. Comprueba que los proyectos y las cantidades sean los esperados y bórrala al terminar: `npx wrangler d1 delete docs-site-prueba`.
 
+### Ensayar en tu equipo, sin cuenta de Cloudflare
+
+Sirve para practicar los pasos con datos inventados. No toca nada publicado: todo lleva `--local`. Primero prepara el sitio con `npm run build` y un `.dev.vars` de prueba, y crea alguna página en `npx wrangler dev`. Después para el servidor y ejecuta:
+
+```sh
+DESTINO=../respaldo && mkdir -p "$DESTINO"
+npx wrangler d1 execute docs-site --local --file tests/fixtures/base-completa.sql   # una fila en cada tabla
+npx wrangler d1 export docs-site --local --output "$DESTINO/docs-site.sql"
+node tools/respaldo-d1.mjs preparar "$DESTINO/docs-site.sql" "$DESTINO/restaurar.sql"
+npx wrangler d1 execute docs-site --local --persist-to "$DESTINO/estado" --file "$DESTINO/restaurar.sql"
+npx wrangler dev --persist-to "$DESTINO/estado"
+```
+
+El último comando abre el sitio sobre la base restaurada: las páginas, sus versiones, los comentarios y los permisos deben estar como antes. Los adjuntos dan 404, porque los archivos de R2 no van en la copia. Borra `$DESTINO` al terminar; para repetirlo, usa una carpeta `estado` nueva.
+
 ## Restaurar en producción
 
 Si el daño es reciente, mira antes Time Travel de D1, que vuelve a un minuto concreto (7 días atrás en el plan gratuito, 30 en el de pago): `npx wrangler d1 time-travel info docs-site`. También deshace todo lo escrito después de ese minuto, incluidos los roles retirados y los tokens revocados. Como actúa sobre la propia `docs-site`, corta el acceso antes de restaurar:

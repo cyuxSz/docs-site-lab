@@ -554,6 +554,13 @@ test("g2-offline · 3 · la caducidad no cambia: lo visitado vencido no se sirve
   assert.equal(await navegarSinRed(soloDescarga, "/uuv/"), "descargada");
 });
 
+test("g2-offline · 3 · sin red: un enlace a una sección de una página de hardware abre su copia", async () => {
+  const sw = cargarSW();
+  await sembrarSW(sw, { descargada: AHORA - DIA });
+  assert.equal(await navegarSinRed(sw, "/uuv/?p=placa#s-conexiones"), "descargada");
+  assert.equal(await navegarSinRed(sw, "/uuv/#s-conexiones"), "descargada");
+});
+
 test("g2-offline · 3 · copiaVigente (también la usa «red primero»): devuelve la más reciente de las dos", async () => {
   const sw = cargarSW();
   await sembrarSW(sw, { visitada: AHORA - 3 * DIA, descargada: AHORA - DIA });

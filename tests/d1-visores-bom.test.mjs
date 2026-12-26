@@ -203,3 +203,11 @@ test("montarVisores: botón 'Exportar CSV' por tabla (type=button, con nombre ac
   ]);
   assert.match(llamadas[1][1], /"'=R1"/);
 });
+
+test("parsearBom: si el separador detectado no da las columnas, prueba los demás", async () => {
+  const { parsearBom } = await vis();
+  const r = parsearBom("referencia,\tdescripcion,\tcantidad\nR1,\tRes,\t2\n");
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.bom.filas.length, 1);
+  assert.match(parsearBom("a;b;c\n1;2;3\n").error, /Falta la columna obligatoria: referencia/);
+});

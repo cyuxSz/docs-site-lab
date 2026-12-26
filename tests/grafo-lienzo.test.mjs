@@ -88,5 +88,7 @@ test("minimapa: va a la esquina donde tapa menos nodos y, si empatan, abajo a la
   assert.equal(esquinaLibre([abajo], lienzo, mini), "arriba");
   assert.equal(esquinaLibre([abajo, arriba], lienzo, mini), "izquierda");
   assert.equal(esquinaLibre([abajo, arriba, izquierda], lienzo, mini), "", "empate");
+  assert.equal(esquinaLibre([{ ...nodo(560, 450), texto: 80 }], lienzo, mini), "arriba", "el nombre también cuenta");
+  assert.equal(esquinaLibre([{ ...nodo(560, 450), texto: 40 }], lienzo, mini), "");
   assert.equal(esquinaLibre([nodo(627, 450)], lienzo, mini), "arriba", "basta con que tape el borde del nodo");
 });

@@ -22,14 +22,14 @@ import { abrirDisenador } from "./mermaid-disenador-ui.ts";
 import { PLANTILLA_MERMAID } from "./mermaid-disenador.ts";
 import { dibujarMermaidTexto } from "../scripts/mermaid.ts";
 import { CATALOGO_INSERTAR } from "./catalogo-insertar.ts";
-import { EJEMPLO_FLUJO, ETIQUETA_EDITOR, LENGUAJES_CODEMIRROR, OPCIONES_MARKDOWN, TEXTOS } from "./editor-visual.ts";
+import { EJEMPLO_FLUJO, ETIQUETA_EDITOR, LENGUAJES_CODEMIRROR, nombrarBotonesTabla, OPCIONES_MARKDOWN, TEXTOS } from "./editor-visual.ts";
 
 type Manejador = (node: any, parent: any, state: any, info: any) => string;
 
 // Milkdown escribe una barra invertida delante de cada & en las URLs de /api/archivos/?proyecto=...&id=..., y eso cambiaría
 // el Markdown guardado. Solo para esas URLs (caracteres seguros) se serializa con un marcador y se devuelve la URL tal cual;
 // el resto sigue con el manejador por defecto.
-const URL_ARCHIVO = /^\/api\/archivos\/\?[\w=&%.~-]*(?:#[\w=&%.~-]*)?$/;
+const URL_ARCHIVO = /^\/api\/archivos\/\?[\w=&%.~-]*(?:#[\w=&%.,:/?@!$'*+;~-]*)?$/; // mismo #ancla que conserva importar-plan.ts
 function manejadorConUrlIntacta(base: Manejador): Manejador {
   return (node, parent, state, info) => {
     const url = String(node?.url ?? "");
@@ -373,6 +373,8 @@ function conBotonPieza(opciones: OpcionesCrepe, lenguaje: string, tarjeta: strin
 // Cerca del final de la página el menú «/» se abre bajo la barra inferior: al mostrarse se desplaza hasta verse entero.
 export function menuALaVista(raiz: HTMLElement): () => void {
   const observador = new MutationObserver((cambios) => {
+    // Los botones de una tabla se muestran con data-show: es el momento de darles nombre.
+    nombrarBotonesTabla(raiz);
     for (const { target } of cambios) {
       const menu = target as HTMLElement;
       if (menu.dataset.show !== "true" || !menu.classList.contains("milkdown-slash-menu")) continue;
@@ -491,7 +493,14 @@ export async function montarCrepe(raiz: HTMLElement, md: string, opciones: Opcio
       if (selection.empty) return "";
       let soloTexto = selection.$from.sameParent(selection.$to) && selection.$from.parent.isTextblock;
       doc.nodesBetween(selection.from, selection.to, (n) => void (n.isInline && !n.isText && (soloTexto = false)));
-      if (soloTexto) return doc.textBetween(selection.from, selection.to);
+      if (soloTexto) {
+        // Los espacios de los extremos quedan fuera de la selección: el enlace la reemplaza y juntaría dos palabras.
+        const texto = doc.textBetween(selection.from, selection.to);
+        const limpio = texto.trim();
+        const desde = selection.from + texto.length - texto.trimStart().length;
+        if (limpio && limpio !== texto) vista.dispatch(vista.state.tr.setSelection(TextSelection.create(doc, desde, desde + limpio.length)));
+        return limpio;
+      }
       vista.dispatch(vista.state.tr.setSelection(TextSelection.near(doc.resolve(selection.to), -1)));
       return "";
     },

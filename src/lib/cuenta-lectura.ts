@@ -35,11 +35,15 @@ export function fijarCuenta(doc: any, cuenta: string | null): void {
   } catch {}
 }
 
+/** Lo despacha invalidarCuenta: quien muestre algo de la cuenta anterior lo retira. */
+export const EVENTO_CUENTA_INVALIDADA = "vtdocs-cuenta-invalidada";
+
 /** `login` es de quien es ahora la sesión (null: de nadie). Si la página era de otra cuenta, deja de serlo y devuelve true. */
 export function invalidarCuenta(doc: any, login: string | null): boolean {
   const datos = doc.documentElement.dataset;
   if (!datos.cuentaLectura || datos.cuentaLectura.toLowerCase() === login?.toLowerCase()) return false;
   delete datos.cuentaLectura;
+  doc.dispatchEvent?.(new (doc.defaultView?.Event ?? Event)(EVENTO_CUENTA_INVALIDADA));
   return true;
 }
 

@@ -1,0 +1,51 @@
+// Códigos de Electrónica y Mecánica sin conexión: se buscan en la descarga del dispositivo. Las lecturas pasan por el service
+// worker, que solo entrega copias vigentes; la descarga nunca incluye proyectos restringidos.
+import { codigoDeConsulta, hallarCodigo } from "./codigos-hardware.ts";
+import { esLecturaHardware, PREFIJO_DESCARGA, urlHardware } from "./descarga.ts";
+
+const LOTE = 20;
+const MAX_PAGINAS = 200;
+
+interface Deps {
+  caches?: Pick<CacheStorage, "keys" | "open">;
+  pedir: (url: string, init?: RequestInit) => Promise<Response>;
+  origen: string;
+}
+
+/** Misma forma que `codigos` en la respuesta de /api/hardware?buscar=; null si no hay páginas descargadas que leer. */
+export async function buscarEnDescarga(texto: string, { caches, pedir, origen }: Deps): Promise<{ paginas: Record<string, unknown>[]; total: number } | null> {
+  const codigo = codigoDeConsulta(texto);
+  if (!codigo || !caches) return null;
+  const leer = async (url: string) => {
+    try {
+      const r = await pedir(url, { credentials: "same-origin" });
+      return r.ok ? await r.json() : null;
+    } catch {
+      return null;
+    }
+  };
+  const areas = new Map<string, { proyecto: string; disciplina: string }>();
+  for (const nombre of (await caches.keys()).filter((n) => n.startsWith(PREFIJO_DESCARGA))) {
+    for (const { url } of await (await caches.open(nombre)).keys()) {
+      if (!esLecturaHardware(url, origen)) continue;
+      const q = new URL(url).searchParams;
+      if (!q.has("pagina")) areas.set(url, { proyecto: q.get("proyecto")!, disciplina: q.get("disciplina")! });
+    }
+  }
+  const indices = await Promise.all([...areas.values()].map(async (a) => ({ ...a, indice: await leer(urlHardware(a.proyecto, a.disciplina)) })));
+  if (!indices.some((a) => Array.isArray(a.indice?.paginas))) return null;
+  const paginas = indices
+    .flatMap(({ proyecto, disciplina, indice }) => (Array.isArray(indice?.paginas) ? indice.paginas : []).map((p: any) => ({ proyecto, disciplina, slug: String(p?.slug ?? "") })))
+    .slice(0, MAX_PAGINAS);
+  const halladas: Record<string, unknown>[] = [];
+  for (let i = 0; i < paginas.length; i += LOTE) {
+    const lote = paginas.slice(i, i + LOTE);
+    const leidas = await Promise.all(lote.map((p) => leer(urlHardware(p.proyecto, p.disciplina, p.slug))));
+    lote.forEach((p, n) => {
+      const { titulo, md } = leidas[n]?.pagina ?? {};
+      const hallado = typeof md === "string" ? hallarCodigo(String(titulo ?? ""), md, codigo) : null;
+      if (hallado) halladas.push({ ...p, titulo, ...hallado });
+    });
+  }
+  return { paginas: halladas, total: halladas.length };
+}

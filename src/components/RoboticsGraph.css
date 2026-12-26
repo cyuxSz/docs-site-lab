@@ -299,6 +299,10 @@ html.rg-no-scroll, html.rg-no-scroll body { overflow: hidden; }
   background: var(--surface);
 }
 .rg[data-tablero-grafo] .rg-toolbar { align-items: stretch; gap: 8px; }
+/* Mientras llegan los datos, la barra reserva el alto que tendrá con todos sus controles: el mapa no se mueve. */
+.rg[data-tablero-grafo][data-cargando] .rg-toolbar { min-height: 119px; align-content: flex-start; }
+.rg[data-tablero-grafo][data-cargando] .rg-count { min-height: 21px; }
+@media (max-width: 760px) { .rg[data-tablero-grafo][data-cargando] .rg-toolbar { min-height: 375px; } }
 .rg[data-tablero-grafo] .rg-bloque-titulo {
   display: block;
   flex-basis: 100%;

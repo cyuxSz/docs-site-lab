@@ -5,6 +5,7 @@ import { encuadre, esquinaLibre, aMinimapa, aGrafo, rectVista, type Encuadre } f
 
 const MINI_W = 160;
 const MINI_H = 110;
+const ANCHO_LETRA = 7; // px por letra del nombre de un nodo, a 12 px
 
 // Oscuro por defecto (como vanttec.com); <html data-theme="light"> pide el claro.
 export const isDark = () => document.documentElement.dataset.theme !== "light";
@@ -13,15 +14,15 @@ export const cssVar = (name: string, fallback: string) => getComputedStyle(docum
 
 // Dibuja el minimapa y lo mantiene al día con la cámara; un solo rAF pendiente. Devuelve el encuadre usado y la limpieza.
 export function montarMinimapa(r: Sigma, g: Graph, cv: HTMLCanvasElement, el: HTMLElement, visibleIds: { has(id: string): boolean }) {
-  const pts: { x: number; y: number; radio: number; color: string }[] = [];
+  const pts: { x: number; y: number; radio: number; texto: number; color: string }[] = [];
   g.forEachNode((id, a) => {
-    if (visibleIds.has(id)) pts.push({ x: a.x, y: a.y, radio: a.size, color: a.color });
+    if (visibleIds.has(id)) pts.push({ x: a.x, y: a.y, radio: a.size, texto: String(a.label ?? "").length * ANCHO_LETRA, color: a.color });
   });
   const t = encuadre(pts, MINI_W, MINI_H, 8);
   // El sitio se elige con la vista inicial, no con la actual: así no salta al mover el grafo.
   const cameraState = { x: 0.5, y: 0.5, ratio: 1, angle: 0 };
   cv.dataset.esquina = esquinaLibre(
-    pts.map((p) => ({ ...r.graphToViewport(p, { cameraState }), radio: p.radio })),
+    pts.map((p) => ({ ...r.graphToViewport(p, { cameraState }), radio: p.radio, texto: p.texto })),
     { ancho: el.clientWidth, alto: el.clientHeight },
     { ancho: cv.offsetWidth, alto: cv.offsetHeight },
   );

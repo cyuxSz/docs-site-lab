@@ -39,10 +39,11 @@ test("pintarMd descarta respuestas obsoletas y monta visores sin await tras publ
   assert.ok(!/await import\(/.test(cuerpo.slice(cuerpo.indexOf("replaceChildren"))), "no debe haber await entre publicar y montar");
 });
 
+const insertarSrc = readFileSync(new URL("../src/scripts/hardware-insertar.ts", import.meta.url), "utf8");
 test("importar BOM bloquea Guardar mientras se lee el archivo y lo libera en finally", () => {
-  const i = editor.indexOf("await archivo.text()");
-  const antes = editor.slice(i - 250, i);
-  const despues = editor.slice(i, i + 400);
-  assert.match(antes, /subidasActivas\+\+/);
-  assert.match(despues, /finally\s*\{[^}]*subidasActivas--/);
+  const i = insertarSrc.indexOf("await archivo.text()");
+  const antes = insertarSrc.slice(i - 250, i);
+  const despues = insertarSrc.slice(i, i + 400);
+  assert.match(antes, /contar\(1\)/);
+  assert.match(despues, /finally\s*\{[^}]*contar\(-1\)/);
 });

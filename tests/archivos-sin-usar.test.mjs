@@ -3,10 +3,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
+import { JSDOM } from "jsdom";
 import { clienteD1 } from "../lib/almacen-d1.mjs";
 import { crearHandler, DIAS_RECIENTE, MAX_PROYECTO_BYTES } from "../lib/archivos-core.mjs";
 import { mensajeError } from "../src/lib/hardware-editor.ts";
 import { avisoSinUsar, notaSinUsar, tamanoLegible } from "../src/lib/sin-usar.ts";
+import { crearRenderizador } from "../src/lib/hardware-md.ts";
 import { crearD1 } from "./fixtures/d1-sqlite.mjs";
 
 const SECRET = "s".repeat(40);
@@ -178,4 +180,58 @@ test("un enlace con el id escrito en %xx cuenta como uso: no se lista como sin u
   const { h, redis } = await montar();
   await redis.exec([["LPUSH", "hw:rev:uuv:electronica:placa", JSON.stringify({ md: `id=${LIBRE.replace(/^3f/, "%33%66")}` })]]);
   assert.equal((await (await borrar(h, LIBRE)).json()).codigo, "historial", "también en versiones anteriores");
+});
+
+test("el id en mayúsculas, con entidades HTML o con «\\-» también cuenta como uso", async () => {
+  const entidades = (n, f) => [...n].map((c) => f(c.charCodeAt(0))).join("");
+  const enlace = (n) => `[x](/api/archivos/?proyecto=uuv&id=${n})`;
+  const formas = {
+    "bloque pdf en mayúsculas": `\`\`\`pdf\narchivo: ${LIBRE.toUpperCase()}\n\`\`\``,
+    "entidad decimal": enlace(LIBRE.replace(/^3/, "&#51;")),
+    "entidad con ceros": enlace(LIBRE.replace(/^3f/, "&#0051;&#x0066;")),
+    "todo en entidades decimales": enlace(entidades(LIBRE, (n) => `&#${n};`)),
+    "todo en entidades hexadecimales": enlace(entidades(LIBRE, (n) => `&#X${n.toString(16).toUpperCase()};`)),
+    "el % como entidad": enlace(LIBRE.replace(/^3f/, "&percnt;33&#37;66")),
+    "guiones escapados": enlace(LIBRE.replaceAll("-", "\\-")),
+  };
+  for (const [forma, md] of Object.entries(formas)) {
+    const pagina = await montar();
+    await pagina.redis.exec([["HSET", "hw:pag:uuv:mecanica:codigos", "md", md]]);
+    const { archivos } = await (await listar(pagina.h)).json();
+    assert.ok(!archivos.some((a) => a.id === LIBRE), forma);
+    assert.ok(archivos.some((a) => a.id === EN_PAPELERA), `${forma}: los demás siguen en la lista`);
+    const r = await borrar(pagina.h, LIBRE, { historial: true });
+    assert.equal((await r.json()).codigo, "pagina", forma);
+    assert.ok(pagina.objetos.has(`o/${LIBRE}`), forma);
+
+    const historial = await montar();
+    await historial.redis.exec([["LPUSH", "hw:rev:uuv:electronica:placa", JSON.stringify({ md })]]);
+    assert.equal((await (await borrar(historial.h, LIBRE)).json()).codigo, "historial", `${forma}, en una versión anterior`);
+  }
+});
+
+test("esas formas abren el archivo en la página: por eso cuentan", () => {
+  const { window } = new JSDOM("", { url: `${ORIGIN}/uuv/electronica/` });
+  const { html } = crearRenderizador(window, { proyecto: "uuv" });
+  for (const md of [`[x](/api/archivos/?proyecto=uuv&id=${LIBRE.replace(/^3f/, "&#51;&#x66;")})`, `[x](/api/archivos/?proyecto=uuv&id=${LIBRE.replaceAll("-", "\\-")})`, `[x](/api/archivos/?proyecto=uuv&id=${LIBRE.replace(/^3/, "&percnt;33")})`, `\`\`\`pdf\narchivo: ${LIBRE.toUpperCase()}\n\`\`\``]) {
+    window.document.body.innerHTML = html(md);
+    assert.equal(new URL(window.document.querySelector("a").href).searchParams.get("id"), LIBRE, md);
+  }
+});
+
+test("publicar el enlace codificado entre la comprobación y el borrado también lo conserva", async () => {
+  const { h, DB, redis, objetos } = await montar();
+  const original = DB.prepare.bind(DB);
+  let publicado = false;
+  DB.prepare = (sql) => {
+    const s = original(sql);
+    if (publicado || !sql.startsWith("DELETE FROM hash WHERE k = ?1")) return s;
+    return { bind: (...a) => ({ all: async () => {
+      publicado = true;
+      await redis.exec([["HSET", "hw:pag:uuv:electronica:nueva", "md", `\`\`\`pdf\narchivo: ${LIBRE.toUpperCase()}\n\`\`\``]]);
+      return s.bind(...a).all();
+    } }) };
+  };
+  assert.equal((await borrar(h, LIBRE)).status, 409);
+  assert.ok(publicado && objetos.has(`o/${LIBRE}`));
 });

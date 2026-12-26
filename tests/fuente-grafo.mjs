@@ -3,9 +3,11 @@ import { readFileSync } from "node:fs";
 
 const PIEZAS = [
   "components/RoboticsGraph.tsx",
+  "components/BuscadorGrafo.tsx",
   "components/ComboNodo.tsx",
   "components/DetalleNodo.tsx",
   "components/MenuGrafo.tsx",
+  "components/PanelesGrafo.tsx",
   "components/VistasGrafo.tsx",
   "lib/grafo-dibujo.ts",
   "lib/grafo-url.ts",

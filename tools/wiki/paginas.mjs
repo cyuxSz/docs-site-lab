@@ -122,8 +122,10 @@ export function revisarIdeas(texto, lineas) {
   return lineas.flatMap((linea, i) => {
     const titulo = originales[i].replace(/^\s*#+\s*/, "").trim();
     if (!/^ {0,3}##\s/.test(linea) || !titulo) return [];
-    const siguiente = originales[i + 1]?.trim() ? originales[i + 1] : (originales[i + 2] ?? "");
-    const idea = siguiente.match(/^>\s*\*\*Idea:?\*\*:?\s*(\S.*)$/i)?.[1].trim();
+    const n = originales[i + 1]?.trim() ? i + 1 : i + 2;
+    let idea = originales[n]?.match(/^>\s*\*\*Idea:?\*\*:?\s*(\S.*)$/i)?.[1].trim();
+    // La frase puede seguir en las líneas siguientes de la cita: el portal muestra el párrafo entero.
+    for (let j = n + 1; idea && /^ {0,3}>\s*[^\s#>]/.test(originales[j] ?? ""); j++) idea += ` ${originales[j].replace(/^\s*>\s*/, "").trim()}`;
     const aviso = (que, hacer) => [{ nivel: "aviso", linea: i + 1, que, hacer }];
     if (!idea) return aviso(`La sección «${titulo}» no tiene su línea de idea.`, `Escribe justo debajo «> **Idea:** una frase» que resuma la sección (${MAX_IDEA} caracteres como máximo).`);
     const largo = [...idea].length;

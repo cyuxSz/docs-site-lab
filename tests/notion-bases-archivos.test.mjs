@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { deflateRawSync } from "node:zlib";
 import { leerZip } from "../src/lib/importar-zip.ts";
 import { analizar } from "../src/lib/importar-plan.ts";
 import { csvDeBase, exportarNotion, main, pedirImagenFijada, valorPropiedad } from "../tools/importar-notion.mjs";
@@ -221,4 +222,36 @@ test("una descarga que no deja de gotear o un DNS que no responde se cortan al c
   }
   for (let i = 0; abiertas && i < 50; i++) await new Promise((r) => setTimeout(r, 20));
   assert.equal(abiertas, 0, "la conexión queda cerrada");
+});
+
+test("csvDeBase: un número de una fórmula o de un rollup sigue siendo número", () => {
+  const num = { type: "number", number: -5 };
+  const csv = csvDeBase({ properties: { F: { type: "formula" }, R: { type: "rollup" }, T: { type: "formula" } } }, [
+    { properties: { F: { type: "formula", formula: num }, R: { type: "rollup", rollup: num }, T: { type: "formula", formula: { type: "string", string: "-5" } } } },
+  ]);
+  assert.equal(csv.split("\r\n")[1], '"-5","-5","\'-5"');
+});
+
+test("una página pedida suelta que también es fila de la base conserva el enlace a su CSV", async () => {
+  const fila = pagina(P1, "Placa");
+  const res = await exportarNotion({ paginas: [P1], dbs: [DB], token: TOKEN, seco: true, fetchFn: api({ paginas: [fila], filas: [fila] }) });
+  assert.equal(res.paginas.length, 1);
+  assert.match(res.paginas[0].md, /Base de datos: \[Inventario \(CSV\)\]/);
+});
+
+test("un archivo externo con nombre sin extensión se descarga si la dirección la dice", async (t) => {
+  const dir = carpeta(t);
+  const externo = { type: "external", name: "Hoja de datos", external: { url: "https://ejemplo.org/hoja.pdf" } };
+  const filas = [pagina(P1, "Placa", { Planos: { type: "files", files: [externo] } })];
+  const res = await exportarNotion({ dbs: [DB], token: TOKEN, salidaDir: dir, fetchFn: api({ filas }), resolverFn: publico, pedirImagenFn: descargas({ "hoja.pdf": archivoOk() }) });
+  assert.deepEqual(res.adjuntos.map((a) => a.ruta), ["archivos/Hoja-de-datos.pdf"]);
+});
+
+test("una descarga con «deflate» crudo también usa el tope de su tipo, no el de las imágenes", async (t) => {
+  const datos = Buffer.alloc(11 * 1024 * 1024, "%PDF-1.7 ");
+  const servidor = createServer((_req, res) => { res.setHeader("content-encoding", "deflate"); res.end(deflateRawSync(datos)); });
+  await new Promise((r) => servidor.listen(0, "127.0.0.1", r));
+  t.after(() => servidor.close());
+  const res = await pedirImagenFijada(`http://notion.invalid:${servidor.address().port}/a.pdf`, { direcciones: [{ address: "127.0.0.1", family: 4 }], maximo: 50 * 1024 * 1024 });
+  assert.equal((await res.arrayBuffer()).byteLength, datos.length);
 });

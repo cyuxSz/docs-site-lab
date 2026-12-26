@@ -500,7 +500,7 @@ test("14 · CSP: astro.config incluye el hash de tablero-inline.js y todo script
   const enLinea = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)].filter((m) => m[1].length > 0);
   assert.ok(enLinea.length >= 2, "dist/index.html debe llevar los scripts en línea");
   for (const m of enLinea) {
-    const h = `sha256-${createHash("sha256").update(m[1], "utf8").digest("base64")}`;
+    const h = hashEnLinea(m[1]); // como el navegador: saltos de línea en LF
     assert.ok(csp.includes(h), `script en línea sin autorizar en la CSP de dist/index.html: ${h}`);
   }
 });

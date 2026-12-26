@@ -102,7 +102,7 @@ test("ida y vuelta: al importar el .zip vuelven iguales el orden, los títulos, 
   assert.deepEqual([e.completa, e.fallos, e.paginas, e.adjuntos], [true, [], 4, 3]);
   const r = await abrir(await d.zip());
   const plan = analizar({ entradas: r.entradas, existentes: [], avisos: r.avisos });
-  assert.deepEqual(plan.avisos.map((a) => a.ruta), ["manifiesto.json"], "solo sobra el manifiesto");
+  assert.deepEqual(plan.avisos, [], "el manifiesto se salta sin aviso");
   let n = 0;
   const imp = crearImportacion({ plan, proyecto: "vacio", disciplina: "electronica", fetch: p.fetchDe("edi"), esperar: async () => {}, uuid: () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}` });
   const fin = await imp.ejecutar();
@@ -250,7 +250,7 @@ test("enlaces por referencia: el adjunto va en el .zip y vuelve al importar; una
   assert.ok(texto.includes(`[foto]: adjuntos/${FOTO}/vista.png "Vista"\n[p]: <adjuntos/${PLANO}/placa.kicad_pcb#page=2>\n[o]: 02-otra.md\n`), texto);
   const r = await abrir(zip);
   const plan = analizar({ entradas: r.entradas, existentes: [], avisos: r.avisos });
-  assert.deepEqual(plan.avisos.map((a) => a.ruta), ["manifiesto.json"]);
+  assert.deepEqual(plan.avisos, []);
   let n = 0;
   const fin = await crearImportacion({ plan, proyecto: "vacio", disciplina: "electronica", fetch: p.fetchDe("edi"), esperar: async () => {}, uuid: () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}` }).ejecutar();
   const id = Object.fromEntries(fin.imagenes.map((i) => [i.nombre, i.id]));

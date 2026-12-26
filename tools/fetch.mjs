@@ -176,8 +176,9 @@ const escaparMarkdown = (s) => s.replace(/[\\`*_{}\[\]()#+\-.!|~<>&"']/g, "\\$&"
 
 // Enlaces de la wiki: .md -> ruta del portal; código -> GitHub en el commit construido. Las imágenes relativas
 // (`![alt](ruta)`) las resuelve `imagen`: devuelve la URL pública o null, y entonces queda el marcador
-// `*[imagen: alt]*` con el alt escapado (o nada si no hay alt).
-function rewriteLinks(body, id, rel, repoUrl, sha, links, imagen) {
+// `*[imagen: alt]*` con el alt escapado (o nada si no hay alt). Un enlace a una página de hardware del proyecto
+// (/<id>/electronica/?p=placa) ya es una ruta del portal y se queda igual.
+function rewriteLinks(body, id, rel, repoUrl, sha, links, imagen, disciplinas) {
   return body.replace(/(!\[([^\]]*))?\]\((?!https?:|mailto:|#)([^)\s]+?)(#[^)\s]*)?\)/g, (all, img, alt, target, anchor = "") => {
     if (img !== undefined) {
       const url = imagen(target, alt);
@@ -185,6 +186,7 @@ function rewriteLinks(body, id, rel, repoUrl, sha, links, imagen) {
       const texto = alt.trim();
       return texto ? `*\\[imagen: ${escaparMarkdown(texto)}\\]*` : "";
     }
+    if (disciplinas.some((d) => target.startsWith(`/${id}/${d}/?`) || target === `/${id}/${d}/`)) return all;
     const abs = posix.normalize(posix.join(posix.dirname(`openwiki/${rel}`), target));
     if (abs.startsWith("..")) return all;
     if (abs.startsWith("openwiki/") && (abs.endsWith(".md") || abs.endsWith("/"))) {
@@ -401,7 +403,7 @@ function buildProject(project) {
     if (sinIdea) detalle(() => console.warn(`⚠ ${project.id}: openwiki/${limpiarControl(rel)}: ${sinIdea} ${sinIdea === 1 ? "bloque" : "bloques"} sin idea (solo se verá el título)`));
     const links = new Set();
     const title = tituloPagina(fields, body, rel);
-    const linked = rewriteLinks(statusBadges(neutralizeHtml(corregirH1(body, title, rel))), project.id, rel, repoUrl, sha, links, imagenDe(rel));
+    const linked = rewriteLinks(statusBadges(neutralizeHtml(corregirH1(body, title, rel))), project.id, rel, repoUrl, sha, links, imagenDe(rel), Object.keys(project.disciplinas ?? {}));
     citas.push(...citasDe(linked, repoUrl, sha));
     // Tooltips del glosario (después de neutralizeHtml: el <abbr> lo genera el portal). El glosario no se marca a sí mismo.
     const text = rel === "glosario.md" ? linked : marcarGlosario(linked, glosario);

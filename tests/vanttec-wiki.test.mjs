@@ -3,7 +3,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -12,11 +12,16 @@ import { main } from "../tools/wiki/cli.mjs";
 import { Cancelado } from "../tools/wiki/consola.mjs";
 import { crearContexto } from "../tools/wiki/contexto.mjs";
 import { buscarEnPath, comandoPara } from "../tools/wiki/programas.mjs";
+import { enlacesInternos, lineasSinCodigo } from "../tools/wiki/markdown.mjs";
+import { revisarIdeas } from "../tools/wiki/paginas.mjs";
+import { splitFrontmatter, valorEntreComillas } from "../tools/frontmatter.mjs";
+import { validarWiki } from "../tools/validar-wiki.mjs";
 import { destinosDeOrigin } from "../tools/wiki/repo.mjs";
 import { analizar } from "../tools/wiki/revisar.mjs";
 import { detectarTipos } from "../tools/wiki/tipos.mjs";
 import { ver } from "../tools/wiki/ver.mjs";
 
+const hayPython = ["python3", "python"].some((bin) => spawnSync(bin, ["-c", "import sys; sys.exit(sys.version_info < (3, 9))"]).status === 0);
 const PORTAL = fileURLToPath(new URL("../", import.meta.url));
 const REPO = "vanttec/demo";
 const URL_PR = "https://github.com/vanttec/demo/pull/7";
@@ -388,8 +393,9 @@ test("revisar: no enseña un token pegado en el frontmatter", async () => {
 test("revisar con el wiki_claims.py real: encuentra las citas rotas y la nueva", (t) => {
   const { buscar, correr } = crearContexto();
   const informe = revisarPagina(pagina("[a](../src/main.py#L1)\n[b](../src/main.py#L99)\n[c](../no.py#L1)"), { buscar, correr });
-  if (!informe.citasComprobadas) return t.skip("sin Python 3");
-  assert.deepEqual(informe.errores.map((e) => [e.linea, e.que.split(" ")[1]]), [[10, "FUERA:"], [11, "FALTA:"]]);
+  if (!hayPython) return t.skip("sin Python 3");
+  assert.equal(informe.citasComprobadas, true);
+  assert.deepEqual(informe.errores.map((e) => [e.linea, e.que.split(" ")[1]]), [[1, "SIN_REGISTRO:"], [10, "FUERA:"], [11, "FALTA:"]]);
   assert.match(informe.avisos[0].que, /NUEVA/);
 });
 
@@ -617,4 +623,100 @@ test("ver: si faltan las dependencias del portal explica cómo instalarlas y no 
   const { dir } = clon({ "openwiki/p.md": pagina("hola") });
   const { ctx } = contexto(dir);
   await assert.rejects(ver(ctx, { portal: carpeta(), servir: () => assert.fail("no debe arrancar") }), /npm ci/);
+});
+
+// ---------- Lectura del Markdown ----------
+
+test("código en línea: puede seguir en la línea siguiente, sin mover las líneas ni pasar de su párrafo", () => {
+  const md = "a `x\n[no](b.md)` fin\n\n`suelto\n\n[si](c.md) `\n```js `x`\n[tambien](d.md)";
+  const lineas = lineasSinCodigo(md);
+  assert.equal(lineas.length, md.split("\n").length);
+  assert.deepEqual(enlacesInternos(lineas).map((e) => e.destino), ["c.md", "d.md"]);
+  assert.deepEqual(enlacesInternos(lineasSinCodigo("- a `b\n- [x](c.md) `d")).map((e) => e.destino), ["c.md"]);
+});
+
+test("enlaces: el destino puede llevar paréntesis equilibrados o con barra", () => {
+  assert.deepEqual(enlacesInternos(["[a](x_(1).md) [b](y\\).md) [c](z.md \"t (u)\")"]).map((e) => e.destino), ["x_(1).md", "y).md", "z.md"]);
+});
+
+test("la idea se mide entera aunque siga en otra línea de la cita", () => {
+  const con = (idea) => `# P\n\n## A\n\n${idea}\n\ntexto\n`;
+  const larga = "palabra ".repeat(20).trim();
+  const cuantas = (md) => revisarIdeas(md, lineasSinCodigo(md)).length;
+  const corta = cuantas(con("> **Idea:** el sub mantiene la profundidad."));
+  assert.equal(cuantas(con("> **Idea:** el sub mantiene\n> la profundidad.")), corta);
+  assert.ok(cuantas(con(`> **Idea:** ${larga}\n> ${larga} ${larga}`)) > corta);
+});
+
+test("frontmatter: el comentario tras un valor entre comillas no es parte del valor", () => {
+  const campos = (yaml) => splitFrontmatter(`---\n${yaml}\n---\n# P\n`);
+  const texto = JSON.stringify(campos('title: "A # B" # nota\ndescription: "d"\n  # una\n  # dos'));
+  assert.ok(texto.includes("A # B") && !/nota|una|dos/.test(texto), texto);
+  assert.equal(valorEntreComillas('"a" b'), null);
+  assert.equal(valorEntreComillas('"a'), null);
+  assert.equal(valorEntreComillas("'a''b' # c\n  # d"), "'a''b'");
+});
+
+// ---------- wiki_claims.py ----------
+
+const correrClaims = (dir, orden = "check") => spawnSync(["python3", "python"].find((b) => spawnSync(b, ["--version"]).status === 0), ["-I", "-B", join(PORTAL, "plantillas/kit/tools/wiki_claims.py"), orden, "--raiz", dir], { encoding: "utf8", timeout: 20_000 });
+
+test("wiki_claims.py: acepta comentarios tras las comillas y no se atasca con una línea larga de acentos graves", (t) => {
+  if (!hayPython) return t.skip("sin Python 3");
+  const { dir } = clon({ "openwiki/p.md": pagina("`".repeat(60_000) + " x `", 'title: "P"\ntype: page\ndescription: "d" # uno\n  # dos\n  # tres\nestado: sin-auditar') });
+  const antes = Date.now();
+  const r = correrClaims(dir);
+  assert.ok(Date.now() - antes < 15_000);
+  assert.ok(!/comillas/i.test(r.stdout + r.stderr), r.stdout + r.stderr);
+});
+
+test("wiki_claims.py: no lee archivos de fuera del repositorio a través de un enlace", (t) => {
+  if (!hayPython) return t.skip("sin Python 3");
+  const { dir } = clon({ "openwiki/p.md": pagina("[a](../src/fuera/x.py#L1)"), "src/main.py": "uno\n" });
+  const ajena = carpeta();
+  escribir(ajena, { "x.py": "secreto\n" });
+  symlinkSync(ajena, join(dir, "src/fuera"), "junction");
+  const r = correrClaims(dir);
+  assert.match(r.stdout + r.stderr, /FALTA|no se puede leer/);
+});
+
+// ---------- PR: qué entra ----------
+
+test("PR: si la wiki cita código sin commit, no lo ofrece y dice cuál", async () => {
+  const { dir, remoto } = clon({ "src/main.py": "uno\n", "openwiki/p.md": pagina("[a](../src/main.py#L1)\n[b](../src/nuevo.py#L1)") });
+  escribir(dir, { "src/nuevo.py": "x\n" });
+  const { ctx, registro, salida } = contexto(dir, { respuestas: [...DATOS, ESCRITA] });
+  await main(["crear"], ctx);
+  assert.match(salida(), /todavía no tiene commit.*src\/nuevo\.py/);
+  assert.ok(!/commit.*src\/main\.py/.test(salida()));
+  assert.deepEqual(registro.gh, []);
+  assert.deepEqual(ramasRemotas(remoto), ["main"]);
+});
+
+test("PR: sube la versión revisada de una página aunque el índice tuviera otra anterior", async () => {
+  const { dir, remoto } = clon({ "src/main.py": "uno\n", "openwiki/index.md": pagina("base") });
+  escribir(dir, { "openwiki/index.md": pagina("vieja") });
+  git(dir, "add", "openwiki/index.md");
+  escribir(dir, { "openwiki/index.md": pagina("base") });
+  const { ctx } = contexto(dir, { respuestas: [...DATOS, ESCRITA, "s"] });
+  assert.equal(await main(["crear"], ctx), 0);
+  const rama = ramasRemotas(remoto).find((r) => r !== "main");
+  assert.equal(git(remoto, "show", `${rama}:openwiki/index.md`), pagina("base"));
+});
+
+test("en Linux y macOS un archivo sin permiso de ejecución no cuenta como programa", { skip: process.platform === "win32" }, () => {
+  const [a, b] = [carpeta(), carpeta()];
+  writeFileSync(join(a, "claude"), "x", { mode: 0o644 });
+  writeFileSync(join(b, "claude"), "x", { mode: 0o755 });
+  assert.equal(buscarEnPath("claude", { env: { PATH: `${a}:${b}` }, plataforma: "linux" }), join(b, "claude"));
+});
+
+test("validador del portal: comentarios tras las comillas y líneas largas de acentos graves, igual que el script del kit", async () => {
+  const validar = (md) => validarWiki({ md, original: md, pagina: "p.md", existe: () => true, leerLineas: () => ["x"] });
+  const base = pagina("hola");
+  const conComentarios = pagina("hola", 'title: "P"\ntype: page\ndescription: "d" # uno\n  # dos\n  # tres\nestado: "sin-auditar" # x');
+  assert.deepEqual(await validar(conComentarios), await validar(base));
+  const antes = Date.now();
+  await validar(pagina("`".repeat(60_000) + " x `"));
+  assert.ok(Date.now() - antes < 5000);
 });

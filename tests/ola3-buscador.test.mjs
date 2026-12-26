@@ -221,6 +221,27 @@ test("resultados de Electrónica y Mecánica: una sola petición por pausa, pint
   assert.equal(caja.querySelector("[role=status]").textContent, "1 resultado");
 });
 
+test("un código de Electrónica sale en las coincidencias exactas; pulsar la sección de la página abierta cierra el buscador", async () => {
+  const fila = { proyecto: "uuv", nombre: "UUV · sw", disciplina: "electronica", slug: "pcb", titulo: "PCB", ancla: "s-bus", seccion: "Bus", codigo: "INA219", igual: true };
+  const p = abrir({ resultados: [], hayMas: false, codigos: { paginas: [fila], total: 1 } });
+  p.w.history.replaceState(null, "", "/uuv/electronica/?p=pcb");
+  p.ctrlK();
+  p.teclear("INA219");
+  await esperar(400);
+  const caja = p.d.querySelector("[data-busqueda-codigos]");
+  assert.equal(caja.hidden, false);
+  assert.equal(caja.querySelector("[role=status]").textContent, "1 página");
+  assert.equal(caja.querySelector("li p").textContent, "INA219 · UUV · Electrónica · Bus");
+  assert.equal(p.d.querySelector("[data-busqueda-hw-estado]").textContent, "Solo en las coincidencias exactas.");
+  const enlace = caja.querySelector("a");
+  assert.equal(enlace.getAttribute("href"), "/uuv/electronica/?p=pcb#s-bus");
+  enlace.click();
+  assert.equal(p.d.getElementById("search").open, false);
+  p.ctrlK();
+  p.teclear("x");
+  assert.equal(caja.hidden, true, "al cambiar el texto se quita lo anterior");
+});
+
 test("si la búsqueda de hardware falla, lo dice y la de la wiki sigue", async () => {
   const p = abrir(null);
   p.ctrlK();

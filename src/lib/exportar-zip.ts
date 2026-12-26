@@ -6,7 +6,7 @@
 //   manifiesto.json               datos de cada página y, si algo falló, qué falta
 import { sanearNombre } from "../../lib/archivos-nombre.mjs";
 import { alAbortar, mensajeError, TIMEOUT_API_MS, urlPagina } from "./hardware-editor.ts";
-import { adjuntosDeBloques, LIMITES, recorrer, separarFrontmatter, tamano, tituloDeMd } from "./importar-plan.ts";
+import { adjuntosDeBloques, LIMITES, MANIFIESTO, recorrer, separarFrontmatter, tamano, tituloDeMd } from "./importar-plan.ts";
 
 // ---------- zip ----------
 
@@ -333,7 +333,7 @@ export function crearDescarga({ proyecto, disciplina, fetch, alProgreso = () => 
         paginas: listas.map((p) => ({ id: p.slug, titulo: p.titulo, estado: p.estado, revision: p.version, autor: p.autor, fecha: p.actualizado, archivo: nombres.get(p.slug) })),
         adjuntos: [...adjuntos].map(([id, a]) => ({ id, nombre: a.nombre, archivo: rutas.get(id) })),
       };
-      texto("manifiesto.json", `${JSON.stringify(manifiesto, null, 2)}\n`);
+      texto(MANIFIESTO, `${JSON.stringify(manifiesto, null, 2)}\n`);
       const datos = crearZip(entradas, cuando);
       const total = entradas.reduce((s, e) => s + e.datos.size, 0);
       const pasa =

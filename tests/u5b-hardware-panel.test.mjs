@@ -24,7 +24,7 @@ function cliente() {
         b.onLoad({ filter: /.*/, namespace: "fixture" }, ({ path }) => ({ contents: ({
           "./mermaid": "export function dibujarMermaidEn() {}",
           "../lib/hardware-md": `export function crearRenderizador(w) {return { fragmento() { return w.document.createDocumentFragment(); } }; }
-            export function montarVisores() {} export function diagramasDe() { return []; }`,
+            export function montarVisores() {} export function anclarEncabezados() {} export function diagramasDe() { return []; }`,
           "./editor-visual": `export async function montarCrepe() { document.body.dataset.visualMontado = "1"; throw Error("solo prueba"); }`,
         })[path] ?? "" }));
       },

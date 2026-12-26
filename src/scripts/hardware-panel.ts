@@ -64,18 +64,19 @@ export function pintarPanelHardware(panel: HTMLElement, proyecto: string, discip
 
 // Placas y piezas con su estado y su revisión, tal como las da ?piezas=1. Lo roto va primero; sin piezas no hay sección.
 const ORDEN_ESTADO = ["rota", "en uso", "repuesto", "obsoleta", ""];
-export function pintarPiezas(panel: HTMLElement, proyecto: string, disciplina: string, datos: unknown) {
+export function pintarPiezas(panel: HTMLElement, proyecto: string, disciplina: string, datos: unknown, parcial = false) {
   const caja = panel.querySelector<HTMLElement>("[data-hw-panel-piezas]");
   if (!caja) return;
   const piezas = (Array.isArray(datos) ? (datos as (PiezaPagina & { slug: string; pagina: string })[]) : [])
     .filter((p) => p && typeof p.slug === "string" && ORDEN_ESTADO.includes(p.estado))
     .sort((a, b) => ORDEN_ESTADO.indexOf(a.estado) - ORDEN_ESTADO.indexOf(b.estado));
-  caja.hidden = !piezas.length;
+  caja.hidden = !piezas.length && !parcial;
   const doc = panel.ownerDocument;
   caja.querySelector("[data-hw-panel-piezas-resumen]")!.textContent = ESTADOS_PIEZA
     .map((e) => ({ e, n: piezas.filter((p) => p.estado === e).length }))
     .filter(({ n }) => n)
     .map(({ e, n }) => `${ETIQUETAS_PIEZA[e]}: ${n}`)
+    .concat(parcial ? "El área tiene muchas páginas: no se revisaron todas" : [])
     .join(" · ");
   caja.querySelector("[data-hw-panel-piezas-lista]")!.replaceChildren(...piezas.map((p) => {
     const item = doc.createElement("li");

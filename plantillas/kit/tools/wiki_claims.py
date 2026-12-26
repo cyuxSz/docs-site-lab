@@ -39,7 +39,7 @@ LINK = re.compile(
 )
 EXTERNAL_SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 BLOCKING = ("CAMBIADA", "FALTA", "FUERA", "ILEGIBLE", "MOVIDA", "SIN_CERRAR")
-FENCE = re.compile(r"^ {0,3}(`{3,}(?!.*`)|~{3,})")  # con más acentos graves en la línea es código en línea
+FENCE = re.compile(r"^ {0,3}(`{3,}(?!`)(?!.*`)|~{3,})")  # con más acentos graves en la línea es código en línea
 SANGRADO = re.compile(r" {4}| {0,3}\t")  # bloque de código sin cerco
 VINETA = re.compile(r"( {0,3})([-+*]|\d{1,9}[.)])([ \t]+|$)")
 RAYA = re.compile(r" {0,3}([-*])(?:[ \t]*\1){2,}[ \t]*$")  # «- - -» es una raya, no una lista
@@ -47,6 +47,7 @@ TICKS = re.compile(r"`+")
 AVISAN = ("NUEVA",)  # se muestran, pero no hacen fallar a check
 ESTADOS = ("sin-auditar", "en-revision", "auditada")
 CAMPO = re.compile(r"^[\w-]+:(\s|$)")
+ENTRE_COMILLAS = re.compile(r"""^(?:"(?:[^"\\]|\\[\s\S])*"|'(?:[^']|'')*')""")
 BLANCO = re.compile(r"\s*")
 ANGULO = re.compile(r"<([^<>]*)>")
 FIN_DESTINO = re.compile(r"[)\s]")
@@ -65,9 +66,13 @@ def use_root(root):
 
 
 def read_text(path):
+    """Solo archivos normales dentro del repositorio: uno ajeno puede traer un enlace a un dispositivo o a otra carpeta."""
     try:
-        return path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
+        real = path.resolve()
+        if not real.is_file() or not real.is_relative_to(ROOT):
+            return None
+        return real.read_text(encoding="utf-8")
+    except (OSError, RuntimeError, UnicodeDecodeError):
         return None
 
 
@@ -227,7 +232,10 @@ def encabezado(lines):
         if name in seen:
             out.append((n, f"el campo «{name}» está repetido: deja solo uno", True))
         seen.add(name)
-        if value[:1] in ("\"", "'") and not re.match(r"""^(?:"(?:[^"\\]|\\[\s\S])*"|'(?:[^']|'')*')\s*(?:#.*)?$""", value):
+        quoted = ENTRE_COMILLAS.match(value)
+        if quoted and all(re.match(r"\s*(?:#|$)", l) for l in value[quoted.end():].split("\n")):  # detrás, solo comentarios
+            value = quoted.group(0)
+        elif value[:1] in ("\"", "'"):
             out.append((n, f"las comillas de «{name}» no se cierran bien", True))
         if name == "estado":
             state = re.sub(r"\s+#.*$", "", value).strip("\"'")
@@ -327,8 +335,11 @@ def head():
 def load_stored():
     stored = {}
     if CLAIMS.exists():
+        text = read_text(CLAIMS)
+        if text is None:
+            sys.exit(f"{CLAIMS.relative_to(ROOT).as_posix()} no se puede leer: tiene que ser un archivo normal del repositorio, en UTF-8.")
         try:
-            data = json.loads(CLAIMS.read_text(encoding="utf-8"))
+            data = json.loads(text)
         except ValueError:
             sys.exit(f"{CLAIMS.relative_to(ROOT).as_posix()} no es un JSON válido: recupéralo de git, o bórralo y corre stamp.")
         for c in data.get("claims", []):

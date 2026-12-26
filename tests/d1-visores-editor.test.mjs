@@ -56,7 +56,7 @@ test("pÃ¡gina de hardware: acciones 'PDF' y 'Lista de materiales (CSV)' del menÃ
 });
 
 test("script del editor: monta los visores tras pintar (vista previa sin iframes) y reutiliza subir() para el PDF", () => {
-  const s = leer("src/scripts/hardware-editor.ts");
+  const s = leer("src/scripts/hardware-editor.ts") + leer("src/scripts/hardware-insertar.ts");
   assert.match(s, /montarVisores\(/);
   assert.match(s, /vistaPrevia:\s*destino === previa/);
   assert.match(s, /bloquePdf\(/);

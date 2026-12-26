@@ -592,7 +592,9 @@
     min-height: 52px;
     padding: 4px 0;
     border-radius: 10px;
-    font-size: min(.6875rem, 2.85vw);
+    /* El último valor solo manda si la persona agrandó la letra del navegador: entonces crece y la palabra se parte. */
+    font-size: max(min(.6875rem, 2.85vw), .45rem);
+    overflow-wrap: anywhere;
   }
 
   /* En negrita, «Electrónica» no cabe a 360 px: el fondo ya señala la página actual. */

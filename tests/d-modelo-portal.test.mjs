@@ -208,7 +208,7 @@ test("página de hardware: ítem «Modelo 3D (STL o GLB)» después del de KiCad
 });
 
 test("script del editor: conecta el ítem con conectarInsertarModelo y lo trata igual que KiCad (disabled, hidden, modo visual)", () => {
-  const s = leer("src/scripts/hardware-editor.ts");
+  const s = leer("src/scripts/hardware-editor.ts") + leer("src/scripts/hardware-insertar.ts");
   assert.match(s, /import\s*\{[^}]*\bconectarInsertarModelo\b[^}]*\}\s*from\s*["']\.\/hardware-insertar-modelo["']/);
   assert.match(s, /conectarInsertarModelo\(/);
   assert.match(s, /btnInsertarModelo\s*=\s*\$<HTMLButtonElement>\("\[data-hw-insertar-modelo\]"\)/);
