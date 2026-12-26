@@ -554,7 +554,7 @@ test("g2 13 · projectNav dice si el proyecto tiene software: false sin repo (so
 test("g2 13 · Base.astro no pinta las pestañas de software (Resumen, Grafo) en un proyecto solo de hardware", () => {
   const src = leer(BASE);
   assert.match(src, /software\?:\s*boolean/, "Props.project admite `software?: boolean`");
-  assert.match(src, /\{project && pestanasSoftware && \(\s*<nav class="ptabs"/, "las pestañas siguen dependiendo de pestanasSoftware");
+  assert.match(src, /\{project && pestanasSoftware\b[^{}\n]* && \(\s*<nav class="ptabs"/, "las pestañas siguen dependiendo de pestanasSoftware aunque otra vista las oculte");
 
   const hw = projectNav(SOLO_HARDWARE);
   // /<id>/auditoria/ llama a Base sin `current`; /<id>/comentarios/ con current="wiki".

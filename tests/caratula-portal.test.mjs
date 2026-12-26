@@ -47,13 +47,16 @@ test("software.astro: «Continuar» cae en /<id>/software/ y no en la carátula"
 
 // ---------- /<id>/: carátula ----------
 
-test("carátula: tarjetas de tarjetasCaratula, arte del vehículo y current=\"caratula\"", () => {
+test("carátula: tarjetas de tarjetasCaratula, panel común y current=\"caratula\"", () => {
   const s = read(CARATULA);
   assert.match(s, /import\s*\{[^}]*tarjetasCaratula[^}]*\}\s*from\s*["']\.\.\/\.\.\/lib\/data["']/);
   assert.match(s, /class="caratula"/);
-  assert.match(s, /<VehicleArt\b/);
+  assert.doesNotMatch(s, /<VehicleArt\b|tb-mapa/);
   assert.match(s, /current="caratula"/);
-  assert.match(s, /tarjetasCaratula\(p\)\.map\(/);
+  assert.match(s, /const tarjetas = sinConstruir \? \[\] : tarjetasCaratula\(p\);/);
+  assert.match(s, /\bareas\.map\(/);
+  assert.match(s, /<details class="tb-p tb-detalles tb-detalle">/);
+  assert.doesNotMatch(s, /caratula-cards|tb-detalle-card/, "el detalle no repite las tarjetas grandes");
 });
 
 test("carátula: ya no contiene la portada de software", () => {
@@ -64,22 +67,16 @@ test("carátula: ya no contiene la portada de software", () => {
   assert.doesNotMatch(s, /content="Resumen"/, "el «Resumen» de la búsqueda es /<id>/software/");
 });
 
-test("carátula: la tarjeta Software lleva la información de software del proyecto (resumen, cifras y fecha), sin ilustración", () => {
+test("carátula: el detalle solo describe el vehículo y los datos de Software están en su tablero", () => {
   const s = read(CARATULA);
-  const tarjeta = s.match(/<a class="card caratula-card"[^>]*data-caratula="software">[^]*?<\/a>/)?.[0] ?? "";
-  assert.ok(tarjeta, "tarjeta Software");
-  for (const campo of ["resumen.pages", "resumen.claims", "resumen.rosNodes", "resumen.diagrams", "resumen.updated", "p.summary", "p.note"]) {
-    assert.ok(tarjeta.includes(campo), `la tarjeta usa ${campo}`);
+  const detalle = s.match(/<details class="tb-p tb-detalles tb-detalle">[\s\S]*?<\/details>/)?.[0] ?? "";
+  assert.match(detalle, /Sobre el \{corto\}/);
+  assert.match(detalle, /p\.descripcionCaratula \?\? p\.summary/);
+  assert.doesNotMatch(detalle, /<a |tarjetas\.map|resumen\.pages|p\.note/);
+  const sw = read(SOFTWARE);
+  for (const campo of ["p.pages", "p.claims", "p.rosNodes", "p.diagramList", "p.updated", "p.summary", "p.note"]) {
+    assert.ok(sw.includes(campo), `Software conserva ${campo}`);
   }
-  assert.ok(!tarjeta.includes("VehicleArt"), "la tarjeta no lleva ilustración");
-});
-
-test("inicio: con disciplinas la tarjeta del proyecto es general (nombre corto y resumen) y sin disciplinas conserva el contenido de software", () => {
-  const s = read("src/pages/index.astro");
-  assert.match(s, /const general = live && Object\.keys\(p\.disciplinas \?\? \{\}\)\.length > 0/);
-  assert.match(s, /general \? nombreCorto\(p\.name\) : p\.name/);
-  assert.match(s, /general \? \(p\.resumenInicio \?\? p\.summary\) : p\.summary/);
-  assert.match(s, /!general && p\.note/);
 });
 
 test("encabezado: el rastro de la barra superior usa solo el nombre corto del proyecto", () => {
@@ -87,23 +84,23 @@ test("encabezado: el rastro de la barra superior usa solo el nombre corto del pr
   assert.match(b, /class="crumb" href=\{`\/\$\{project\.id\}\/`\}>\{nombreCorto\(project\.name\)\}/);
 });
 
-test("carátula: tarjetas de hardware son enlaces con hueco reservado para las cifras", () => {
+test("carátula: el único enlace de cada área de hardware carga su fecha y anillo", () => {
   const s = read(CARATULA);
-  assert.match(s, /<a[^>]*class="card caratula-card"[^>]*href=\{t\.href\}/);
-  assert.match(s, /data-caratula-hw=\{t\.id\}/);
-  assert.match(s, /data-proyecto=\{p\.id\}/);
-  assert.match(s, /<span class="card-meta caratula-cifras" data-caratula-cifras[^>]*>/);
-  const css = read("src/styles/global.css");
-  const r = [...css.matchAll(/\.caratula-cifras[^{]*\{([^}]*)\}/g)].map((m) => m[1]).join("\n");
-  assert.match(r, /min-height:/, "sin layout shift: la línea de cifras reserva su alto");
+  const area = s.match(/<Area\s+class:list=\{\["tb-area"[\s\S]*?<\/Area>/)?.[0] ?? "";
+  assert.match(area, /href=\{t\.href\}/);
+  assert.match(area, /data-caratula-hw=\{disponible && !esSw \? t\.id : undefined\}/);
+  assert.match(area, /data-proyecto=\{disponible && !esSw \? p\.id : undefined\}/);
+  assert.match(area, /<time[^>]*data-caratula-fecha hidden>/);
+  assert.match(area, /data-anillo-progreso/);
+  assert.doesNotMatch(s, /data-caratula-cifras/);
 });
 
-test("carátula: proyecto sin disciplinas redirige a /<id>/software/ sin romper «atrás»", () => {
+test("carátula: los proyectos con solo Software conservan su propia portada sin redirección", () => {
   const s = read(CARATULA);
-  assert.match(s, /<meta\s+http-equiv="refresh"\s+content=\{`0;\s*url=\/\$\{p\.id\}\/software\/`\}/);
-  assert.match(s, /href=\{`\/\$\{p\.id\}\/software\/`\}/, "enlace visible por si el refresh está bloqueado");
-  const js = leerSiExiste(SCRIPT);
-  assert.match(js, /location\.replace\(/, "replace: la carátula no queda en el historial");
+  assert.doesNotMatch(s, /http-equiv="refresh"|data-caratula-redirige/);
+  assert.match(s, /const Area = disponible \? "a" : "div"/);
+  assert.match(s, /\{!disponible && <span[^>]*>Por documentar<\/span>/);
+  assert.match(leerSiExiste(SCRIPT), /location\.replace\(destino\)/, "se conservan las redirecciones de URLs históricas");
 });
 
 test("carátula: scripts procesados por Astro (CSP por hash), sin is:inline", () => {
@@ -118,7 +115,7 @@ test("scripts/caratula.ts: redirige anclas viejas y pide el índice a /api/hardw
   assert.match(js, /from\s+["']\.\.\/lib\/caratula(\.ts)?["']/);
   assert.match(js, /redirigirAncla\(/);
   assert.match(js, /datosTarjeta\(/);
-  assert.match(js, /textoCifras\(/);
+  assert.match(js, /fecha\.dateTime = d\.actualizado/);
   assert.match(js, /\/api\/hardware\/\?/);
   assert.match(js, /credentials:\s*["']same-origin["']/);
   assert.doesNotMatch(js, /innerHTML/, "las cifras se escriben con textContent");
@@ -136,12 +133,14 @@ test("Base.astro: current admite caratula; las pestañas de software no pintan d
   assert.match(tabs, /href=\{`\/\$\{project\.id\}\/software\/`\}[^>]*>Resumen</);
 });
 
-test("Base.astro: .ptabs solo en páginas de software (ni carátula ni Electrónica/Mecánica)", () => {
+test("Base.astro: las pestañas excluyen carátula, hardware y el tablero Software", () => {
   const src = read(BASE);
   assert.match(src, /const pestanasSoftware = [^;\n]*/);
   const def = src.match(/const pestanasSoftware = ([^;\n]*)/)?.[1] ?? "";
   for (const v of ["caratula", "electronica", "mecanica"]) assert.ok(def.includes(v) || def.includes("esDisciplina"), `pestanasSoftware excluye ${v}`);
-  assert.match(src, /\{project && pestanasSoftware && \(\s*<nav class="ptabs"/);
+  const guard = src.match(/\{(project && pestanasSoftware[^{}\n]*) && \(\s*<nav class="ptabs"/)?.[1] ?? "";
+  assert.match(guard, /!tableroSoftware\b/, "Software no duplica las pestañas");
+  assert.match(read(SOFTWARE), /<Base[^]*?\btableroSoftware>/, "el tablero solicita explícitamente la excepción");
 });
 
 test("Base.astro: Electrónica/Mecánica llevan cabecera propia con vuelta a la carátula", () => {
@@ -194,7 +193,7 @@ test("[...slug].astro: no genera rutas reservadas (software, páginas fijas, dis
 
 test("inicio: las tarjetas de proyecto usan entradaProyecto", () => {
   const s = read("src/pages/index.astro");
-  assert.match(s, /entradaProyecto\(/);
+  assert.match(s, /entrada: entradaProyecto/);
 });
 
 test("projects.json: ninguna disciplina se llama software", () => {
@@ -224,5 +223,10 @@ test(".phead: la flecha está oculta a lectores y el enlace tiene nombre accesib
 test("scripts/caratula.ts: valida el id antes de cualquier location.replace", () => {
   const js = read(SCRIPT);
   assert.ok(js.includes(String.raw`/^[\w-]+$/.test(id)`), "valida el id");
-  assert.match(js, /idValido && document\.querySelector/);
+  assert.match(js, /const destino = idValido \? redirigirAncla/);
+});
+
+test("software/<recurso>: la wiki y la página del recurso usan la misma lista", () => {
+  assert.match(read("src/pages/[project]/[...slug].astro"), /slugReservado\(slug, [^\n]*recursos\.get\(entry\.data\.project\)\)/);
+  assert.match(read("src/pages/[project]/software/[recurso].astro"), /recursosSoftware\(load\(p\.id\)\)/);
 });

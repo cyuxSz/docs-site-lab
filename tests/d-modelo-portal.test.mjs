@@ -87,7 +87,7 @@ test("CSP: idéntica a la de antes del lote (sin worker-src, blob: solo en img-s
   const config = (await import("../astro.config.mjs")).default;
   const csp = config.security.csp;
   assert.deepEqual(csp.scriptDirective.resources, ["'self'", "'wasm-unsafe-eval'"]);
-  assert.equal(csp.scriptDirective.hashes.length, 1, "solo el hash del script del tema");
+  assert.equal(csp.scriptDirective.hashes.length, 2, "solo los hashes de tema y tablero");
   assert.deepEqual(csp.styleDirective.resources, ["'self'", "'unsafe-inline'"]);
   assert.deepEqual(csp.directives, [
     "default-src 'self'",

@@ -26,8 +26,8 @@ test("diseño único: nada en src/ ni en astro.config.mjs menciona 'diseno' (?di
   assert.deepEqual(sucios, []);
 });
 
-test("diseño único: la CSP solo lleva el hash del script del tema", () => {
-  assert.match(read("astro.config.mjs"), /hashes:\s*\[\s*temaHash\s*\]/);
+test("diseño único: la CSP solo lleva los hashes permitidos", () => {
+  assert.match(read("astro.config.mjs"), /hashes:\s*\[\s*temaHash,\s*tableroHash\s*\]/);
 });
 
 test("diseño único: tablas como tarjetas en teléfono sin depender de [data-diseno]", () => {
@@ -37,7 +37,7 @@ test("diseño único: tablas como tarjetas en teléfono sin depender de [data-di
 });
 
 test("diseño único: el grafo usa siempre el layout por capas en la vista ROS y conserva ?seccion", () => {
-  const src = read("src/components/RoboticsGraph.tsx");
+  const src = ["src/components/RoboticsGraph.tsx", "src/components/ComboNodo.tsx", "src/lib/grafo-url.ts"].map((f) => read(f)).join("\n");
   assert.doesNotMatch(src, /rg-help|Cómo leer este grafo/, "queda el recuadro de ayuda de B");
   assert.match(src, /const capas = data\?\.view === "ros" && Boolean\(data\.flowEdges\)/);
   assert.match(src, /q\.get\("seccion"\)/);

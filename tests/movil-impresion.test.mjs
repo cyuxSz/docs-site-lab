@@ -7,7 +7,7 @@
 // El CSS se resuelve de verdad (media, especificidad, !important y orden) sobre un DOM de jsdom; no se busca solo texto.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
@@ -256,10 +256,27 @@ test("P1b: en la página de disciplina (autor, actualizado, versión, historial)
   assert.notEqual(valor(r, botonDer(d), "display", TABLET), "none");
 });
 
-test("P1b: la forma del cajón de la wiki sigue siendo <dl> + nav.toc-box dentro de aside.meta", () => {
+test("P1b: los datos y el índice adaptativo son hermanos dentro de aside.meta", () => {
   const aside = /<aside class="meta" id="barra-der"[^>]*>[^]*?<\/aside>/.exec(read(SLUG))?.[0] ?? "";
   assert.match(aside, /<aside[^>]*>\s*<dl>/, "el <dl> es hijo directo del cajón");
-  assert.match(aside, /<\/dl>[^]*<nav class="toc-box"/, "el índice va fuera del <dl>");
+  assert.match(aside, /<\/dl>[^]*<nav\b[^>]*class="(?:[^"]*\s)?toc-box(?:\s[^"]*)?"/, "el índice va fuera del <dl>");
+  const html = new URL("../dist/uuv/packages/uuv_control/index.html", import.meta.url);
+  if (!existsSync(html)) return;
+  const { window } = new JSDOM(readFileSync(html, "utf8"));
+  try {
+    const d = window.document;
+    const cajon = d.querySelector("aside.meta#barra-der");
+    const datos = cajon?.querySelector(":scope > dl");
+    const indice = cajon?.querySelector(":scope > nav.toc-box");
+    assert.ok(datos?.querySelector("dt") && datos?.querySelector("dd"), "el cajón conserva los datos");
+    assert.equal(indice?.getAttribute("aria-label"), "En esta página");
+    assert.equal(d.querySelectorAll("nav.toc-box").length, 1, "un índice compartido, no duplicado");
+    assert.ok(datos.compareDocumentPosition(indice) & window.Node.DOCUMENT_POSITION_FOLLOWING);
+    const enlace = indice.querySelector('a[href^="#"]');
+    assert.ok(enlace && d.getElementById(decodeURIComponent(enlace.getAttribute("href").slice(1))));
+  } finally {
+    window.close();
+  }
 });
 
 const barrasLib = await import("../src/lib/barras.ts");

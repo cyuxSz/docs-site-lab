@@ -34,7 +34,7 @@ test("C1 [...slug].astro: ya no hay fila .barras-control ni botón 'Modo enfoque
   assert.doesNotMatch(src, /data-enfoque-btn|Modo enfoque/);
 });
 
-test("C1 [...slug].astro: cada barra tiene su botón solo-ícono (riel) con aria-label, title, aria-expanded y aria-controls", () => {
+test("C1 [...slug].astro: cada cajón tiene su cierre con aria-label, title, aria-expanded y aria-controls", () => {
   const src = read(SLUG);
   for (const [lado, id, nombre] of [["izq", "barra-izq", "navegación"], ["der", "barra-der", "índice"]]) {
     const riel = botones(src, `data-barra="${lado}"`).filter((b) => /class="[^"]*\bbarra-btn\b/.test(apertura(b)));
@@ -43,7 +43,7 @@ test("C1 [...slug].astro: cada barra tiene su botón solo-ícono (riel) con aria
     const a = apertura(b);
     assert.match(a, /type="button"/);
     assert.match(a, new RegExp(`aria-controls="${id}"`));
-    assert.match(a, /aria-expanded="true"/);
+    assert.match(a, /aria-expanded="false"/);
     assert.match(a, new RegExp(`aria-label="Ocultar ${nombre}"`));
     assert.match(a, new RegExp(`title="Ocultar ${nombre}"`));
     assert.match(b, /<svg\b[^>]*aria-hidden="true"/, "ícono SVG en el marcado, oculto a lectores");
@@ -51,12 +51,13 @@ test("C1 [...slug].astro: cada barra tiene su botón solo-ícono (riel) con aria
   }
 });
 
-test("C1 barras.ts: etiquetas con etiquetaBarra en todos los botones del lado; sin enfoque-btn ni 'Salir del enfoque'", () => {
+test("C1 barras.ts: etiquetas con etiquetaBarra en todos los botones del lado; sin botón flotante de salir del enfoque", () => {
   const s = read("src/scripts/barras.ts");
   assert.match(s, /\betiquetaBarra\b/);
   assert.match(s, /querySelectorAll[^(]*\(\s*["'`]\[data-barra/, "un lado puede tener dos botones (riel y móvil)");
   assert.match(s, /setAttribute\(\s*["']title["']|\.title\s*=/);
-  assert.doesNotMatch(s, /data-enfoque-btn|data-salir-enfoque|aria-pressed/);
+  // U4b: el botón «Enfoque» de la cabecera usa aria-pressed (data-boton-enfoque); sigue sin haber botón flotante.
+  assert.doesNotMatch(s, /data-enfoque-btn|data-salir-enfoque/);
   sinHtml("barras.ts", s);
 });
 
@@ -78,20 +79,22 @@ test("C2 global.css: con las dos barras plegadas el <main> se centra con margin-
 
 // ---------- 3. Modo enfoque ----------
 test("C3 sin botón flotante 'Salir del enfoque' en la página, el script ni el CSS", () => {
-  assert.doesNotMatch(read(SLUG), /salir-enfoque|Salir del enfoque/);
+  // U4b: «Salir del enfoque» es el texto del botón de la cabecera (.enfoque-salir), no un botón flotante.
+  assert.doesNotMatch(read(SLUG), /salir-enfoque|data-salir-enfoque/);
   assert.doesNotMatch(css(), /\.salir-enfoque|\.barras-control/);
 });
 
-test("C3 global.css: el enfoque deja los dos rieles y oculta migas, estrella y 'Ajustes de texto'", () => {
+test("C3 global.css: el enfoque oculta las barras (U4b: también sus rieles) y oculta migas, estrella y 'Ajustes de texto'", () => {
   const c = css();
   const enfoque = reglasCon(c, "[data-enfoque]");
   const ocultos = enfoque.filter((r) => /display:\s*none/.test(r)).join("\n");
   for (const sel of [".migas", ".favorito-btn", ".lectura-ajustes"]) assert.ok(ocultos.includes(sel), `el enfoque oculta ${sel}`);
-  assert.match(enfoque.join("\n"), /var\(--riel\)/, "en enfoque las barras quedan como rieles, no desaparecen");
+  // U4b: en enfoque las barras desaparecen del todo, sin rieles de 36 px (tests/u4b-enfoque-rama.test.mjs 5).
+  assert.ok(ocultos.includes(".barra-caja"), "el enfoque oculta las barras enteras");
 });
 
 // ---------- 4. Móvil ----------
-test("C4 [...slug].astro: botones de cajón (solo ícono) en la cabecera de la página para móvil", () => {
+test("C4 [...slug].astro: botones de cajón etiquetados en las herramientas de lectura", () => {
   const src = read(SLUG);
   const caja = src.match(/<div class="barras-movil"[^>]*>[^]*?<\/div>/)?.[0] ?? "";
   assert.ok(caja, "falta <div class=\"barras-movil\"> en la cabecera del <main>");
@@ -104,7 +107,9 @@ test("C4 [...slug].astro: botones de cajón (solo ícono) en la cabecera de la p
     assert.match(apertura(b), /aria-label="[^"]+"/);
     assert.match(b, /<svg\b[^>]*aria-hidden="true"/);
   }
-  assert.ok(src.indexOf('class="barras-movil"') < src.indexOf('class="migas"'), "va arriba, antes de las migas");
+  assert.ok(src.indexOf('class="migas"') < src.indexOf('class="prose"'), "las migas se conservan arriba");
+  assert.ok(src.indexOf('class="prose"') < src.indexOf('class="barras-movil"'), "los botones están en la barra de lectura");
+  assert.match(read("src/styles/pagina.css"), /wiki-herramientas-grupo \.barras-movil\s*\{[^}]*display:\s*flex/);
 });
 
 test("C4 global.css: .barras-movil solo bajo 900 px y los rieles (.barra-btn) no se ven en móvil", () => {
@@ -172,9 +177,9 @@ test("C6 global.css: botón de salir de la ruta con tokens y foco visible", () =
 });
 
 // ---------- 7. Slogan ----------
-test("C7 portada: 'Software, electrónica y mecánica de cada vehículo'", () => {
+test("C7 portada: h1 «VantTEC Docs» (el hero con lema se retiró en U2b)", () => {
   const src = read("src/pages/index.astro");
-  assert.match(src, /<h1>Software, electrónica y mecánica de <span class="grad">cada vehículo<\/span><\/h1>/);
+  assert.match(src, /<h1[^>]*>VantTEC Docs<\/h1>/);
   assert.doesNotMatch(src, /Navegando/);
 });
 
