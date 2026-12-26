@@ -17,6 +17,7 @@ import { revisarIdeas } from "../tools/wiki/paginas.mjs";
 import { splitFrontmatter, valorEntreComillas } from "../tools/frontmatter.mjs";
 import { validarWiki } from "../tools/validar-wiki.mjs";
 import { destinosDeOrigin } from "../tools/wiki/repo.mjs";
+import { ofrecerPr } from "../tools/wiki/pr.mjs";
 import { analizar } from "../tools/wiki/revisar.mjs";
 import { detectarTipos } from "../tools/wiki/tipos.mjs";
 import { ver } from "../tools/wiki/ver.mjs";
@@ -635,6 +636,13 @@ test("código en línea: puede seguir en la línea siguiente, sin mover las lín
   assert.deepEqual(enlacesInternos(lineasSinCodigo("- a `b\n- [x](c.md) `d")).map((e) => e.destino), ["c.md"]);
 });
 
+test("el código en línea no cruza el inicio de una cita ni sus párrafos", () => {
+  const destinos = (md) => enlacesInternos(lineasSinCodigo(md)).map((e) => e.destino);
+  assert.deepEqual(destinos("texto `x\n> [a](no.md) `y"), ["no.md"]);
+  assert.deepEqual(destinos("> texto `x\n> [a](no.md) `y"), []);
+  assert.deepEqual(destinos("> texto `x\n>\n> [a](no.md) `y"), ["no.md"]);
+});
+
 test("enlaces: el destino puede llevar paréntesis equilibrados o con barra", () => {
   assert.deepEqual(enlacesInternos(["[a](x_(1).md) [b](y\\).md) [c](z.md \"t (u)\")"]).map((e) => e.destino), ["x_(1).md", "y).md", "z.md"]);
 });
@@ -681,6 +689,14 @@ test("wiki_claims.py: no lee archivos de fuera del repositorio a través de un e
 });
 
 // ---------- PR: qué entra ----------
+
+test("PR: una carpeta enlazada con extensión md no se lee como página", async () => {
+  const { dir } = clon({ "openwiki/p.md": pagina("texto") });
+  symlinkSync(carpeta(), join(dir, "openwiki/alias.md"), "junction");
+  const { ctx, salida } = contexto(dir, { respuestas: ["n"] });
+  await ofrecerPr(ctx, dir, { repo: REPO, rama: "main" });
+  assert.match(salida(), /No se abrió ningún PR/);
+});
 
 test("PR: si la wiki cita código sin commit, no lo ofrece y dice cuál", async () => {
   const { dir, remoto } = clon({ "src/main.py": "uno\n", "openwiki/p.md": pagina("[a](../src/main.py#L1)\n[b](../src/nuevo.py#L1)") });

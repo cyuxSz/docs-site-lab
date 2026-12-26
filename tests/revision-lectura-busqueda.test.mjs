@@ -295,6 +295,16 @@ test("Enfoque antes de saber la cuenta: pasa al primer pendiente con su foco, sa
   assert.deepEqual(p.visible(), ["dos"]);
   assert.equal(p.d.activeElement.querySelector("h2")?.id, "dos", "el foco va con el bloque");
 
+  const leyendo = pestana(conHistorial(), { enfoque: false });
+  leyendo.d.querySelector("[data-boton-enfoque]").click();
+  const enlace = leyendo.d.createElement("a");
+  enlace.href = "#uno";
+  leyendo.d.querySelector("#d1").append(enlace);
+  enlace.focus();
+  await leyendo.entrar("ana");
+  assert.deepEqual(leyendo.visible(), ["uno"]);
+  assert.equal(leyendo.d.activeElement, enlace);
+
   const cerrado = pestana(conHistorial());
   await turno(); // el aviso de apertura llega después
   const panel = cerrado.d.querySelector(".wiki-estacion > details");
@@ -478,6 +488,13 @@ test("grafo: centra solo lo que no se ve y rehace el encuadre solo si cambia el 
 
 // ---------- Auditoría ----------
 const CASOS_MD = {
+  "numeración solo ASCII": ["١. texto\n\n   ## A\n\ncontenido", ["A"]],
+  "tabulador tras la viñeta": ["-\titem\n\n  ## A\n\ntexto", ["A"]],
+  "espacio tras la viñeta": ["- item\n\n  ## A\n\ntexto", []],
+  "número que sigue el párrafo": ["Párrafo\n2. continuación\n\n   ## A\n\ntexto", ["A"]],
+  "el uno interrumpe": ["Párrafo\n1. lista\n\n   ## A\n\ntexto", []],
+  "otro número tras línea vacía": ["Párrafo\n\n2. lista\n\n   ## A\n\ntexto", []],
+  "cierre de título": ["## A ##\ntexto", ["A"]],
   "cerco de tildes con texto detrás": ["## A\n\n~~~text\n~~~literal\n## no\n~~~\n", ["A"]],
   "cierre más largo y con espacios": ["## A\n\n```\nx\n`````  \n## B\n\ny\n", ["A", "B"]],
   "otro carácter o más corto no cierra": ["## A\n\n````\n~~~~\n```\n## no\n````\n", ["A"]],

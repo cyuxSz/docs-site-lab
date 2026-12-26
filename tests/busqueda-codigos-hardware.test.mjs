@@ -7,7 +7,7 @@ import { clienteD1 } from "../lib/almacen-d1.mjs";
 import { MAX_PAGINAS, textoPlano } from "../lib/buscar-hardware.mjs";
 import { crearHandler } from "../lib/hardware-core.mjs";
 import { MAX_CODIGOS, unirCoincidencias } from "../src/lib/busqueda-codigos.ts";
-import { filasCodigoHardware } from "../src/lib/busqueda-hardware.ts";
+import { estadoDescarga, filasCodigoHardware, textoEstado } from "../src/lib/busqueda-hardware.ts";
 import { buscarEnDescarga, hayIndiceDescargado } from "../src/lib/codigos-descargados.ts";
 import { anclasDe, codigoDeConsulta, hallarCodigo, seccionesDeHardware } from "../src/lib/codigos-hardware.ts";
 import { anclarEncabezados, crearRenderizador } from "../src/lib/hardware-md.ts";
@@ -57,6 +57,7 @@ test("un código: lo igual gana a lo que empieza así, y se encuentra aunque el 
   assert.deepEqual(hallarCodigo("P", "/pose_x\n\n## Dos\n\n/pose", "/pose"), { ancla: "s-dos", seccion: "Dos", codigo: "/pose", igual: true });
   assert.equal(hallarCodigo("P", "/pose_x", "/pose").igual, false);
   assert.equal(hallarCodigo("P", "uuv\\_control", "uuv_control").codigo, "uuv_control");
+  assert.deepEqual(hallarCodigo("P", "STM**32**F4", "stm32f4"), hallarCodigo("P", "STM32F4", "stm32f4"));
   assert.equal(hallarCodigo("P", "nada", "/pose"), null);
   assert.equal(textoPlano("usa nav2\\_bringup y \\# esto"), "usa nav2_bringup y esto");
   for (const t of ["", "motor", "ab", "INA219 corriente", "/pose y"]) assert.equal(codigoDeConsulta(t), null, t);
@@ -139,6 +140,20 @@ test("API: el tope de páginas leídas también vale para los códigos", async (
   assert.equal(pedidos.filter((c) => c[0] === "HGET").length, MAX_PAGINAS);
 });
 
+test("aunque sobren resultados de texto puede faltar el código exacto", async () => {
+  const paginas = Array.from({ length: MAX_PAGINAS + 1 }, (_, i) => [`p${i}`, "Hoja", i === MAX_PAGINAS ? "/pose" : "/pose_0"]);
+  const { buscar } = await montar({ "abierto/electronica": paginas });
+  const { hayMas, parcial, codigos } = (await buscar("/pose")).json;
+  assert.deepEqual([hayMas, parcial, codigos.total], [true, true, MAX_PAGINAS]);
+});
+
+test("el aviso de búsqueda parcial se conserva con solo códigos y sin conexión", () => {
+  assert.match(textoEstado(0, false, true, 1), /Solo en las coincidencias exactas.*No se pudo revisar todo/);
+  assert.equal(textoEstado(0, false, false, 1), "Solo en las coincidencias exactas.");
+  assert.match(estadoDescarga(true), /Sin conexión.*No se pudo revisar todo/);
+  assert.doesNotMatch(estadoDescarga(false), /No se pudo revisar todo/);
+});
+
 // ---------- Navegador ----------
 test("filas: lo mal formado se descarta y un ancla ajena no entra en el enlace", () => {
   assert.deepEqual(filasCodigoHardware(undefined), { filas: [], total: 0 });
@@ -180,6 +195,9 @@ test("sin conexión: busca en la descarga y solo lee por el service worker", asy
   assert.ok(pedidas.every((u) => u.startsWith("/api/hardware/?proyecto=uuv&disciplina=electronica")));
   assert.equal(await buscarEnDescarga("motor", deps), null, "una palabra corriente no se busca");
   assert.equal(await buscarEnDescarga("0x2A", { ...deps, caches: caches("vtdocs-paginas-4") }), null, "sin descarga");
+  guardado[api].paginas = Array.from({ length: MAX_PAGINAS + 1 }, (_, i) => ({ slug: i === MAX_PAGINAS ? "placa" : `p${i}` }));
+  const parcial = await buscarEnDescarga("0x2A", deps);
+  assert.deepEqual([parcial.total, parcial.parcial], [0, true]);
   // Copia vencida: el service worker no entrega nada.
   assert.equal(await buscarEnDescarga("0x2A", { ...deps, pedir: async () => { throw new TypeError("sin red"); } }), null);
 });

@@ -475,3 +475,11 @@ test("docs/respaldo.md: las bajas se convierten antes de restaurar y se miran to
   assert.match(d, /3\. Con el portal ya cerrado[^\n]*los dos comandos del primer bloque de «Quitar los adjuntos dados de baja»[^\n]*bajas\.sql/);
   assert.match(d, /gh run list --all --limit 1000 --workflow deploy-cloudflare\.yml/);
 });
+
+test("el ensayo local prepara D1 antes del servidor y evita repetir la carga en el origen", () => {
+  const ensayo = leer("docs/respaldo.md").split("### Ensayar en tu equipo")[1].split("## Restaurar los archivos")[0];
+  const migracion = ensayo.indexOf("wrangler d1 migrations apply docs-site --local");
+  assert.ok(migracion >= 0 && migracion < ensayo.indexOf("wrangler dev"));
+  assert.match(ensayo, /base-completa\.sql.*una sola vez por base de origen/);
+  assert.match(ensayo, /omite la carga de .*base-completa\.sql/);
+});

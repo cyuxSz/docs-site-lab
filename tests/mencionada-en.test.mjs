@@ -35,8 +35,8 @@ function montar() {
     indice("secreto", "electronica", ["oculta"]),
     pagina("uuv", "electronica", "placa", "[yo](/uuv/electronica/?p=placa)"),
     pagina("uuv", "electronica", "cables", "[x](?p=placa)"),
-    pagina("uuv", "electronica", "nada", "placa"),
-    pagina("uuv", "mecanica", "montaje", "[x](/uuv/electronica/?p=placa)"),
+    pagina("uuv", "electronica", "nada", "[x](https://portal.invalid/uuv/electronica/?p=placa)"),
+    pagina("uuv", "mecanica", "montaje", "[x](https://docs.example/uuv/electronica/?p=placa)"),
     pagina("secreto", "electronica", "oculta", "[x](/uuv/electronica/?p=placa)"),
   ]);
   const b = Buffer.from(JSON.stringify({ login: "ana", exp: Date.now() + 864e5 })).toString("base64url");
@@ -54,6 +54,14 @@ test("API: páginas del mismo proyecto que enlazan, sin contarse a sí misma ni 
   ]);
   assert.equal((await pedir({ proyecto: "uuv", disciplina: "electronica", menciona: "../x" })).status, 400);
   assert.equal((await pedir({ proyecto: "secreto", disciplina: "electronica", menciona: "oculta" })).status, 403);
+});
+
+test("las menciones omiten el código multilínea y los cercos de citas", () => {
+  const p = "[p](/uuv/electronica/?p=placa)";
+  for (const md of ["`ejemplo\n" + p + "\nfin`", "``a `\n" + p + "\n``", "> ~~~\n> " + p + "\n> ~~~"]) {
+    assert.equal(enlazaA(md, destino), false);
+    assert.equal(enlazaA(md + "\n" + p, destino), true);
+  }
 });
 
 test("enlacesMencionada: arma la dirección y descarta lo que no tenga la forma esperada", () => {

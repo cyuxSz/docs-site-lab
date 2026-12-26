@@ -26,12 +26,16 @@ function revisarPagina(raiz, pagina, existentes) {
   return [...revisarFrontmatter(texto), ...revisarEnlaces(pagina, lineas, existentes), ...(importada ? [] : revisarIdeas(texto, lineas))];
 }
 
-// Devuelve { paginas, citasComprobadas, errores, avisos } sin imprimir nada.
-export function analizar(ctx, raiz) {
-  const paginas = walk(join(raiz, "openwiki"), raiz)
+export function paginasWiki(raiz) {
+  return walk(join(raiz, "openwiki"), raiz)
     .map((ruta) => relative(raiz, ruta).split(sep).join("/"))
     .filter((ruta) => ruta.endsWith(".md") && !ruta.startsWith("openwiki/."))
     .sort();
+}
+
+// Devuelve { paginas, citasComprobadas, errores, avisos } sin imprimir nada.
+export function analizar(ctx, raiz) {
+  const paginas = paginasWiki(raiz);
   if (!paginas.length) throw new Error("Este repositorio todavía no tiene páginas en openwiki/. Corre «vanttec-wiki crear».");
   const existentes = conCarpetas(archivosDelRepo(ctx, raiz));
   const citas = revisarCitas(ctx, raiz);

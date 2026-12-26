@@ -17,8 +17,12 @@ const bundle = build({
       api.onLoad({ filter: /.*/, namespace: "stub" }, () => ({
         contents: `export default class {
           graphToViewport(p) { return p; } on() {} kill() {} resize() {} refresh() {} setSetting() {} setCustomBBox() {}
-          getCamera() { return { setState() {}, getState() { return { x: 0.5, y: 0.5, ratio: 1 }; }, on() {}, off() {}, animate() {}, animatedZoom() {}, animatedUnzoom() {}, animatedReset() {} }; }
-          getNodeDisplayData() { return null; }
+          getCamera() { return { setState(c) { window.camara = c; }, getState() { return { x: 0.5, y: 0.5, ratio: 1 }; }, on() {}, off() {}, animate(c) { window.animaciones?.push(c); }, animatedZoom() {}, animatedUnzoom() {}, animatedReset() {} }; }
+          getNodeDisplayData() { return window.animaciones ? { x: 900, y: 900, size: 5 } : null; }
+          getDimensions() { return { width: 600, height: 400 }; }
+          framedGraphToViewport(p) { return p; }
+          viewportToFramedGraph(p) { return p; }
+          scaleSize(n) { return n; }
         }`,
       }));
     },

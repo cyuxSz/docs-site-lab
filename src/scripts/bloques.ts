@@ -136,6 +136,10 @@ if (barra && paneles.length) {
   document.addEventListener("wiki:paso-a-paso", (e) => ((e as CustomEvent<boolean>).detail ? entrar(true) : salir()));
   if (document.documentElement.dataset.enfoque) entrar(false);
 
+  cuerpo!.addEventListener("focusin", (e) => {
+    const panel = paneles[actual];
+    if (panel?.contains(e.target as Node) && e.target !== panel.querySelector("summary")) automatico = false;
+  });
   // Ctrl+F: el navegador avisa antes de saltar a un texto oculto.
   cuerpo!.addEventListener("beforematch", (e) => void mostrarDestino(e.target as Element));
   // Al abrir un bloque se cierra el de arriba: si el título quedó fuera de la pantalla, se vuelve a él.
