@@ -49,6 +49,7 @@ import { conectarPapelera } from "./hardware-papelera";
 import { conectarSinUsar } from "./hardware-sin-usar";
 import { conectarConflicto } from "./hardware-conflicto";
 import { conectarDiagramas } from "./hardware-diagramas";
+import { preguntarEn } from "./hardware-preguntar";
 import { pintarPanelHardware, pintarPiezas } from "./hardware-panel";
 import { abrirAlmacen, borradoresDe, crearAutoguardado, descartarBorrador, pintarTexto, tituloValido, type Almacen, type Borrador } from "../lib/borradores";
 import { esperarUsuarioComprobado } from "../lib/pwa";
@@ -1018,39 +1019,7 @@ async function iniciar(root: HTMLElement) {
   escuchar(btnInicializar, "click", inicializar);
   if (btnPanelInicializar) escuchar(btnPanelInicializar, "click", inicializar);
 
-  // ---------- diálogos ----------
-  // Siempre se resuelve: con clic, con Escape/cierre, si el diálogo no puede abrirse o si la página se limpia.
-  function preguntar(dlg: HTMLDialogElement): Promise<boolean> {
-    return new Promise((resolver) => {
-      const ctl = new AbortController();
-      let hecho = false;
-      const fin = (valor: boolean) => {
-        if (hecho) return;
-        hecho = true;
-        ctl.abort();
-        if (dlg.open) dlg.close();
-        resolver(valor);
-      };
-      dlg.querySelector("[data-hw-ok]")!.addEventListener(
-        "click",
-        () => {
-          dlg.returnValue = "ok";
-          fin(true);
-        },
-        { signal: ctl.signal },
-      );
-      dlg.querySelector("[data-hw-no]")!.addEventListener("click", () => fin(false), { signal: ctl.signal });
-      dlg.addEventListener("close", () => (dlg.open ? undefined : fin(dlg.returnValue === "ok")), { signal: ctl.signal });
-      if (senal.aborted) return fin(false);
-      senal.addEventListener("abort", () => fin(false), { signal: ctl.signal });
-      dlg.returnValue = "no";
-      try {
-        if (!dlg.open) dlg.showModal();
-      } catch {
-        fin(false);
-      }
-    });
-  }
+  const preguntar = (dlg: HTMLDialogElement) => preguntarEn(dlg, senal);
 
   // ---------- editor ----------
   const hayCambios = () => debeAvisarSalida({ editando, actual: contenidoActivo(), base: baseMd }) || (editando && tituloPendiente() !== undefined);

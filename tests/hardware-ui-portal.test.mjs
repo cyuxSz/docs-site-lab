@@ -135,9 +135,9 @@ test("script: inicialización idempotente, listeners con señal de aborto y preg
   const src = leer(SCRIPT);
   assert.match(src, /__hwCtl\?\.abort\(\)/, "la instancia anterior se limpia");
   assert.match(src, /astro:before-swap/);
-  const fuera = src.split(/\r?\n/).filter((l) => !/const escuchar|astro:before-swap/.test(l)).join("\n").replace(/function preguntar[^]*?\r?\n  \}\r?\n/, "");
+  const fuera = src.split(/\r?\n/).filter((l) => !/const escuchar|astro:before-swap/.test(l)).join("\n");
   assert.doesNotMatch(fuera, /\.addEventListener\(/, "fuera de preguntar() todo listener pasa por escuchar()");
-  const preg = /function preguntar[^]*?\r?\n  \}\r?\n/.exec(src)?.[0] ?? "";
+  const preg = leer("src/scripts/hardware-preguntar.ts");
   assert.match(preg, /fin\(true\)/);
   assert.match(preg, /senal\.aborted/);
   assert.match(preg, /catch\s*\{\s*fin\(false\)/, "showModal que falla no deja la promesa colgada");
