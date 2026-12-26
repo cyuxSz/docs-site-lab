@@ -1,6 +1,6 @@
 // D1 de prueba: fachada con la API del binding de Cloudflare D1 (prepare().bind().run/all/first/raw, batch, exec)
 // sobre node:sqlite en memoria. Aplica las migraciones de migrations/*.sql en orden, como `wrangler d1 migrations apply`.
-// Impone los límites de D1 que el adaptador debe respetar (100 KB de SQL y 100 parámetros por sentencia).
+// Impone los límites de D1 que el adaptador debe respetar (100 KB de SQL, 100 parámetros y 100 niveles de expresión por sentencia).
 // stats cuenta batches y sentencias sueltas (fuera de batch) para comprobar que cada exec del adaptador es un solo batch.
 import { DatabaseSync } from "node:sqlite";
 import { readdirSync, readFileSync, existsSync } from "node:fs";
@@ -27,9 +27,11 @@ function valor(v) {
 const plano = (fila) => (fila ? { ...fila } : fila);
 export const MAX_SQL = 100_000;
 export const MAX_PARAMS = 100;
+const MAX_NIVELES = 100; // expresiones anidadas de una sentencia
 
 export function crearD1({ migrar = true } = {}) {
   const db = new DatabaseSync(":memory:");
+  if (db.limits) db.limits.exprDepth = MAX_NIVELES;
   const stats = { batch: 0, sentenciasEnBatch: 0, sueltas: 0, sql: [] };
   let enBatch = false;
 
