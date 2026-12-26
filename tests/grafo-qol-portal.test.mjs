@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const read = (p) => readFileSync(join(ROOT, p), "utf8");
-const TSX = read("src/components/RoboticsGraph.tsx");
+const TSX = read("src/components/RoboticsGraph.tsx") + read("src/components/RecorridoGrafo.tsx");
 const LIENZO = read("src/lib/grafo-lienzo.ts");
 const CSS = read("src/components/RoboticsGraph.css");
 const regla = (sel) => {
