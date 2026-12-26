@@ -7,6 +7,7 @@ import { separarPlan, acomodarPlan } from "./plan.ts";
 import { enlaceInterno, recorridoConfig } from "./legado.ts";
 import { panoramaCajas, type PanoramaCaja } from "./panorama.ts";
 import { enlacesHardware } from "./hw-enlaces.ts";
+import { ramasDe, rosDeRama, urlGrafoRama } from "./ramas.ts";
 import { recorridoSeccion, seccion, seccionesDe } from "./secciones.ts";
 
 export interface GraphCategory {
@@ -78,6 +79,9 @@ export interface GraphData {
   sections?: GraphSection[];
   // Panorama (nivel 0): cajas que abren una sección (projects.json → panorama), ya filtradas a secciones existentes.
   panorama?: PanoramaCaja[];
+  // Rama del código a la que pertenece este grafo ROS (solo cuando el proyecto declara varias ramas con grafo).
+  rama?: { id: string; etiqueta: string; principal: boolean };
+  ramas?: { id: string; etiqueta: string; principal: boolean; url: string }[];
 }
 
 export interface GraphSection {
@@ -157,7 +161,7 @@ function flowEdges(nodes: GraphNode[], edges: GraphEdge[]): GraphEdge[] {
   const pairs = new Map<string, GraphEdge>();
   const add = (source: string, target: string, label: string | null | undefined, from: GraphEdge) => {
     if (source === target) return;
-    const key = `${source}→${target}`;
+    const key = JSON.stringify([source, target]);
     const prev = pairs.get(key);
     if (prev) {
       if (label && !prev.label?.split(", ").includes(label)) prev.label = prev.label ? `${prev.label}, ${label}` : label;
@@ -288,17 +292,18 @@ function layoutSecciones(nodes: GraphNode[], edges: GraphEdge[], groups: GraphCa
   asigna(`capas:seccion:${id}${sufijo}`, layered(dentro.filter((n) => owners.has(n.kind)), flow));
 }
 
-export function rosGraph(p: ProjectData): GraphData | null {
-  if (!p.ros) return null;
+export function rosGraph(p: ProjectData, rama?: string): GraphData | null {
+  const ros = rosDeRama(p, rama);
+  if (!ros) return null;
   const docs = new Map(p.pageList.filter((x) => x.path.startsWith("packages/")).map((x) => [x.path.replace(/^packages\/|\.md$/g, ""), x.route]));
   const kindOf = { ros2_node: "node", ros2_topic: "topic", ros2_service: "service", ros2_action: "action", hardware: "hardware" } as const;
   const degree = new Map<string, number>();
   // La capa plan se aparta antes de calcular nada: lo que corre hoy no cambia con ella.
-  const sep = separarPlan(p.ros.nodes, p.ros.edges);
+  const sep = separarPlan(ros.nodes, ros.edges);
   for (const e of sep.edges) for (const id of [e.source, e.target]) degree.set(id, (degree.get(id) ?? 0) + 1);
-  const hw = enlacesHardware(p, p.ros.nodes);
+  const hw = enlacesHardware(p, ros.nodes);
   for (const a of hw.avisos) console.warn(`[grafo] ${a}`);
-  const toNode = (n: (typeof p.ros.nodes)[number]): GraphNode => {
+  const toNode = (n: (typeof ros.nodes)[number]): GraphNode => {
     const kind = kindOf[n.category];
     const group = kind === "node" ? n.layer ?? "externo" : kind === "action" ? "service" : kind;
     const base = kind === "node" ? 7 : kind === "hardware" ? 8 : 3;
@@ -323,9 +328,9 @@ export function rosGraph(p: ProjectData): GraphData | null {
       ...(Object.hasOwn(hw.enlaces, n.id) ? { hwPagina: { href: hw.enlaces[n.id].href, etiqueta: hw.enlaces[n.id].etiqueta } } : {}),
     };
   };
-  const nodes: GraphNode[] = p.ros.nodes.filter((n) => !sep.soloPlan.has(n.id)).map(toNode);
-  const soloPlanNodes: GraphNode[] = p.ros.nodes.filter((n) => sep.soloPlan.has(n.id)).map(toNode);
-  const toEdge = (e: (typeof p.ros.edges)[number]): GraphEdge => ({ source: e.source, target: e.target, label: e.label, kind: e.kind, file: e.file, line: e.line });
+  const nodes: GraphNode[] = ros.nodes.filter((n) => !sep.soloPlan.has(n.id)).map(toNode);
+  const soloPlanNodes: GraphNode[] = ros.nodes.filter((n) => sep.soloPlan.has(n.id)).map(toNode);
+  const toEdge = (e: (typeof ros.edges)[number]): GraphEdge => ({ source: e.source, target: e.target, label: e.label, kind: e.kind, file: e.file, line: e.line });
   const edges: GraphEdge[] = sep.edges.map(toEdge);
   const planEdges: GraphEdge[] = sep.planEdges.map(toEdge);
   const used = new Set(nodes.map((n) => n.group));
@@ -333,8 +338,8 @@ export function rosGraph(p: ProjectData): GraphData | null {
   const flow = flowEdges(nodes, edges);
   // Flechas plan dueño → dueño (con los nodos solo-plan como posibles extremos), sin tocar las de hoy.
   const planFlow = planEdges.length ? flowEdges([...nodes, ...soloPlanNodes], planEdges).map((e) => ({ ...e, kind: "plan" })) : [];
-  const sinPlan = new Set(p.ros.configs.filter((c) => c.legado).map((c) => c.id));
-  layoutAll(nodes, edges, groups, p.ros.configs.map((c) => c.id), flow, { flow: planFlow, nodes: soloPlanNodes, sinPlan });
+  const sinPlan = new Set(ros.configs.filter((c) => c.legado).map((c) => c.id));
+  layoutAll(nodes, edges, groups, ros.configs.map((c) => c.id), flow, { flow: planFlow, nodes: soloPlanNodes, sinPlan });
   const sections: GraphSection[] = seccionesDe(nodes, edges, LAYERS.map((l) => l.id)).map((id) => {
     const layer = LAYERS.find((l) => l.id === id)!;
     const s = seccion(nodes, edges, id);
@@ -354,12 +359,16 @@ export function rosGraph(p: ProjectData): GraphData | null {
     };
   });
   const panorama = panoramaCajas(p.panorama, sections.map((s) => s.id));
+  const ramas = ramasDe(p);
+  const activa = ramas.length
+    ? (rama === undefined ? ramas.find((r) => Boolean(r.principal)) : ramas.find((r) => r.id === rama))
+    : undefined;
   return {
     view: "ros",
     title: "Nodos ROS",
     repoUrl: p.repoUrl ?? "",
     sha: p.sha ?? "",
-    configs: p.ros.configs.map((c) => {
+    configs: ros.configs.map((c) => {
       const extra = p.configs?.[c.id];
       const enlace = enlaceInterno(extra?.enlace);
       const { pasos, descartados } = recorridoConfig(c.id, nodes, extra?.tour);
@@ -374,7 +383,24 @@ export function rosGraph(p: ProjectData): GraphData | null {
     tour: (p.tour ?? []).filter((s) => nodes.some((n) => n.id === s.node)),
     sections,
     ...(panorama.length ? { panorama } : {}),
+    ...(activa
+      ? {
+          rama: { id: activa.id, etiqueta: activa.etiqueta, principal: Boolean(activa.principal) },
+          ramas: ramas.map((r) => ({ id: r.id, etiqueta: r.etiqueta, principal: Boolean(r.principal), url: urlGrafoRama(p.id, r) })),
+        }
+      : {}),
   };
+}
+
+export function grafoDeVista(p: ProjectData, vista: string): GraphData | null {
+  if (vista === "ros") return rosGraph(p);
+  if (vista === "paginas") return pagesGraph(p);
+  if (vista.startsWith("ros-")) {
+    const id = vista.slice(4);
+    const rama = ramasDe(p).find((r) => !r.principal && r.id === id);
+    return rama ? rosGraph(p, rama.id) : null;
+  }
+  return null;
 }
 
 export function pagesGraph(p: ProjectData): GraphData {

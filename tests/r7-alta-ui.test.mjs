@@ -10,7 +10,7 @@ const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8").re
 const SCRIPT_PATH = "src/scripts/admin-proyectos.ts";
 const PAGE_PATH = "src/pages/admin/proyectos.astro";
 const CSS_PATH = "src/styles/global.css";
-const K = (id) => `admin-proyectos:pasos:${id}`;
+const K = (id) => `cuenta:ana:admin-proyectos:pasos:${id}`;
 const espera = (ms = 25) => new Promise((r) => setTimeout(r, ms));
 
 const USV = {
@@ -58,6 +58,7 @@ function montar({ registro = [], almacen = {}, prepararVentana } = {}) {
   w.HTMLDialogElement.prototype.close = function () {
     this.open = false;
   };
+  w.document.documentElement.dataset.cuentaLectura = "ana";
   for (const [k, v] of Object.entries(almacen)) w.localStorage.setItem(k, v);
   const copiados = [];
   w.navigator.clipboard = {
@@ -512,4 +513,26 @@ test("c15 · textos nuevos en español llano: «Hecho», «Ver en la guía» y �
   const visibles = [...fuentes.matchAll(/(?:textContent\s*=|titulo:|descripcion:|texto:)\s*[`"]([^`"]+)[`"]/g)].map((m) => m[1]).join("\n");
   assert.doesNotMatch(visibles, /\b(checkbox|toggle|localStorage|storage|persist|tracking|slug|autocompletad[oa]|progreso sincronizado)\b/i);
   assert.doesNotMatch(visibles, /[—–]/, "sin rayas largas");
+});
+
+test("avance de la checklist: es de cada cuenta y lo marcado antes de saber cuál es se suma a lo guardado", async () => {
+  const { alCargarUsuario } = await import("../src/lib/pwa.ts");
+  const entrar = (ctx, login) => alCargarUsuario({ login }, { doc: ctx.doc, caches: undefined, almacen: ctx.w.localStorage });
+  const abrir = (almacen) => iniciar(montar({ registro: [USV], almacen, prepararVentana: (w) => delete w.document.documentElement.dataset.cuentaLectura }));
+  const guardado = { [K("usv")]: '["kit"]', "admin-proyectos:pasos:usv": '["kit"]' };
+
+  const beto = await abrir(guardado);
+  const zonaBeto = beto.verChecklist("usv");
+  await entrar(beto, "beto");
+  assert.equal(casillaDe(zonaBeto, "kit").checked, false);
+  assert.equal(beto.w.localStorage.getItem("cuenta:beto:admin-proyectos:pasos:usv"), null);
+
+  const ana = await abrir(guardado);
+  const zona = ana.verChecklist("usv");
+  assert.equal(casillaDe(zona, "kit").checked, false, "hasta saber la cuenta no se enseña nada");
+  casillaDe(zona, "notion").click();
+  await entrar(ana, "ana");
+  assert.deepEqual([casillaDe(zona, "kit").checked, casillaDe(zona, "notion").checked], [true, true]);
+  assert.deepEqual(JSON.parse(ana.w.localStorage.getItem(K("usv"))), ["kit", "notion"]);
+  assert.equal(ana.w.localStorage.getItem("admin-proyectos:pasos:usv"), '["kit"]', "lo anterior sin cuenta sigue igual");
 });

@@ -15,7 +15,7 @@ const t = tarjetaEstado(p, builtAt);
 <section class="estado-proyecto" data-estado={t.estado} data-compacto={compacto ? "" : undefined} data-pagefind-ignore="all">
   {compacto ? <span class="estado-titulo">{t.titulo}</span> : <h2>{t.titulo}</h2>}
   <h3>Qué pasó</h3>
-  <p>{t.que}</p>
+  <p>{t.que}{t.estado === "error" && " No se pudo comprobar si cambió el código que cita su documentación."}</p>
   <h3>Cuándo</h3>
   <p><time datetime={builtAt}>{t.cuando}</time></p>
   <h3 id="estado-hacer">Qué hacer</h3>

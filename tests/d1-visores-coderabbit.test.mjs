@@ -10,6 +10,8 @@ test("detectarSeparador ignora separadores dentro de comillas", async () => {
   const { detectarSeparador } = await vis();
   assert.equal(detectarSeparador('"Notas,a,b,c,d";referencia;descripcion;cantidad;costo_unitario'), ";");
   assert.equal(detectarSeparador('a,b,c'), ",");
+  assert.equal(detectarSeparador('referencia,foo,bar\tcantidad\tdescripcion'), "\t", "empate con comas dentro de un nombre");
+  assert.equal(detectarSeparador('sola'), ",");
   assert.equal(detectarSeparador('"x;;;;""y;;",b,c'), ",");
   assert.equal(detectarSeparador("a;b;c\nx,y,z,w"), ";");
 });

@@ -2,6 +2,9 @@
   "name": "docs-site-lab",
   "private": true,
   "type": "module",
+  "bin": {
+    "vanttec-wiki": "tools/vanttec-wiki.mjs"
+  },
   "description": "Portal de documentación multi-proyecto (prueba) con login de GitHub",
   "engines": {
     "node": "26.x"

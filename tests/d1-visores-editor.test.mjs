@@ -47,10 +47,10 @@ test("bomDeArchivo: solo .csv de hasta 64 KB; quita el BOM UTF-8 inicial y valid
 });
 
 // Lote a-editor-qol: las acciones viven en el menú «Insertar» (role=menuitem); el nombre ya no repite «Insertar».
-test("página de hardware: acciones 'PDF' y 'BOM (CSV)' del menú «Insertar», con inputs de archivo restringidos", () => {
+test("página de hardware: acciones 'PDF' y 'Lista de materiales (CSV)' del menú «Insertar», con inputs de archivo restringidos", () => {
   const p = leer("src/pages/[project]/[disciplina].astro");
   assert.match(p, /<button type="button" class="btn" data-hw-insertar-pdf[^>]*role="menuitem"[^>]*>PDF<\/button>/);
-  assert.match(p, /<button type="button" class="btn" data-hw-insertar-bom[^>]*role="menuitem"[^>]*>BOM \(CSV\)<\/button>/);
+  assert.match(p, /<button type="button" class="btn" data-hw-insertar-bom[^>]*role="menuitem"[^>]*>Lista de materiales \(CSV\)<\/button>/);
   assert.match(p, /<input type="file"[^>]*data-hw-archivo-pdf[^>]*accept="\.pdf,application\/pdf"/);
   assert.match(p, /<input type="file"[^>]*data-hw-archivo-bom[^>]*accept="\.csv,text\/csv"/);
 });

@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const read = (p) => (existsSync(join(ROOT, p)) ? readFileSync(join(ROOT, p), "utf8") : "");
-const TSX = read("src/components/RoboticsGraph.tsx");
+const TSX = ["src/components/RoboticsGraph.tsx", "src/components/ComboNodo.tsx", "src/lib/grafo-url.ts"].map((f) => read(f)).join("\n");
 const CSS = read("src/components/RoboticsGraph.css");
 const GRAFO = read("src/pages/[project]/grafo.astro");
 const INDICE = read("src/pages/[project]/software.astro"); // lote carátula: la portada de software vive aquí
@@ -49,8 +49,11 @@ test("grafo: estilo por estado en el lienzo y chips de leyenda separados", () =>
 test("insignias agrupadas: panel del nodo y tabla usan insignias() dentro de un contenedor .insignias", () => {
   assert.match(TSX, /insignias\(/);
   assert.match(TSX, /className="insignias"/);
-  assert.match(GRAFO, /insignias\(/);
-  assert.match(GRAFO, /class="insignias"/);
+  assert.match(GRAFO, /<GrafoInventario\s/);
+  const inventario = read("src/components/GrafoInventario.astro");
+  assert.match(inventario, /insignias\(/);
+  assert.match(inventario, /class="insignias"/);
+  assert.match(inventario, /class:list=\{\["badge", bg\.clase\]\}/);
 });
 
 test("menú Más: enlace 'Limpieza del repo' como menuitem hacia /<proyecto>/limpieza/", () => {

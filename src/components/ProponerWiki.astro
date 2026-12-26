@@ -1,0 +1,83 @@
+---
+// «Proponer cambio» de una página de la wiki: editor, revisión y resultado, uno visible a la vez, en el lugar del artículo.
+// Marcado estático: la lógica está en src/lib/proponer-wiki.ts y solo se descarga el editor al abrirlo.
+interface Props {
+  proyecto: string;
+  ruta: string; // dentro de openwiki/
+  editar: string; // enlace «Editar en GitHub»
+}
+const { proyecto, ruta, editar } = Astro.props;
+---
+<section class="proponer" data-proponer-raiz data-proyecto={proyecto} data-ruta={ruta} aria-labelledby="proponer-titulo" data-pagefind-ignore="all" hidden>
+  <h2 id="proponer-titulo" tabindex="-1" data-proponer-titulo>Proponer un cambio</h2>
+  <p class="proponer-estado" role="status" data-proponer-estado></p>
+  <p class="hw-error" role="alert" data-proponer-error></p>
+
+  <div data-proponer-paso="editar" hidden>
+    <p class="hint">Cambia el texto y envía tu propuesta. No se publica al momento: alguien del equipo la revisa antes. En GitHub, una propuesta se llama «pull request» (PR).</p>
+    <p class="hint" data-proponer-nota-modo hidden></p>
+    <div class="hw-modo"><button type="button" class="btn" data-proponer-modo aria-pressed="false">Editar como texto</button></div>
+    <div class="hw-visual" data-proponer-visual></div>
+    <label class="proponer-campo" data-proponer-texto-caja hidden>
+      <span>Texto de la página (Markdown)</span>
+      <textarea data-proponer-texto rows="24" spellcheck="true"></textarea>
+    </label>
+    <div class="hw-acciones">
+      <button type="button" class="btn btn-primary" data-proponer-revisar>Revisar cambios</button>
+      <button type="button" class="btn" data-proponer-cancelar>Cancelar</button>
+    </div>
+  </div>
+
+  <div data-proponer-paso="revisar" hidden>
+    <div class="hw-dif" data-proponer-dif role="region" tabindex="0" aria-label="Diferencias entre la página publicada y tu propuesta"></div>
+    <div data-proponer-grupo="errores" hidden>
+      <h3 id="proponer-errores">Corrige esto antes de enviar</h3>
+      <ul class="proponer-lista proponer-errores" aria-labelledby="proponer-errores"></ul>
+    </div>
+    <div data-proponer-grupo="avisos" hidden>
+      <h3 id="proponer-avisos">Revisa esto</h3>
+      <ul class="proponer-lista" aria-labelledby="proponer-avisos"></ul>
+    </div>
+    <label class="proponer-campo">
+      <span>¿Qué cambiaste y por qué? (opcional)</span>
+      <textarea data-proponer-nota rows="2" maxlength="300"></textarea>
+    </label>
+    <div class="hw-acciones">
+      <button type="button" class="btn btn-primary" data-proponer-enviar>Enviar propuesta</button>
+      <button type="button" class="btn" data-proponer-volver>Seguir editando</button>
+    </div>
+  </div>
+
+  <div data-proponer-paso="conflicto" hidden>
+    <p>Alguien cambió esta página en GitHub mientras la editabas. Tu texto sigue aquí y no se ha enviado.</p>
+    <div class="hw-dif" data-proponer-conflicto-dif role="region" tabindex="0" aria-label="Diferencias entre la versión nueva de GitHub y tu texto"></div>
+    <details class="proponer-mio">
+      <summary>Ver mi texto completo para copiarlo</summary>
+      <pre tabindex="0" data-proponer-mio></pre>
+    </details>
+    <div class="hw-acciones">
+      <button type="button" class="btn btn-primary" data-proponer-usar-mio>Seguir con mi texto</button>
+      <button type="button" class="btn" data-proponer-usar-nueva>Empezar desde la versión nueva</button>
+    </div>
+  </div>
+
+  <div data-proponer-paso="enviada" hidden>
+    <p data-proponer-resultado></p>
+    <p><a data-proponer-enlace target="_blank" rel="noopener noreferrer">Ver la propuesta en GitHub <span aria-hidden="true">↗</span><span class="sr-only"> (se abre en otra pestaña)</span></a></p>
+    <div class="hw-acciones"><button type="button" class="btn" data-proponer-cerrar>Volver a la página</button></div>
+  </div>
+
+  <div data-proponer-paso="fallo" hidden>
+    <p><a href={editar}>Editar en GitHub</a></p>
+    <div class="hw-acciones"><button type="button" class="btn" data-proponer-cerrar>Volver a la página</button></div>
+  </div>
+
+  <dialog class="atajos-dialog" id="proponer-descartar" aria-labelledby="proponer-descartar-titulo">
+    <div class="atajos-bar"><h2 id="proponer-descartar-titulo">¿Descartar tus cambios?</h2></div>
+    <p class="atajos-nota">Lo que escribiste se perderá.</p>
+    <div class="hw-acciones">
+      <button type="button" class="btn btn-primary" data-proponer-descartar-no>Seguir editando</button>
+      <button type="button" class="btn" data-proponer-descartar-si>Descartar</button>
+    </div>
+  </dialog>
+</section>

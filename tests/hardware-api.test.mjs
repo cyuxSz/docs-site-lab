@@ -364,8 +364,10 @@ test("cada PUT guarda la versión anterior en hw:rev:<proy>:<disc>:<slug> (LPUSH
   for (const r of revisiones) {
     assert.equal(typeof r.autor, "string");
     assert.equal(typeof r.actualizado, "string");
-    assert.equal(typeof r.titulo, "string");
+    assert.equal("titulo" in r, false, "quien solo lee no recibe títulos retirados");
   }
+  const deEditor = await (await pagina(handler, "pcb", "edi", { revisiones: "1" })).json();
+  assert.ok(deEditor.revisiones.every((r) => typeof r.titulo === "string"));
 });
 
 test("restaurar revision n: el md vuelve, la versión sube y el estado anterior pasa a revisiones", async () => {
@@ -761,4 +763,22 @@ test("DELETE: historial pequeño se lee entero y en orden; sin revisiones, papel
   e = [...redis.data.get("hw:papelera:uuv:electronica").values()].map((x) => JSON.parse(x)).find((x) => x.titulo === "Otra");
   assert.deepEqual(e.revisiones, []);
   assert.equal(e.revisionesOmitidas, 0);
+});
+
+// ---------- Estado de placas y piezas ----------
+
+test("?piezas=1: revisión y estado de los bloques válidos del área; sin acceso al proyecto no dice nada", async () => {
+  const { handler } = await inicializado();
+  const id = "3f2b8c1e-9a4d-4e7f-8b21-0c5d6e7f8a90";
+  const bloque = (tipo, extra) => `\`\`\`${tipo}\narchivo: ${id}\n${extra}\n\`\`\`\n`;
+  const md = ["# PCB", bloque("kicad", "titulo: Placa\nrevision: B2\nestado: rota"), bloque("modelo", "estado: quemada"), bloque("modelo", "titulo: Sin datos"), `\`\`\`\`text\n${bloque("kicad", "estado: rota")}\`\`\`\``].join("\n\n");
+  assert.equal((await put(handler, { pagina: "pcb", titulo: "PCB", md, version: 1 })).status, 200);
+  const res = await indice(handler, "ana", { piezas: "1" });
+  assert.equal(res.status, 200);
+  cabecerasJson(res, "piezas");
+  assert.deepEqual(await res.json(), { piezas: [{ titulo: "Placa", tipo: "kicad", estado: "rota", revision: "B2", slug: "pcb", pagina: "PCB" }] });
+  assert.deepEqual(await (await indice(handler, "ana", { disciplina: "mecanica", piezas: "1" })).json(), { piezas: [] });
+  const sinAcceso = await indice(handler, "ana", { proyecto: "restringido-demo", piezas: "1" });
+  assert.equal(sinAcceso.status, 403);
+  assert.equal((await sinAcceso.json()).piezas, undefined);
 });

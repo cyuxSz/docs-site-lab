@@ -19,6 +19,15 @@ export function claseEstado(estado: unknown): string | null {
   return esEstadoAuditoria(estado) ? `badge badge-${estado}` : null;
 }
 
+export const TEXTO_CAMBIO_AUDITORIA = "Cambió después de auditarse";
+// Una página auditada conserva su estado aunque se edite; esto dice si se guardó algo después de auditarla.
+// Sin fechas válidas no se afirma nada.
+export function cambioTrasAuditoria(auditoria: unknown, actualizado: unknown): boolean {
+  const a = auditoria as { estado?: unknown; cambiado?: unknown } | null | undefined;
+  if (a?.estado !== "auditada" || typeof a.cambiado !== "string" || typeof actualizado !== "string") return false;
+  return Date.parse(actualizado) > Date.parse(a.cambiado);
+}
+
 export interface Pendiente {
   titulo: string;
   href: string;
@@ -60,6 +69,41 @@ export function pendientesSoftware(paginas: unknown): Pendientes {
     }
   }
   return repartir(items);
+}
+
+// ---------- citas al código (tools/revision-citas.mjs) ----------
+
+const cuantasCitas = (n: number) => `${n} ${n === 1 ? "cita" : "citas"}`;
+
+// Texto del aviso de una página: «Revisar: 2 citas cambiaron», que no se pudo comprobar, o null si no hay nada que decir.
+// Que no haya aviso no se presenta nunca como «al día».
+export function avisoRevision(revision: unknown): { tipo: "cambio" | "sin-comprobar"; texto: string } | null {
+  const r = revision as { cambiadas?: unknown; sinComprobar?: unknown } | null | undefined;
+  const cambiadas = Array.isArray(r?.cambiadas) ? r.cambiadas.length : 0;
+  const sin = typeof r?.sinComprobar === "number" ? r.sinComprobar : 0;
+  if (cambiadas) return { tipo: "cambio", texto: `Revisar: ${cuantasCitas(cambiadas)} ${cambiadas === 1 ? "cambió" : "cambiaron"}` };
+  if (sin) return { tipo: "sin-comprobar", texto: `No se pudo comprobar: ${cuantasCitas(sin)}` };
+  return null;
+}
+
+export const lineasCita = (c: { inicio: number; fin: number }) => (c.inicio === c.fin ? `línea ${c.inicio}` : `líneas ${c.inicio}-${c.fin}`);
+
+export interface RevisionSoftware {
+  comprobado: boolean; // false: el repo no trae claims.json y no se comparó nada
+  cambios: { titulo: string; href: string; texto: string }[];
+  sinComprobar: { titulo: string; href: string; texto: string }[];
+}
+
+// Páginas de la wiki con citas cambiadas o sin comprobar, para /<id>/auditoria/.
+export function revisionSoftware(p: { citasRegistradas?: unknown; pageList?: unknown }): RevisionSoftware {
+  const out: RevisionSoftware = { comprobado: p.citasRegistradas === true, cambios: [], sinComprobar: [] };
+  for (const pagina of Array.isArray(p.pageList) ? p.pageList : []) {
+    const { route, title, revision } = (pagina ?? {}) as { route?: unknown; title?: unknown; revision?: unknown };
+    const aviso = avisoRevision(revision);
+    if (!aviso || typeof route !== "string" || !RUTA_INTERNA.test(route) || route.includes("..")) continue;
+    (aviso.tipo === "cambio" ? out.cambios : out.sinComprobar).push({ titulo: typeof title === "string" && title ? title : route, href: route, texto: aviso.texto });
+  }
+  return out;
 }
 
 // Índice de una disciplina (GET /api/hardware/): páginas en `paginas` y su estado en el mapa `auditoria`.

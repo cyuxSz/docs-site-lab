@@ -34,3 +34,25 @@ export function leerEstado(v) {
   const aviso = `estado «${corto}» no es válido y se ignora (valores válidos: ${ESTADOS_AUDITORIA.join(", ")})`;
   return { estado: null, aviso: aviso.slice(0, MAX_AVISO) };
 }
+
+// Títulos de los bloques (H2 con contenido) que no llevan su idea debajo: `> **Idea:** una frase.`
+// Mismo criterio que src/lib/wiki-lectura.mjs. Solo sirve para avisar: la idea la escribe el autor.
+export function bloquesSinIdea(md) {
+  const lineas = [];
+  let cerco = "";
+  for (const linea of String(md).split(/\r?\n/)) {
+    const [, marca = "", resto = ""] = linea.match(/^ {0,3}(`{3,}|~{3,})([^]*)$/) ?? [];
+    // Cierra el mismo carácter, al menos igual de largo y sin nada detrás.
+    if (cerco ? marca.startsWith(cerco) && !resto.trim() : marca) cerco = cerco ? "" : marca;
+    // Lo que va dentro de un bloque de código, con cerco o sangrado, no cuenta como título.
+    const codigo = cerco || marca || /^(?: {4}| {0,3}\t)/.test(linea);
+    lineas.push(codigo && linea.trim() ? "código" : linea.trim());
+  }
+  const conTexto = lineas.filter(Boolean);
+  return conTexto.flatMap((linea, i) => {
+    const titulo = linea.match(/^##\s+(.+?)\s*#*$/)?.[1];
+    const sigue = conTexto[i + 1] ?? "";
+    if (!titulo || !sigue || /^##?\s/.test(sigue)) return [];
+    return /^>\s*\*\*Idea:?\*\*:?\s*\S/i.test(sigue) ? [] : [titulo];
+  });
+}

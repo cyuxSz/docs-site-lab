@@ -145,7 +145,7 @@ test("hardware-editor.ts: conmutador con aria-pressed y los dos modos editan el 
 });
 
 test("hardware-editor.ts: adjuntar, PDF, BOM y diagramas se insertan en el cursor del editor visual", () => {
-  const js = leer(SCRIPT);
+  const js = leer(SCRIPT) + leer("src/scripts/hardware-diagramas.ts");
   assert.ok((js.match(/insertarMarkdown\(/g) ?? []).length >= 2, "enlaces de archivo y bloques");
   assert.match(js, /reemplazarDiagrama\([^)]*getMarkdown\(\)|reemplazarDiagrama\(\s*contenido\w*\(\)/, "segundo guardado del diagrama sobre el Markdown del editor");
 });
@@ -163,7 +163,7 @@ test("hardware-editor.ts: pegar y soltar archivos también en el editor visual (
 });
 
 test("hardware-editor.ts: «Editar diagrama» funciona desde la tarjeta del editor visual", () => {
-  const js = leer(SCRIPT);
+  const js = leer("src/scripts/hardware-diagramas.ts");
   assert.ok((js.match(/closest<HTMLButtonElement>\("button\.hw-diagrama-editar"\)/g) ?? []).length >= 2, "delegación en la lectura y en el editor visual");
 });
 

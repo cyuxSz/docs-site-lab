@@ -182,8 +182,8 @@ test("mensajeError: 409 pide recargar sin perder el texto; 401/403/413/429/503 c
 });
 
 test("editor: mientras guarda o carga el editor visual se deshabilita el selector de archivos; mientras guarda, el textarea, y se ignoran inserciones y subidas", async () => {
-  const src = leer("src/scripts/hardware-editor.ts");
-  const cuerpo = (firma) => {
+  const subidas = leer("src/scripts/hardware-subidas.ts");
+  const cuerpo = (firma, src = leer("src/scripts/hardware-editor.ts")) => {
     const i = src.indexOf(firma);
     assert.ok(i >= 0, `no encontré ${firma}`);
     return src.slice(i, i + 400);
@@ -196,5 +196,6 @@ test("editor: mientras guarda o carga el editor visual se deshabilita el selecto
   assert.equal(insercionBloqueada(true, true), true);
   assert.equal(insercionBloqueada(false, false), false, "libre en reposo");
   assert.match(cuerpo("function insertar("), /if \(guardando\) return/);
-  assert.match(cuerpo("async function subirVarios("), /if \(guardando\) return/);
+  assert.match(cuerpo("bloqueada: ()"), /insercionBloqueada\(guardando, cargandoVisual\) \|\| guardando/);
+  assert.match(cuerpo("async function subirVarios(", subidas), /if \(bloqueada\(\)\) return/);
 });

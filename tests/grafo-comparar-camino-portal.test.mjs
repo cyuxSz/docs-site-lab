@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const read = (p) => readFileSync(join(ROOT, p), "utf8");
-const TSX = read("src/components/RoboticsGraph.tsx");
+const TSX = ["src/components/RoboticsGraph.tsx", "src/components/ComboNodo.tsx", "src/lib/grafo-url.ts"].map((f) => read(f)).join("\n");
 const CSS = read("src/components/RoboticsGraph.css");
 
 test("comparar: usa src/lib/comparar, entrada en el menú Vista y estado en la URL", () => {

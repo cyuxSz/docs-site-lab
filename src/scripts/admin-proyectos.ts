@@ -25,6 +25,7 @@ import {
   urlProyectos,
   urlPublicarProyecto,
   validarFormularioProyecto,
+  type AlmacenAvance,
   type ProyectoBaseItem,
   type ProyectoRegistro,
   type ThemeProyecto,
@@ -45,6 +46,16 @@ import {
   type ProyectoEnPapelera,
   type SolicitudBorrado,
 } from "../lib/borrado.ts";
+import { conCuenta } from "../lib/cuenta-lectura.ts";
+import {
+  pintarPublicacion,
+  publicacionDe,
+  publicacionRecordada,
+  recordarPublicacion,
+  seguirPublicacion,
+  type Publicacion,
+} from "../lib/publicar.ts";
+import { almacenSeguro } from "../lib/rutas.ts";
 import { crearDialogoBorrado } from "./borrado-dialogo.ts";
 
 const controladores = new WeakMap<HTMLElement, AbortController>();
@@ -172,6 +183,20 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
     },
   ];
 
+  // Paletas listas: el valor de cada opción son los tres colores, en el orden de colorCampos. Vacío: personalizada.
+  const selectPaleta = $<HTMLSelectElement>("#proy-paleta");
+  const marcarPaleta = () => {
+    const actual = colorCampos.map((c) => normalizarHex(c.hex.value) ?? "").join(" ");
+    selectPaleta.value = [...selectPaleta.options].some((o) => o.value === actual) ? actual : "";
+  };
+
+  // Muestra de cada color: decorativa, con el último valor válido. Solo fija la propiedad CSS --muestra:
+  // la CSP no admite style="" en el HTML.
+  const pintarMuestra = (c: (typeof colorCampos)[number], hex: string) => {
+    const { style } = $(`[data-muestra-color="${c.clave}"]`);
+    style.setProperty("--muestra", hex);
+  };
+
   const checklistZona = $("[data-admin-checklist-zona]");
   const checklistTitulo = $("[data-admin-checklist-titulo]");
   const checklistResumen = $("[data-admin-checklist-resumen]");
@@ -209,15 +234,13 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
   let confirmando = false;
   let ocupados = new Set<string>();
 
-  // El acceso mismo a localStorage puede lanzar (modo privado, permisos): sin él, el avance vive solo en memoria.
-  let almacen: Storage | null = null;
-  try {
-    almacen = doc.defaultView?.localStorage ?? null;
-  } catch {
-    almacen = null;
-  }
+  // Avance de esta cuenta; null hasta saber cuál es. Sin cuenta o sin almacenamiento, el avance vive solo en memoria.
+  let almacen: AlmacenAvance = null;
   // Avance tocado en esta sesión, por proyecto: manda sobre lo guardado y sirve cuando no se puede guardar.
   const avanceEnMemoria = new Map<string, string[]>();
+  // Pasos de cada checklist tocada antes de saber la cuenta: al saberla se suman a lo guardado.
+  const sinGuardar = new Map<string, string[]>();
+  let refrescarChecklist = () => {};
 
   // Campos que el formulario propone a partir del repositorio, con su seguimiento.
   const camposSugeridos: Array<{ input: HTMLInputElement; clave: "id" | "nombre"; tocado: boolean; ultima: string }> = [
@@ -271,7 +294,9 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
     for (const c of colorCampos) {
       c.hex.value = c.defecto;
       c.color.value = hexParaColorInput(c.defecto);
+      pintarMuestra(c, c.defecto);
     }
+    marcarPaleta();
     reiniciarSugerencias();
     sincronizarRepoRama();
     mostrarAlerta(errForm, "");
@@ -279,6 +304,7 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
 
   const ocultarChecklist = () => {
     checklistActualId = null;
+    refrescarChecklist = () => {};
     checklistZona.hidden = true;
     checklistPasos.replaceChildren();
     checklistResumen.textContent = "";
@@ -327,7 +353,8 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
         () => {
           hechas = claves.filter((c) => (c === paso.clave ? casilla.checked : hechas.includes(c)));
           avanceEnMemoria.set(chk.id, hechas);
-          guardarAvance(almacen, chk.id, hechas, claves);
+          if (almacen) guardarAvance(almacen, chk.id, hechas, claves);
+          else sinGuardar.set(chk.id, claves);
           lblCopiarEstado.textContent = pintarResumen();
         },
         { signal },
@@ -409,9 +436,26 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
     });
 
     checklistPasos.replaceChildren(...nodos);
+    refrescarChecklist = () => {
+      const guardadas = avanceEnMemoria.get(chk.id) ?? leerAvance(almacen, chk.id, claves);
+      hechas = claves.filter((c) => guardadas.includes(c));
+      for (const casilla of checklistPasos.querySelectorAll<HTMLInputElement>("[data-admin-paso]")) casilla.checked = hechas.includes(casilla.dataset.adminPaso ?? "");
+      pintarResumen();
+    };
     checklistZona.hidden = false;
     checklistZona.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
   };
+
+  conCuenta(doc, almacenSeguro(() => doc.defaultView?.localStorage), (propio) => {
+    almacen = { getItem: propio.get, setItem: propio.set, removeItem: propio.remove };
+    for (const [id, claves] of sinGuardar) {
+      const hechas = [...new Set([...leerAvance(almacen, id, claves), ...(avanceEnMemoria.get(id) ?? [])])];
+      avanceEnMemoria.set(id, hechas);
+      guardarAvance(almacen, id, hechas, claves);
+    }
+    sinGuardar.clear();
+    refrescarChecklist();
+  });
 
   // Tras una acción de papelera el foco va a la tarjeta del proyecto si sigue en la lista, o al título «Papelera».
   const enfocarProyecto = (id: string) => {
@@ -544,6 +588,46 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
     }
   };
 
+  // Estado de la última publicación de cada proyecto. La caja vive fuera de las tarjetas, que se rehacen al recargar la lista.
+  const almacenPestana = () => doc.defaultView!.sessionStorage;
+  const publicaciones = new Map<string, { caja: HTMLElement; detener: () => void }>();
+  signal.addEventListener("abort", () => publicaciones.forEach((p) => p.detener()));
+
+  // De qué publicación es el aviso general: varias seguidas dicen lo mismo y solo la suya lo quita.
+  let avisoDe: Publicacion | null = null;
+  const seguir = (id: string, publicacion: Publicacion, mensaje = "") => {
+    const p = publicaciones.get(id);
+    if (!p) return;
+    p.detener();
+    p.detener = seguirPublicacion({
+      proyecto: id,
+      publicacion,
+      nueva: mensaje !== "",
+      pedir, // al salir de la página se detiene, y eso corta la consulta
+      pintar: (vista) => pintarPublicacion(p.caja, vista),
+      olvidar: () => recordarPublicacion(almacenPestana, id, null),
+      alTerminar: () => {
+        if (avisoDe === publicacion && lblAviso.textContent === mensaje) mostrarAlerta(lblAviso, "");
+      },
+    });
+  };
+
+  // La primera vez que se pinta la tarjeta se retoma lo que esta pestaña recordaba.
+  const cajaPublicacion = (id: string): HTMLElement => {
+    const previa = publicaciones.get(id);
+    if (previa) return previa.caja;
+    const caja = doc.createElement("p");
+    caja.className = "admin-aviso";
+    caja.dataset.adminPublicarEstado = "";
+    caja.setAttribute("role", "status");
+    caja.setAttribute("aria-atomic", "true");
+    caja.hidden = true;
+    publicaciones.set(id, { caja, detener: () => {} });
+    const recordada = publicacionRecordada(almacenPestana, id);
+    if (recordada) seguir(id, recordada);
+    return caja;
+  };
+
   const publicarProyecto = async (item: ProyectoRegistro, btn: HTMLButtonElement) => {
     if (ocupados.has(item.id)) return;
     ocupados.add(item.id);
@@ -575,6 +659,12 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
             ? data.mensaje.trim()
             : "Se publicará en el próximo despliegue.";
         mostrarAlerta(lblAviso, msg);
+        const publicacion = publicacionDe(data);
+        avisoDe = publicacion;
+        if (publicacion) {
+          recordarPublicacion(almacenPestana, item.id, publicacion);
+          seguir(item.id, publicacion, msg);
+        }
       } else {
         const msg =
           typeof data?.mensaje === "string" && data.mensaje.trim()
@@ -665,9 +755,9 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
     }
 
     const detalles: string[] = [];
-    if (item.tagline) detalles.push(`Tagline: ${item.tagline}`);
+    if (item.tagline) detalles.push(`Frase corta: ${item.tagline}`);
     if (item.editores.length > 0) detalles.push(`Editores: ${item.editores.map((e) => `@${e}`).join(", ")}`);
-    detalles.push(`Tema: ${item.theme.accent} · ${item.theme.deep} · ${item.theme.warm}`);
+    detalles.push(`Colores: ${item.theme.accent} · ${item.theme.deep} · ${item.theme.warm}`);
 
     const pMeta = doc.createElement("p");
     pMeta.className = "admin-meta";
@@ -750,6 +840,7 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
       btnPublicar.textContent = "Publicar";
       btnPublicar.addEventListener("click", () => void publicarProyecto(item, btnPublicar), { signal });
       acciones.append(btnPublicar);
+      cuerpo.append(cajaPublicacion(item.id));
     }
 
     if (ofrece.mandar) {
@@ -1017,14 +1108,30 @@ export async function iniciarAdminProyectos(root: HTMLElement, deps: { fetchFn?:
     );
   }
 
+  selectPaleta.addEventListener("change", () => {
+    if (!selectPaleta.value) return colorCampos[0].hex.focus();
+    selectPaleta.value.split(" ").forEach((hex, i) => {
+      colorCampos[i].hex.value = hex;
+      colorCampos[i].color.value = hexParaColorInput(hex);
+      pintarMuestra(colorCampos[i], hex);
+    });
+    mostrarAlerta(errForm, "");
+  }, { signal });
   for (const c of colorCampos) {
+    pintarMuestra(c, normalizarHex(c.hex.value) ?? c.defecto);
     const syncDesdeColor = () => {
       c.hex.value = c.color.value.toUpperCase();
+      pintarMuestra(c, c.hex.value);
+      marcarPaleta();
       mostrarAlerta(errForm, "");
     };
     const syncDesdeHex = () => {
       const norm = normalizarHex(c.hex.value);
-      if (norm) c.color.value = hexParaColorInput(norm, c.defecto);
+      if (norm) {
+        c.color.value = hexParaColorInput(norm, c.defecto);
+        pintarMuestra(c, norm);
+      }
+      marcarPaleta();
       mostrarAlerta(errForm, "");
     };
     c.color.addEventListener("input", syncDesdeColor, { signal });

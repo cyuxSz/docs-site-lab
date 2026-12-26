@@ -1,12 +1,13 @@
 // Enlaces entre los nodos hw:* del grafo ROS y las páginas de hardware (Electrónica / Mecánica). Lógica pura, sin DOM.
 // El mapa sale de projects.json → hwPaginas ({"hw:zed": "electronica/sensores-actuadores"}); el build lo valida y avisa.
+import { hrefDatoGrafo } from "./ramas.ts";
 import { urlPagina } from "./hardware-editor.ts";
 
 // <disciplina>/<slug>, con el mismo slug que valida la API de hardware.
 export const HW_PAGINA = /^([a-z][a-z0-9-]*)\/([a-z0-9-]{1,60})$/;
 const SLUG = /^[a-z0-9-]{1,60}$/;
 // Solo enlaces internos al grafo con ?node=; nada de javascript: ni //host.
-const HREF_NODO = /^\/[A-Za-z0-9_-]+\/grafo\/\?node=[A-Za-z0-9%._~!*'()-]+$/;
+const HREF_NODO = /^\/[A-Za-z0-9_-]+\/grafo\/\?node=[A-Za-z0-9%._~!*'()-]+(?:&rama=[A-Za-z][A-Za-z0-9_-]{0,39})?$/;
 
 const ETIQUETAS: Record<string, string> = { electronica: "Electrónica", mecanica: "Mecánica" };
 const nombreDisciplina = (d: string) => ETIQUETAS[d] ?? d.charAt(0).toUpperCase() + d.slice(1);
@@ -71,7 +72,7 @@ export function enlacesHardware(
 }
 
 // Por slug de la disciplina: cada hw:* enlazado con los nodos ROS que lo tocan (en cualquier dirección).
-export function usadoPor(idProyecto: string, ros: RosMin | null | undefined, enlaces: Record<string, EnlaceHw>, disciplina: string): Record<string, UsoHw[]> {
+export function usadoPor(idProyecto: string, ros: RosMin | null | undefined, enlaces: Record<string, EnlaceHw>, disciplina: string, rama?: string | null): Record<string, UsoHw[]> {
   if (!ros) return {};
   const porId = new Map(ros.nodes.map((n) => [n.id, n]));
   const res = new Map<string, UsoHw[]>();
@@ -89,7 +90,7 @@ export function usadoPor(idProyecto: string, ros: RosMin | null | undefined, enl
     const nodos: NodoUso[] = [...vecinos].map(([nid, soloPlan]) => ({
       id: nid,
       label: porId.get(nid)!.label ?? nid,
-      href: `/${idProyecto}/grafo/?node=${encodeURIComponent(nid)}`,
+      href: hrefDatoGrafo(idProyecto, "node", nid, rama),
       ...(soloPlan ? { plan: true as const } : {}),
     }));
     nodos.sort((a, b) => es(a.label, b.label));

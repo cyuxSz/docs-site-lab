@@ -1,0 +1,38 @@
+.u5-overview {
+  min-width: 0;
+  padding: clamp(.85rem, 2.4vw, 1.5rem);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+}
+.u5-overview-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .65rem 1rem; }
+.u5-overview-head h2, .u5-graph-title { margin: 0; font-size: clamp(1.15rem, 2.3vw, 1.55rem); }
+.u5-overview-head a { color: var(--accent-strong); font-size: .9rem; }
+.u5-map-switch { display: flex; flex-wrap: wrap; gap: .45rem; margin: .85rem 0; }
+.u5-map-switch button { padding: .45rem .75rem; min-height: 2.5rem; border: 1px solid var(--line); border-radius: 999px; color: var(--text); background: var(--surface); font: inherit; font-size: .88rem; cursor: pointer; }
+.u5-map-switch button[aria-pressed=true] { border-color: var(--accent); color: var(--accent-strong); background: var(--accent-soft); font-weight: 750; }
+.u5-map-note, .u5-map-empty { max-width: 66ch; margin: .75rem 0; color: var(--muted); font-size: .92rem; }
+.u5-map-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); align-items: start; gap: .7rem; margin: .7rem 0 1rem; padding: 0; list-style: none; }
+.u5-map-card { min-width: 0; padding: .65rem .8rem; background: color-mix(in srgb, var(--surface) 91%, var(--accent)); border: 1px solid var(--line); border-top: 2px solid var(--accent); border-radius: .85rem; overflow-wrap: anywhere; }
+.u5-map-card summary { cursor: pointer; min-height: 2rem; }
+.u5-map-card summary strong { font-size: 1rem; }
+.u5-map-card summary small { display: block; margin-inline-start: 1rem; color: var(--muted); font-size: .84rem; }
+.u5-map-hint { margin: .35rem 0; color: var(--muted); font-size: .85rem; }
+.u5-map-links, .u5-map-nodes { margin: .45rem 0 0; padding: 0; list-style: none; font-size: .83rem; }
+.u5-map-links li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: .3rem; padding: .2rem 0; }
+.u5-map-links li > span:first-child { color: var(--accent-strong); }
+.u5-map-links small { border: 1px solid var(--line); border-radius: 1rem; padding: 0 .3rem; line-height: 1.5; color: var(--muted); }
+.u5-map-link-count { display: grid; gap: .15rem; justify-items: end; }
+.u5-map-links small.u5-map-plan { border-style: dashed; }
+.u5-map-nodes button { display: block; width: 100%; padding: .4rem .2rem; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: start; color: var(--accent-strong); font: inherit; cursor: pointer; overflow-wrap: anywhere; }
+.u5-map-more { margin-top: .25rem; color: var(--muted); font-size: .85rem; }
+.u5-map-more summary { min-height: 0; }
+.u5-map :is(summary,button):focus-visible, .u5-map-switch button:focus-visible, .u5-overview-head a:focus-visible, .u5-graph-title:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 3px; }
+.u5-graph-title { scroll-margin-block-start: 5rem; margin-top: .5rem; }
+@media (max-width: 490px) {
+  .u5-map-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .u5-map-card summary { min-height: 2.6rem; }
+}
+
+@media (max-width: 349px) { .u5-map-grid { grid-template-columns: 1fr; } }

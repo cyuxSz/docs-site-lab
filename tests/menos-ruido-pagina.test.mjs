@@ -60,20 +60,20 @@ test("C1 [...slug].astro: .pagina-meta (data-pagina-meta) en el artículo, antes
   assert.ok(i > src.indexOf('class="prose"') && i < src.indexOf("<Content />"), "va dentro del artículo y antes de <Content /> (el script la coloca bajo el H1)");
 });
 
-test("C1 la línea lleva fecha (time datetime), afirmaciones solo si hay y el enlace a la fuente", () => {
+test("C1 la línea lleva fecha (time datetime), citas solo si hay y el enlace a la fuente", () => {
   const linea = bloque(read(SLUG), "data-pagina-meta");
   assert.match(linea, /<time datetime=\{entry\.data\.updated\}[^>]*data-hace/, "fecha relativa como hoy (data-hace)");
-  assert.match(linea, /entry\.data\.claims\s*>\s*0\s*&&/, "afirmaciones solo si hay");
-  assert.match(linea, /afirmaciones/i);
+  assert.match(linea, /entry\.data\.claims\s*>\s*0\s*&&/, "citas solo si hay");
+  assert.match(linea, /textoCitas\(entry\.data\.claims\)/);
   assert.match(linea, /href=\{entry\.data\.source\}/);
   assert.match(linea, /Fuente|GitHub/);
 });
 
 test("C1 la línea cabe en una línea a 1280 px: textos visibles cortos y nombres accesibles completos", () => {
   const linea = bloque(read(SLUG), "data-pagina-meta");
-  // Afirmaciones: visible «N afirmaciones verificadas»; «contra el código» solo para lector de pantalla.
-  assert.match(linea, /afirmaciones verificadas<span class="sr-only"> contra el código<\/span>/);
-  assert.doesNotMatch(linea, /verificadas contra el código/);
+  // Citas: «N citas al código», el mismo texto para la vista y para el lector de pantalla.
+  assert.match(linea, /<span>\{textoCitas\(entry\.data\.claims\)\}<\/span>/);
+  assert.doesNotMatch(linea, /verificadas/, "una cita dice dónde está el código, no que alguien lo haya verificado");
   // Fuente: visible «GitHub ↗» (flecha decorativa), nombre accesible completo y se abre en otra pestaña.
   const a = linea.match(/<a\b[^>]*href=\{entry\.data\.source\}[^>]*>[\s\S]*?<\/a>/)?.[0] ?? "";
   assert.ok(a, "falta el enlace a la fuente");

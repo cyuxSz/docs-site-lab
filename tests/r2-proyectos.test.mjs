@@ -513,7 +513,8 @@ test("API /api/admin/proyectos/publicar: sin token, con token (204/2xx) y fallo 
   const envTok = { ...env, DEPLOY_DISPATCH_TOKEN: "ghp_SECRETO_DISPATCH_999" };
   const conTok = await publicar({ proyecto: "asv-pub" }, envTok);
   assert.equal(conTok.status, 200);
-  assert.deepEqual(await conTok.json(), { publicado: false, despachado: true, mensaje: "Despliegue solicitado: GitHub Actions lo valida y lo publica en unos minutos" });
+  const { desde: _d, ejecuciones: _e, ...resto } = await conTok.json(); // los comprueba ola7-publicar-estado
+  assert.deepEqual(resto, { publicado: false, despachado: true, mensaje: "Despliegue solicitado: GitHub Actions lo valida y lo publica en unos minutos" });
   assert.equal(llamadasGh.length, 1);
   assert.equal(llamadasGh[0].url, "https://api.github.com/repos/cyuxSz/docs-site-lab/actions/workflows/deploy-cloudflare.yml/dispatches");
   assert.equal(llamadasGh[0].init.method, "POST");
@@ -894,5 +895,8 @@ test("deploy-cloudflare.yml: comprueba cf antes de npm ci y exporta D1 antes de 
   assert.ok(idxExp > idxCi && idxVal > idxExp && idxCache > idxExp && idxBuild > idxExp, "exportación D1 tras npm ci y antes de validar/caché/build");
   assert.match(y, /wrangler d1 execute docs-site --remote --json --command/);
   assert.match(y, /\.registro-d1\.json/);
+  // Una base sin la tabla no corta el despliegue antes de las migraciones que la crean.
+  const idxTabla = y.indexOf("name = 'proyectos_registro'");
+  assert.ok(idxTabla > idxExp && idxTabla < idxCache && y.indexOf("d1 migrations apply") > idxBuild);
   assert.ok(PROYECTOS_REALES.length >= 1);
 });

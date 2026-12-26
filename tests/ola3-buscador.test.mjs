@@ -1,0 +1,232 @@
+// Ola 3 · Buscador: no pierde letras tras Ctrl K e incluye Electrónica y Mecánica solo con lo que la persona puede leer.
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { buildSync } from "esbuild";
+import { JSDOM } from "jsdom";
+import { permitidaConSubida } from "../lib/alcance-subida.mjs";
+import { clienteD1 } from "../lib/almacen-d1.mjs";
+import { MAX_BUSQUEDAS, MAX_CONSULTA, MAX_PAGINAS, MAX_RESULTADOS, textoPlano } from "../lib/buscar-hardware.mjs";
+import { crearHandler } from "../lib/hardware-core.mjs";
+import { filasHardware, textoEstado } from "../src/lib/busqueda-hardware.ts";
+import { crearD1 } from "./fixtures/d1-sqlite.mjs";
+
+const RAIZ = fileURLToPath(new URL("..", import.meta.url));
+const SECRETO = "s".repeat(40);
+const galleta = (login) => {
+  const cuerpo = Buffer.from(JSON.stringify({ login, exp: Date.now() + 864e5 })).toString("base64url");
+  return `docs_session=${encodeURIComponent(`${cuerpo}.${createHmac("sha256", SECRETO).update(cuerpo).digest("base64url")}`)}`;
+};
+const PROYECTOS = [
+  { id: "abierto", name: "Abierto · sw", disciplinas: { electronica: {}, mecanica: {} } },
+  { id: "secreto", name: "Secreto", disciplinas: { electronica: {} } },
+  { id: "sin-hw", name: "Sin hardware" },
+];
+
+// D1 de prueba con las páginas dadas: { "proyecto/disciplina": [[slug, título, md], …] }.
+async function montar(paginas) {
+  const env = { SESSION_SECRET: SECRETO, DB: crearD1() };
+  const almacen = clienteD1(env.DB);
+  for (const [area, lista] of Object.entries(paginas)) {
+    const [proyecto, disciplina] = area.split("/");
+    await almacen.exec([
+      ["SET", `hw:${proyecto}:${disciplina}:indice`, JSON.stringify(lista.map(([slug, titulo]) => ({ slug, titulo })))],
+      ...lista.filter(([, , md]) => md !== undefined).map(([slug, titulo, md]) => ["HSET", `hw:pag:${proyecto}:${disciplina}:${slug}`, "titulo", titulo, "md", md]),
+    ]);
+  }
+  const pedidos = [];
+  const espia = { exec: (cmds) => (pedidos.push(...cmds), almacen.exec(cmds)) };
+  const handler = crearHandler({ env, redis: espia, proyectos: PROYECTOS, restringidos: { secreto: ["Jefa"] } });
+  const buscar = async (texto, login = "ana") => {
+    const res = await handler(new Request(`https://docs.ejemplo/api/hardware/?${new URLSearchParams({ buscar: texto })}`, { headers: login ? { cookie: galleta(login) } : {} }));
+    return { status: res.status, texto: await res.text(), espera: res.headers.get("retry-after") };
+  };
+  return { buscar, pedidos };
+}
+const datos = (r) => JSON.parse(r.texto);
+
+test("busca en título y texto de las dos áreas, sin acentos ni mayúsculas, con extracto y enlace", async () => {
+  const { buscar } = await montar({
+    "abierto/electronica": [["potencia", "Potencia", "# Potencia\n\nLa **batería** alimenta el [regulador](https://x.y/z) principal."], ["pcb", "PCB", "Capas."]],
+    "abierto/mecanica": [["bateria", "Caja de batería", "Sellada."]],
+  });
+  const r = await buscar("BATERIA");
+  assert.equal(r.status, 200);
+  const { resultados, hayMas } = datos(r);
+  assert.equal(hayMas, false);
+  assert.deepEqual(resultados.map((x) => [x.proyecto, x.disciplina, x.slug]), [["abierto", "mecanica", "bateria"], ["abierto", "electronica", "potencia"]], "primero la que coincide en el título");
+  assert.equal(resultados[1].extracto, "Potencia La batería alimenta el regulador principal.");
+  assert.deepEqual(filasHardware(datos(r))[1], { titulo: "Potencia", href: "/abierto/electronica/?p=potencia", origen: "Abierto · Electrónica", extracto: resultados[1].extracto });
+  assert.equal(datos(await buscar("bateria regulador")).resultados.length, 1, "tienen que estar todas las palabras");
+});
+
+test("un proyecto restringido no se filtra: ni resultados, ni conteos, ni consultas al almacén", async () => {
+  const secretas = Array.from({ length: MAX_RESULTADOS + 4 }, (_, i) => [`s${i}`, `Motor secreto ${i}`, "motor"]);
+  const abiertas = Array.from({ length: MAX_RESULTADOS }, (_, i) => [`a${i}`, `Motor ${i}`, "motor"]);
+  const con = await montar({ "abierto/electronica": abiertas, "secreto/electronica": secretas });
+  const sin = await montar({ "abierto/electronica": abiertas });
+  for (const texto of ["motor", "secreto", "no existe"]) {
+    assert.deepEqual(await con.buscar(texto), await sin.buscar(texto), `«${texto}»: la misma respuesta exista o no el proyecto`);
+  }
+  assert.equal(datos(await con.buscar("motor")).hayMas, false, "«hay más» no cuenta lo restringido");
+  assert.ok(con.pedidos.length > 0);
+  assert.ok(con.pedidos.every((c) => !JSON.stringify(c).includes("secreto")), "ni siquiera se lee");
+  // Quien sí tiene acceso lo encuentra (el login no distingue mayúsculas).
+  assert.ok(datos(await con.buscar("secreto", "jefa")).resultados.every((x) => x.proyecto === "secreto"));
+  assert.equal(datos(await con.buscar("secreto", "jefa")).hayMas, true);
+});
+
+test("sin sesión 401; una consulta vacía, de una letra o demasiado larga da 400; el token de subida no puede buscar", async () => {
+  const { buscar, pedidos } = await montar({ "abierto/electronica": [["a", "A", "hola"]] });
+  assert.equal((await buscar("hola", null)).status, 401);
+  for (const q of ["", " ", "a", "a b c", "x".repeat(MAX_CONSULTA + 1)]) assert.equal((await buscar(q)).status, 400, JSON.stringify(q));
+  assert.equal(pedidos.length, 0);
+  assert.equal(permitidaConSubida("GET", "/api/hardware", new URLSearchParams({ buscar: "hola" })), false);
+});
+
+test("límites: resultados y páginas revisadas tienen tope; una página del índice ya borrada se salta", async () => {
+  const muchas = Array.from({ length: MAX_PAGINAS + 30 }, (_, i) => [`p${i}`, `Hoja ${i}`, i === MAX_PAGINAS + 5 ? "aguja" : "paja"]);
+  const { buscar, pedidos } = await montar({ "abierto/electronica": [["fantasma", "Paja borrada", undefined], ...muchas] });
+  const r = datos(await buscar("paja"));
+  assert.equal(r.resultados.length, MAX_RESULTADOS);
+  assert.equal(r.hayMas, true);
+  assert.ok(!r.resultados.some((x) => x.slug === "fantasma"));
+  pedidos.length = 0;
+  assert.equal(datos(await buscar("aguja")).resultados.length, 0);
+  assert.equal(pedidos.filter((c) => c[0] === "HGET").length, MAX_PAGINAS);
+});
+
+test("límite por persona: pasado el tope da 429 sin leer índices ni páginas, y no afecta a otra persona ni a escribir", async () => {
+  const { buscar, pedidos } = await montar({ "abierto/electronica": [["a", "A", "hola"]] });
+  for (let i = 0; i < MAX_BUSQUEDAS; i++) assert.equal((await buscar("hola")).status, 200, `búsqueda ${i + 1}`);
+  pedidos.length = 0;
+  const r = await buscar("hola", "ANA");
+  assert.equal(r.status, 429, "el login no distingue mayúsculas");
+  assert.match(datos(r).error, /búsquedas/);
+  assert.ok(Number(r.espera) > 0 && Number(r.espera) <= 60, "dice cuánto esperar");
+  assert.deepEqual(pedidos.map((c) => c[0]), ["INCR", "EXPIRE", "TTL"], "solo se mira el contador");
+  assert.ok(pedidos.every((c) => c[1] === "hw-buscar:rl:ana"), "contador distinto del de escrituras (hw:rl:)");
+  assert.equal((await buscar("hola", "beto")).status, 200);
+});
+
+test("textoPlano: quita marcas y bloques de código, y un texto hostil no lo atasca", () => {
+  assert.equal(textoPlano("# Uno\n\n```diagrama\nfuente: 123\n```\n- **dos** <br> [tres](u)\n"), "Uno - dos tres");
+  const t0 = performance.now();
+  textoPlano("[".repeat(200_000));
+  textoPlano("<".repeat(200_000));
+  assert.ok(performance.now() - t0 < 2000);
+});
+
+test("filasHardware y textoEstado: descartan lo mal formado y distinguen error, vacío y «hay más»", () => {
+  assert.equal(filasHardware(null), null);
+  assert.equal(filasHardware({ error: "x" }), null);
+  assert.deepEqual(filasHardware({ resultados: [null, { proyecto: "//malo", disciplina: "electronica", slug: "a" }, { proyecto: "a", disciplina: "mecanica" }] }), []);
+  assert.match(textoEstado(null, false), /No se pudo/);
+  assert.match(textoEstado(0, false), /Sin resultados/);
+  assert.equal(textoEstado(1, false), "1 resultado");
+  assert.match(textoEstado(8, true), /Primeros 8/);
+});
+
+// ---------- En el navegador ----------
+const js = buildSync({ entryPoints: [join(RAIZ, "src/scripts/busqueda.ts")], bundle: true, platform: "browser", format: "iife", write: false }).outputFiles[0].text;
+const DIALOGO = readFileSync(join(RAIZ, "src/layouts/Base.astro"), "utf8").match(/<dialog class="search-dialog"[\s\S]*?<\/dialog>/)[0].replace(/\{sugerencias[\s\S]*?\n\s*\)\}/, "");
+const ventanas = [];
+after(() => ventanas.forEach((w) => w.close()));
+const esperar = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+
+function abrir(respuesta = { resultados: [], hayMas: false }) {
+  const { window: w } = new JSDOM(`<!doctype html><html><head></head><body>${DIALOGO}</body></html>`, { url: "https://docs.ejemplo/", runScripts: "outside-only" });
+  ventanas.push(w);
+  const d = w.document;
+  w.HTMLDialogElement.prototype.showModal ??= function () { this.setAttribute("open", ""); };
+  w.HTMLDialogElement.prototype.close ??= function () { this.removeAttribute("open"); this.dispatchEvent(new w.Event("close")); };
+  w.pedidas = [];
+  w.fetch = async (u) => (w.pedidas.push(u), { ok: respuesta !== null, json: async () => respuesta });
+  w.buscadas = [];
+  w.PagefindUI = class {
+    constructor() {
+      const campo = d.createElement("input");
+      campo.className = "pagefind-ui__search-input";
+      d.getElementById("pagefind").append(campo);
+      campo.focus();
+    }
+    triggerSearch(t) { w.buscadas.push(t); }
+  };
+  w.eval(js);
+  return {
+    w, d,
+    ctrlK: () => d.dispatchEvent(new w.KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true })),
+    // Como el teclado: escribe en lo que tenga el foco, sea lo que sea.
+    teclear(texto) {
+      for (const letra of texto) {
+        const el = d.activeElement;
+        if (el?.localName !== "input") continue;
+        el.setRangeText(letra, el.selectionStart, el.selectionEnd, "end");
+        el.dispatchEvent(new w.Event("input", { bubbles: true }));
+      }
+    },
+    cargar: async () => { d.querySelector('script[src="/pagefind/pagefind-ui.js"]').onload(); await esperar(); },
+  };
+}
+
+test("Ctrl K: lo que se escribe antes, durante y después de cargar Pagefind llega completo y en orden", async () => {
+  const p = abrir();
+  p.ctrlK();
+  p.teclear("contr");
+  await esperar();
+  p.teclear("ol");
+  await p.cargar();
+  p.teclear(" pid");
+  const campo = p.d.querySelector(".pagefind-ui__search-input");
+  assert.equal(campo.value, "control pid");
+  assert.equal(p.d.activeElement, campo);
+  assert.deepEqual(p.w.buscadas, ["control"], "Pagefind busca lo que ya estaba escrito");
+  assert.equal(p.d.querySelector("[data-busqueda-provisional]"), null, "queda un solo campo");
+});
+
+test("Ctrl K: conserva el cursor a media palabra y no corta un acento a medio componer", async () => {
+  const p = abrir();
+  p.ctrlK();
+  p.teclear("cotrol");
+  const previo = p.d.querySelector("[data-busqueda-provisional]");
+  previo.setSelectionRange(2, 2);
+  previo.dispatchEvent(new p.w.Event("compositionstart"));
+  await p.cargar();
+  assert.ok(previo.isConnected, "espera a que termine la composición");
+  previo.dispatchEvent(new p.w.Event("compositionend"));
+  await esperar();
+  p.teclear("n");
+  assert.equal(p.d.querySelector(".pagefind-ui__search-input").value, "control");
+});
+
+test("resultados de Electrónica y Mecánica: una sola petición por pausa, pintados como texto y anunciados", async () => {
+  const p = abrir({ resultados: [{ proyecto: "uuv", nombre: "UUV · sw", disciplina: "electronica", slug: "pcb", titulo: "<img src=x>", extracto: "capas <b>" }], hayMas: false });
+  p.ctrlK();
+  const caja = p.d.querySelector("[data-busqueda-hw]");
+  p.teclear("c");
+  assert.equal(caja.hidden, true, "con una letra no se busca");
+  p.teclear("apas");
+  assert.equal(caja.querySelector("[role=status]").textContent, "Buscando…");
+  await esperar(400);
+  assert.deepEqual(p.w.pedidas, ["/api/hardware/?buscar=capas"]);
+  assert.equal(caja.hidden, false);
+  const a = caja.querySelector("a");
+  assert.equal(a.getAttribute("href"), "/uuv/electronica/?p=pcb");
+  assert.equal(a.textContent, "<img src=x>");
+  assert.equal(caja.querySelector("img, li b"), null);
+  assert.equal(caja.querySelector("li p").textContent, "UUV · Electrónica · capas <b>");
+  assert.equal(caja.querySelector("[role=status]").textContent, "1 resultado");
+});
+
+test("si la búsqueda de hardware falla, lo dice y la de la wiki sigue", async () => {
+  const p = abrir(null);
+  p.ctrlK();
+  p.teclear("capas");
+  await p.cargar();
+  await esperar(400);
+  assert.match(p.d.querySelector("[data-busqueda-hw-estado]").textContent, /No se pudo/);
+  assert.deepEqual(p.w.buscadas, ["capas"]);
+});

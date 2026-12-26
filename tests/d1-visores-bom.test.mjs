@@ -3,8 +3,8 @@
 //   referencia,descripcion,cantidad,costo_unitario,proveedor,enlace
 //   R1,Resistencia 10k,10,0.0032,Digikey,https://www.digikey.com/x
 //   ```
-// Columnas obligatorias: referencia, descripción, cantidad, costo unitario. Opcionales: proveedor y enlace. Las desconocidas se
-// ignoran (los BOM de KiCad traen muchas). Separador "," o ";" (según la cabecera). Costos con hasta 4 decimales; los totales se
+// Columnas obligatorias: referencia, descripción y cantidad. Opcionales: costo unitario (Ola 4), proveedor y enlace. Las demás se
+// conservan y se muestran (Ola 4: tests/ola4-piezas-bom.test.mjs). Separador "," o ";" (según la cabecera). Costos con hasta 4 decimales; los totales se
 // calculan con enteros (sin errores de coma flotante). Lógica pura en src/lib/visores.ts; render y botón en src/lib/hardware-md.ts.
 // "Exportar CSV": UTF-8 con BOM, CRLF, todos los campos entre comillas y celdas de texto que empiezan por = + - @ (aunque lleven
 // espacios delante) con un apóstrofo delante (inyección de fórmulas en Excel/LibreOffice/Sheets).
@@ -37,7 +37,7 @@ test("parsearBom: columnas mínimas, filas y totales (cantidad y costo) sin erro
   assert.deepEqual(r2.bom.totales, { cantidad: 15, costo: 39.54 });
 });
 
-test("parsearBom: cabeceras sin distinguir mayúsculas ni acentos, columnas opcionales, desconocidas ignoradas, ';' y comillas RFC 4180", async () => {
+test("parsearBom: cabeceras sin distinguir mayúsculas ni acentos, columnas opcionales, adicionales conservadas, ';' y comillas RFC 4180", async () => {
   const { parsearBom } = await vis();
   const r = parsearBom('Referencia;Descripción;Cantidad;Costo unitario;Proveedor;Enlace;Footprint\nC1;"Capacitor; 10 uF ""X7R""";4;0.25;Mouser;https://www.mouser.com/p?x=1;0805\n');
   assert.equal(r.ok, true, r.error);
@@ -46,7 +46,8 @@ test("parsearBom: cabeceras sin distinguir mayúsculas ni acentos, columnas opci
   assert.equal(f.proveedor, "Mouser");
   assert.equal(f.enlace, "https://www.mouser.com/p?x=1");
   assert.deepEqual(r.bom.opcionales, { proveedor: true, enlace: true });
-  assert.ok(!JSON.stringify(r.bom).includes("0805"), "la columna desconocida no se guarda");
+  assert.deepEqual(r.bom.extras, ["Footprint"], "la columna adicional se conserva (Ola 4)");
+  assert.deepEqual(f.extras, ["0805"]);
 });
 
 test("parsearBom: limpia celdas (controles y saltos de línea → espacio) y recorta espacios", async () => {
@@ -63,7 +64,7 @@ test("parsearBom: errores con número de fila; nunca acepta columnas obligatoria
   assert.equal(MAX_CELDA_BOM, 200);
   const malos = [
     ["", /vac/i],
-    ["referencia,descripcion,cantidad\nR1,x,1", /costo/i],
+    ["referencia,descripcion,costo_unitario\nR1,x,1", /cantidad/i], // el costo dejó de ser obligatorio (Ola 4)
     [`${CABECERA}`, /fila/i], // sin filas
     [`${CABECERA}\nR1,x,-1,1`, /fila 2.*cantidad/i],
     [`${CABECERA}\nR1,x,1.5,1`, /fila 2.*cantidad/i],

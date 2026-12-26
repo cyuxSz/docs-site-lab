@@ -161,7 +161,7 @@ test("controlador diagrams.net: una respuesta tardía de una exportación vencid
 
 // ---------- editor de hardware: Insertar diagrama durante el PUT ----------
 test("hardware-editor: Insertar diagrama se deshabilita mientras la página se guarda o carga el editor visual y el listener lo comprueba", async () => {
-  const src = readFileSync(raiz + "src/scripts/hardware-editor.ts", "utf8");
+  const src = readFileSync(raiz + "src/scripts/hardware-editor.ts", "utf8") + readFileSync(raiz + "src/scripts/hardware-diagramas.ts", "utf8").replace(/\bed\./g, "");
   assert.match(src, /btnInsertarDiagrama\.disabled = insercionBloqueada\(guardando, cargandoVisual\)/);
   const { insercionBloqueada } = await import("../src/lib/hardware-editor.ts");
   assert.equal(insercionBloqueada(true, false), true, "bloqueado mientras guarda");
@@ -219,7 +219,7 @@ test("hardware-editor: tras cada guardado correcto la referencia del diagrama pa
   assert.equal(reemplazarDiagrama(tras1, F, { editor: "drawio", fuente: F3, svg: S3 }), null);
   const tras2 = reemplazarDiagrama(tras1, F2, { editor: "drawio", fuente: F3, svg: S3 });
   assert.equal((tras2.match(/```diagrama/g) ?? []).length, 1);
-  const src = readFileSync(raiz + "src/scripts/hardware-editor.ts", "utf8");
+  const src = readFileSync(raiz + "src/scripts/hardware-diagramas.ts", "utf8");
   assert.equal((src.match(/ctx\.anterior = datos\.fuente/g) ?? []).length, 2, "tanto al insertar en el texto como al guardar la página");
   assert.match(src, /alGuardar: \(r\) => guardarDiagrama\(ctx, r\)/, "el mismo ctx mutable en todos los guardados");
 });

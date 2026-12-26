@@ -194,6 +194,20 @@ function citaMovida(t) {
   return raiz;
 }
 
+test("citas con espacios en la ruta o con título: check las comprueba y --fix-moved conserva cómo están escritas", (t) => {
+  if (!conPython(t)) return;
+  const pagina = ['- a [`m n.py:2`](<../src/m n.py#L2>)', '- b [`m n.py:2`](../src/m%20n.py#L2 "título")', ""].join("\n");
+  const raiz = proyectoClaims(t, { "src/m n.py": "x = 1\ny = 2\n", "openwiki/p.md": pagina });
+  assert.equal(correr(raiz, "wiki_claims.py", ["stamp"]).status, 0);
+  writeFileSync(join(raiz, "src", "m n.py"), "w = 0\nx = 1\ny = 2\n", "utf8");
+  correr(raiz, "wiki_claims.py", ["check", "--fix-moved"]);
+  assert.equal(readFileSync(join(raiz, "openwiki", "p.md"), "utf8"), pagina.replace(/:2`/g, ":3`").replace(/#L2/g, "#L3"));
+  rmSync(join(raiz, "src", "m n.py"));
+  const r = correr(raiz, "wiki_claims.py", ["check"]);
+  assert.equal(r.status, 1);
+  assert.equal(lineasProblema(r.out, "FALTA").length, 2, r.out);
+});
+
 for (const args of [["stamp"], ["stamp", "--revisado"]]) {
   test(`8 · ${args.join(" ")} se niega con citas MOVIDA, no toca claims.json y pide check --fix-moved`, (t) => {
     if (!conPython(t)) return;

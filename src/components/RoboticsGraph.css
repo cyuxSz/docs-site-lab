@@ -11,9 +11,9 @@
 .rg-tour-btn { padding: 5px 12px; border-radius: 999px; border: 1px solid var(--accent); background: var(--accent-soft); color: var(--accent-strong); font: inherit; font-weight: 600; cursor: pointer; }
 
 /* Diseño A: recorrido guiado. */
-/* Va debajo del lienzo y se queda pegada al borde inferior de la pantalla mientras el grafo está a la vista. */
+/* El paso va en el flujo, junto al lienzo: no cubre el mapa ni el dock móvil. */
 .rg-tour {
-  position: sticky; bottom: 10px; z-index: 2; width: 100%; max-width: 560px; margin: 0 auto; padding: 12px 14px;
+  position: static; width: 100%; max-width: 560px; margin: 0 auto; padding: 12px 14px;
   border: 1px solid var(--accent); border-radius: var(--radius); background: var(--surface); box-shadow: 0 8px 30px rgba(5, 12, 20, .25); font-size: 15px;
 }
 .rg-tour p { margin: 0 0 10px; }
@@ -126,7 +126,8 @@
 .rg-presenting .rg-legado,
 .rg-presenting .rg-comparar,
 .rg-presenting .rg-camino,
-.rg-presenting .rg-minimap { display: none; }
+.rg-presenting .rg-minimap,
+.rg-presenting .rama-aviso { display: none; }
 .rg-presenting .rg-exit { display: block; }
 .rg-presenting .rg-stage { flex: 1 1 auto; min-height: 0; height: auto !important; }
 .rg-presenting .rg-tour { position: static; max-width: 900px; font-size: clamp(18px, 2.4vw, 28px); }
@@ -257,4 +258,64 @@ html.rg-no-scroll, html.rg-no-scroll body { overflow: hidden; }
   .rg-toolbar { column-gap: 4px; }
   .rg-toolbar .rg-tool { padding-left: 10px; padding-right: 10px; }
   .rg-search input { width: 8rem; }
+  .rg-toolbar .rama-selector { position: relative; flex: 0 0 auto; margin: 0; padding: 2px; border-radius: 999px; }
+  .rg-toolbar .rama-selector legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .rg-toolbar .rama-selector label { padding: 4px 10px; border-radius: 999px; }
 }
+@media (max-width: 760px) {
+  .rg-toolbar .rama-selector { flex: 1 1 100%; width: 100%; }
+}
+.rg > .rama-aviso:empty { margin-top: -10px; }
+
+/* UUV: las tarjetas agrupan los controles, sin cambiar el flujo compacto en pantalla completa. */
+.rg-bloque { display: contents; }
+.rg-bloque-titulo { display: none; }
+
+.rg[data-tablero-grafo] .rg-bloque {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-items: center;
+  flex: 1 1 17rem;
+  min-width: 0;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.rg[data-tablero-grafo] .rg-toolbar { align-items: stretch; gap: 8px; }
+.rg[data-tablero-grafo] .rg-bloque-titulo {
+  display: block;
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+.rg[data-tablero-grafo] .rg-bloque .rama-selector {
+  flex: 1 1 100%;
+  width: 100%;
+}
+.rg[data-tablero-grafo] .rg-bloque > :where(.rg-field, .rg-search, .rg-tabs) { min-width: 0; max-width: 100%; }
+.rg[data-tablero-grafo] .rg-bloque .rg-field select { min-width: 0; }
+.rg[data-tablero-grafo] .rg-bloque .rg-tabs button { min-width: 0; overflow-wrap: anywhere; }
+.rg[data-tablero-grafo] .rg-toolbar :where(button, select, input):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (min-width: 761px) {
+  .rg[data-tablero-grafo]:not(:fullscreen) .rg-bloque--herramientas { position: relative; }
+  .rg[data-tablero-grafo]:not(:fullscreen) .rg-bloque--herramientas .rg-menu { position: static; }
+  .rg[data-tablero-grafo]:not(:fullscreen) .rg-bloque--herramientas .rg-menu-panel {
+    left: 0; right: 0; min-width: 0; max-width: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .rg[data-tablero-grafo] .rg-bloque { flex-basis: 100%; }
+}
+
+.rg[data-tablero-grafo]:fullscreen .rg-toolbar { align-items: center; }
+.rg[data-tablero-grafo]:fullscreen .rg-bloque { display: contents; }
+.rg[data-tablero-grafo]:fullscreen .rg-bloque-titulo { display: none; }

@@ -485,3 +485,232 @@ test("bs4 · no regresión: --dir con varias pushurl, todas del repo pedido (SSH
     rmSync(repo.base, { recursive: true, force: true });
   }
 });
+
+// Un merge real de la base no incorpora cambios ajenos del kit, pero un
+// cambio propio (aunque se revierta) nunca debe llegar a push ni a GH.
+for (const caso of ["heredado", "propio-revertido", "solo-merge-revertido", "neto", "merge-lateral-revertido"]) {
+  test(`alcance del kit en reintentos con Git local: ${caso}`, async () => {
+    const { instalarKitProyecto } = await modulo();
+    const repo = crearRepo();
+    try {
+      const git = (...args) => gitLocal(["-C", repo.semilla, ...args]);
+      const commit = (ruta, texto) => {
+        writeFileSync(join(repo.semilla, ruta), texto, "utf8");
+        git("add", "--", ruta);
+        git("commit", "-m", ruta);
+      };
+      git("checkout", "-b", RAMA_KIT);
+      commit("PROMPT-WIKI.md", "Documento ficticio del kit\n");
+      git("checkout", "main");
+      commit("README.md", "# Actualización de main\n");
+      git("push", "origin", "main");
+      git("checkout", RAMA_KIT);
+      if (caso === "propio-revertido") {
+        commit("README.md", "# Trabajo ajeno en la rama kit\n");
+        git("revert", "--no-edit", "HEAD");
+      }
+      if (caso === "merge-lateral-revertido") {
+        // El segundo padre no es alcanzable desde main. La ruta tampoco
+        // existe en ninguno de los padres.
+        git("checkout", "-b", "lateral", "main^");
+        commit("PENDIENTES-WIKI.md", "Contenido permitido\n");
+        git("checkout", RAMA_KIT);
+        git("merge", "--no-ff", "--no-commit", "lateral");
+        writeFileSync(join(repo.semilla, "solo-fusion.txt"), "Solo en la fusión lateral\n", "utf8");
+        git("add", "--", "solo-fusion.txt");
+        git("commit", "-m", "Fusión lateral");
+        git("rm", "--", "solo-fusion.txt");
+        git("commit", "-m", "Retira la ruta de la fusión lateral");
+      }
+      git("merge", "--no-ff", "--no-commit", "main");
+      if (caso === "solo-merge-revertido" || caso === "neto") {
+        // README existe en la base, pero aquí se modifica su contenido;
+        // coincidir solo en el nombre no debe eximir la modificación.
+        writeFileSync(join(repo.semilla, "README.md"), "# Texto ajeno puesto en el merge\n", "utf8");
+        git("add", "--", "README.md");
+      }
+      git("commit", "-m", "Fusiona main");
+      if (caso === "solo-merge-revertido") {
+        git("checkout", "main", "--", "README.md");
+        git("commit", "-m", "Restaura el README de main");
+      }
+      const diferencia = git("diff", "--name-only", `main...${RAMA_KIT}`).trim();
+      assert.equal(diferencia.includes("README.md"), caso === "neto");
+      assert.ok(!diferencia.includes("solo-fusion.txt"));
+      const { ejecutar, estado } = crearEjecutor();
+      const reanudar = () => instalarKitProyecto({ repo: REPO, id: "proyecto", dir: repo.semilla }, { ejecutar });
+      if (caso === "heredado") {
+        const resultado = await reanudar();
+        assert.equal(resultado.prUrl, URL_PR);
+        assert.equal(estado.pushes, 1);
+        assert.equal(estado.creates, 1);
+      } else {
+        await assert.rejects(reanudar, (err) => {
+          assert.match(err.message, /no son del kit/);
+          assert.match(err.message, caso === "merge-lateral-revertido" ? /solo-fusion\.txt/ : /README\.md/);
+          return true;
+        });
+        assert.equal(estado.pushes, 0);
+        assert.equal(estado.lists, 0);
+        assert.equal(estado.creates, 0);
+      }
+    } finally {
+      rmSync(repo.base, { recursive: true, force: true });
+    }
+  });
+}
+
+// Si se omite el examen de fusiones, ni el historial lineal ni el diff
+// final encontrarían esta ruta. La entrada y la salida son ambos merges.
+for (const origen of ["main", "lateral"]) {
+  test(`alcance del kit detecta una ruta introducida y retirada solo en fusiones de ${origen}`, async () => {
+    const { instalarKitProyecto } = await modulo();
+    const repo = crearRepo();
+    try {
+      const git = (...args) => gitLocal(["-C", repo.semilla, ...args]).trim();
+      const guardar = (ruta, contenido) => {
+        const destino = join(repo.semilla, ruta);
+        mkdirSync(dirname(destino), { recursive: true });
+        writeFileSync(destino, contenido, "utf8");
+        git("add", "--", ruta);
+      };
+      const rutaAjena = "fuera-del-kit.txt";
+      git("checkout", "-b", RAMA_KIT);
+      guardar("PROMPT-WIKI.md", "Instrucciones ficticias\n");
+      git("commit", "-m", "Añade el prompt del kit");
+      if (origen === "lateral") {
+        git("checkout", "-b", origen, "main");
+      } else {
+        git("checkout", origen);
+      }
+      guardar("openwiki/index.md", "# Primera revisión de Wiki\n");
+      git("commit", "-m", "Añade el índice");
+      git("checkout", RAMA_KIT);
+      git("merge", "--no-ff", "--no-commit", origen);
+      guardar(rutaAjena, "Dato sintético exclusivo de la fusión\n");
+      git("commit", "-m", "Primera fusión: introduce la ruta");
+      const primera = git("rev-parse", "HEAD");
+
+      git("checkout", origen);
+      guardar("openwiki/index.md", "# Segunda revisión de Wiki\n");
+      git("commit", "-m", "Actualiza el índice");
+      if (origen === "main") git("push", "origin", "main");
+      git("checkout", RAMA_KIT);
+      git("merge", "--no-ff", "--no-commit", origen);
+      git("rm", "--", rutaAjena);
+      git("commit", "-m", "Segunda fusión: retira la ruta");
+      const segunda = git("rev-parse", "HEAD");
+
+      const neto = git("diff", "--name-only", `main...${RAMA_KIT}`, "--").split(/\r?\n/);
+      assert.deepEqual(neto, origen === "main" ? ["PROMPT-WIKI.md"] : ["PROMPT-WIKI.md", "openwiki/index.md"]);
+      const rango = `main..${RAMA_KIT}`;
+      assert.equal(git("log", "--full-history", "--no-merges", "--format=%H", rango, "--", rutaAjena), "");
+      assert.deepEqual(
+        new Set(git("log", "--full-history", "--merges", "--diff-merges=separate", "--name-only", "--format=%H", rango, "--", rutaAjena).split(/\s+/).filter((parte) => parte !== rutaAjena)),
+        new Set([primera, segunda]),
+      );
+
+      const { ejecutar, estado } = crearEjecutor();
+      await assert.rejects(
+        () => instalarKitProyecto({ repo: REPO, id: "proyecto", dir: repo.semilla }, { ejecutar }),
+        /no son del kit: fuera-del-kit\.txt/,
+      );
+      assert.equal(estado.pushes, 0);
+      assert.equal(estado.lists, 0);
+      assert.equal(estado.creates, 0);
+    } finally {
+      rmSync(repo.base, { recursive: true, force: true });
+    }
+  });
+}
+
+// A9: la actualización de main llega por una rama puente, no por un padre de
+// base inmediato. El ensayo nunca envía el kit: interceptamos su primer push.
+for (const caso of ["hereda-base", "commit-independiente", "descarta-y-restaura"]) {
+  test(`alcance del kit con una base integrada indirectamente: ${caso}`, async (t) => {
+    const { instalarKitProyecto } = await modulo();
+    const repo = crearRepo();
+    t.after(() => rmSync(repo.base, { recursive: true, force: true }));
+    const git = (...args) => gitLocal(["-C", repo.semilla, ...args]).trim();
+    const guardar = (ruta, contenido) => {
+      mkdirSync(dirname(join(repo.semilla, ruta)), { recursive: true });
+      writeFileSync(join(repo.semilla, ruta), contenido, "utf8");
+      git("add", "--", ruta);
+    };
+    git("branch", RAMA_KIT);
+    guardar("README.md", "Versión nueva de la base\n");
+    git("commit", "-m", "Actualiza el proyecto original");
+    git("push", "origin", "main"); // solo el bare temporal de la prueba
+    git("checkout", "-b", "puente");
+    guardar("PROMPT-WIKI.md", "Contenido del kit en el puente\n");
+    git("commit", "-m", "Prepara el puente");
+
+    git("checkout", RAMA_KIT);
+    guardar("openwiki/index.md", "Contenido del kit en la rama\n");
+    git("commit", "-m", "Prepara el kit");
+    if (caso === "commit-independiente") {
+      // El mismo blob que en main, pero el commit se hizo en el kit.
+      guardar("README.md", "Versión nueva de la base\n");
+      git("commit", "-m", "Cambio independiente del kit");
+    }
+    git("merge", "--no-ff", "--no-commit", "puente");
+    if (caso === "descarta-y-restaura") {
+      // Una fusión descarta el README de main al elegir su primer padre.
+      git("checkout", "HEAD", "--", "README.md");
+    }
+    git("commit", "-m", "Integra el puente");
+    if (caso === "hereda-base") {
+      const arbol = git("rev-parse", "HEAD^{tree}");
+      git("checkout", "puente");
+      git("commit", "--allow-empty", "-m", "Solo avanza la topología");
+      git("checkout", RAMA_KIT);
+      git("merge", "--no-ff", "-m", "Integra sin cambiar el árbol", "puente");
+      assert.equal(git("rev-parse", "HEAD^{tree}"), arbol);
+    }
+    if (caso === "descarta-y-restaura") {
+      git("checkout", "puente");
+      guardar("PROMPT-WIKI.md", "Otra revisión del puente\n");
+      git("commit", "-m", "Avanza el puente");
+      git("checkout", RAMA_KIT);
+      git("merge", "--no-ff", "--no-commit", "puente");
+      git("checkout", "puente", "--", "README.md");
+      git("commit", "-m", "Restaura la base sin un commit ordinario en README");
+    }
+    assert.ok(!git("diff", "--name-only", `main...${RAMA_KIT}`).includes("README.md"));
+    const { ejecutar, estado } = crearEjecutor({ estado: { fallarPush: true } });
+    await assert.rejects(
+      () => instalarKitProyecto({ repo: REPO, id: "proyecto", dir: repo.semilla }, { ejecutar }),
+      caso === "hereda-base" ? /fallo simulado de push/ : /no son del kit: README\.md/,
+    );
+    assert.equal(estado.pushes, caso === "hereda-base" ? 1 : 0);
+    assert.equal(estado.lists + estado.creates, 0);
+    assert.equal(existeRef(repo.bare, `refs/heads/${RAMA_KIT}`), false);
+  });
+}
+
+test("alcance del kit no asume qué README se heredó entre bases comunes incompatibles", async (t) => {
+  const { instalarKitProyecto } = await modulo();
+  const repo = crearRepo();
+  t.after(() => rmSync(repo.base, { recursive: true, force: true }));
+  const git = (...args) => gitLocal(["-C", repo.semilla, ...args]).trim();
+  git("branch", "lado");
+  for (const rama of ["main", "lado"]) {
+    git("checkout", rama);
+    writeFileSync(join(repo.semilla, "README.md"), `Versión en ${rama}\n`, "utf8");
+    git("commit", "-am", `Actualiza ${rama}`);
+  }
+  const bases = new Set(["main", "lado"].map((rama) => git("rev-parse", rama)));
+  git("checkout", "-b", RAMA_KIT, "main");
+  git("merge", "--no-ff", "-s", "ours", "-m", "Fusión del kit", "lado");
+  git("checkout", "main");
+  git("merge", "--no-ff", "-s", "ours", "-m", "Fusión distinta de la base", "lado");
+  git("push", "origin", "main"); // referencia en el bare temporal
+  assert.deepEqual(new Set(git("merge-base", "--all", "main", RAMA_KIT).split(/\s+/)), bases);
+  assert.equal(git("diff", "--name-only", "main", RAMA_KIT), "");
+  const { ejecutar, estado } = crearEjecutor({ estado: { fallarPush: true } });
+  await assert.rejects(
+    () => instalarKitProyecto({ repo: REPO, id: "proyecto", dir: repo.semilla }, { ejecutar }),
+    /no son del kit: README\.md/,
+  );
+  assert.equal(estado.pushes + estado.lists + estado.creates, 0);
+});

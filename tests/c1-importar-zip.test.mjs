@@ -287,6 +287,41 @@ test("bomba por acumulación: muchas entradas muy compresibles se cortan al pasa
   assert.ok(uso.empujado < zip.length / 2, `se empujaron ${uso.empujado} de ${zip.length} bytes`);
 });
 
+test("lo que se infla cuenta para el total aunque la entrada se omita: grande, dañada, adjunto o dentro de otro zip", async () => {
+  const ceros = (n) => new Uint8Array(n);
+  const crudoRoto = (n) => {
+    // Un bloque sin comprimir de n bytes, correcto, y después un tipo de bloque que no existe.
+    const b = new Uint8Array(5 + n + 1);
+    b.set([0, n & 255, n >> 8, ~n & 255, (~n >> 8) & 255]);
+    b[5 + n] = 7;
+    return b;
+  };
+  const limites = { md: 1000, imagen: 1000 };
+  const casos = {
+    "páginas grandes": Array.from({ length: 3 }, (_, i) => ({ nombre: `${i}.md`, datos: ceros(2000) })),
+    "imágenes grandes": Array.from({ length: 3 }, (_, i) => ({ nombre: `${i}.png`, datos: ceros(2000) })),
+    "repartidas en zips": [0, 1, 2].map((i) => ({ nombre: `${i}.zip`, datos: crearZip([{ nombre: `${i}.md`, datos: ceros(2000) }]), metodo: 0 })),
+  };
+  for (const [caso, entradas] of Object.entries(casos)) {
+    const extra = caso.includes("zips") ? entradas.reduce((n, e) => n + e.datos.length, 0) : 0;
+    const zip = crearZip(entradas);
+    const cabe = await abrir(zip, { ...limites, total: 6000 + extra });
+    assert.ok(cabe.r.ok, `${caso}: ${mensajes(cabe.r)}`);
+    assert.deepEqual([cabe.r.entradas.length, cabe.r.avisos.length], [0, 3], caso);
+    const pasa = await abrir(zip, { ...limites, total: 5999 + extra });
+    assert.ok(!pasa.r.ok && /descomprimido pasa/.test(pasa.r.error), caso);
+  }
+  // Una entrada sin comprimir que se pasa de su límite no se descomprime ni se copia: no cuenta.
+  const guardada = await abrir(crearZip([{ nombre: "a.md", datos: ceros(5000), metodo: 0 }, { nombre: "b.md", datos: "# B\n" }]), { ...limites, total: 100 });
+  assert.ok(guardada.r.ok && rutas(guardada.r).join() === "b.md", mensajes(guardada.r));
+  // Dañadas: una se omite y las demás entran; muchas agotan el total, porque no se sabe cuánto llegó a salir de cada una.
+  const danadas = (n) => crearZip([...Array.from({ length: n }, (_, i) => ({ nombre: `${i}.png`, crudo: crudoRoto(6000) })), { nombre: "b.md", datos: "# B\n" }]);
+  const una = await abrir(danadas(2));
+  assert.ok(una.r.ok && rutas(una.r).join() === "b.md" && hayAviso(una.r, "0.png", /dañada/), mensajes(una.r));
+  const muchas = await abrir(danadas(80));
+  assert.ok(!muchas.r.ok && /demasiadas entradas dañadas/.test(muchas.r.error), mensajes(muchas.r));
+});
+
 // ---------- zips que no se admiten ----------
 
 test("entrada cifrada, zip64 o con un método que no es stored/deflate: se rechaza con mensaje claro y nunca se entrega", async () => {

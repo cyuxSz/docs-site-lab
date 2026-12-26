@@ -1,6 +1,7 @@
 // Datos que deja tools/fetch.mjs en .content/ (solo en build).
 import { readFileSync } from "node:fs";
 import type { PanoramaCaja } from "./panorama";
+import type { RamaCodigo } from "./ramas.ts";
 import type { Ruta } from "./rutas";
 import type { Tutorial } from "./tutoriales.ts";
 import { sugerenciasBusqueda } from "./lectura.ts";
@@ -18,6 +19,18 @@ export interface Commit {
   diff: string;
 }
 
+export interface CitaCambiada {
+  archivo: string;
+  inicio: number;
+  fin: number;
+  texto: string;
+  motivo: string;
+}
+export interface RevisionPagina {
+  cambiadas: CitaCambiada[];
+  sinComprobar: number;
+}
+
 export interface PageInfo {
   path: string;
   route: string;
@@ -32,6 +45,8 @@ export interface PageInfo {
   historial?: Commit[];
   // Estado de auditoría (tools/auditoria.mjs); ausente si la página no lo declara.
   estado?: string;
+  // Citas cuyo código cambió y citas que no se pudieron comprobar (tools/revision-citas.mjs).
+  revision?: RevisionPagina;
 }
 
 export interface RosNode {
@@ -100,6 +115,8 @@ export interface ProjectSummary {
   sha?: string;
   pages?: number;
   claims?: number;
+  // false: el repo no trae un claims.json válido y no se puede comprobar si cambió el código citado.
+  citasRegistradas?: boolean;
   diagrams?: number;
   rosNodes?: number;
   updated?: string | null;
@@ -107,6 +124,7 @@ export interface ProjectSummary {
   empty?: boolean;
   causa?: string;
   ramas?: string[];
+  ramasCodigo?: RamaCodigo[];
 }
 
 export interface ProjectData extends ProjectSummary {
@@ -117,6 +135,7 @@ export interface ProjectData extends ProjectSummary {
   diagramList: { file: string; title: string; kb: number }[];
   links: { source: string; target: string }[];
   ros: RosGraph | null;
+  rosPorRama?: Record<string, RosGraph>;
   // Rutas de lectura por rol (tools/rutas.mjs); solo está si openwiki/rutas.md trae pasos válidos.
   rutas?: Ruta[];
   tutoriales?: Tutorial[];
@@ -215,15 +234,28 @@ export function tarjetasCaratula(
   return [{ id: "software", titulo: "Software", href: `/${p.id}/software/`, descripcion: DESCRIPCION_CARATULA.software }, ...tarjetas];
 }
 
-// Dónde entra el portal a un proyecto: la carátula si tiene disciplinas; si no, directo a Software.
-export const entradaProyecto = (p: Pick<ProjectSummary, "id" | "disciplinas">) =>
-  Object.keys(p.disciplinas ?? {}).length > 0 ? `/${p.id}/` : `/${p.id}/software/`;
+// Todos los proyectos abren la carátula común; dentro, cada área tiene su destino.
+export const entradaProyecto = (p: Pick<ProjectSummary, "id">) => `/${p.id}/`;
 
-// Slugs de la wiki que no se generan porque la ruta ya es de otra página (software.astro, grafo, etc.) o de una disciplina.
-const SLUGS_FIJOS = ["software", "grafo", "limpieza", "novedades", "comentarios", "auditoria", "img"];
+export type RecursoSoftware = "acerca" | "diagramas" | "paquetes" | "discrepancias";
+
+// Una sola decisión para generar los recursos y resolver sus posibles colisiones con la wiki.
+export function recursosSoftware(p: Pick<ProjectData, "id" | "repo" | "pageList" | "diagramList">): RecursoSoftware[] {
+  if (p.id !== "uuv" || !p.repo) return [];
+  const grupos = sections(p.pageList);
+  const recursos: RecursoSoftware[] = ["acerca"];
+  if (p.diagramList.length) recursos.push("diagramas");
+  if (grupos.some((g) => g.id === "packages")) recursos.push("paquetes");
+  if (grupos.some((g) => g.id === "discrepancias" && g.pages.length > 1)) recursos.push("discrepancias");
+  return recursos;
+}
+
+// Una ruta de la wiki solo cede a una página fija, un recurso que se genera o una disciplina.
+const SLUGS_FIJOS = ["software", "editor-bloques", "grafo", "limpieza", "novedades", "comentarios", "auditoria", "img"];
 // img/ entero: /<id>/img/... es la carpeta de imágenes y el Worker le aplica la CSP sandbox sin distinguir mayúsculas.
-export const slugReservado = (slug: string, disciplinas: string[] = []) =>
-  SLUGS_FIJOS.includes(slug) || disciplinas.includes(slug) || /^img(\/|$)/i.test(slug);
+export const slugReservado = (slug: string, disciplinas: string[] = [], recursos: RecursoSoftware[] = []) =>
+  SLUGS_FIJOS.includes(slug) || disciplinas.includes(slug) || /^img(\/|$)/i.test(slug) ||
+  recursos.some((recurso) => slug === `software/${recurso}`);
 
 // Nombre corto para el título de la carátula: «UUV · uuv_software» -> «UUV»; sin « · », el nombre entero.
 export const nombreCorto = (name: string) => name.split(" · ")[0];

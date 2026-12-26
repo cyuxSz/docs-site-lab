@@ -541,6 +541,7 @@ test("exportarNotion: base de datos paginada (has_more / next_cursor) y desambig
     assert.equal(res.paginas.length, 3);
     const archivos = listarArchivosRecursivo(dir);
     assert.deepEqual(archivos, [
+      "bitacora-hardware.csv",
       "bitacora-hardware/bateria.md",
       "bitacora-hardware/sensor-imu-2.md",
       "bitacora-hardware/sensor-imu.md",
