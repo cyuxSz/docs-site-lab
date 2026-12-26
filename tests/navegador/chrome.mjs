@@ -82,6 +82,8 @@ export async function abrirChrome(ruta = buscarChrome()) {
       for (const d of ["Page", "Runtime", "Log", "Network", "DOM"]) await p.cdp(`${d}.enable`);
       await p.cdp("Emulation.setDeviceMetricsOverride", PANTALLAS[pantalla]);
       if (PANTALLAS[pantalla].mobile) await p.cdp("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+      // Varias páginas a la vez: cada una se comporta como la ventana activa.
+      await p.cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
       // Sin animaciones: lo que se mide es el estado final.
       await p.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
       if (cookie) await p.cdp("Network.setCookie", { ...cookie, url: origen, httpOnly: true, secure: true, sameSite: "Lax" });
