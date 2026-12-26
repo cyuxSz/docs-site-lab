@@ -5,6 +5,7 @@ import { decodificar } from "../lib/decodificar-ruta.mjs";
 import { sinBarraFinal } from "../lib/normalizar-ruta.mjs";
 import { crearHandler as crearComentarios } from "../lib/comentarios-core.mjs";
 import { crearHandler as crearArchivos } from "../lib/archivos-core.mjs";
+import { crearLector } from "../lib/archivos-software.mjs";
 import { clienteD1 } from "../lib/almacen-d1.mjs";
 import { crearAlmacenR2 } from "../lib/almacen-r2.mjs";
 import { crearHandler as crearHardware } from "../lib/hardware-core.mjs";
@@ -73,7 +74,7 @@ function crearAtenderApi(restringidos, proyectos) {
           : nombre === "hardware"
             ? crearHardware({ env, proyectos: proyectosActivos, redis, plantillas: { electronica, mecanica }, restringidos })
             : nombre === "archivos"
-              ? crearArchivos({ env, proyectos: proyectosActivos, redis, blob: env.ARCHIVOS ? crearAlmacenR2(env.ARCHIVOS) : null, restringidos })
+              ? crearArchivos({ env, proyectos: proyectosActivos, redis, blob: env.ARCHIVOS ? crearAlmacenR2(env.ARCHIVOS) : null, enlazadosSoftware: crearLector(env.ASSETS), restringidos })
               : nombre === "roles"
                 ? crearRoles({ env, proyectos: proyectosTodos, redis })
                 : nombre === "borrado"

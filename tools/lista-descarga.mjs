@@ -13,8 +13,8 @@ import { RESTRICTED, isRestricted } from "../access.config.js";
 const ID_PROYECTO = /^[A-Za-z0-9_-]+$/;
 const DISCIPLINA = /^[a-z0-9-]{1,30}$/;
 
-// Archivos de la raíz que no entran (públicos de la PWA, la propia lista, la página 404).
-const RAIZ_EXCLUIDOS = new Set(["404.html", "sw.js", "manifest.webmanifest", "icono-192.png", "icono-512.png", "icono-maskable-512.png", "descarga.json"]);
+// Archivos de la raíz que no entran (públicos de la PWA, la propia lista, la que solo lee el Worker, la página 404).
+const RAIZ_EXCLUIDOS = new Set(["404.html", "sw.js", "manifest.webmanifest", "icono-192.png", "icono-512.png", "icono-maskable-512.png", "descarga.json", "archivos-software.json"]);
 const CARPETAS_EXCLUIDAS = new Set(["auth", "api", "excalidraw"]);
 
 function recorrer(dir, rel = []) {
