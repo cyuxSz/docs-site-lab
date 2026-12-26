@@ -58,7 +58,7 @@ function req(method, login, { query = {}, body, headers = {} } = {}) {
   return new Request(`${ORIGIN}/api/archivos/?${new URLSearchParams(query)}`, { method, headers: h, body: body instanceof Uint8Array ? body : body && JSON.stringify(body) });
 }
 const listar = (h, login = "edi", disciplina = "electronica") => h(req("GET", login, { query: { proyecto: "uuv", lista: "1", sinusar: "1", ...(disciplina && { disciplina }) } }));
-const borrar = (h, n, extra = {}, login = "edi") => h(req("DELETE", login, { body: { proyecto: "uuv", id: n, sinUsar: true, ...extra } }));
+const borrar = (h, n, extra = {}, login = "edi") => h(req("DELETE", login, { body: { proyecto: "uuv", id: n, ...extra } }));
 
 test("lista solo lo que ninguna página menciona, sin lo reciente ni lo de otra disciplina", async () => {
   const { h } = await montar();
@@ -109,6 +109,20 @@ test("si alguien lo publica en una página entre la comprobación y el borrado, 
     assert.equal(r.status, 409);
     assert.ok(objetos.has(`o/${LIBRE}`));
     assert.equal((await redis.exec([["HEXISTS", "hw:arch:uuv", LIBRE]]))[0], 1);
+  }
+});
+
+test("la comprobación no es opcional: da igual que la petición traiga `sinUsar` o no", async () => {
+  for (const extra of [{}, { sinUsar: false }, { sinUsar: true }]) {
+    const { h, objetos } = await montar();
+    for (const [n, codigo] of [[EN_PAGINA, "pagina"], [OTRO_PROYECTO, "pagina"], [EN_REVISION, "historial"], [RECIENTE, "reciente"]]) {
+      const r = await borrar(h, n, extra);
+      assert.equal(r.status, 409, codigo);
+      assert.equal((await r.json()).codigo, codigo);
+      assert.ok(objetos.has(`o/${n}`), codigo);
+    }
+    assert.equal((await borrar(h, LIBRE, extra)).status, 200);
+    assert.ok(!objetos.has(`o/${LIBRE}`));
   }
 });
 
