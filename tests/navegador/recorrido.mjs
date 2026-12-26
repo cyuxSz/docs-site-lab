@@ -282,6 +282,62 @@ prueba("editar una página de hardware sin tocar el ratón", AMBAS, async (p, pa
   assert.deepEqual(p.errores, []);
 });
 
+prueba("crear una página, insertar dos listas seguidas, encontrar una pieza y mandarla a la papelera", AMBAS, async (p, pantalla) => {
+  const titulo = `Soporte de ${pantalla}`;
+  const pieza = pantalla === "telefono" ? "Pasacables" : "Abrazadera";
+  const visible = (sel) => p.hasta((s) => [...document.querySelectorAll(s)].some((e) => e.getClientRects().length), sel);
+  await p.ir("/uuv/mecanica/");
+  await visible("[data-hw-panel-nueva]");
+  await p.enfocar("[data-hw-panel-nueva]");
+  await p.tecla("Enter");
+  await p.enfocar("#hw-nueva-nombre");
+  await p.escribir(titulo);
+  let antes = p.cargas;
+  await p.tecla("Enter");
+  await p.cargada(antes);
+  await p.hasta(() => Boolean(document.activeElement?.closest(".ProseMirror")));
+  await p.escribir("Va bajo el casco.");
+  // El cursor pasa al final de cada lista: la segunda no queda dentro de otra cosa.
+  for (const [i, descripcion] of [pieza, "Tornillo M4"].entries()) {
+    await p.evaluar((texto) => {
+      const input = document.querySelector("[data-hw-archivo-bom]");
+      const dt = new DataTransfer();
+      dt.items.add(new File([texto], "materiales.csv", { type: "text/csv" }));
+      input.files = dt.files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    }, `referencia,descripcion,cantidad,costo_unitario\nR${i},${descripcion},2,3\n`);
+    await p.hasta((d) => document.querySelector(".ProseMirror").textContent.includes(d), descripcion);
+    await p.quieta(200);
+  }
+  await p.enfocar("[data-hw-guardar]");
+  await p.tecla("Enter");
+  await p.hasta(() => !document.documentElement.hasAttribute("data-hw-editando") && document.querySelectorAll("[data-hw-lectura] table").length === 2);
+  const slug = await p.evaluar(() => new URLSearchParams(location.search).get("p"));
+  const { md } = (await sitio.api("GET", `/api/hardware/?${new URLSearchParams({ proyecto: "uuv", disciplina: "mecanica", pagina: slug })}`)).pagina;
+  assert.ok(!/^#.*casco/m.test(md), `lo escrito no va en un título: ${md}`);
+  assert.equal(md.match(/^```bom$/gm)?.length, 2, md);
+
+  // La pieza solo está en la lista de materiales y se encuentra por su nombre.
+  await p.tecla("/");
+  await p.hasta(() => document.activeElement?.matches("input.pagefind-ui__search-input"));
+  await p.escribir(pieza.toLowerCase());
+  await p.hasta((href) => [...document.querySelectorAll("dialog[open] a")].some((a) => a.getAttribute("href")?.startsWith(href)), `/uuv/mecanica/?p=${slug}`);
+  await p.tecla("Escape");
+  await p.tecla("Escape");
+
+  await p.ir(`/uuv/mecanica/?p=${slug}`);
+  await visible("[data-hw-borrar]");
+  await p.enfocar("[data-hw-borrar]");
+  await p.tecla("Enter");
+  await p.enfocar("#hw-borrar [data-hw-ok]");
+  await p.tecla("Enter");
+  await p.hasta((t) => document.querySelector("[data-hw-estado]").textContent.includes(`«${t}» está en la papelera`), titulo);
+  assert.equal(await p.evaluar(() => location.pathname + location.search), "/uuv/mecanica/");
+  assert.ok(await p.evaluar(() => document.querySelector("[data-hw-estado]").getClientRects().length > 0), "el aviso se ve");
+  assert.equal(await p.evaluar(() => document.activeElement.id), "hw-panel-titulo");
+  assert.deepEqual(p.errores, []);
+});
+
 prueba("escribir sin red, recuperar un borrador y resolver un conflicto con el editor visual", AMBAS, async (p, pantalla) => {
   const PAGINA = { proyecto: "uuv", disciplina: "electronica", pagina: "red" };
   const leer = async () => (await sitio.api("GET", `/api/hardware/?${new URLSearchParams(PAGINA)}`)).pagina;

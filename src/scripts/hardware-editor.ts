@@ -150,6 +150,7 @@ async function iniciar(root: HTMLElement) {
   const indicadorCarga = $("[data-hw-cargando-visual]");
   const anuncioCarga = $("[data-hw-anuncio-carga]"); // región viva fuera del formulario oculto: el lector anuncia la carga
   let corteEdicion = new AbortController(); // al cerrar el editor corta la subida en curso y las que esperan turno
+  let recienCreada = false; // «Nueva página» abre el editor: el cursor empieza bajo el título
   let sesionEdicion = 0; // sube al abrir y al cerrar el editor: una descarga de otra sesión no aplica su resultado
   let cargandoVisual = false;
   let generacionCarga = -1;
@@ -689,6 +690,7 @@ async function iniciar(root: HTMLElement) {
       // La URL expresa una preferencia de vista, nunca un permiso de edición.
       url.searchParams.delete("editar");
       history.replaceState(history.state, "", url);
+      recienCreada = true;
       abrirEditor();
     }
     await activarComentarios(r.json.pagina.slug);
@@ -887,6 +889,8 @@ async function iniciar(root: HTMLElement) {
     }
     tomarReferenciaVisual(visual, md, fijarReferencia, actualizarSinGuardar);
     visual.setSoloLectura(guardando);
+    if (recienCreada) visual.escribirBajoTitulo();
+    recienCreada = false;
     visual.enfocar();
   }
 
@@ -1182,7 +1186,13 @@ async function iniciar(root: HTMLElement) {
       return;
     }
     indice = indice.filter((p) => p.slug !== slug);
-    if (indice.length) location.assign(primera());
+    if (tienePanel) {
+      // Al tablero, y se dice qué pasó: abrir otra página sin más parecía que se había borrado esa.
+      history.replaceState(null, "", `/${proyecto}/${disciplina}/`);
+      await mostrar();
+      mostrarEstado(`«${titulo}» está en la papelera. Puedes restaurarla desde «Papelera».`);
+      panel.querySelector<HTMLElement>("#hw-panel-titulo")?.focus();
+    } else if (indice.length) location.assign(primera());
     else {
       history.replaceState(null, "", `/${proyecto}/${disciplina}/`);
       await mostrar();

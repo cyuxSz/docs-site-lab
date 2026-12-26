@@ -49,6 +49,8 @@ function relevarProvisional() {
     nuevo.value = value;
     ui?.triggerSearch(value);
   }
+  // Pagefind solo le pone `title`: conserva el nombre que tenía el campo.
+  nuevo.setAttribute("aria-label", provisional.getAttribute("aria-label") ?? "Buscar");
   nuevo.focus();
   nuevo.setSelectionRange(selectionStart, selectionEnd);
 }
