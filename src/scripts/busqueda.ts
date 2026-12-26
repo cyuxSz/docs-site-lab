@@ -223,6 +223,7 @@ async function openSearch() {
       // Sin red no cargó: se reintenta la próxima vez que se abra. En `astro dev` no existe.
       loaded = false;
       fallo = true;
+      cajaPagefind.dataset.sinIndice = ""; // si había red, el aviso pide recargar en vez de callar
       if (import.meta.env?.DEV) cajaPagefind.textContent = "La búsqueda solo existe en el sitio construido (npm run build).";
     }
     actualizarPanel();
