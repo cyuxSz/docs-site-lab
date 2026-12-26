@@ -14,32 +14,34 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type Graph from "graphology";
 import type Sigma from "sigma";
-import type { GraphData, GraphNode } from "../lib/graph";
+import type { GraphData } from "../lib/graph";
 import { almacenSeguro, type Almacen } from "../lib/rutas";
 import { conCuenta } from "../lib/cuenta-lectura";
 import { cambiaElAncho, fueraDeVista, zonaLibre, LETRA_POCOS, POCOS_NODOS } from "../lib/encuadre-pocos";
-import { ocultoPorEstado, GRIS_SIN_USO, type FiltrosEstado } from "../lib/estados";
+import type { FiltrosEstado } from "../lib/estados";
 import { minimapaVisible, claveMinimapa, type Encuadre } from "../lib/minimapa";
-import { claveRecorrido, claveRecorridoVisto, guardarPaso, pasoGuardado, borrarPaso, textoRetomar, accionTecla } from "../lib/recorrido";
-import { idsConPlan, planDisponible, planInicialParaNodo, claveLayout, LEYENDA_PLAN } from "../lib/plan";
+import { claveRecorrido, claveRecorridoVisto, guardarPaso, pasoGuardado, borrarPaso, accionTecla } from "../lib/recorrido";
+import { idsConPlan, planDisponible, planInicialParaNodo, claveLayout } from "../lib/plan";
 import { AVISO_LEGADO, configDelRecorrido, configInicial, recorridoActivo } from "../lib/legado";
 import { compararConfigs, miembrosConfig, leerCompararUrl } from "../lib/comparar";
-import { caminoMasCorto, aristasCamino, leerCaminoUrl, modoInicialUrl } from "../lib/camino";
+import { caminoMasCorto, leerCaminoUrl, modoInicialUrl } from "../lib/camino";
 import { candidatosBusqueda, destinoBusqueda } from "../lib/busqueda";
 import { destinoVistaGuardada, urlVistaGrafo, vistaAplicable, type EstadoVista, type VistaGuardada } from "../lib/vistas";
-import { avisoRama, AVISO_RAMA_NO_DISPONIBLE, buscarConRamaExplicita, claveRama, conteoDeGrafo, ramaElegida, ramaExplicitaNoDisponible, sinContextoRama } from "../lib/rama-elegida";
+import { avisoRama, claveRama, conteoDeGrafo, ramaElegida, ramaExplicitaNoDisponible, sinContextoRama } from "../lib/rama-elegida";
 import { elegirRama } from "../scripts/rama";
-import { compartenConfiguracion } from "../lib/u5-dot";
 import { escapeDeselecciona } from "../lib/u6-escape";
-import { BROKEN, CONTEXT, encuadrarDibujo, isNarrow, montarDibujo, reducedMotion, type EstadoDibujo } from "../lib/grafo-dibujo";
-import { cssVar, exportarPng, isDark, montarMinimapa, moverDesdeMinimapa } from "../lib/grafo-lienzo";
+import { encuadrarDibujo, isNarrow, montarDibujo, reducedMotion, type EstadoDibujo } from "../lib/grafo-dibujo";
+import { cssVar, exportarPng, montarMinimapa, moverDesdeMinimapa } from "../lib/grafo-lienzo";
+import { DUENOS, nodosVisibles, resalteDeRuta } from "../lib/grafo-visibles";
 import { readParams, reemplazarParametros, writeParams, type CaminoSel, type ParConfigs } from "../lib/grafo-url";
 import BuscadorGrafo, { useBuscador } from "./BuscadorGrafo";
 import DetalleNodo from "./DetalleNodo";
+import LeyendaGrafo from "./LeyendaGrafo";
+import MapaDependencias from "./MapaDependencias";
 import MenuGrafo, { useMenus } from "./MenuGrafo";
 import { PanelCamino, PanelComparar, PanelPanorama } from "./PanelesGrafo";
-import U5Map from "./U5Map";
-import U5CircuitPreview from "./U5CircuitPreview";
+import { BotonesRecorrido, TarjetaRecorrido } from "./RecorridoGrafo";
+import { AvisoRamaGrafo, AvisoRamaRetirada, SelectorRamaGrafo, type RamaGrafo } from "./RamaGrafo";
 import VistasGrafo, { useVistasGuardadas } from "./VistasGrafo";
 import "./RoboticsGraph.css";
 
@@ -53,11 +55,9 @@ interface Props {
   projectId: string;
   views: View[];
   mapasV02?: boolean;
-  ramas?: { id: string; etiqueta: string; principal: boolean; url: string }[];
+  ramas?: RamaGrafo[];
   principalId?: string | null;
 }
-
-const OWNERS = new Set(["node", "hardware", "page"]);
 
 // Preferencias del aparato (rama, minimapa). Las vistas guardadas y los recorridos van por cuenta: `propio`, en el componente.
 const storage = almacenSeguro(() => localStorage);
@@ -334,61 +334,15 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     [data, comparar],
   );
 
-  // Qué se ve con los filtros actuales. Un topic o servicio solo se muestra si algún nodo visible lo usa,
-  // para que al ocultar el legado no queden topics sueltos. En el diseño A los topics no son nodos.
-  const visiblesReales = useMemo(() => {
-    const ids = new Set<string>();
-    if (!data) return ids;
-    // Con sección: solo su núcleo, canales y contexto (la variante con legado si "mostrar legado" está activo).
-    if (secVariant) {
-      const inSec = new Set([...secVariant.core, ...secVariant.channels, ...secVariant.context]);
-      for (const n of data.nodes) if (inSec.has(n.id) && !hiddenGroups.has(n.group) && !ocultoPorEstado(n, filtros) && (!capas || OWNERS.has(n.kind))) ids.add(n.id);
-      return ids;
-    }
-    if (comparacion) {
-      for (const id of comparacion.lado.keys()) {
-        const n = nodeById.get(id);
-        if (n && !hiddenGroups.has(n.group) && (!capas || OWNERS.has(n.kind))) ids.add(id);
-      }
-      return ids;
-    }
-    const passes = (n: GraphNode) => {
-      if (hiddenGroups.has(n.group) || n.soloPlan) return false;
-      if (config === "all" && ocultoPorEstado(n, filtros)) return false;
-      if (config !== "all" && !n.configs.includes(config)) return false;
-      return true;
-    };
-    for (const n of data.nodes) if (OWNERS.has(n.kind) && passes(n)) ids.add(n.id);
-    if (capas) return ids;
-    for (const e of data.edges) {
-      for (const [a, b] of [[e.source, e.target], [e.target, e.source]]) {
-        const other = nodeById.get(b);
-        if (ids.has(a) && other && !OWNERS.has(other.kind) && passes(other)) ids.add(b);
-      }
-    }
-    return ids;
-  }, [data, config, hiddenGroups, filtros, capas, secVariant, comparacion, nodeById]);
+  // Qué se ve con los filtros actuales; el plan suma los suyos aparte.
+  const visiblesReales = useMemo(
+    () => (data ? nodosVisibles({ data, nodeById, config, ocultos: hiddenGroups, filtros, capas, seccion: secVariant, comparacion }) : new Set<string>()),
+    [data, config, hiddenGroups, filtros, capas, secVariant, comparacion, nodeById],
+  );
   const visibleIds = useMemo(() => {
     if (!capas || !planOn || secVariant || comparacion) return visiblesReales;
     return new Set([...idsConPlan(visiblesReales, planFlow, true)].filter((id) => !hiddenGroups.has(nodeById.get(id)?.group ?? "")));
   }, [visiblesReales, capas, planOn, secVariant, comparacion, planFlow, hiddenGroups, nodeById]);
-  const resumenU5 = useMemo(() => {
-    if (!mapasV02 || !data) return null;
-    const nodosU5 = data.nodes.filter((n) => visibleIds.has(n.id));
-    const visibles = (e: { source: string; target: string }) => visibleIds.has(e.source) && visibleIds.has(e.target);
-    const comparten = (e: { source: string; target: string }) =>
-      !comparacion || compartenConfiguracion(comparacion.lado.get(e.source), comparacion.lado.get(e.target));
-    const reales = (e: { source: string; target: string }) =>
-      visiblesReales.has(e.source) && visiblesReales.has(e.target) && comparten(e);
-    const flujo = data.flowEdges ?? data.edges;
-    const principales = capas ? flujo : data.edges;
-    const previstos = planOn ? (capas ? data.planFlowEdges : data.planEdges) ?? [] : [];
-    return {
-      nodes: nodosU5,
-      edgeDot: [...principales.filter(reales), ...previstos.filter((e) => visibles(e) && comparten(e))],
-      edgeCircuito: flujo.filter(reales),
-    };
-  }, [mapasV02, data, visibleIds, visiblesReales, capas, planOn, comparacion]);
   // Con pocos nodos se ven todas las etiquetas y más grandes.
   const pocos = visibleIds.size > 0 && visibleIds.size <= POCOS_NODOS;
   const letra = present ? 18 : pocos ? LETRA_POCOS : 12;
@@ -398,17 +352,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     const permitidos = miembrosConfig(data.nodes, data.edges, config, filtros);
     return caminoMasCorto(data.nodes, data.edges, camino.desde, camino.hasta, permitidos);
   }, [data, camino, config, filtros]);
-  const resalte = useMemo(() => {
-    if (!data || !ruta) return null;
-    const nodos = new Set(capas ? ruta.pasos.filter((id) => OWNERS.has(nodeById.get(id)?.kind ?? "")) : ruta.pasos);
-    if (!capas) return { nodos, aristas: new Set(aristasCamino(ruta.pasos, data.edges)) };
-    // Por capas las flechas van entre dueños: las de dueños consecutivos del camino.
-    const flechas = new Set((data.flowEdges ?? []).map((e) => `${e.source}>${e.target}`));
-    const duenos = ruta.pasos.filter((id) => nodos.has(id));
-    const aristas = new Set<string>();
-    for (let i = 0; i + 1 < duenos.length; i++) for (const k of [`${duenos[i]}>${duenos[i + 1]}`, `${duenos[i + 1]}>${duenos[i]}`]) if (flechas.has(k)) aristas.add(k);
-    return { nodos, aristas };
-  }, [data, ruta, capas, nodeById]);
+  const resalte = useMemo(() => (data && ruta ? resalteDeRuta(ruta.pasos, data, nodeById, capas) : null), [data, ruta, capas, nodeById]);
   const contexto = useMemo(() => new Set(secVariant?.context ?? []), [secVariant]);
   // Lo que el dibujo consulta en cada cuadro: se actualiza al pintar, sin volver a crear Sigma.
   const vivo = useRef<EstadoDibujo>(null!);
@@ -905,22 +849,20 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     e.stopPropagation();
     cerrarDetalleU5(Boolean(target?.closest(".rg-drawer")));
   };
+  const nombreRecorrido = secStep !== null ? "Recorrido de la sección" : activo.tipo === "config" ? (configObj?.legado ? "Recorrido del sistema anterior" : "Recorrido de la configuración") : "Recorrido guiado";
   const tarjetaRecorrido = step && stepIdx !== null ? (
-    <div className="rg-tour" role="dialog" aria-label={secStep !== null ? "Recorrido de la sección" : activo.tipo === "config" ? (configObj?.legado ? "Recorrido del sistema anterior" : "Recorrido de la configuración") : "Recorrido guiado"} aria-live="polite">
-      <p className="rg-tour-step">{secStep !== null && sec ? `${sec.label} · ` : ""}Paso {stepIdx + 1} de {steps.length}</p>
-      <p>{step.text}</p>
-      {activo.tipo === "config" && configObj?.legado && configObj.enlace && <p><a className="rg-tour-link" href={configObj.enlace}>Ver discrepancias</a></p>}
-      <div className="rg-tour-actions">
-        <button onClick={endTour}>{secStep !== null ? "Cerrar" : "Saltar"}</button>
-        {present && stepIdx > 0 && <button onClick={() => setStepIdx(0)}>Desde el inicio</button>}
-        {present ? <small className="rg-keys">← → para avanzar</small> : null}
-        <span />
-        {stepIdx > 0 && <button onClick={() => setStepIdx(stepIdx - 1)}>Anterior</button>}
-        {stepIdx < steps.length - 1
-          ? <button className="rg-primary" onClick={() => setStepIdx(stepIdx + 1)}>Siguiente</button>
-          : <button className="rg-primary" onClick={endTour}>Terminar</button>}
-      </div>
-    </div>
+    <TarjetaRecorrido
+      nombre={nombreRecorrido}
+      seccion={secStep !== null && sec ? sec.label : null}
+      paso={stepIdx}
+      total={steps.length}
+      texto={step.text}
+      discrepancias={activo.tipo === "config" && configObj?.legado ? configObj.enlace : undefined}
+      cerrar={secStep !== null ? "Cerrar" : "Saltar"}
+      presentando={present}
+      onPaso={setStepIdx}
+      onTerminar={endTour}
+    />
   ) : null;
 
   return (
@@ -939,24 +881,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
               </div>
             )}
             {hidratado && view === "ros" && ramas && ramas.length > 0 && (
-              <fieldset className="rama-selector" style={{ "--rama-n": ramas.length } as React.CSSProperties}>
-                <legend>Rama del código</legend>
-                {ramas.map((r) => (
-                  <label key={r.id}>
-                    <input
-                      type="radio"
-                      name={`rg-rama-${projectId}`}
-                      value={r.id}
-                      checked={rama === r.id}
-                      onChange={() => cambiarRama(r.id)}
-                      onClick={() => { if (enlaceRamaRetirada && r.id === rama) cambiarRama(r.id); }}
-                    />
-                    <span className="rama-etiqueta">
-                      <span>{r.etiqueta}</span>
-                    </span>
-                  </label>
-                ))}
-              </fieldset>
+              <SelectorRamaGrafo projectId={projectId} ramas={ramas} rama={rama} retirada={enlaceRamaRetirada} onElegir={cambiarRama} />
             )}
           </div>
         )}
@@ -993,26 +918,16 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
           <div className="rg-bloque rg-bloque--herramientas" role="group" aria-label="Herramientas">
             <span className="rg-bloque-titulo" aria-hidden="true">Herramientas</span>
             {capas && !sec && activo.pasos.length > 0 && tourStep === null && (
-              <>
-                <button className="rg-tour-btn" onClick={() => startTour(0)}>{activo.tipo === "config" ? (configObj?.legado ? "▶ Recorrido del sistema anterior" : "▶ Recorrido de la configuración") : "▶ Recorrido"}</button>
-                {saved !== null && (
-                  <>
-                    <button className="rg-tour-btn" onClick={() => startTour(saved)}>{textoRetomar(saved, activo.pasos.length)}</button>
-                    <button className="rg-tool" type="button" onClick={() => { conPropio((alm) => borrarPaso(alm, recKey)); startTour(0); }}>Empezar de nuevo</button>
-                  </>
-                )}
-              </>
+              <BotonesRecorrido
+                etiqueta={activo.tipo === "config" ? (configObj?.legado ? "▶ Recorrido del sistema anterior" : "▶ Recorrido de la configuración") : "▶ Recorrido"}
+                guardado={saved}
+                total={activo.pasos.length}
+                onEmpezar={startTour}
+                onDeNuevo={() => { conPropio((alm) => borrarPaso(alm, recKey)); startTour(0); }}
+              />
             )}
             {sec && sec.tour.length > 0 && secStep === null && (
-              <>
-                <button className="rg-tour-btn" onClick={() => startSecTour(0)}>▶ Recorrido de la sección</button>
-                {saved !== null && (
-                  <>
-                    <button className="rg-tour-btn" onClick={() => startSecTour(saved)}>{textoRetomar(saved, sec.tour.length)}</button>
-                    <button className="rg-tool" type="button" onClick={() => startSecTour(0)}>Empezar de nuevo</button>
-                  </>
-                )}
-              </>
+              <BotonesRecorrido etiqueta="▶ Recorrido de la sección" guardado={saved} total={sec.tour.length} onEmpezar={startSecTour} onDeNuevo={() => startSecTour(0)} />
             )}
             {data && (
               <MenuGrafo id="vista" menus={menus} etiqueta="Mostrar">
@@ -1051,53 +966,32 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
         )}
       </div>
 
-      {hidratado && view === "ros" && enlaceRamaRetirada && (
-        <p className="rama-aviso" role="status">
-          {AVISO_RAMA_NO_DISPONIBLE}{" "}
-          <a href={location.pathname + (principalId
-            ? buscarConRamaExplicita(sinContextoRama(location.search), [{ id: principalId }], principalId)
-            : sinContextoRama(location.search)) + location.hash}>Abrir el grafo disponible</a>
-        </p>
-      )}
+      {hidratado && view === "ros" && enlaceRamaRetirada && <AvisoRamaRetirada principalId={principalId} />}
       {!enlaceRamaRetirada && view === "ros" && ramas && ramas.length > 0 && (
-        <p className="rama-aviso" role="status">
-          {avisoDeRama && (
-            <>
-              {avisoDeRama.texto}{" "}
-              <a
-                href={`${location.pathname}${buscarConRamaExplicita(location.search, ramas, avisoDeRama.principal)}`}
-                onClick={(e) => {
-                  e.preventDefault();
-                  cambiarRama(avisoDeRama.principal);
-                  const esc = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(avisoDeRama.principal) : avisoDeRama.principal;
-                  root.current?.querySelector<HTMLInputElement>(`.rama-selector input[value="${esc}"]`)?.focus();
-                }}
-              >
-                {avisoDeRama.enlace}
-              </a>
-            </>
-          )}
-        </p>
+        <AvisoRamaGrafo ramas={ramas} aviso={avisoDeRama} onVolver={(id) => {
+          cambiarRama(id);
+          const esc = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(id) : id;
+          root.current?.querySelector<HTMLInputElement>(`.rama-selector input[value="${esc}"]`)?.focus();
+        }} />
       )}
 
       <p className="rg-copied rg-aviso" role="status" aria-live="polite">{aviso}</p>
 
       {data && (
-        <div className="rg-legend" id={`rg-leyenda-${projectId}`} aria-label="Capas" hidden={!leyendaOn || Boolean(comparar)}>
-          {data.groups.filter((gr) => !capas || !["topic", "service"].includes(gr.id)).map((gr) => (
-            <button key={gr.id} className="rg-chip" aria-pressed={!hiddenGroups.has(gr.id)} title={gr.hint} onClick={() => toggleGroup(gr.id)}>
-              <span className="rg-dot" style={{ background: groupColor.get(gr.id) }} />
-              {gr.label}
-            </button>
-          ))}
-          {data.view === "ros" && <span className="rg-chip rg-static"><span className="rg-dot" style={{ background: BROKEN }} aria-hidden="true" />Roto{conteoRama ? ` · ${conteoRama.rotos}` : ""}</span>}
-          {data.view === "ros" && <span className="rg-chip rg-chip-legado rg-static" title="Solo lo lanza el sistema anterior"><span className="rg-reloj" aria-hidden="true">◷</span>Legado{conteoRama ? ` · ${conteoRama.legado}` : ""}</span>}
-          {data.view === "ros" && <span className="rg-chip rg-chip-sin_uso rg-static" title="Ningún launch file lo lanza"><span className="rg-dot" style={{ background: GRIS_SIN_USO }} aria-hidden="true" />Sin uso{conteoRama ? ` · ${conteoRama.sinUso}` : ""}</span>}
-          {planOn && <span className="rg-chip rg-static"><span className="rg-dot rg-dot-plan" />{LEYENDA_PLAN}</span>}
-          {sec && contexto.size > 0 && <span className="rg-chip rg-static"><span className="rg-dot" style={{ background: isDark() ? CONTEXT.dark : CONTEXT.light }} />En gris: lo que conecta con la sección</span>}
-        </div>
+        <LeyendaGrafo
+          id={`rg-leyenda-${projectId}`}
+          oculta={!leyendaOn || Boolean(comparar)}
+          data={data}
+          capas={capas}
+          ocultos={hiddenGroups}
+          color={groupColor}
+          conteo={conteoRama}
+          plan={planOn}
+          contexto={Boolean(sec && contexto.size > 0)}
+          onAlternar={toggleGroup}
+        />
       )}
-      <span className="rg-count" aria-live="polite">{data ? `${visibleCount} de ${data.nodes.filter((n) => !capas || OWNERS.has(n.kind)).length}` : ""}</span>
+      <span className="rg-count" aria-live="polite">{data ? `${visibleCount} de ${data.nodes.filter((n) => !capas || DUENOS.has(n.kind)).length}` : ""}</span>
       {configObj?.legado && (
         <p className="rg-legado" role="note">
           {AVISO_LEGADO}
@@ -1118,25 +1012,18 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
         <PanelCamino projectId={projectId} camino={camino} ruta={ruta} data={data} nodeById={nodeById} candidatos={candidatos} onCambiar={setCamino} onSalir={salirCamino} onIr={irA} />
       )}
 
-      {mapasV02 && data && resumenU5 && !present && !fs && (
-        <section className="u5-overview" aria-labelledby="formato-mapa-titulo">
-          <header className="u5-overview-head">
-            <h2 id="formato-mapa-titulo">Mapa de dependencias</h2>
-            <a href="#grafo-interactivo">Ir al grafo interactivo ↓</a>
-          </header>
-          {data.view === "ros" && (
-            <div className="u5-map-switch" role="group" aria-label="Formato del mapa">
-              <button type="button" aria-pressed={!mapaCircuito} onClick={() => cambiarMapaU5(false)}>Por secciones</button>
-              <button type="button" aria-pressed={mapaCircuito} onClick={() => cambiarMapaU5(true)}>Circuito de puntos</button>
-            </div>
-          )}
-          {comparacion && <p className="u5-map-note">En comparación, solo se muestran conexiones cuyos dos extremos comparten al menos una configuración.</p>}
-          {mapaCircuito && data.view === "ros" ? (
-            <U5CircuitPreview nodes={resumenU5.nodes} edges={resumenU5.edgeCircuito} onSelect={seleccionarU5} />
-          ) : (
-            <U5Map nodes={resumenU5.nodes} edges={resumenU5.edgeDot} groups={data.groups} onSelect={seleccionarU5} />
-          )}
-        </section>
+      {mapasV02 && data && !present && !fs && (
+        <MapaDependencias
+          data={data}
+          capas={capas}
+          visibles={visibleIds}
+          reales={visiblesReales}
+          plan={planOn}
+          comparacion={comparacion}
+          circuito={mapaCircuito}
+          onCircuito={cambiarMapaU5}
+          onElegir={seleccionarU5}
+        />
       )}
       {!present && !fs && <h2 id="grafo-interactivo" className="u5-graph-title" tabIndex={-1}>Grafo interactivo</h2>}
       {!present && tarjetaRecorrido}
