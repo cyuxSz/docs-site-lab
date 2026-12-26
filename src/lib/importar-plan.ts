@@ -326,9 +326,10 @@ export function notasACitas(md: string): string {
       i = fin;
       continue;
     }
-    const dentro = lineas.slice(i + 1, fin).map((l) => l.replace(/\r$/, "").replace(new RegExp(`^[ \\t]{0,${sangria.length}}`), ""));
-    while (dentro.length && !dentro[0].trim()) dentro.shift();
-    while (dentro.length && !dentro.at(-1)!.trim()) dentro.pop();
+    let desde = i + 1, hasta = fin;
+    while (desde < hasta && !lineas[desde].trim()) desde++;
+    while (hasta > desde && !lineas[hasta - 1].trim()) hasta--;
+    const dentro = lineas.slice(desde, hasta).map((l) => l.replace(/\r$/, "").replace(new RegExp(`^[ \\t]{0,${sangria.length}}`), ""));
     if (salida.length && salida.at(-1)!.trim()) salida.push("");
     salida.push(...dentro.map((l) => `${sangria}>${l.trim() && ` ${l}`}`));
     if (lineas[fin + 1]?.trim()) salida.push("");

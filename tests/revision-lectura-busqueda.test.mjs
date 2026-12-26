@@ -413,6 +413,38 @@ test("cerrar el buscador mientras carga Pagefind no lanza otra búsqueda", async
   assert.match(d.querySelector("[data-busqueda-hw-estado]").textContent, /No se pudo revisar todo/);
 });
 
+test("si la sesión pasa a otra cuenta sin recargar, el buscador retira lo encontrado y no pinta lo que llegue tarde", async () => {
+  const dialogo = leer("src/layouts/Base.astro").match(/<dialog class="search-dialog"[\s\S]*?<\/dialog>/)[0].replace(/\{sugerencias[\s\S]*?\n\s*\)\}/, "");
+  const { window: w } = new JSDOM(`<!doctype html><html><head></head><body>${dialogo}</body></html>`, { url: "https://docs.ejemplo/", runScripts: "outside-only" });
+  ventanas.push(w);
+  const d = w.document;
+  w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  const datos = { resultados: [{ proyecto: "uuv", disciplina: "electronica", slug: "placa", titulo: "Placa", extracto: "motor" }], hayMas: false };
+  const llegadas = [];
+  w.fetch = () => new Promise((r) => llegadas.push(() => r({ ok: true, json: async () => datos })));
+  w.eval(compilar("src/scripts/busqueda.ts")[0]);
+  const lista = d.querySelector("[data-busqueda-hw-lista]");
+  const escribe = async (texto) => {
+    const campo = d.querySelector("[data-busqueda-provisional]");
+    campo.value = texto;
+    campo.dispatchEvent(new w.Event("input", { bubbles: true }));
+    await esperar(400);
+  };
+  const cambia = () => d.dispatchEvent(new w.Event("vtdocs-cuenta-invalidada"));
+  d.dispatchEvent(new w.KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true }));
+  await escribe("motor");
+  llegadas.shift()();
+  await esperar(20);
+  assert.equal(lista.children.length, 1);
+  cambia();
+  assert.deepEqual([lista.children.length, d.querySelector("[data-busqueda-hw]").hidden], [0, true]);
+  await escribe("motores");
+  cambia();
+  llegadas.shift()();
+  await esperar(20);
+  assert.equal(lista.children.length, 0);
+});
+
 // ---------- Bloques y estilos ----------
 test("imprimir en Enfoque: un bloque cerrado por la persona vuelve cerrado, y uno abierto, abierto", async () => {
   const p = pestana(new Map());

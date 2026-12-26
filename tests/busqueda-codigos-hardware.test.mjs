@@ -227,6 +227,16 @@ test("sin conexión: busca en la descarga y solo lee por el service worker", asy
   guardado[api].paginas = Array.from({ length: MAX_PAGINAS + 1 }, (_, i) => ({ slug: i === MAX_PAGINAS ? "placa" : `p${i}` }));
   const parcial = await buscarEnDescarga("0x2A", deps);
   assert.deepEqual([parcial.total, parcial.parcial], [0, true]);
+  // Al cambiar la consulta se deja de leer: ni un lote más.
+  const control = new AbortController();
+  pedidas.length = 0;
+  const cortada = await buscarEnDescarga("0x2A", { ...deps, signal: control.signal, pedir: async (u, i) => {
+    assert.equal(i.signal, control.signal);
+    if (u.includes("pagina=")) control.abort();
+    return pedir(u);
+  } });
+  assert.equal(cortada, null);
+  assert.equal(pedidas.filter((u) => u.includes("pagina=")).length, 20);
   // Copia vencida: el service worker no entrega nada.
   assert.equal(await buscarEnDescarga("0x2A", { ...deps, pedir: async () => { throw new TypeError("sin red"); } }), null);
 });

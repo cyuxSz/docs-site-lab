@@ -11,6 +11,7 @@ import { buildSync } from "esbuild";
 import { JSDOM } from "jsdom";
 import { clienteD1 } from "../lib/almacen-d1.mjs";
 import { crearHandler, DIAS_RECIENTE, MAX_PROYECTO_BYTES } from "../lib/archivos-core.mjs";
+import { crearHandler as crearHardware } from "../lib/hardware-core.mjs";
 import { mensajeError } from "../src/lib/hardware-editor.ts";
 import { avisoSinUsar, notaSinUsar, SIN_COMPROBAR, tamanoLegible } from "../src/lib/sin-usar.ts";
 import { crearRenderizador } from "../src/lib/hardware-md.ts";
@@ -90,6 +91,35 @@ test("borra el que nadie usa; el de una página no se borra ni confirmando", asy
     assert.ok(objetos.has(`o/${n}`));
     assert.equal((await redis.exec([["HEXISTS", "hw:arch:uuv", n]]))[0], 1);
   }
+});
+
+test("si borran un adjunto justo antes de guardar su diagrama, la página no cambia y se dice qué pasó", async () => {
+  const { h, DB, redis, guardar } = await montar();
+  const [fuente, svg] = [id(91), id(92)];
+  await guardar(fuente, { nombre: "a.drawio", tipo: "drawio" });
+  await guardar(svg, { nombre: "a.svg", tipo: "svg" });
+  await redis.exec([
+    ["SET", "hw:uuv:electronica:indice", JSON.stringify([{ slug: "placa", titulo: "Placa" }])],
+    ["HSET", "hw:pag:uuv:electronica:placa", "titulo", "Placa", "version", 1, "md", "Texto"],
+  ]);
+  const hw = crearHardware({ env: { SESSION_SECRET: SECRET, DB }, redis, proyectos: PROYECTOS, restringidos: {} });
+  const insertar = () => hw(req("POST", "edi", { body: { proyecto: "uuv", disciplina: "electronica", accion: "diagrama", pagina: "placa", version: 1, fuenteAnterior: null, fuente, svg } }));
+  const lote = DB.batch.bind(DB);
+  let borrado = null;
+  DB.batch = async (sentencias) => {
+    // El borrado completo ocurre después de comprobar los adjuntos y antes de escribir la página.
+    if (borrado === null && sentencias.some((s) => s.sql.startsWith("INSERT INTO hash") && s.params?.includes("hw:pag:uuv:electronica:placa"))) {
+      borrado = 0;
+      borrado = (await borrar(h, svg)).status;
+    }
+    return lote(sentencias);
+  };
+  const r = await insertar();
+  assert.equal(borrado, 200);
+  assert.deepEqual([r.status, (await r.json()).codigo], [400, "adjunto"]);
+  assert.deepEqual(await redis.exec([["HGET", "hw:pag:uuv:electronica:placa", "md"], ["EXISTS", "hw:rev:uuv:electronica:placa"]]), ["Texto", 0]);
+  await guardar(svg, { nombre: "a.svg", tipo: "svg" });
+  assert.equal((await insertar()).status, 200);
 });
 
 test("si alguien lo publica en una página entre la comprobación y el borrado, el archivo se queda", async () => {
