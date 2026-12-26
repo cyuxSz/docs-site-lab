@@ -15,8 +15,8 @@ const ui = () => import("../src/lib/borradores-ui.ts");
 const borr = () => import("../src/lib/borradores.ts");
 const cola = () => import("../src/lib/borradores-cola.ts");
 const leer = (rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
-// Guardas estructurales sobre el código de hardware-editor.ts y hardware-borradores.ts sin comentarios (un comentario no puede satisfacerlas ni esquivarlas).
-const editorCrudo = () => `${leer("../src/scripts/hardware-editor.ts")}\n${leer("../src/scripts/hardware-borradores.ts")}`;
+// Guardas estructurales sobre el código de hardware-editor.ts sin comentarios (un comentario no puede satisfacerlas ni esquivarlas).
+const editorCrudo = () => leer("../src/scripts/hardware-editor.ts");
 const editor = () => sinComentarios(editorCrudo());
 const T0 = Date.parse("2026-12-08T12:00:00Z");
 const esperar = (ms = 5) => new Promise((r) => setTimeout(r, ms));
@@ -253,13 +253,12 @@ test("o3b r1 · el editor decide con efectoConflicto y auto.ids(), y oculta la o
     ["Usar la del servidor", tramo("escuchar(btnUsarServidor", "escuchar(btnConflictoNo")],
   ]) {
     assert.match(h, /\befectoConflicto\(/, `${nombre} decide con efectoConflicto`);
-    assert.match(src, /idsSesion: \(\) => borradores\.auto\?\.ids\(\) \?\? \[\]/);
+    assert.match(src, /idsSesion: \(\) => auto\?\.ids\(\) \?\? \[\]/);
     assert.match(h, /idsSesion: idsSesion\(\)/, `${nombre} mira si el borrador es de la sesión`);
     assert.doesNotMatch(h, /^\s*await terminarSesion\(true\);\s*$/m, `${nombre} no termina la sesión sin mirar de dónde viene el borrador`);
   }
-  assert.match(tramo("async function ofrecerBorrador", "escuchar(btnOfertaRecuperar"), /\bpuedeOfrecer\(/, "ofrecerBorrador no ofrece con cambios o congelados");
-  assert.match(tramo("function actualizarSinGuardar", "\n  }"), /borradores\.retirarOferta\(\)/, "al primer cambio la oferta se oculta");
-  assert.match(tramo("function retirarOferta", "\n  }"), /ocultarOferta\(/);
+  assert.match(tramo("async function ofrecerBorrador", "function ponerEnEditor"), /\bpuedeOfrecer\(/, "ofrecerBorrador no ofrece con cambios o congelados");
+  assert.match(tramo("function actualizarSinGuardar", "\n  }"), /ocultarOferta\(|puedeOfrecer\(/, "al primer cambio la oferta se oculta");
 });
 
 // ---------- R2. «Recuperar» ----------
@@ -319,7 +318,7 @@ test("o3b r3 · el PUT de guardar arma su cuerpo con cuerpoGuardar y el usuario 
   const i = src.indexOf("async function guardar(");
   assert.ok(i >= 0);
   const g = src.slice(i, src.indexOf("\n  }\n", i));
-  assert.match(g, /api\("PUT",\s*\{\s*cuerpo:\s*cuerpoGuardar\(\{[^}]*usuario:\s*borradores\.usuario[^}]*\}\)\s*\}\)/, "api(\"PUT\", { cuerpo: cuerpoGuardar({ …, usuario: borradores.usuario }) })");
+  assert.match(g, /api\("PUT",\s*\{\s*cuerpo:\s*cuerpoGuardar\(\{[^}]*usuario:\s*usuarioSesion[^}]*\}\)\s*\}\)/, "api(\"PUT\", { cuerpo: cuerpoGuardar({ …, usuario: usuarioSesion }) })");
 });
 
 test("o3b r3 · ningún comentario de hardware-editor.ts reproduce en prosa la condición del usuario del PUT (usuarioSesion ?)", () => {

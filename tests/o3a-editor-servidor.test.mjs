@@ -97,7 +97,7 @@ test("o3a · guarda: el permiso de edición se vuelve a comprobar al enviar (lec
 // ---------- editor ----------
 
 test("o3a · el editor de hardware conecta el autoguardado y la cola", () => {
-  const src = leer("src/scripts/hardware-editor.ts") + leer("src/scripts/hardware-borradores.ts") + leer("src/scripts/hardware-conflicto.ts");
+  const src = leer("src/scripts/hardware-editor.ts") + leer("src/scripts/hardware-conflicto.ts");
   assert.match(src, /from "\.\.\/lib\/borradores"/);
   assert.match(src, /from "\.\.\/lib\/borradores-cola"/);
   for (const f of ["abrirAlmacen(", "crearAutoguardado(", "crearCola(", "conectarCola(", ".guardarYa(", ".marcarPendiente(", ".marcarConflicto(", ".terminar("]) {
@@ -112,7 +112,7 @@ test("o3a · el editor de hardware conecta el autoguardado y la cola", () => {
 });
 
 test("o3a · el editor sigue sin innerHTML y los archivos compartidos con otros lotes no cambian de forma", () => {
-  const src = leer("src/scripts/hardware-editor.ts") + leer("src/scripts/hardware-borradores.ts") + leer("src/scripts/hardware-conflicto.ts");
+  const src = leer("src/scripts/hardware-editor.ts") + leer("src/scripts/hardware-conflicto.ts");
   assert.doesNotMatch(src, /innerHTML|outerHTML|insertAdjacentHTML/);
   // Lo de O3 vive en módulos propios: ni el layout, ni el service worker, ni pwa.ts, ni el Worker los importan.
   // O4b: «Salir» (pwa.ts y su diálogo en Base.astro) borra la base de borradores; solo eso se admite (ver la fixture).

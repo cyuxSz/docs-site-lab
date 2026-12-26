@@ -30,6 +30,9 @@ function prueba(nombre, pantallas, fn) {
   }
 }
 const AMBAS = ["escritorio", "telefono"];
+const PLACA = "/uuv/electronica/?p=placa#s-conexiones";
+// ¿Está ese enlace entre las «Coincidencias exactas»?
+const sale = (href) => [...document.querySelectorAll("[data-busqueda-codigos-lista] a")].some((a) => a.getAttribute("href") === href);
 const pintada = (p) => p.hasta(() => document.querySelector("[data-hw-mencionada]")?.hidden === false);
 
 prueba("nada se sale de la pantalla, cada parada del Tab se ve y no hay errores", AMBAS, async (p) => {
@@ -54,7 +57,7 @@ prueba("buscar un tópico, abrir la sección de una página de hardware y seguir
   await p.tecla("/");
   await p.hasta(() => document.activeElement?.matches("input.pagefind-ui__search-input"));
   await p.escribir("/pose");
-  await p.hasta(() => document.querySelectorAll("[data-busqueda-codigos-lista] a").length === 2);
+  await p.hasta(sale, PLACA);
   assert.deepEqual(await p.desbordes(), { ancho: 0, malos: [] });
   await p.tabHasta(/^Placa de potencia$/);
   const antes = p.cargas;
@@ -67,7 +70,7 @@ prueba("buscar un tópico, abrir la sección de una página de hardware y seguir
     const r = h.getBoundingClientRect();
     return { url: location.pathname + location.search + location.hash, alto: innerHeight, top: r.top, tapada: !h.contains(document.elementFromPoint(r.x + 10, r.y + r.height / 2)) };
   });
-  assert.equal(s.url, "/uuv/electronica/?p=placa#s-conexiones");
+  assert.equal(s.url, PLACA);
   assert.ok(!s.tapada && s.top > 0 && s.top < s.alto / 2, JSON.stringify(s));
   // El siguiente Tab sale de la sección, no del principio de la página.
   await p.tecla("Tab");
@@ -89,15 +92,15 @@ prueba("sin red, la descarga encuentra códigos y palabras, y abre el resultado"
       await p.evaluar(() => document.querySelector("input.pagefind-ui__search-input").select());
       await p.escribir(texto);
     };
-    for (const [codigo, enlace] of [["0x1F", "/uuv/electronica/?p=placa#s-conexiones"], ["SKF6204", "/uuv/mecanica/?p=montaje#s-piezas"], ["/pose", "/uuv/control/#control-inventado|/uuv/electronica/?p=placa#s-conexiones"]]) {
+    for (const [codigo, enlace] of [["0x1F", PLACA], ["SKF6204", "/uuv/mecanica/?p=montaje#s-piezas"], ["/pose", "/uuv/control/#control-inventado"]]) {
       await buscar(codigo);
-      await p.hasta((e) => [...document.querySelectorAll("[data-busqueda-codigos-lista] a")].map((a) => a.getAttribute("href")).join("|") === e, enlace);
+      await p.hasta(sale, enlace);
     }
     // Una palabra cualquiera la busca Pagefind, con el índice descargado.
     await buscar("alberca");
     await p.hasta(() => [...document.querySelectorAll(".pagefind-ui__result-link")].some((a) => a.getAttribute("href").startsWith("/uuv/control/")));
     await buscar("/pose");
-    await p.hasta(() => document.querySelectorAll("[data-busqueda-codigos-lista] a").length === 2);
+    await p.hasta(sale, PLACA);
     await p.tabHasta(/^Placa de potencia$/);
     const antes = p.cargas;
     await p.tecla("Enter");

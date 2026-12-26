@@ -190,7 +190,9 @@ class Pagina {
     return this.evaluar(() => {
       const el = document.activeElement;
       if (!el || el === document.body) return null;
-      const r = el.getBoundingClientRect();
+      // Un botón de opción de 1 px es el de las pastillas: lo que se ve y se dibuja es su etiqueta.
+      const caja = el.type === "radio" && el.offsetWidth <= 1 && el.labels?.[0] ? el.labels[0] : el;
+      const r = caja.getBoundingClientRect();
       const e = getComputedStyle(el);
       const { innerWidth: w, innerHeight: h } = window;
       const x = Math.min(Math.max(r.x + Math.min(r.width / 2, 20), 0), w - 1);
@@ -202,7 +204,7 @@ class Pagina {
         nombre,
         rect: [r.x, r.y, r.width, r.height].map(Math.round),
         fuera: r.right <= 0 || r.bottom <= 0 || r.x >= w || r.y >= h || !r.width || !r.height,
-        tapado: encima && !el.contains(encima) && !encima.contains(el) ? `${encima.tagName.toLowerCase()}.${encima.className}`.slice(0, 80) : null,
+        tapado: encima && !caja.contains(encima) && !encima.contains(caja) ? `${encima.tagName.toLowerCase()}.${encima.className}`.slice(0, 80) : null,
         contorno: e.outlineStyle !== "none" && parseFloat(e.outlineWidth) > 0 ? `${e.outlineWidth} ${e.outlineColor}` : null,
         sombra: e.boxShadow === "none" ? null : e.boxShadow.slice(0, 60),
         recortado: (() => {

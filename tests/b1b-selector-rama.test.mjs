@@ -162,11 +162,10 @@ test("2 · CSS del selector: rejilla de columnas iguales (50/50 con dos ramas), 
 // ---------- 3. Grafo (RoboticsGraph.tsx + grafo.astro) ----------
 
 test("3 · RoboticsGraph: prop ramas opcional; selector «Rama del código» con radios en la barra; el JSON sale de la rama", () => {
-  const src = `${leer("src/components/RoboticsGraph.tsx")}\n${leer("src/components/RamaGrafo.tsx")}`;
-  assert.match(src, /ramas\?:\s*RamaGrafo\[\]/);
-  assert.match(src, /interface RamaGrafo\s*\{[^}]*url:\s*string[^}]*\}/, "Props.ramas?: { id, etiqueta, principal, url }[]");
+  const src = leer("src/components/RoboticsGraph.tsx");
+  assert.match(src, /ramas\?:\s*\{[^}]*url:\s*string[^}]*\}\[\]/, "Props.ramas?: { id, etiqueta, principal, url }[]");
   const barra = src.slice(src.indexOf('className="rg-toolbar"'));
-  assert.ok(barra.indexOf("<SelectorRamaGrafo") > 0, "el selector vive en la barra de controles existente");
+  assert.ok(barra.indexOf("Rama del código") > 0, "el selector vive en la barra de controles existente");
   assert.match(src, /<legend[^>]*>\s*Rama del código\s*<\/legend>/);
   assert.match(src, /type="radio"/);
   assert.match(src, /from "\.\.\/lib\/rama-elegida(\.ts)?"/);
