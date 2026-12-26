@@ -27,6 +27,7 @@ interface PagefindUIInstancia {
 }
 let ui: PagefindUIInstancia | null = null;
 let loaded = false;
+let fallo = false; // Pagefind no cargó en un intento anterior
 
 // Recibe las teclas desde que se abre el diálogo hasta que Pagefind termina de cargar.
 const provisional = dialog.querySelector<HTMLInputElement>("[data-busqueda-provisional]");
@@ -60,6 +61,16 @@ let esperaHw = 0;
 let peticionHw: AbortController | null = null;
 let ultimaHw = "";
 
+// --- Palabras sin red: Pagefind necesita su índice, que solo viene entero en la descarga ---
+const cajaPagefind = document.getElementById("pagefind")!;
+const aviso = dialog.querySelector<HTMLElement>("[data-busqueda-aviso]");
+const SIN_INDICE = "Sin conexión no se pueden buscar palabras: este dispositivo no tiene descargado el sitio o la descarga venció. Cuando tengas red, descárgalo en «Leer sin conexión».";
+function avisarIndice(hay: boolean) {
+  if (!hay) cajaPagefind.dataset.sinIndice = "";
+  // Pagefind no reintenta lo que no pudo cargar: al volver la red hace falta recargar.
+  if (aviso) aviso.textContent = !hay ? SIN_INDICE : "sinIndice" in cajaPagefind.dataset ? "Ya hay conexión. Recarga la página para buscar palabras." : "";
+}
+
 function buscarHw() {
   const texto = (campo()?.value ?? "").trim();
   // Pagefind puede terminar de cargar con el diálogo ya cerrado: no se gasta una búsqueda en nadie.
@@ -79,6 +90,7 @@ function buscarHw() {
       const r = await fetch(`/api/hardware/?${new URLSearchParams({ buscar: texto.slice(0, 80) })}`, { credentials: "same-origin", signal: peticion.signal });
       const datos = r.ok ? await r.json() : null;
       if (peticion.signal.aborted) return;
+      avisarIndice(true);
       codigosHw = filasCodigoHardware(datos?.codigos);
       pintarCod();
       const filas = filasHardware(datos);
@@ -88,10 +100,12 @@ function buscarHw() {
     } catch {
       if (peticion.signal.aborted) return;
       // Sin red, los códigos se buscan en lo descargado. El módulo solo se carga entonces.
-      const local = await import("../lib/codigos-descargados.ts")
-        .then((m) => m.buscarEnDescarga(texto, { caches: globalThis.caches, pedir: (u, i) => fetch(u, i), origen: location.origin }))
-        .catch(() => null);
+      const deps = { caches: globalThis.caches, pedir: (u: string, i?: RequestInit) => fetch(u, i), origen: location.origin };
+      const [local, hayIndice] = await import("../lib/codigos-descargados.ts")
+        .then((m) => Promise.all([m.buscarEnDescarga(texto, deps), m.hayIndiceDescargado(deps)]))
+        .catch(() => [null, false] as const);
       if (peticion.signal.aborted) return;
+      avisarIndice(hayIndice);
       estadoHw.textContent = local ? "Sin conexión solo se buscan códigos, en lo que descargaste." : textoEstado(null, false);
       codigosHw = filasCodigoHardware(local);
       pintarCod();
@@ -203,9 +217,13 @@ async function openSearch() {
       // highlightParam: la UI lo reenvía al núcleo (pagefind_options) y los resultados enlazan a …/?q=término.
       // @ts-expect-error global que define pagefind-ui.js
       ui = new window.PagefindUI({ element: "#pagefind", showSubResults: true, resetStyles: false, autofocus: true, highlightParam: PARAM_RESALTADO, openFilters: ["proyecto", "tipo", "paquete"], processResult: (r: Parameters<typeof fijarRamaResultado>[0]) => fijarRamaResultado(r, location.origin) }) as PagefindUIInstancia;
+      if (fallo) delete cajaPagefind.dataset.sinIndice;
       relevarProvisional();
     } catch {
-      document.getElementById("pagefind")!.textContent = "La búsqueda solo existe en el sitio construido (npm run build).";
+      // Sin red no cargó: se reintenta la próxima vez que se abra. En `astro dev` no existe.
+      loaded = false;
+      fallo = true;
+      if (import.meta.env?.DEV) cajaPagefind.textContent = "La búsqueda solo existe en el sitio construido (npm run build).";
     }
     actualizarPanel();
   }
