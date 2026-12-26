@@ -14,4 +14,4 @@ jobs:
         with:
           node-version: "26"
       - run: npm ci --no-audit --no-fund --loglevel=error
-      - run: google-chrome --version; npm run test:navegador
+      - run: google-chrome --version; node tests/navegador/explora.mjs

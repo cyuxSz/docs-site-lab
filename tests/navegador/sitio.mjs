@@ -7,6 +7,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ROS, ROS_MAIN } from "./ros-inventado.mjs";
 import { COOKIE, sign } from "../../lib/sesion.mjs";
 
 export const RAIZ = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -28,6 +29,8 @@ const RELLENO = "Texto inventado para que la página sea más alta que la pantal
 const parrafos = (n) => Array.from({ length: n }, () => RELLENO).join("\n\n");
 
 const WIKI = {
+  ".graph/ros.json": JSON.stringify(ROS),
+  ".graph/ros-main.json": JSON.stringify(ROS_MAIN),
   "index.md": "# Vehículo inventado\n\nPortada de una wiki de prueba.\n\n- [Control](control.md)\n- [Visión](vision.md)\n",
   "control.md": `# Control inventado
 
