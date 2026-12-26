@@ -52,7 +52,8 @@ export function conectarNueva({ proyecto, disciplina, senal, slugs, editarAlCrea
     }
     const slug = slugUnico(base, slugs());
     const plantilla = String(new FormData(formNueva).get("plantilla") ?? "blanco");
-    const r = await api("POST", { cuerpo: { accion: "crear", pagina: slug, titulo, ...(plantilla !== "blanco" ? { plantilla } : {}) } });
+    const seccion = new FormData(formNueva).get("seccion");
+    const r = await api("POST", { cuerpo: { accion: "crear", pagina: slug, titulo, ...(plantilla !== "blanco" ? { plantilla } : {}), ...(seccion ? { seccion } : {}) } });
     if (r.status !== 201) {
       errNueva.textContent = msg(r);
       errNueva.hidden = false;

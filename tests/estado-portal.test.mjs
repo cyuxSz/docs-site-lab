@@ -15,10 +15,10 @@ const hace = (dias) => new Date(HOY - dias * 864e5).toISOString();
 
 test("revisarTareas: margen de 3 días para publicar y de 10 para la copia; sin fecha cuenta como atrasada", () => {
   const ver = (f) => revisarTareas(f, HOY).map((t) => t.atrasada);
-  assert.deepEqual(ver({ construido: hace(1), base: hace(8) }), [false, false]);
-  assert.deepEqual(ver({ construido: hace(4), base: hace(11) }), [true, true]);
-  assert.deepEqual(ver({ construido: "", base: null }), [true, true]);
-  assert.deepEqual(ver({ construido: hace(-1), base: "mañana" }), [false, true]);
+  assert.deepEqual(ver({ construido: hace(1), base: hace(8), archivos: hace(8) }), [false, false, false]);
+  assert.deepEqual(ver({ construido: hace(4), base: hace(11), archivos: hace(8) }), [true, true, false]);
+  assert.deepEqual(ver({ construido: "", base: null }), [true, true, true]);
+  assert.deepEqual(ver({ construido: hace(-1), base: "mañana", archivos: null }), [false, true, true]);
   const [pub, base] = revisarTareas({ construido: hace(4.5), base: null }, HOY);
   assert.equal(pub.texto, "La última fue hace 4 días. Debería haber una cada día.");
   assert.equal(base.texto, "Todavía no hay ninguna copia guardada.");
@@ -30,11 +30,11 @@ test("portada: solo aparece si algo se atrasó, y un fallo del servidor no alarm
   const zona = (d) => d.querySelector("[data-estado-portal]");
 
   const bien = montar("atrasos");
-  await avisarEstadoPortal(bien, da({ base: new Date().toISOString() }));
+  await avisarEstadoPortal(bien, da({ base: new Date().toISOString(), archivos: new Date().toISOString() }));
   assert.equal(zona(bien).hidden, true);
 
   const mal = montar("atrasos");
-  await avisarEstadoPortal(mal, da({ base: null }));
+  await avisarEstadoPortal(mal, da({ base: null, archivos: new Date().toISOString() }));
   assert.equal(zona(mal).hidden, false);
   assert.equal(zona(mal).querySelectorAll("li").length, 1);
   assert.match(zona(mal).textContent, /Copia de la base.*Ver/);
@@ -44,8 +44,8 @@ test("portada: solo aparece si algo se atrasó, y un fallo del servidor no alarm
   assert.equal(zona(caido).hidden, true);
 
   const panel = montar("todo");
-  await avisarEstadoPortal(panel, da({ base: new Date().toISOString() }));
-  assert.equal(zona(panel).querySelectorAll("li").length, 2);
+  await avisarEstadoPortal(panel, da({ base: new Date().toISOString(), archivos: new Date().toISOString() }));
+  assert.equal(zona(panel).querySelectorAll("li").length, 3);
   await avisarEstadoPortal(panel, da({}, 503));
   assert.match(zona(panel).textContent, /No se pudo comprobar/);
 });
@@ -60,7 +60,7 @@ test("GET /api/admin/roles?estado=1: solo administradores, con la fecha que escr
     const r = await h(new Request("https://docs.ejemplo.dev/api/admin/roles?estado=1", { headers: { cookie: `docs_session=${cuerpo}.${firma}` } }));
     return [r.status, await r.json()];
   };
-  assert.deepEqual(await pedir("jefa"), [200, { base: null }]);
+  assert.deepEqual(await pedir("jefa"), [200, { base: null, archivos: null }]);
   assert.equal((await pedir("otra"))[0], 403);
 
   // La sentencia del workflow, tal cual, dos veces: la segunda actualiza.

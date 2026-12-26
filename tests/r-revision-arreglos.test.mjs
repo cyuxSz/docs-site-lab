@@ -397,7 +397,7 @@ test("hardware-editor: al guardar el estado de auditoría se anuncia «Estado gu
 
 test("global.css: el select de auditoría sigue a los .btn vecinos y la lista de auditoría no suma el margen de .prose li", () => {
   const css = leer("src/styles/global.css");
-  const sel = /^\.hw-barra select\[data-hw-auditoria\]\s*\{([^}]*)\}/m.exec(css)?.[1] ?? "";
+  const sel = /^\.hw-barra select\s*\{([^}]*)\}/m.exec(css)?.[1] ?? "";
   assert.match(sel, /border-radius:\s*999px/);
   assert.match(sel, /font-size:\s*14px/);
   const li = /^\.auditoria-lista li\s*\{([^}]*)\}/m.exec(css)?.[1] ?? "";

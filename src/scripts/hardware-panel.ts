@@ -1,29 +1,16 @@
-import { urlPagina, type PaginaIndice } from "../lib/hardware-editor";
-import { ESTADOS_PIEZA, ETIQUETAS_PIEZA } from "../lib/visores";
-import type { PiezaPagina } from "../lib/bloques-md";
-
-// Solo clasifica coincidencias con los slugs de las plantillas de esta área. No crea
-// páginas ni supone que existen: los únicos enlaces nacen del índice del Worker.
-const electronica = [
-  { titulo: "Circuitos y placas", slugs: ["arquitectura", "esquematicos", "pcb"] },
-  { titulo: "Potencia y conexiones", slugs: ["potencia", "cableado", "pinout", "sensores-actuadores"] },
-  { titulo: "Materiales y pruebas", slugs: ["bom", "pruebas", "problemas"] },
-];
-const mecanica = [
-  { titulo: "Estructura y montaje", slugs: ["ensamble", "subensambles", "montaje"] },
-  { titulo: "Piezas y materiales", slugs: ["piezas-planos", "materiales", "bom"] },
-  { titulo: "Sellado y mantenimiento", slugs: ["sellado", "hidrodinamica", "mantenimiento"] },
-];
+import { urlPagina, type PaginaIndice } from "../lib/hardware-editor.ts";
+import { ESTADOS_PIEZA, ETIQUETAS_PIEZA } from "../lib/visores.ts";
+import { OTRAS, seccionDePagina, seccionesDe } from "../lib/secciones-hardware.ts";
+import type { PiezaPagina } from "../lib/bloques-md.ts";
 
 export function pintarPanelHardware(panel: HTMLElement, proyecto: string, disciplina: string, indice: PaginaIndice[] | null) {
   const aviso = panel.querySelector<HTMLElement>("[data-hw-panel-aviso]")!;
   const grupos = panel.querySelector<HTMLElement>("[data-hw-panel-grupos]")!;
-  const categorias = disciplina === "electronica" ? electronica : mecanica;
   const paginas = indice ?? [];
-  const conocidas = new Set(categorias.flatMap(({ slugs }) => slugs));
-  const listas = categorias.map(({ titulo, slugs }) => ({ titulo, paginas: paginas.filter(({ slug }) => slugs.includes(slug)) }));
-  const otras = paginas.filter(({ slug }) => !conocidas.has(slug));
-  if (otras.length) listas.push({ titulo: "Otras páginas", paginas: otras });
+  // Las secciones salen siempre; «Otras páginas», solo si tiene alguna.
+  const listas = seccionesDe(disciplina)
+    .map(({ id, titulo }) => ({ id, titulo, paginas: paginas.filter((p) => seccionDePagina(disciplina, p) === id) }))
+    .filter((l) => l.id !== OTRAS.id || l.paginas.length);
   const mensaje = indice === null
     ? "No se pudieron cargar las páginas. Revisa tu conexión o tu sesión y vuelve a cargar. Estas son secciones sugeridas."
     : !paginas.length
