@@ -20,7 +20,7 @@ import { conCuenta } from "../lib/cuenta-lectura";
 import { cambiaElAncho, fueraDeVista, zonaLibre, LETRA_POCOS, POCOS_NODOS } from "../lib/encuadre-pocos";
 import { GRIS_SIN_USO, type FiltrosEstado } from "../lib/estados";
 import { minimapaVisible, claveMinimapa, type Encuadre } from "../lib/minimapa";
-import { claveRecorrido, claveRecorridoVisto, guardarPaso, pasoGuardado, borrarPaso, textoRetomar, accionTecla } from "../lib/recorrido";
+import { claveRecorrido, claveRecorridoVisto, guardarPaso, pasoGuardado, borrarPaso, accionTecla } from "../lib/recorrido";
 import { idsConPlan, planDisponible, planInicialParaNodo, claveLayout, LEYENDA_PLAN } from "../lib/plan";
 import { AVISO_LEGADO, configDelRecorrido, configInicial, recorridoActivo } from "../lib/legado";
 import { compararConfigs, miembrosConfig, leerCompararUrl } from "../lib/comparar";
@@ -39,6 +39,7 @@ import BuscadorGrafo, { useBuscador } from "./BuscadorGrafo";
 import DetalleNodo from "./DetalleNodo";
 import MenuGrafo, { useMenus } from "./MenuGrafo";
 import { PanelCamino, PanelComparar, PanelPanorama } from "./PanelesGrafo";
+import { BotonesRecorrido, TarjetaRecorrido } from "./RecorridoGrafo";
 import U5Map from "./U5Map";
 import U5CircuitPreview from "./U5CircuitPreview";
 import VistasGrafo, { useVistasGuardadas } from "./VistasGrafo";
@@ -853,22 +854,20 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
     e.stopPropagation();
     cerrarDetalleU5(Boolean(target?.closest(".rg-drawer")));
   };
+  const nombreRecorrido = secStep !== null ? "Recorrido de la sección" : activo.tipo === "config" ? (configObj?.legado ? "Recorrido del sistema anterior" : "Recorrido de la configuración") : "Recorrido guiado";
   const tarjetaRecorrido = step && stepIdx !== null ? (
-    <div className="rg-tour" role="dialog" aria-label={secStep !== null ? "Recorrido de la sección" : activo.tipo === "config" ? (configObj?.legado ? "Recorrido del sistema anterior" : "Recorrido de la configuración") : "Recorrido guiado"} aria-live="polite">
-      <p className="rg-tour-step">{secStep !== null && sec ? `${sec.label} · ` : ""}Paso {stepIdx + 1} de {steps.length}</p>
-      <p>{step.text}</p>
-      {activo.tipo === "config" && configObj?.legado && configObj.enlace && <p><a className="rg-tour-link" href={configObj.enlace}>Ver discrepancias</a></p>}
-      <div className="rg-tour-actions">
-        <button onClick={endTour}>{secStep !== null ? "Cerrar" : "Saltar"}</button>
-        {present && stepIdx > 0 && <button onClick={() => setStepIdx(0)}>Desde el inicio</button>}
-        {present ? <small className="rg-keys">← → para avanzar</small> : null}
-        <span />
-        {stepIdx > 0 && <button onClick={() => setStepIdx(stepIdx - 1)}>Anterior</button>}
-        {stepIdx < steps.length - 1
-          ? <button className="rg-primary" onClick={() => setStepIdx(stepIdx + 1)}>Siguiente</button>
-          : <button className="rg-primary" onClick={endTour}>Terminar</button>}
-      </div>
-    </div>
+    <TarjetaRecorrido
+      nombre={nombreRecorrido}
+      seccion={secStep !== null && sec ? sec.label : null}
+      paso={stepIdx}
+      total={steps.length}
+      texto={step.text}
+      discrepancias={activo.tipo === "config" && configObj?.legado ? configObj.enlace : undefined}
+      cerrar={secStep !== null ? "Cerrar" : "Saltar"}
+      presentando={present}
+      onPaso={setStepIdx}
+      onTerminar={endTour}
+    />
   ) : null;
 
   return (
@@ -941,26 +940,16 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
           <div className="rg-bloque rg-bloque--herramientas" role="group" aria-label="Herramientas">
             <span className="rg-bloque-titulo" aria-hidden="true">Herramientas</span>
             {capas && !sec && activo.pasos.length > 0 && tourStep === null && (
-              <>
-                <button className="rg-tour-btn" onClick={() => startTour(0)}>{activo.tipo === "config" ? (configObj?.legado ? "▶ Recorrido del sistema anterior" : "▶ Recorrido de la configuración") : "▶ Recorrido"}</button>
-                {saved !== null && (
-                  <>
-                    <button className="rg-tour-btn" onClick={() => startTour(saved)}>{textoRetomar(saved, activo.pasos.length)}</button>
-                    <button className="rg-tool" type="button" onClick={() => { conPropio((alm) => borrarPaso(alm, recKey)); startTour(0); }}>Empezar de nuevo</button>
-                  </>
-                )}
-              </>
+              <BotonesRecorrido
+                etiqueta={activo.tipo === "config" ? (configObj?.legado ? "▶ Recorrido del sistema anterior" : "▶ Recorrido de la configuración") : "▶ Recorrido"}
+                guardado={saved}
+                total={activo.pasos.length}
+                onEmpezar={startTour}
+                onDeNuevo={() => { conPropio((alm) => borrarPaso(alm, recKey)); startTour(0); }}
+              />
             )}
             {sec && sec.tour.length > 0 && secStep === null && (
-              <>
-                <button className="rg-tour-btn" onClick={() => startSecTour(0)}>▶ Recorrido de la sección</button>
-                {saved !== null && (
-                  <>
-                    <button className="rg-tour-btn" onClick={() => startSecTour(saved)}>{textoRetomar(saved, sec.tour.length)}</button>
-                    <button className="rg-tool" type="button" onClick={() => startSecTour(0)}>Empezar de nuevo</button>
-                  </>
-                )}
-              </>
+              <BotonesRecorrido etiqueta="▶ Recorrido de la sección" guardado={saved} total={sec.tour.length} onEmpezar={startSecTour} onDeNuevo={() => startSecTour(0)} />
             )}
             {data && (
               <MenuGrafo id="vista" menus={menus} etiqueta="Mostrar">

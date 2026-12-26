@@ -574,11 +574,11 @@
   {
     "id": "grafo-recorrido-pasos",
     "nombre": "Grafo: recorrido guiado Paso N de M",
-    "ubicacion": "src/components/RoboticsGraph.tsx:898",
+    "ubicacion": "src/components/RecorridoGrafo.tsx:45",
     "codigo": [
       {
-        "archivo": "src/components/RoboticsGraph.tsx",
-        "patron": "Paso {stepIdx + 1} de {steps.length}"
+        "archivo": "src/components/RecorridoGrafo.tsx",
+        "patron": "Paso {paso + 1} de {total}"
       }
     ]
   },
