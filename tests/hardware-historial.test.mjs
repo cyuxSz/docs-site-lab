@@ -13,7 +13,7 @@ test("historial: si se abre otra página mientras carga, no se ofrecen las versi
   const w = new JSDOM(
     "<details data-hw-historial><p data-hw-historial-estado></p><ul data-hw-revisiones></ul></details><dialog id='hw-version'><h2 id='hw-version-titulo'></h2>" +
       ["nota", "lectura", "dif", "error"].map((x) => `<div data-hw-version-${x}></div>`).join("") +
-      ["ver", "comparar", "restaurar", "cerrar"].map((x) => `<button data-hw-version-${x}></button>`).join("") + "</dialog>",
+      ["ver", "comparar", "restaurar"].map((x) => `<button data-hw-version-${x}></button>`).join("") + "<button data-hw-no></button></dialog>",
     { runScripts: "outside-only" },
   ).window;
   t.after(() => w.close());

@@ -258,7 +258,7 @@ test("ola7 publicar · en /admin/proyectos/ «Publicar» también dice cómo ter
   assert.match(root.textContent, /falló/i);
 });
 
-test("ola7 publicar · en /admin/proyectos/ dos publicaciones seguidas: la primera que termina no quita el aviso de la otra", async () => {
+test("ola7 publicar · en /admin/proyectos/ dos publicaciones seguidas: la primera que termina no quita el aviso de la otra", async (t) => {
   const { iniciarAdminProyectos } = await import("../src/scripts/admin-proyectos.ts");
   const src = readFileSync(new URL("../src/pages/admin/proyectos.astro", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   const w = new JSDOM(src.replace(/^---\n[^]*?\n---\n/, "").replace(/<\/?Base\b[^>]*>/g, "").replace(/<script>[^]*?<\/script>/g, "").replace(/=\{[^}]*\}/g, '=""')).window;
