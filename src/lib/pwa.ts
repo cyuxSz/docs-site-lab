@@ -88,8 +88,8 @@ async function conTope(p: Promise<unknown>, tope: Promise<void>): Promise<void> 
   } catch {}
 }
 
-// Estados de los cambios sin enviar: si hay alguno, «Salir» pregunta antes de borrarlos.
-export const ESTADOS_A_CONSERVAR = ["pendiente", "conflicto", "no-enviable"];
+// Estados de los cambios sin enviar («local» es lo autoguardado sin pulsar Guardar): si hay alguno, «Salir» pregunta antes de borrarlos.
+export const ESTADOS_A_CONSERVAR = ["local", "pendiente", "conflicto", "no-enviable"];
 
 type IdbOFn = any;
 
