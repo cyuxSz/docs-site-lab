@@ -501,7 +501,7 @@
 
 .tb-nov-enlace:focus-visible {
   outline: 2px solid var(--on-brand);
-  outline-offset: 3px;
+  outline-offset: -5px; /* por dentro: la tarjeta recorta lo que sale */
 }
 
 .tb-fecha {

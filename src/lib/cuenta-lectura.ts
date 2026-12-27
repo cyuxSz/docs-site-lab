@@ -73,6 +73,14 @@ export function conCuenta(doc: Document, alm: Almacen, usar: (propio: Almacen) =
   if (!intentar()) doc.addEventListener(EVENTO_USUARIO_COMPROBADO, intentar, { once: true });
 }
 
+/** Se cumple cuando se sabe de quién es la página, o que no es de nadie. Si el aviso no llega, a los `maxMs`. */
+export const cuentaComprobada = (doc: Document, maxMs = 5000): Promise<void> =>
+  new Promise((listo) => {
+    if (doc.documentElement.dataset.cuentaLectura) return listo();
+    doc.addEventListener(EVENTO_USUARIO_COMPROBADO, () => listo(), { once: true });
+    setTimeout(listo, maxMs);
+  });
+
 // Capa de tutoriales sobre el almacén seguro: si escribir no queda (almacén bloqueado o sin cuota), recuerda
 // en memoria lo marcado durante esta visita. No cambia almacenSeguro.
 export function almacenConRespaldo(base: Almacen): Almacen {

@@ -10,6 +10,8 @@ const FORMATO_LINEA = new Set([
   "b", "strong", "i", "em", "code", "kbd", "sup", "sub", "small", "mark",
   "abbr", "s", "u", "q", "cite", "dfn", "time", "var", "samp", "wbr",
 ]);
+// Envuelven texto sin separarlo del que tienen al lado: «Hola <span>mundo</span>.» se lee «Hola mundo.».
+const ENVOLTURA = new Set(["span", "a", "label", "ins", "del"]);
 const ATRIBUTOS_TEXTO = ["aria-label", "title", "alt", "placeholder"];
 const CARPETAS_OMITIDAS = new Set(["pagefind"]);
 const ORIGEN_INTERNO = "https://sitio.local";
@@ -32,6 +34,7 @@ function recogerSegmentos(raiz, excluirEl = null) {
   const segmentos = [];
   const atributos = [];
   let buffer = "";
+  let corrido = ""; // todo el texto como se lee, sin partirlo en las envolturas
   const flush = () => {
     const t = normalizar(buffer);
     if (t) segmentos.push(t);
@@ -46,6 +49,7 @@ function recogerSegmentos(raiz, excluirEl = null) {
     if (!nodo || nodo === excluirEl) return;
     if (nodo.nodeType === 3) {
       buffer += nodo.nodeValue ?? "";
+      corrido += nodo.nodeValue ?? "";
       return;
     }
     if (nodo.nodeType !== 1) return;
@@ -59,6 +63,7 @@ function recogerSegmentos(raiz, excluirEl = null) {
 
     if (tag === "br") {
       buffer += " ";
+      corrido += " ";
       return;
     }
 
@@ -68,17 +73,20 @@ function recogerSegmentos(raiz, excluirEl = null) {
     }
 
     flush();
+    const borde = ENVOLTURA.has(tag) ? "" : " ";
+    corrido += borde;
     if (tag === "template" && nodo.content) {
       visitarHijos(nodo.content.childNodes);
     } else {
       visitarHijos(nodo.childNodes);
     }
+    corrido += borde;
     flush();
   }
 
   visitarHijos(raiz.childNodes);
   flush();
-  return { segmentos, atributos };
+  return { segmentos, atributos, corrido: normalizar(corrido) };
 }
 
 function textoNodo(nodo, excluirEl = null) {
@@ -219,6 +227,7 @@ function analizar(html, ruta = "/") {
 
   const segmentos = [];
   const atributos = [];
+  let corrido = "";
 
   const titleEl = doc.querySelector("head > title") ?? doc.querySelector("title");
   if (titleEl && (!doc.body || !doc.body.contains(titleEl))) {
@@ -230,6 +239,7 @@ function analizar(html, ruta = "/") {
     const res = recogerSegmentos(doc.body);
     segmentos.push(...res.segmentos);
     atributos.push(...res.atributos);
+    corrido = res.corrido;
   }
 
   const enlaces = new Set();
@@ -275,6 +285,7 @@ function analizar(html, ruta = "/") {
     controles: [...controles].sort(),
     atajos: [...atajos].sort(),
     plano: segmentos.join(" "),
+    corrido,
     atributos,
   };
 }
@@ -301,6 +312,7 @@ export function faltantes(base, html, ruta = "/", ignorar = {}, documentosTrasla
     const parte = analizar(doc.html, doc.ruta);
     for (const clave of ["enlaces", "controles", "atajos", "atributos"]) nueva[clave].push(...parte[clave]);
     nueva.plano += "\n" + parte.plano;
+    nueva.corrido += "\n" + parte.corrido;
   }
   const enlacesSet = new Set(nueva.enlaces);
   const controlesSet = new Set(nueva.controles);
@@ -315,7 +327,7 @@ export function faltantes(base, html, ruta = "/", ignorar = {}, documentosTrasla
   const textos = [];
   for (const t of base?.textos ?? []) {
     if (retirado("texto", t) || coincideAlguno(t, igTextos)) continue;
-    if (nueva.plano.includes(t)) continue;
+    if (nueva.plano.includes(t) || nueva.corrido.includes(t)) continue;
     if (nueva.atributos.some((a) => a.includes(t))) continue;
     if (nueva.atajos.includes(t)) continue;
     textos.push(t);
@@ -425,10 +437,9 @@ export function comparar({ base, dist, vivas, ignorar } = {}) {
         atajos: [...(baseRuta?.atajos ?? [])],
       };
       const n = f.textos.length + f.enlaces.length + f.controles.length + f.atajos.length;
-      if (n > 0) {
-        rutas[ruta] = f;
-        total += n;
-      }
+      // Aunque no tuviera nada que extraer, que falte la página ya es una pérdida.
+      rutas[ruta] = f;
+      total += Math.max(n, 1);
       continue;
     }
 
@@ -461,7 +472,7 @@ export function resumen(resultado, archivoDetalle) {
       (f.enlaces?.length ?? 0) +
       (f.controles?.length ?? 0) +
       (f.atajos?.length ?? 0);
-    lineas.push(`  ${ruta}: ${n}${f.rutaFaltante ? " (ruta faltante)" : ""}`);
+    lineas.push(`  ${ruta}: ${f.rutaFaltante ? Math.max(n, 1) : n}${f.rutaFaltante ? " (ruta faltante)" : ""}`);
   }
 
   if (entradas.length > mostradas.length) {

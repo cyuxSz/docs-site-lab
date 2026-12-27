@@ -27,7 +27,7 @@ const TagNovedades = p.repo ? "a" : "div";
 const RADIO_ANILLO = 30;
 const CIRC_ANILLO = 2 * Math.PI * RADIO_ANILLO;
 const paginasVisibles = sinConstruir ? [] : (p.pageList ?? []).filter((x) => x.type !== "meta");
-const rutasSoftware = rutasLegibles(paginasVisibles);
+const rutasSoftware = rutasLegibles(paginasVisibles, Object.keys(p.disciplinas ?? {}));
 const rutasSoftwareJson = JSON.stringify(rutasSoftware);
 const rutaGuiada = rutaGuiadaDePortada(p.id, paginasVisibles);
 const rutasProyecto = rutaGuiada ? p.rutas ?? [] : [];

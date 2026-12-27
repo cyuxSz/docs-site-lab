@@ -84,7 +84,7 @@ unset CLOUDFLARE_API_TOKEN
 
 Se puede repetir si se corta: solo copia lo que falte.
 
-Solo restaura copias comprobadas, las de `archivos/verificados.json` que siguen igual. Si dice que alguna no se llegó a comprobar, no se sabe si el malo es el original o la copia: descarga los dos desde el panel de R2 y ábrelos. Si el bueno es el original, borra la copia y la próxima vez se repite. Si es la copia, súbela a mano a `docs-hardware` con la misma clave.
+Solo restaura copias comprobadas, las de `archivos/verificados.json` que siguen igual. Si dice que alguna no se llegó a comprobar, no se sabe si el malo es el original o la copia: descarga los dos desde el panel de R2 y ábrelos. Si el bueno es el original, borra la copia y la próxima vez se repite. Si es la copia, súbela a mano a `docs-hardware` con la misma clave. Si el original ya no está, no hay con qué compararla: ábrela y contrástala con otra fuente, como el archivo de quien lo subió. Si nada confirma que está completa, no la subas: consigue el archivo y vuelve a subirlo en el portal.
 
 ## Restaurar en producción
 

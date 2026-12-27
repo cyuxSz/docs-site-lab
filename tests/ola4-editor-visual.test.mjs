@@ -99,9 +99,9 @@ test("un encabezado con formato (# **PCB**) también se renombra en el original 
   const codigo = readFileSync(new URL("../src/scripts/hardware-editor.ts", import.meta.url), "utf8");
   const cuerpo = codigo.slice(codigo.indexOf("      const intacto = visual.getMarkdown()"), codigo.indexOf("    } else return; // el editor visual aún carga"));
   const sincronizar = new Function("visual", "reemplazarEncabezado", "tituloEncabezado", "nuevo", "origen", "inicialEditor", `${cuerpo}\nreturn { origen, inicialEditor };`);
-  for (const [md, guardado] of [["# **PCB**\n\nTexto\n", "# Placa\n\nTexto\n"], ["# PCB\n\n*  uno\n", "# Placa\n\n*  uno\n"]]) {
+  for (const [md, guardado, nuevo = "Placa"] of [["# **PCB**\n\nTexto\n", "# Placa\n\nTexto\n"], ["# PCB\n\n*  uno\n", "# Placa\n\n*  uno\n"], ["# PCB\n\n*  uno\n", "# \\*PCB\\*\n\n*  uno\n", "*PCB*"]]) {
     const { ed } = await montar(md);
-    const r = sincronizar(ed, reemplazarEncabezado, "PCB", "Placa", md, ed.getMarkdown());
+    const r = sincronizar(ed, reemplazarEncabezado, "PCB", nuevo, md, ed.getMarkdown());
     assert.equal(markdownParaGuardar({ actual: ed.getMarkdown(), ...r }), guardado);
     await ed.destruir();
   }

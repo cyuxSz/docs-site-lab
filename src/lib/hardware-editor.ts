@@ -53,6 +53,15 @@ export function actualizarTituloIndice(indice: PaginaIndice[], pagina: { slug: s
   return indice.map((p) => (p.slug === pagina.slug ? { ...p, titulo: pagina.titulo } : p));
 }
 
+/** Las páginas que devuelve el servidor al reordenar, con los títulos que se guardaron mientras tanto (de `antes` a `ahora`). */
+export function conTitulosRecientes(confirmadas: PaginaIndice[], antes: PaginaIndice[], ahora: PaginaIndice[]): PaginaIndice[] {
+  const titulo = (indice: PaginaIndice[], slug: string) => indice.find((p) => p.slug === slug)?.titulo;
+  return confirmadas.map((p) => {
+    const actual = titulo(ahora, p.slug);
+    return actual !== undefined && actual !== titulo(antes, p.slug) ? { ...p, titulo: actual } : p;
+  });
+}
+
 export function moverEnOrden(orden: string[], slug: string, delta: -1 | 1): string[] {
   const i = orden.indexOf(slug);
   const j = i + delta;
@@ -145,17 +154,23 @@ export const MENSAJE_TITULO = "El título debe tener entre 1 y 120 caracteres, e
 
 // El título de la página también suele ser su primer encabezado. Si la primera línea con texto es «# <anterior>», pasa a
 // «# <nuevo>»; en cualquier otro caso el Markdown vuelve igual. Con cuatro espacios o un tabulador delante es código, no encabezado.
+// El editor visual guarda «*PCB*» como «\*PCB\*»: se compara también sin escapes, y si los llevaba, el nuevo los lleva.
 export function cambiarEncabezado(md: string, anterior: string, nuevo: string): string {
   const m = /^((?:[^\S\r\n]*\r?\n)*\uFEFF? {0,3})#[ \t]+([^\r\n]*)/.exec(md);
-  if (!m || m[2].trim() !== anterior.trim()) return md;
-  return `${m[1]}# ${nuevo}${md.slice(m[0].length)}`;
+  if (!m) return md;
+  const actual = m[2].trim();
+  const literal = actual !== anterior.trim();
+  if (literal && actual.replace(/\\([!-/:-@[-`{-~])/g, "$1") !== anterior.trim()) return md;
+  return `${m[1]}# ${literal ? nuevo.replace(/[\\`*_[\]<>~]/g, "\\$&") : nuevo}${md.slice(m[0].length)}`;
 }
 
 // Cambia el primer encabezado de nivel 1 aunque lleve formato (`# **PCB**`) o vaya subrayado con `=`. Solo se usa cuando el
-// editor visual ya comprobó que ese encabezado es el título; el resto queda byte a byte.
-export function reemplazarEncabezado(md: string, nuevo: string): string {
+// editor visual ya comprobó que ese encabezado es el título; el resto queda byte a byte. `visual` es el Markdown de ese editor,
+// ya renombrado: de ahí sale el encabezado, con los escapes que necesite.
+export function reemplazarEncabezado(md: string, nuevo: string, visual = ""): string {
   const m = /^((?:[ \t]*\r?\n)* {0,3})(?:#[ \t]+[^\r\n]*|[^\r\n]+\r?\n {0,3}=+[ \t]*(?=\r?\n|$))/.exec(md);
-  return m ? `${m[1]}# ${nuevo}${md.slice(m[0].length)}` : md;
+  const titulo = /^\s*#[ \t]+([^\r\n]*)/.exec(visual)?.[1] ?? nuevo;
+  return m ? `${m[1]}# ${titulo}${md.slice(m[0].length)}` : md;
 }
 
 export const MENSAJE_CANDADO = "Hay otro guardado en curso. Tu texto sigue aquí; intenta guardar de nuevo en unos segundos.";

@@ -279,6 +279,24 @@ test("comparar: una ruta que desaparece se marca entera como faltante", () => {
   } finally { limpiar(dist, otro); }
 });
 
+test("comparar: una ruta vacía que desaparece también cuenta", () => {
+  const dist = distDe({ "index.html": pagina("<p>Hola</p>") });
+  try {
+    const base = snapshot({ dist });
+    base.rutas["/vacia/"] = { textos: [], enlaces: [], controles: [], atajos: [] };
+    const r = comparar({ base, dist });
+    assert.equal(r.total, 1);
+    assert.equal(r.rutas["/vacia/"].rutaFaltante, true);
+    assert.match(resumen(r, "d.json"), /\/vacia\/: 1 \(ruta faltante\)/);
+  } finally { limpiar(dist); }
+});
+
+test("faltantes: envolver una palabra en un <span> no cuenta como pérdida; partirla en dos bloques, sí", () => {
+  const base = extraer(pagina("<p>Hola mundo.</p>"));
+  assert.deepEqual(faltantes(base, pagina("<p>Hola <span>mundo</span>.</p>")).textos, []);
+  assert.deepEqual(faltantes(base, pagina("<p>Hola mun</p><p>do.</p>")).textos, ["Hola mundo."]);
+});
+
 test("resumen: salida corta (≤ 15 líneas) con el total, las rutas afectadas y el archivo de detalle", () => {
   const r = { total: 3, rutas: { "/uuv/": { textos: ["A", "B"], enlaces: [], controles: ["boton:C"], atajos: [] } } };
   const s = resumen(r, "salida/detalle.json");

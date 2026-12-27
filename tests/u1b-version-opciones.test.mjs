@@ -117,7 +117,7 @@ function cargarSw() {
     clearTimeout,
     location: new URL("https://docs.ejemplo/sw.js"),
     caches: { open: async () => ({ put: async () => {}, match: async () => undefined, keys: async () => [], delete: async () => true }), keys: async () => [], delete: async () => true, match: async () => undefined },
-    fetch: async () => new Response(""),
+    fetch: async () => Object.defineProperty(new Response(""), "type", { value: "basic" }), // como la da el navegador
     addEventListener(tipo, fn) {
       manejadores[tipo] = fn;
     },
@@ -146,9 +146,11 @@ test("u1b 1 · sw.js: skipWaiting solo con {type:\"SKIP_WAITING\"} exacto; otros
   assert.equal(sw.saltos(), 1, "con {type:\"SKIP_WAITING\"} llama a self.skipWaiting() una vez");
 });
 
-test("u1b 1 · sw.js: install no llama a skipWaiting (la versión nueva espera al usuario)", () => {
+test("u1b 1 · sw.js: install no llama a skipWaiting (la versión nueva espera al usuario)", async () => {
   const sw = cargarSw();
-  sw.manejadores.install({ waitUntil: (p) => Promise.resolve(p).catch(() => {}) });
+  let instalacion;
+  sw.manejadores.install({ waitUntil: (p) => { instalacion = p; } });
+  await instalacion;
   assert.equal(sw.saltos(), 0);
 });
 

@@ -64,7 +64,7 @@ function paginasProyecto(id: string) {
           const paginas = pieza.conDocs ? paginasProyecto(pieza.id) : [];
           const av = pieza.conDocs ? avance(paginas) : null;
           // El anillo cuenta lo que ha leído esta persona: lo rellena scripts/tablero.ts desde su dispositivo.
-          const rutas = rutasLegibles(paginas);
+          const rutas = rutasLegibles(paginas, Object.keys(p?.disciplinas ?? {}));
           return (
             <li
               class:list={[

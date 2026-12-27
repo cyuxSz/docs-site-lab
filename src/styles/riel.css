@@ -612,6 +612,8 @@
     right: 12px;
     top: calc(var(--cabecera-fondo, 67px) + 8px);
     bottom: auto;
+    max-height: calc(100dvh - var(--cabecera-fondo, 67px) - 16px);
+    overflow-y: auto;
   }
 
   .proy-menu:popover-open {

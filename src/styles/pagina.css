@@ -997,7 +997,11 @@ html[data-enfoque-wiki="1"] .wiki-herramientas-grupo .barras-movil button:disabl
   box-shadow: var(--shadow);
 }
 
-html[data-enfoque-wiki="1"] .doc.doc-wiki > .barra-caja { display: none; }
+html[data-enfoque-wiki="1"][data-js] .doc.doc-wiki > .barra-caja { display: none; }
+
+/* Sin JS no se pueden abrir los cajones: la navegación y el índice van antes y después del texto. */
+html[data-enfoque-wiki="1"]:not([data-js]) .doc.doc-wiki > .barra-caja { position: static; display: block; max-height: none; overflow: visible; }
+html[data-enfoque-wiki="1"]:not([data-js]) .doc.doc-wiki > .barra-caja > .barra-btn { display: none; }
 
 html[data-enfoque-wiki="1"]:not([data-enfoque])[data-cajon="izq"] .doc.doc-wiki > .barra-caja-izq,
 html[data-enfoque-wiki="1"]:not([data-enfoque])[data-cajon="der"] .doc.doc-wiki > .barra-caja-der {

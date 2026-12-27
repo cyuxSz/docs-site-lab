@@ -16,7 +16,7 @@ import { cargarProyectosRuntime } from "../lib/proyectos-core.mjs";
 import { textoEstado } from "../src/lib/busqueda-hardware.ts";
 import { almacenDeCuenta, claveDeCuenta } from "../src/lib/cuenta-lectura.ts";
 import { altoPocos, cambiaElAncho, encuadrarPocos, fueraDeVista, LETRA_POCOS } from "../src/lib/encuadre-pocos.ts";
-import { leidas, marcarLeida, rutasLegibles } from "../src/lib/progreso-lectura.ts";
+import { leidas, marcarLeida, rutaParaMarcar, rutasLegibles } from "../src/lib/progreso-lectura.ts";
 import { alCargarUsuario, CLAVE_USUARIO, EVENTO_USUARIO_COMPROBADO, limpiarAlSalir } from "../src/lib/pwa.ts";
 import { almacenSeguro } from "../src/lib/rutas.ts";
 import { partirLectura } from "../src/lib/wiki-lectura.mjs";
@@ -566,4 +566,29 @@ test("búsqueda técnica: tópico declarado, enlace Markdown seguido de un tópi
   assert.deepEqual(extraerCodigosTecnicos("[guía](https://docs.example),/uuv/cmd_vel"), ["/uuv/cmd_vel"]);
   for (const url of ["https://docs.example/a_(b)?t=/cmd_vel", "www.docs.example/?t=/cmd_vel"]) assert.ok(!extraerCodigosTecnicos(`ver ${url}`).includes("/cmd_vel"), url);
   assert.deepEqual(extraerCodigosTecnicos("www.docs.example y /cmd_vel"), ["/cmd_vel"]);
+});
+
+test("lecturas: rutas con acentos y wikis con una página «electronica» sin esa disciplina", () => {
+  const datos = new Map();
+  const alm = almacenSeguro(() => almacenLocal(datos));
+  marcarLeida(alm, "uuv", "/uuv/operaci%C3%B3n/");
+  marcarLeida(alm, "uuv", "/uuv/operación/");
+  marcarLeida(alm, "uuv", "/uuv/mecanica/?p=casco%20v2");
+  marcarLeida(alm, "uuv", "/uuv/100%/");
+  assert.deepEqual(leidas(alm, "uuv"), ["/uuv/operación/", "/uuv/mecanica/?p=casco%20v2", "/uuv/100%/"]);
+  const paginas = [{ route: "/uuv/electronica/" }, { route: "/uuv/operación/" }];
+  assert.deepEqual(rutasLegibles(paginas), ["/uuv/electronica/", "/uuv/operación/"]);
+  assert.deepEqual(rutasLegibles(paginas, ["electronica"]), ["/uuv/operación/"]);
+  assert.equal(rutaParaMarcar("/uuv/electronica/", ""), null);
+  assert.deepEqual(rutaParaMarcar("/uuv/electronica/", "", true), { proyecto: "uuv", ruta: "/uuv/electronica/" });
+});
+
+test("buscar y abrir con ancla: al terminar de cargar sigue abierto el bloque de la coincidencia", () => {
+  const abierto = (p) => [...p.d.querySelectorAll(".wiki-estacion > details[open]")].map((x) => x.querySelector("h2").id);
+  for (const [url, esperado] of [["?q=Tres#uno", "tres"], ["#dos", "dos"]]) {
+    const p = pestana(new Map(), { hash: url, enfoque: false });
+    p.w.dispatchEvent(new p.w.Event("pageshow"));
+    assert.ok(abierto(p).includes(esperado), url);
+    if (url.startsWith("?")) assert.ok(!abierto(p).includes("uno"), url);
+  }
 });

@@ -64,11 +64,16 @@ const pintar = (f: () => void) => {
   pintores.push(f);
   f();
 };
-const { alm } = almacenPersonal(document, almacenSeguro(() => window.localStorage), () => {
+const repintar = () => {
   paginasLeidas = leidas(alm, proyectoId);
   pintores.forEach((f) => f());
-});
+};
+const { alm } = almacenPersonal(document, almacenSeguro(() => window.localStorage), repintar);
 let paginasLeidas = leidas(alm, proyectoId);
+// Al volver con «Atrás» la página sale de la caché con lo de antes.
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted) repintar();
+});
 
 if (tablero && /^[\w-]+$/.test(proyectoId)) pintar(() => {
   const areaSw = tablero.querySelector<HTMLElement>('.tb-areas [data-lectura-area="software"]');
@@ -88,9 +93,9 @@ if (tablero && /^[\w-]+$/.test(proyectoId)) pintar(() => {
       const marcados = leidos(alm, proyectoId, ruta);
       const puntos = [...fila.querySelectorAll<HTMLElement>("[data-ruta-paso]")];
       let hechos = 0;
-      ruta.pasos.forEach((paso, i) => {
-        const rutaSinHash = typeof paso?.route === "string" ? paso.route.split("#")[0] : "";
-        const hecho = Boolean(marcados[i] || (rutaSinHash && paginasLeidas.includes(rutaSinHash)));
+      // Solo lo marcado, como en la página de la ruta: abrir una página no completa su paso.
+      ruta.pasos.forEach((_, i) => {
+        const hecho = Boolean(marcados[i]);
         if (hecho) hechos++;
         const punto = puntos[i];
         if (punto) punto.classList.toggle("is-done", hecho);

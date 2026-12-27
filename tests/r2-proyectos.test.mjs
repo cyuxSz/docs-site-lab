@@ -563,6 +563,21 @@ test("API /api/admin/proyectos/publicar: sin token, con token (204/2xx) y fallo 
   await publicar({ proyecto: "asv-pub" }, envTok);
   assert.equal(segunda.status, 502);
   assert.equal(marca(), ANTES);
+  // Y si se rechaza primero la primera, tampoco.
+  const rechazo = () => new Response(null, { status: 403 });
+  let soltarSegunda;
+  let otra;
+  globalThis.fetch = async () => {
+    await new Promise((enviada) => {
+      globalThis.fetch = () => new Promise((r) => { soltarSegunda = () => r(rechazo()); enviada(); });
+      otra = publicar({ proyecto: "asv-pub" }, envTok);
+    });
+    return rechazo();
+  };
+  await publicar({ proyecto: "asv-pub" }, envTok);
+  soltarSegunda();
+  assert.equal((await otra).status, 502);
+  assert.equal(marca(), ANTES);
   env.DB.sqlite.exec("DELETE FROM claves WHERE k = 'publicacion:pedida'");
   globalThis.fetch = async () => new Response(null, { status: 422 });
   await publicar({ proyecto: "asv-pub" }, envTok);

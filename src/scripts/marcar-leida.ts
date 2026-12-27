@@ -4,7 +4,7 @@ import { conCuenta } from "../lib/cuenta-lectura.ts";
 import { almacenSeguro } from "../lib/rutas.ts";
 import { marcarLeida, rutaParaMarcar } from "../lib/progreso-lectura.ts";
 
-const objetivo = rutaParaMarcar(location.pathname, location.search);
+const objetivo = rutaParaMarcar(location.pathname, location.search, document.querySelector("[data-pagina][data-route]") !== null);
 if (objetivo && !objetivo.ruta.includes("?p=")) {
   conCuenta(document, almacenSeguro(() => localStorage), (alm) => marcarLeida(alm, objetivo.proyecto, objetivo.ruta));
 }

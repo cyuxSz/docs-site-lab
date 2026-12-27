@@ -390,6 +390,7 @@ prose?.querySelectorAll<HTMLAnchorElement>("a[href*='/blob/']").forEach((a) => {
     if (!vistaEsHoja) hideVista();
   });
   a.addEventListener("click", (e) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; // abrir en otra pestaña o ventana, o descargar
     if (modoVista(innerWidth) === "hoja" && !hoverDevice.matches) {
       e.preventDefault();
       showCita(a, clave, t, "hoja");

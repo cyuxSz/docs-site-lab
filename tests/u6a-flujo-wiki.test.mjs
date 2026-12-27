@@ -57,6 +57,7 @@ const dist = (ruta) => new URL(`../dist/uuv/${ruta}/index.html`, import.meta.url
 function buscarFlujo() {
   const paquetes = new URL("../dist/uuv/packages/", import.meta.url);
   if (!existsSync(paquetes)) return null;
+  let candidatas = 0;
   for (const entrada of readdirSync(paquetes, { withFileTypes: true })) {
     if (!entrada.isDirectory()) continue;
     const ruta = dist(`packages/${entrada.name}`);
@@ -69,17 +70,18 @@ function buscarFlujo() {
       const principal = radios.find((r) => r.dataset.principal === "true")?.value;
       const alterna = radios.find((r) => r.value !== principal)?.value;
       const bloques = [...d.querySelectorAll(".wiki-flujo")];
-      if (principal && alterna && bloques.length > 1 && d.querySelector("[data-cita]")) {
-        return { html, principal, alterna };
-      }
+      if (!principal || !alterna || !d.querySelector("[data-cita]")) continue;
+      candidatas++;
+      if (bloques.length > 1) return { html, principal, alterna };
     } finally { window.close(); }
   }
+  assert.equal(candidatas, 0, "hay paquetes con dos ramas y citas, pero ninguno pinta su diagrama");
   return null;
 }
 
 test("SSR de la Wiki: un diagrama de tres pasos numerados por rama y editorial intacto", (t) => {
   const pagina = buscarFlujo();
-  if (!pagina) return t.skip("sin build local con flujo y citas en ambas ramas");
+  if (!pagina) return t.skip("sin build local con dos ramas y citas");
   const { window: w } = new JSDOM(pagina.html);
   try {
     const d = w.document;
@@ -101,7 +103,7 @@ test("SSR de la Wiki: un diagrama de tres pasos numerados por rama y editorial i
 
 test("Wiki y selector U4: cambiar de rama o recargar no mezcla sus datos", async (t) => {
   const pagina = buscarFlujo();
-  if (!pagina) return t.skip("sin build local con flujo y citas en ambas ramas");
+  if (!pagina) return t.skip("sin build local con dos ramas y citas");
   const { html, principal, alterna } = pagina;
   const { iniciar } = await import("../src/scripts/rama.ts");
   for (const query of ["", `?rama=${encodeURIComponent(alterna)}`]) {

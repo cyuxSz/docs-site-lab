@@ -202,6 +202,8 @@ async function iniciar(root: HTMLElement) {
     tituloEncabezado = tituloValido(inputTitulo.value) ?? titulo;
     inputTitulo.removeAttribute("aria-invalid");
   }
+  // El que verá quien abra la página al guardar: el del campo, si vale.
+  const tituloVisible = () => tituloValido(inputTitulo.value) ?? pagina?.titulo;
   // Lo que guarda el borrador: el texto con el encabezado ya renombrado, aunque aún no se haya salido del campo de título.
   function contenidoBorrador(): string {
     const nuevo = tituloValido(inputTitulo.value);
@@ -217,7 +219,7 @@ async function iniciar(root: HTMLElement) {
       if (visual.cambiarEncabezado(tituloEncabezado, nuevo) && intacto) {
         // Solo cambió el encabezado: el resto del original se guarda byte a byte. Si en el original no se encuentra, la
         // referencia no avanza y se guarda lo que muestra el editor.
-        const renombrado = reemplazarEncabezado(origen, nuevo);
+        const renombrado = reemplazarEncabezado(origen, nuevo, visual.getMarkdown());
         if (renombrado !== origen) {
           origen = renombrado;
           inicialEditor = visual.getMarkdown();
@@ -824,7 +826,7 @@ async function iniciar(root: HTMLElement) {
   const previaVisible = () => editando && modoMarkdown && (mqLado.matches || modoActual === "previa");
   // Vista previa en vivo: se repinta al escribir, con debounce, con el mismo renderizador de la lectura.
   const previaViva = crearDebounce(() => {
-    if (previaVisible()) void pintarMd(previa, textarea.value, pagina?.titulo);
+    if (previaVisible()) void pintarMd(previa, textarea.value, tituloVisible());
   }, DEBOUNCE_PREVIA_MS);
   escuchar(textarea, "input", () => {
     previaViva();
@@ -835,7 +837,7 @@ async function iniciar(root: HTMLElement) {
     if (!editando || !modoMarkdown) return;
     const foco = document.activeElement;
     modoEditor(modoActual);
-    if (previaVisible()) void pintarMd(previa, textarea.value, pagina?.titulo);
+    if (previaVisible()) void pintarMd(previa, textarea.value, tituloVisible());
     if (foco === textarea || foco === previa) (previa.hidden && foco === previa ? textarea : (foco as HTMLElement)).focus();
   });
 
@@ -851,7 +853,7 @@ async function iniciar(root: HTMLElement) {
       hojaContenido.textContent = "Cargando vista de lectura…";
       hoja.showModal();
       cerrarHoja.focus();
-      void pintarMd(hojaContenido, contenidoBorrador(), tituloValido(inputTitulo.value) ?? pagina?.titulo);
+      void pintarMd(hojaContenido, contenidoBorrador(), tituloVisible());
     });
     escuchar(cerrarHoja, "click", () => hoja.close());
     escuchar(hoja, "close", () => { if (editando) comprobarHoja.focus(); });
@@ -860,7 +862,7 @@ async function iniciar(root: HTMLElement) {
   async function mostrarPrevia() {
     modoEditor("previa");
     errorEditor("");
-    await pintarMd(previa, textarea.value, pagina?.titulo);
+    await pintarMd(previa, textarea.value, tituloVisible());
   }
 
   // Muestra el modo activo: el editor visual, o el textarea con sus pestañas y su vista previa (solo en modo Markdown).
@@ -875,7 +877,7 @@ async function iniciar(root: HTMLElement) {
     btnModoMarkdown.setAttribute("aria-pressed", String(modoMarkdown));
     if (modoMarkdown) {
       modoEditor("escribir");
-      if (mqLado.matches) void pintarMd(previa, textarea.value, pagina?.titulo);
+      if (mqLado.matches) void pintarMd(previa, textarea.value, tituloVisible());
     } else {
       for (const x of [btnMenuInsertar, btnInsertarDiagrama, btnInsertarPdf, btnInsertarBom, btnInsertarKicad, btnInsertarModelo]) x.hidden = false;
       previaViva.cancelar();

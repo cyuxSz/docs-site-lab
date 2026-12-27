@@ -45,7 +45,10 @@ if (document.querySelector(".wiki-mapa")) {
   };
   revelarAncla();
   addEventListener("hashchange", revelarAncla);
-  addEventListener("pageshow", revelarAncla);
+  // Con búsqueda manda la coincidencia, que ya abrió su bloque.
+  addEventListener("pageshow", () => {
+    if (!terminos.length) revelarAncla();
+  });
   document.addEventListener("click", (e) => {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !(e.target instanceof Element)) return;
     const enlace = e.target.closest<HTMLAnchorElement>("a[href]");

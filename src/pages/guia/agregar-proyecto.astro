@@ -12,9 +12,10 @@ import Base from "../../layouts/Base.astro";
         <li>En la carpeta del portal corre <code>npm ci</code> y después <code>npm link</code>. Solo se hace una vez.</li>
         <li>En la carpeta de tu proyecto corre <code>vanttec-wiki crear</code>. Contesta las preguntas y elige tu IA.</li>
         <li>Corrige lo que indique <code>vanttec-wiki revisar</code> y mira el resultado con <code>vanttec-wiki ver</code>.</li>
+        <li>Si hubo errores, al terminar corre <code>vanttec-wiki actualizar</code>: vuelve a abrir tu IA, revisa y ofrece el PR. Los otros dos comandos no lo ofrecen.</li>
       </ol>
       <pre><code>vanttec-wiki crear</code></pre>
-      <p>Cuando la wiki está escrita y la revisión no tiene errores, puede abrir el PR por ti, si le dices que sí. Reemplaza los pasos 2 y 3, menos el secret <code>DOCS_SITE_DISPATCH_TOKEN</code> del paso 2: créalo igual, porque sin él el portal no se entera de los cambios posteriores. El resto de la lista sigue igual.</p>
+      <p>Cuando la wiki está escrita y la revisión no tiene errores, puede abrir el PR por ti, si le dices que sí. Si prefieres hacerlo a mano o no tienes <code>gh</code>, sube los cambios como dice el paso 3. Reemplaza los pasos 2 y 3, menos el secret <code>DOCS_SITE_DISPATCH_TOKEN</code> del paso 2: créalo igual, porque sin él el portal no se entera de los cambios posteriores. El resto de la lista sigue igual.</p>
 
       <h2 id="alta">1. Dar de alta el proyecto</h2>
       <p>El alta la hace un administrador en <a href="/admin/proyectos/">/admin/proyectos/</a>. Ahí se escribe el nombre, el id y el repositorio de GitHub.</p>

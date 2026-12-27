@@ -114,7 +114,7 @@ async function esperarVista(page, tipo) {
     const vacio = await page.locator("[data-hw-inicializar]:visible").count();
     if (vacio > 0) throw new Error("Hardware sin datos: las capturas no inicializan páginas.");
     await page.waitForFunction(
-      () => (document.querySelector("[data-hw-lectura]")?.textContent ?? "").trim().length > 20,
+      () => (document.querySelector("[data-hw-lectura]")?.childElementCount ?? 0) > 0, // al pintar siempre lleva al menos el título
       null,
       { timeout: 15000 },
     );

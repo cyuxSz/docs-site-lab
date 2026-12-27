@@ -1,12 +1,13 @@
 // Rutas por rol en el navegador: página /<id>/rutas/ (checklist) y bloque "Ruta X · paso N de M" al pie de cada paso.
 // El texto de la wiki llega por atributos de datos y se pinta con textContent; nunca con HTML.
 import { activarRuta, almacenSeguro, claveRol, desactivarRuta, leidos, marcar, pasoActivo, progreso, reiniciar, rolDeHash, rolGuardado, textoContinuar, type Ruta } from "../lib/rutas.ts";
-import { almacenPersonal } from "../lib/cuenta-lectura.ts";
+import { almacenPersonal, cuentaComprobada } from "../lib/cuenta-lectura.ts";
 import { claveRolOmitidoSoftware } from "../lib/progreso-lectura.ts";
 
 // Lo de cada cuenta. Al saberse cuál es, se vuelve a pintar con su avance.
 const repintar: Array<() => void> = [];
 const { alm, cambiar } = almacenPersonal(document, almacenSeguro(() => localStorage), () => repintar.forEach((f) => f()));
+const comprobada = cuentaComprobada(document);
 const parse = (s: string | undefined): Ruta[] => {
   try {
     const v = JSON.parse(s ?? "[]");
@@ -108,7 +109,8 @@ if (root) {
       });
       pintar(ruta, panel);
     });
-    panel.querySelector("[data-continuar]")?.addEventListener("click", () => {
+    panel.querySelector("[data-continuar]")?.addEventListener("click", async () => {
+      await comprobada; // antes no se sabe qué pasos lleva hechos, y al salir de la página se perdería la ruta elegida
       const { siguiente } = progreso(leidos(alm, proyecto, ruta));
       if (siguiente === null) return;
       cambiar(() => {

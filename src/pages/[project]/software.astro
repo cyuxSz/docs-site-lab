@@ -31,7 +31,7 @@ const hayPaquetes = grupos.some((g) => g.id === "packages") || p.pageList.some((
 const rutasSeccion = grupos.flatMap((g) => g.rutas);
 const enlacesDelTablero = new Set(rutasSeccion);
 const destinoRutas = `/${p.id}/rutas/`;
-const rutasLectura = rutasLegibles(rutasSeccion.map((route) => ({ route })));
+const rutasLectura = rutasLegibles(rutasSeccion.map((route) => ({ route })), Object.keys(p.disciplinas ?? {}));
 const totalSeccion = rutasLectura.length;
 const etiquetaInicial = etiquetaLectura(0, totalSeccion);
 const rutasSeccionJson = JSON.stringify(rutasLectura);

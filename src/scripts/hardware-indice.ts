@@ -1,5 +1,5 @@
 // Índice lateral del editor de hardware: pinta las páginas del área y permite ordenarlas con flechas o arrastrando.
-import { moverEnOrden, paginaActual, urlPagina, type PaginaIndice } from "../lib/hardware-editor";
+import { conTitulosRecientes, moverEnOrden, paginaActual, urlPagina, type PaginaIndice } from "../lib/hardware-editor";
 import type { PaginaHw, Respuesta } from "./hardware-editor";
 
 interface OpcionesIndice {
@@ -137,6 +137,7 @@ export function conectarIndice({ proyecto, disciplina, senal, ed, zonaDescargar,
     estadoOrganizar.textContent = "Guardando el orden…";
     errorOrganizar.textContent = "";
     mostrarEstado("");
+    const antes = ed.indice;
     const r = await api("POST", { cuerpo: { accion: "reordenar", orden } });
     if (senal.aborted) return;
     guardandoOrden = false;
@@ -147,7 +148,7 @@ export function conectarIndice({ proyecto, disciplina, senal, ed, zonaDescargar,
     const confirmacionValida = mismoIndice && Array.isArray(confirmadas) && confirmadas.length === orden.length
       && confirmadas.every((p, i) => p?.slug === orden[i] && typeof p?.titulo === "string");
     if (r.status === 200 && confirmacionValida) {
-      alReordenar(confirmadas);
+      alReordenar(conTitulosRecientes(confirmadas, antes, ed.indice));
       const posicion = orden.indexOf(slug);
       if (organizando) estadoOrganizar.textContent = `${ed.indice[posicion].titulo}: posición ${posicion + 1} de ${ed.indice.length}. Orden guardado.`;
     } else if (organizando) {

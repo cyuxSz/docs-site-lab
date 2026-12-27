@@ -426,3 +426,35 @@ test("cuenta invalidada con texto sin guardar: se avisa a la página para que re
   invalidarCuenta(w.document, "beto");
   assert.equal(avisos, 1);
 });
+
+test("portada del proyecto: solo cuentan los pasos marcados, y al volver con «Atrás» se ponen al día", async () => {
+  const pasoA = claveDeCuenta("ana", "rutas:uuv:control:pagina:a.md");
+  const datos = new Map([[claveDeCuenta("ana", "lectura:uuv:leidas"), '["/uuv/a/"]']]);
+  const p = pestana(datos, "caratula", `<div data-proyecto-tablero="uuv"><div class="tb-rutas" data-rutas="${attr(RUTAS)}"><a class="tb-rt" data-ruta-id="control"><i data-ruta-paso></i><i data-ruta-paso></i></a></div></div>`);
+  await p.entrar("ana");
+  const hechos = () => [...p.d.querySelectorAll("[data-ruta-paso]")].map((x) => x.classList.contains("is-done"));
+  assert.deepEqual(hechos(), [false, false], "abrir la página no completa el paso");
+  datos.set(pasoA, "1");
+  const volver = (persisted) => p.w.dispatchEvent(Object.assign(new p.w.Event("pageshow"), { persisted }));
+  volver(false);
+  assert.deepEqual(hechos(), [false, false]);
+  volver(true);
+  assert.deepEqual(hechos(), [true, false]);
+});
+
+test("«Empezar» antes de saber la cuenta espera y sigue donde iba esa cuenta; sin cuenta, desde el principio", async () => {
+  const pasos = ["a", "b"].map((x) => ({ route: `/uuv/#${x}`, page: "guia.md", title: x, nota: "" }));
+  const ruta = [{ id: "control", nombre: "Control", pasos }];
+  const html = `<div class="rutas" data-proyecto="uuv" data-rutas="${attr(ruta)}"><section class="rutas-panel" data-rol="control"><button data-continuar></button></section></div>`;
+  for (const [login, destino] of [["ana", "#b"], [null, "#a"]]) {
+    const datos = new Map([[claveDeCuenta("ana", "rutas:uuv:control:pagina:guia.md#a"), "1"]]);
+    const p = pestana(datos, "rutas", html);
+    p.pulsar("[data-continuar]");
+    await new Promise((r) => setTimeout(r));
+    assert.equal(p.w.location.hash, "", "aún no se sabe de quién es");
+    await p.entrar(login, true);
+    await new Promise((r) => setTimeout(r));
+    assert.equal(p.w.location.hash, destino);
+    assert.equal([...datos].some(([k, v]) => k.startsWith("cuenta:ana:") && v === "control"), login === "ana", "la ruta elegida queda guardada");
+  }
+});

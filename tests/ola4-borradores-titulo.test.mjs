@@ -119,6 +119,11 @@ test("reemplazarEncabezado: también con formato o subrayado; el resto queda byt
   for (const md of ["", "Texto\n# PCB\n", "## PCB\n", "#PCB\n", "Uno\nDos\n---\n"]) assert.equal(reemplazarEncabezado(md, "Placa"), md);
 });
 
+test("cambiarEncabezado: reconoce el título que el editor visual guardó con escapes, y los conserva", () => {
+  assert.equal(cambiarEncabezado("# \\*PCB\\*\n\nx\n", "*PCB*", "PCB_1 [v2]"), "# PCB\\_1 \\[v2\\]\n\nx\n");
+  assert.equal(cambiarEncabezado("# *PCB*\n", "*PCB*", "PCB_1"), "# PCB_1\n");
+});
+
 test("cambiarEncabezado: solo el primer encabezado y solo si era el título; el resto queda byte a byte", () => {
   assert.equal(cambiarEncabezado("# PCB\r\n\r\nPCB\r\n# PCB\r\n", "PCB", "Placa"), "# Placa\r\n\r\nPCB\r\n# PCB\r\n");
   assert.equal(cambiarEncabezado("\n# PCB", "PCB", "$& $1"), "\n# $& $1");

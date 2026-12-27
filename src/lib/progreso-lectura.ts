@@ -8,7 +8,14 @@ export const claveRolOmitidoSoftware = (p: string): string => `lectura:${p}:rolO
 function normalizarRuta(p: string, ruta: unknown): string | null {
   if (!p || typeof p !== "string" || !/^[\w-]+$/.test(p)) return null;
   if (typeof ruta !== "string") return null;
-  const sinHash = ruta.split("#")[0];
+  // El navegador da la ruta codificada («operaci%C3%B3n») y el índice, sin codificar. Lo que va tras «?» no se toca.
+  const sinHash = ruta.split("#")[0].replace(/^[^?]*/, (camino) => {
+    try {
+      return decodeURI(camino);
+    } catch {
+      return camino;
+    }
+  });
   if (!sinHash.startsWith(`/${p}/`)) return null;
   return sinHash;
 }
@@ -94,13 +101,20 @@ const IDS_NO_PROYECTO = new Set([
 const SEGS_NO_PAGINA = new Set(["software", "grafo", "limpieza", "novedades", "comentarios", "auditoria"]);
 const DISCIPLINAS_HW = new Set(["electronica", "mecanica"]);
 
-/** Rutas que se pueden registrar como leídas: ni las internas ni la raíz de la wiki, que es el tablero de Software. */
-export function rutasLegibles(paginas: readonly { route: string; type?: string }[]): string[] {
-  return paginas.filter((p) => p.type !== "meta" && rutaParaMarcar(p.route, "")?.ruta === p.route).map((p) => p.route);
+/**
+ * Rutas de la wiki que se pueden registrar como leídas: ni las internas, ni la raíz (es el tablero de Software), ni las que
+ * tapa una disciplina del proyecto.
+ */
+export function rutasLegibles(paginas: readonly { route: string; type?: string }[], disciplinas: readonly string[] = []): string[] {
+  const tapada = (ruta: string) => disciplinas.includes(ruta.split("/").filter(Boolean).slice(1).join("/"));
+  return paginas.filter((p) => p.type !== "meta" && !tapada(p.route) && rutaParaMarcar(p.route, "", true)?.ruta === p.route).map((p) => p.route);
 }
 
-/** Normaliza la ruta a marcar como leída al abrir una página (wiki o hardware `?p=`); `null` fuera de página. */
-export function rutaParaMarcar(pathname: unknown, search: unknown): { proyecto: string; ruta: string } | null {
+/**
+ * Normaliza la ruta a marcar como leída al abrir una página (wiki o hardware `?p=`); `null` fuera de página. `esWiki`: se sabe
+ * que es de la wiki, donde puede haber un `electronica.md` si el proyecto no tiene esa disciplina.
+ */
+export function rutaParaMarcar(pathname: unknown, search: unknown, esWiki = false): { proyecto: string; ruta: string } | null {
   if (typeof pathname !== "string" || !pathname.startsWith("/")) return null;
   const path = pathname.split(/[?#]/)[0];
   const segs = path.split("/").filter(Boolean);
@@ -115,7 +129,7 @@ export function rutaParaMarcar(pathname: unknown, search: unknown): { proyecto: 
 
   const consulta = typeof search === "string" ? search : "";
   const paramP = consulta ? new URLSearchParams(consulta).get("p") : null;
-  const esHardware = segs.length === 2 && (DISCIPLINAS_HW.has(segundo) || paramP !== null);
+  const esHardware = !esWiki && segs.length === 2 && (DISCIPLINAS_HW.has(segundo) || paramP !== null);
   if (esHardware) {
     if (!paramP || !paramP.trim()) return null;
     return { proyecto, ruta: `/${proyecto}/${segundo}/?p=${encodeURIComponent(paramP)}` };
