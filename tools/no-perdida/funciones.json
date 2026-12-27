@@ -508,7 +508,7 @@
   {
     "id": "grafo-todo-el-sistema",
     "nombre": "Grafo: selector de sección Todo el sistema",
-    "ubicacion": "src/components/RoboticsGraph.tsx:923",
+    "ubicacion": "src/components/RoboticsGraph.tsx:924",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -519,7 +519,7 @@
   {
     "id": "grafo-panorama",
     "nombre": "Grafo: botón Panorama",
-    "ubicacion": "src/components/RoboticsGraph.tsx:929",
+    "ubicacion": "src/components/RoboticsGraph.tsx:930",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -530,7 +530,7 @@
   {
     "id": "grafo-mostrar",
     "nombre": "Grafo: menú Mostrar",
-    "ubicacion": "src/components/RoboticsGraph.tsx:952",
+    "ubicacion": "src/components/RoboticsGraph.tsx:953",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -552,7 +552,7 @@
   {
     "id": "grafo-mas",
     "nombre": "Grafo: menú Más (presentación, pantalla completa, PNG, enlace, limpieza)",
-    "ubicacion": "src/components/RoboticsGraph.tsx:973",
+    "ubicacion": "src/components/RoboticsGraph.tsx:974",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -563,7 +563,7 @@
   {
     "id": "grafo-leyenda",
     "nombre": "Grafo: botón Leyenda",
-    "ubicacion": "src/components/RoboticsGraph.tsx:982",
+    "ubicacion": "src/components/RoboticsGraph.tsx:983",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",

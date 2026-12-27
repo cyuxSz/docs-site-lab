@@ -20,6 +20,7 @@ const CABECERA_DESCARGA = "x-vtdocs-descarga";
 const CACHE_SESION = PREFIJO + "sesion";
 const CLAVE_SESION = PREFIJO_INTERNO + "sesion";
 const CLAVE_META = PREFIJO_INTERNO + "descarga"; // la escribe la descarga al terminar (src/lib/descarga.ts)
+const CLAVE_PURGA = PREFIJO_INTERNO + "purga"; // se quitó algo de una descarga sin terminar: al acabar se descarta entera
 // Días que duran sin comprobar la sesión lo visitado (SESSION_DAYS de lib/sesion.mjs) y la descarga.
 const DIAS_PAGINAS = 7;
 const DIAS_DESCARGA = 30;
@@ -338,13 +339,7 @@ async function purgar(peticion, decision) {
     await Promise.all([CACHE_PAGINAS].concat(descargas).map((n) => caches.delete(n)));
   } else if (decision === "fotos") {
     const proyecto = new URL(peticion.url).searchParams.get("proyecto");
-    for (const nombre of await cachesDescarga()) {
-      const cache = await caches.open(nombre);
-      for (const clave of await cache.keys()) {
-        const url = typeof clave === "string" ? clave : clave && clave.url;
-        if (esFotoDe(url, proyecto)) await cache.delete(url);
-      }
-    }
+    for (const nombre of await cachesDescarga()) await quitarDeDescarga(nombre, proyecto);
   } else if (decision === "url") {
     const descargas = await cachesDescarga();
     for (const nombre of [CACHE_PAGINAS].concat(descargas)) {
@@ -353,14 +348,37 @@ async function purgar(peticion, decision) {
     }
     const indice = indiceHardware(peticion.url);
     if (!indice) return;
-    for (const nombre of descargas) {
-      const cache = await caches.open(nombre);
-      for (const clave of await cache.keys()) {
-        const url = typeof clave === "string" ? clave : clave && clave.url;
-        if (esPaginaDeIndice(url, indice) || esFotoDe(url, indice.proyecto)) await cache.delete(url);
-      }
-    }
+    for (const nombre of descargas) await quitarDeDescarga(nombre, indice.proyecto, (url) => esPaginaDeIndice(url, indice));
   }
+}
+
+// Quita de una descarga las fotos del proyecto y las URL que cumplan `ademas`. Si la descarga sigue en curso podría guardar
+// otra después de este recorrido: se le deja una marca. Si ya terminó, su nota pasa a decir cuántas fotos faltan.
+async function quitarDeDescarga(nombre, proyecto, ademas) {
+  const cache = await caches.open(nombre);
+  const nota = await cache.match(CLAVE_META);
+  if (!nota) {
+    try {
+      await cache.put(CLAVE_PURGA, new Response(""));
+    } catch (e) {} // sin espacio: al menos se borra lo que ya está
+  }
+  let fotos = 0;
+  for (const clave of await cache.keys()) {
+    const url = typeof clave === "string" ? clave : clave && clave.url;
+    const esFoto = esFotoDe(url, proyecto);
+    if (!esFoto && !(ademas && ademas(url))) continue;
+    if ((await cache.delete(url)) && esFoto) fotos++;
+  }
+  if (!nota || !fotos) return;
+  try {
+    const meta = await nota.json();
+    const antes = meta.fotos;
+    const bytes = Math.round((antes.bytes * Math.min(fotos, antes.guardadas)) / antes.guardadas) || 0; // no se sabe cuánto ocupaba cada una
+    const faltan = Array.from({ length: fotos }, () => ({ nombre: "Foto", pagina: proyecto, motivo: "acceso" }));
+    meta.fotos = { guardadas: Math.max(0, antes.guardadas - fotos), bytes: antes.bytes - bytes, fallidas: antes.fallidas.concat(faltan) };
+    meta.bytes = Math.max(0, meta.bytes - bytes);
+    await cache.put(CLAVE_META, new Response(JSON.stringify(meta), { headers: { "Content-Type": "application/json" } }));
+  } catch (e) {} // nota de otra versión: se queda como está
 }
 
 // { proyecto, disciplina } si la URL es una lectura exacta del índice de hardware (sin pagina); si no, null. Pura.

@@ -58,6 +58,7 @@ test("un código: lo igual gana a lo que empieza así, y se encuentra aunque el 
   assert.equal(hallarCodigo("P", "/pose_x", "/pose").igual, false);
   assert.equal(hallarCodigo("P", "uuv\\_control", "uuv_control").codigo, "uuv_control");
   assert.deepEqual(hallarCodigo("P", "STM**32**F4", "stm32f4"), hallarCodigo("P", "STM32F4", "stm32f4"));
+  assert.equal(hallarCodigo("P", "/_cmd_", "/cmd")?.codigo, "/cmd");
   assert.equal(hallarCodigo("P", "nada", "/pose"), null);
   assert.equal(textoPlano("usa nav2\\_bringup y \\# esto"), "usa nav2_bringup y esto");
   for (const t of ["", "motor", "ab", "INA219 corriente", "/pose y"]) assert.equal(codigoDeConsulta(t), null, t);

@@ -1114,11 +1114,12 @@ function decodificarCuerpo(res, maximo) {
     throw new Error("La imagen trae demasiadas capas de Content-Encoding.");
   }
   const pasos = [];
-  for (const c of codificaciones.reverse()) {
+  for (const [i, c] of codificaciones.reverse().entries()) {
     if (c === "gzip" || c === "x-gzip") {
       pasos.push(createGunzip(OPCIONES_ZLIB));
     } else if (c === "deflate") {
-      pasos.push(pasoDeflate(maximo));
+      // El tope es de la imagen, la última en salir: una capa intermedia sin comprimir pesa un poco más.
+      pasos.push(pasoDeflate(i === codificaciones.length - 1 ? maximo : maximo + MARGEN_DEFLATE_AMBIGUO));
     } else if (c === "br") {
       pasos.push(createBrotliDecompress(OPCIONES_BROTLI));
     } else {

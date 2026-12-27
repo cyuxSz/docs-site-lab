@@ -33,6 +33,7 @@ export function conectarHistorial({ senal, api, msg, pintarMd, mostrarEstado, mo
     historialEstado.textContent = "Cargando historial…";
     listaRevisiones.replaceChildren();
     const r = await api("GET", { query: { pagina: pagina.slug, revisiones: "1" } });
+    if (paginaActual()?.slug !== pagina.slug) return; // se abrió otra página mientras llegaba: esta lista no es la suya
     if (r.status !== 200 || !Array.isArray(r.json?.revisiones)) {
       historialEstado.textContent = msg(r);
       return;

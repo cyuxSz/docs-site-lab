@@ -272,6 +272,11 @@ test("ola7 publicar · en /admin/proyectos/ dos publicaciones seguidas: la prime
     if (String(u).includes("desde=")) return String(u).includes("p-uno") ? new Promise((r) => { acabarUno = () => r(Response.json(en("termino"))); }) : Response.json(en("en-curso"));
     return Response.json({ yo: "jefe", proyectosRegistro: items, proyectosJson: [] });
   } });
+  // Aunque falle una comprobación: volver a iniciar detiene el seguimiento, que tiene relojes de hasta 40 minutos.
+  t.after(async () => {
+    await iniciarAdminProyectos(root, { fetchFn: async () => Response.json({ yo: "jefe", proyectosRegistro: [], proyectosJson: [] }) });
+    w.close();
+  });
   const turnos = async () => { for (let k = 0; k < 12; k++) await new Promise((r) => setImmediate(r)); };
   const publicar = async (id) => (root.querySelector(`[data-admin-proy-id="${id}"] [data-admin-publicar-btn]`).click(), turnos());
   await publicar("p-uno");
@@ -282,6 +287,4 @@ test("ola7 publicar · en /admin/proyectos/ dos publicaciones seguidas: la prime
   await turnos();
   assert.match(root.textContent, /La publicación terminó/);
   assert.equal(aviso.textContent, POST.mensaje, "la segunda sigue en curso");
-  await iniciarAdminProyectos(root, { fetchFn: async () => Response.json({ yo: "jefe", proyectosRegistro: [], proyectosJson: [] }) }); // detiene lo anterior
-  w.close();
 });

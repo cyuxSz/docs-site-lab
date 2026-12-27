@@ -5,7 +5,7 @@ import { createHmac } from "node:crypto";
 import { almacenMemoria } from "./fixtures/almacen-memoria.mjs";
 import { abrirEditor } from "./fixtures/ola6-editor.mjs";
 import { crearHandler, MAX_SUBIDAS } from "../lib/archivos-core.mjs";
-import { enviarConEspera, ErrorSubida, MAX_ESPERAS } from "../src/lib/subir-cola.ts";
+import { crearFila, enviarConEspera, ErrorSubida, MAX_ESPERAS } from "../src/lib/subir-cola.ts";
 import { textoResumen } from "../src/lib/importar-plan.ts";
 
 const SECRET = "s".repeat(40);
@@ -66,6 +66,13 @@ test("editor: 15 fotos suben de una en una y en orden aunque el servidor pida es
   assert.equal(e.envios[10].id, e.envios[11].id, "se repite la misma, no otra");
   assert.match(e.$("[data-hw-subiendo]").textContent, /^15 archivos subidos/);
   assert.equal(e.$("[data-hw-subida-fallos]").hidden, true);
+});
+
+test("fila: cada tanda cuenta sus fotos ajustadas aunque se añada otra antes de que acabe", async () => {
+  let n = 0;
+  const fila = crearFila({ uuid: () => String(++n), subir: async ({ archivo }) => (await new Promise((r) => setTimeout(r, 1)), { ok: true, ajustada: archivo === "foto" }) });
+  const [a, b] = await Promise.all([fila.agregar(["foto", "foto", "plano"]), fila.agregar(["plano", "foto"])]);
+  assert.deepEqual([a.hechos, a.ajustadas, b.hechos, b.ajustadas], [3, 2, 2, 1]);
 });
 
 test("editor: se ven todos los que fallaron, no solo el último, y reintentar sube solo esos", async (t) => {

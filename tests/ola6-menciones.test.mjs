@@ -215,6 +215,26 @@ test("muchas menciones de un nombre parecido no tapan una anterior", async () =>
   assert.deepEqual([r.json.menciones.map((x) => x.id), r.json.hayMas], [[mia], false]);
 });
 
+test("si entre dos tandas un comentario deja de mencionar, no se salta ninguna mención", async () => {
+  const m = montar();
+  const mias = [await m.comentar("/uuv/quickstart/", "@ana uno"), await m.comentar("/uuv/quickstart/", "@ana dos")];
+  let ultimo;
+  for (let i = 0; i < 499; i++) ultimo = await m.comentar("/uuv/quickstart/", "@anabel");
+  const batch = m.DB.batch.bind(m.DB);
+  let editado = false;
+  m.DB.batch = async (sentencias) => {
+    const r = await batch(sentencias);
+    if (!editado && m.DB.stats.sql.some((x) => x.includes("instr(lower"))) {
+      editado = true;
+      await m.comentar("/uuv/quickstart/", "sin mención", { id: ultimo });
+    }
+    return r;
+  };
+  const r = await m.pedir("ana");
+  assert.equal(editado, true);
+  assert.deepEqual(r.json.menciones.map((x) => x.id).sort(), mias.sort());
+});
+
 test("menú: el clic central también la marca y, al repintar, el foco sigue en la misma mención", async (t) => {
   const m = await menu(t);
   m.$("[data-menciones-abrir]").click();

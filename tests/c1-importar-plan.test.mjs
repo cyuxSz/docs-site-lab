@@ -310,6 +310,7 @@ test("reescribirMd: no toca imágenes sin subir, externas, fuera de la raíz, HT
     `![a](${url(A)})`,
     '<img src="img/vista.png" onerror="alert(1)">',
     "`![a](img/vista.png)`",
+    "`Ejemplo:\n[p]: ../potencia.md\n`",
     "```\n![a](img/vista.png)\n[p](../potencia.md)\n```",
     "~~~md\n![a](img/vista.png)\n~~~",
     "texto sin enlaces\n\n- lista\n\n| a | b |\n|---|---|\n",

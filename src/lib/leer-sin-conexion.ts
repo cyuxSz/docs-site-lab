@@ -94,7 +94,7 @@ const ESTADOS: Record<string, { texto: string; tono: Tono; mensaje: string; desc
     conAnterior: true,
   },
   sesion: { texto: "Sesión vencida", tono: "warn", mensaje: "Tu sesión venció y se borró lo guardado. Entra de nuevo y vuelve a descargar.", descargar: null, conAnterior: false },
-  cancelada: { texto: "Cancelada", tono: "warn", mensaje: "La descarga se detuvo porque la sesión cambió en otra pestaña. Vuelve a descargar.", descargar: "Descargar", conAnterior: true },
+  cancelada: { texto: "Cancelada", tono: "warn", mensaje: "La descarga se detuvo porque la sesión o tus permisos cambiaron. Vuelve a descargar.", descargar: "Descargar", conAnterior: true },
 };
 
 const numero = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
@@ -134,7 +134,7 @@ function avisoFotosGuardadas(meta: any): string {
   return fotosQueFaltan(meta).length > 0 ? "Para volver a intentar las fotos, marca la casilla." : "";
 }
 
-const MOTIVOS: Record<string, string> = { espacio: "no hay espacio en el dispositivo", falta: "ya no existe", fallo: "no se pudo descargar" };
+const MOTIVOS: Record<string, string> = { espacio: "no hay espacio en el dispositivo", falta: "ya no existe", fallo: "no se pudo descargar", acceso: "se quitó porque cambiaron tus permisos" };
 
 function detallesDe(meta: any, marca: unknown, zona?: string): Array<[string, string]> {
   const d: Array<[string, string]> = [];
@@ -251,6 +251,7 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
     // Estado con que terminó el último clic en Descargar (null si no hubo o se borró después): la respuesta tardía de
     // la versión lo conserva en lugar de volver al estado base de lo guardado.
     let ultimoEstado: string | null = null;
+    let vencidaAlBorrar = false; // la medida cancelada dijo que la sesión venció mientras se borraba la descarga
 
     const anunciar = (texto: string) => {
       if (el.estado) el.estado.textContent = texto;
@@ -402,7 +403,11 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
         medida = await a.medirFotos({ caches, fetch, origen, signal: esta.signal });
       } catch {}
       // Una medida cancelada ya no cuenta, salvo que diga que la sesión venció: entonces lo guardado se borró de verdad.
-      if (midiendo !== esta && (medida?.estado !== "sesion" || enCurso)) return;
+      if (midiendo !== esta && medida?.estado !== "sesion") return;
+      if (midiendo !== esta && enCurso) {
+        vencidaAlBorrar = true;
+        return;
+      }
       if (midiendo !== esta) midiendo?.abort();
       midiendo = null;
       if (medida?.estado !== "lista") el.fotos.checked = false;
@@ -484,6 +489,7 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
       }
       if (!si) return;
       enCurso = true;
+      vencidaAlBorrar = false;
       try {
         await a.borrarDescarga(caches);
       } catch {}
@@ -493,7 +499,7 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
         meta = null;
       }
       enCurso = false;
-      ultimoEstado = null;
+      ultimoEstado = vencidaAlBorrar && !meta ? "sesion" : null;
       fallidasIncompleta = 0;
       fotosIncompleta = [];
       borradoFallido = !!meta;
@@ -506,8 +512,9 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
         } catch {}
         return;
       }
-      pintar(vistaActual(estadoBase()));
-      anunciar("Se borró la descarga.");
+      const v = vistaActual(ultimoEstado ?? estadoBase());
+      pintar(v);
+      anunciar(ultimoEstado ? v.anuncio : "Se borró la descarga.");
       try {
         (visible(el.descargar) ? el.descargar : el.entrar)?.focus?.();
       } catch {}

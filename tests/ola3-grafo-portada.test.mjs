@@ -60,9 +60,18 @@ test("grafo: con muchos nodos o sin lienzo no cambia el encuadre de siempre", ()
 
 test("RoboticsGraph: aplica la vista de pocos nodos, muestra todas las etiquetas y no mueve la cámara al elegir uno que ya se ve", () => {
   const s = FUENTE_GRAFO;
+  const componente = leer("src/components/RoboticsGraph.tsx");
+  assert.match(componente, /const dibujo = montarDibujo\(\{/);
+  assert.match(componente, /= encuadrarDibujo\(r, g, el, \{/);
+  assert.match(componente, /vivo\.current = \{ visibles: visibleIds, pocos,/);
   assert.match(s, /r\.setCustomBBox\(vista\.caja\)/);
   assert.match(s, /vivo\(\)\.pocos \? \{ \.\.\.base, forceLabel: true \} : base/);
   assert.match(s, /if \(vivo\.current\.pocos && !fueraDeVista\([^\n]*\) return;/);
+});
+
+test("RoboticsGraph: un cambio de rama que llega de fuera descarta la vista guardada que seguía cargando", () => {
+  const onRama = leer("src/components/RoboticsGraph.tsx").match(/const onRama = [^]*?\n    \};/)?.[0] ?? "";
+  assert.match(onRama, /vistaPend\.current = null;[^]*setRama\(id\)/);
 });
 
 // ---------- Portada ----------
