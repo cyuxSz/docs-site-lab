@@ -83,7 +83,7 @@ test("c2 · deploy-cloudflare: las migraciones de D1 van después del build y ju
   // Cuenta la exportación del build (la última). Las dos leen el esquema previo a las migraciones.
   const iE = iExportarBuild(ps);
   const iBuild = ps.findIndex((p) => /run:\s*npm run build\b/.test(p));
-  const iDeploy = ps.findIndex((p) => /command:\s*deploy\s*$/m.test(p));
+  const iDeploy = ps.findIndex((p) => /run:\s*npx wrangler deploy\s*$/m.test(p));
   assert.ok(iCi >= 0 && iM >= 0 && iE >= 0 && iBuild >= 0 && iDeploy >= 0, "están todos los pasos");
   assert.ok(iCi < iE && iE < iBuild, "instalar, exportar y construir, en ese orden");
   assert.ok(iM > iBuild, "un build roto no migra la base");
@@ -381,13 +381,13 @@ const tipoPaso = (p) =>
     ? "instalar"
     : /wrangler d1 execute docs-site --remote --json --command/.test(p)
       ? "exportar"
-      : /node tools\/proyecto-valido\.mjs/.test(p)
+      : /node tools\/proyecto-valido\.mjs "\$PROYECTO"/.test(p)
         ? "validar"
         : /d1 migrations apply docs-site --remote/.test(p)
           ? "migrar"
           : /run:\s*npm run build\b/.test(p)
             ? "build"
-            : /command:\s*deploy\s*$/m.test(p)
+            : /run:\s*npx wrangler deploy\s*$/m.test(p)
               ? "deploy"
               : null;
 

@@ -120,7 +120,7 @@ test("wrangler.jsonc: binding D1 DB → docs-site con migrations/, sin database_
 test("deploy-cloudflare.yml aplica las migraciones remotas antes del deploy, con la misma condición", () => {
   const w = leer(".github/workflows/deploy-cloudflare.yml");
   const iMig = w.search(/command:\s*d1 migrations apply docs-site --remote\s*$/m);
-  const iDep = w.search(/command:\s*deploy\s*$/m);
+  const iDep = w.search(/run:\s*npx wrangler deploy\s*$/m);
   assert.ok(iMig >= 0, "falta el paso `d1 migrations apply docs-site --remote`");
   assert.ok(iDep > iMig, "las migraciones van antes del deploy");
   const paso = w.slice(w.lastIndexOf("- name:", iMig), iMig);

@@ -947,7 +947,7 @@ test("deploy-cloudflare.yml: comprueba cf antes de npm ci y exporta D1 antes de 
   const idxCf = y.indexOf("id: cf");
   const idxCi = y.indexOf("npm ci");
   const idxExp = y.indexOf("Exportar registro de D1");
-  const idxVal = y.indexOf("node tools/proyecto-valido.mjs");
+  const idxVal = y.indexOf('node tools/proyecto-valido.mjs "$PROYECTO"');
   const idxCache = y.indexOf("actions/cache@");
   const idxBuild = y.indexOf("npm run build");
   assert.ok(idxCf > 0 && idxCi > idxCf, "comprobación cf antes de npm ci");

@@ -280,7 +280,7 @@ function escenario({ registros = [], idbOpts = {}, onLine = true, doc = {} } = {
 
 test("o4b c1 · pwa.ts exporta los estados que se conservan y las funciones de los borradores al salir", async () => {
   const pwa = await cargar();
-  assert.deepEqual([...pwa.ESTADOS_A_CONSERVAR].sort(), ["conflicto", "no-enviable", "pendiente"]);
+  assert.deepEqual([...pwa.ESTADOS_A_CONSERVAR].sort(), ["conflicto", "local", "no-enviable", "pendiente"]);
   for (const f of ["contarBorradoresAConservar", "borrarBorradores", "textoAvisoSalir", "preguntarSalir"]) assert.equal(typeof pwa[f], "function", f);
 });
 
@@ -314,7 +314,7 @@ test("o4b c2 · contarBorradoresAConservar da 0 sin IndexedDB, null si falla o s
   assert.ok(Date.now() - t0 < 1000, "respeta el tope");
   const perezosa = idbFalsa();
   perezosa.sembrar(BD, MIXTOS);
-  assert.equal(await contarBorradoresAConservar(() => perezosa), 4, "acepta una función que da la IndexedDB (acceso perezoso)");
+  assert.equal(await contarBorradoresAConservar(() => perezosa), 5, "acepta una función que da la IndexedDB (acceso perezoso)");
 });
 
 // ---------- 3. Lo que borra limpiarAlSalir ----------
