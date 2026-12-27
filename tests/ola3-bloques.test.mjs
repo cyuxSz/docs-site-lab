@@ -237,6 +237,12 @@ test("buscador: ?q= abre el bloque de la primera coincidencia, también en Enfoq
   const normal = abrir({ busca: "?q=motores" });
   assert.deepEqual(normal.paneles.map((p) => p.open), [false, true, false]);
   assert.deepEqual(abrir({ busca: "?q=motores", enfoque: true }).visibles(), ["dos"]);
+  // Al terminar de cargar (pageshow), el ancla no quita de la vista la coincidencia; sin búsqueda, sí manda el ancla.
+  for (const [busca, visible] of [["?q=motores", "dos"], ["", "uno"]]) {
+    const p = abrir({ busca, hash: "#uno", enfoque: true });
+    p.w.dispatchEvent(new p.w.Event("pageshow"));
+    assert.deepEqual(p.visibles(), [visible], busca);
+  }
 });
 
 test("Ctrl+F: si el navegador encuentra texto en un bloque oculto por Enfoque, se muestra ese bloque", () => {

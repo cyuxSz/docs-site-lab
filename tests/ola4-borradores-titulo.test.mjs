@@ -121,6 +121,7 @@ test("reemplazarEncabezado: también con formato o subrayado; el resto queda byt
 
 test("cambiarEncabezado: reconoce el título que el editor visual guardó con escapes, y los conserva", () => {
   assert.equal(cambiarEncabezado("# \\*PCB\\*\n\nx\n", "*PCB*", "PCB_1 [v2]"), "# PCB\\_1 \\[v2\\]\n\nx\n");
+  assert.equal(cambiarEncabezado("# \\*PCB\\*\n", "*PCB*", "Placa ##"), "# Placa \\#\\#\n", "un # final no se lee como cierre");
   assert.equal(cambiarEncabezado("# *PCB*\n", "*PCB*", "PCB_1"), "# PCB_1\n");
 });
 

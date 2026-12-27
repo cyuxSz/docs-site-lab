@@ -53,12 +53,12 @@ export function actualizarTituloIndice(indice: PaginaIndice[], pagina: { slug: s
   return indice.map((p) => (p.slug === pagina.slug ? { ...p, titulo: pagina.titulo } : p));
 }
 
-/** Las páginas que devuelve el servidor al reordenar, con los títulos que se guardaron mientras tanto (de `antes` a `ahora`). */
+/** Las páginas que devuelve el servidor al reordenar, con los títulos que se guardaron aquí mientras tanto (de `antes` a `ahora`), si su respuesta aún trae el anterior. */
 export function conTitulosRecientes(confirmadas: PaginaIndice[], antes: PaginaIndice[], ahora: PaginaIndice[]): PaginaIndice[] {
   const titulo = (indice: PaginaIndice[], slug: string) => indice.find((p) => p.slug === slug)?.titulo;
   return confirmadas.map((p) => {
     const actual = titulo(ahora, p.slug);
-    return actual !== undefined && actual !== titulo(antes, p.slug) ? { ...p, titulo: actual } : p;
+    return actual !== undefined && p.titulo === titulo(antes, p.slug) ? { ...p, titulo: actual } : p;
   });
 }
 
@@ -161,7 +161,7 @@ export function cambiarEncabezado(md: string, anterior: string, nuevo: string): 
   const actual = m[2].trim();
   const literal = actual !== anterior.trim();
   if (literal && actual.replace(/\\([!-/:-@[-`{-~])/g, "$1") !== anterior.trim()) return md;
-  return `${m[1]}# ${literal ? nuevo.replace(/[\\`*_[\]<>~]/g, "\\$&") : nuevo}${md.slice(m[0].length)}`;
+  return `${m[1]}# ${literal ? nuevo.replace(/[\\`*_[\]<>~]|#(?=#*$)/g, "\\$&") : nuevo}${md.slice(m[0].length)}`;
 }
 
 // Cambia el primer encabezado de nivel 1 aunque lleve formato (`# **PCB**`) o vaya subrayado con `=`. Solo se usa cuando el

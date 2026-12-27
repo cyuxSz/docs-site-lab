@@ -578,6 +578,12 @@ test("API /api/admin/proyectos/publicar: sin token, con token (204/2xx) y fallo 
   soltarSegunda();
   assert.equal((await otra).status, 502);
   assert.equal(marca(), ANTES);
+  const rechazadas = () => env.DB.sqlite.prepare("SELECT count(*) AS n FROM claves WHERE k LIKE 'publicacion:rechazada:%'").get().n;
+  assert.ok(rechazadas() > 1);
+  env.DB.sqlite.exec("UPDATE claves SET exp = 1 WHERE k LIKE 'publicacion:rechazada:%'");
+  globalThis.fetch = async () => rechazo();
+  await publicar({ proyecto: "asv-pub" }, envTok);
+  assert.equal(rechazadas(), 1, "las caducadas se borran");
   env.DB.sqlite.exec("DELETE FROM claves WHERE k = 'publicacion:pedida'");
   globalThis.fetch = async () => new Response(null, { status: 422 });
   await publicar({ proyecto: "asv-pub" }, envTok);

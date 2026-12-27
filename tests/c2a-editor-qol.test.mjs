@@ -163,7 +163,7 @@ test("hardware-editor.ts: vista previa en vivo con debounce y lado a lado según
   assert.match(js, /crearDebounce\(/);
   assert.match(js, /DEBOUNCE_PREVIA_MS/);
   assert.match(js, /escuchar\(textarea,\s*"input"/, "la previa se actualiza al escribir");
-  assert.match(js, /pintarMd\(previa,\s*textarea\.value,\s*pagina\?\.titulo\)/, "reutiliza el renderizador de lectura");
+  assert.match(js, /pintarMd\(previa,\s*textarea\.value,\s*tituloVisible\(\)\)/, "reutiliza el renderizador de lectura");
   assert.match(js, /\.cancelar\(\)/, "al cerrar el editor se cancela la previa pendiente");
 });
 

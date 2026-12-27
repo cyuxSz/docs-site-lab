@@ -465,7 +465,7 @@ test("cliente: el HTML entra al DOM por un único punto (pintarMd) y la vista pr
   assert.doesNotMatch(js, /\.innerHTML\s*=|outerHTML|insertAdjacentHTML|document\.write|new DOMParser/);
   assert.equal((js.match(/\.fragmento\(/g) ?? []).length, 1, "un único punto de entrada de HTML");
   assert.match(js, /pintarMd\(lectura,\s*p\.md,\s*p\.titulo\)/);
-  assert.match(js, /pintarMd\(previa,\s*textarea\.value,\s*pagina\?\.titulo\)/);
+  assert.match(js, /pintarMd\(previa,\s*textarea\.value,\s*tituloVisible\(\)\)/);
   assert.doesNotMatch(js, /previsualizar/, "sin POST accion=previsualizar");
   assert.doesNotMatch(js, /\.html\b/, "no lee html de la API");
   assert.doesNotMatch(js.match(/interface PaginaHw\s*\{[^}]*\}/)?.[0] ?? "", /\bhtml\b/, "PaginaHw sin html");

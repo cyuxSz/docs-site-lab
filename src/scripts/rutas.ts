@@ -111,6 +111,7 @@ if (root) {
     });
     panel.querySelector("[data-continuar]")?.addEventListener("click", async () => {
       await comprobada; // antes no se sabe qué pasos lleva hechos, y al salir de la página se perdería la ruta elegida
+      if (panel.hidden) return; // mientras tanto eligió otro rol
       const { siguiente } = progreso(leidos(alm, proyecto, ruta));
       if (siguiente === null) return;
       cambiar(() => {

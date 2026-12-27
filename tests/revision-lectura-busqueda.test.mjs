@@ -582,13 +582,3 @@ test("lecturas: rutas con acentos y wikis con una página «electronica» sin es
   assert.equal(rutaParaMarcar("/uuv/electronica/", ""), null);
   assert.deepEqual(rutaParaMarcar("/uuv/electronica/", "", true), { proyecto: "uuv", ruta: "/uuv/electronica/" });
 });
-
-test("buscar y abrir con ancla: al terminar de cargar sigue abierto el bloque de la coincidencia", () => {
-  const abierto = (p) => [...p.d.querySelectorAll(".wiki-estacion > details[open]")].map((x) => x.querySelector("h2").id);
-  for (const [url, esperado] of [["?q=Tres#uno", "tres"], ["#dos", "dos"]]) {
-    const p = pestana(new Map(), { hash: url, enfoque: false });
-    p.w.dispatchEvent(new p.w.Event("pageshow"));
-    assert.ok(abierto(p).includes(esperado), url);
-    if (url.startsWith("?")) assert.ok(!abierto(p).includes("uno"), url);
-  }
-});
