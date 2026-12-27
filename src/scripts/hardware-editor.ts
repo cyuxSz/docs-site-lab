@@ -54,6 +54,7 @@ import { conectarNueva } from "./hardware-nueva";
 import { conectarPintar } from "./hardware-pintar";
 import { preguntarEn } from "./hardware-preguntar";
 import { pintarPanelHardware, pintarPiezas } from "./hardware-panel";
+import { seccionDePagina } from "../lib/secciones-hardware";
 import { pintarTexto, tituloValido, type Borrador } from "../lib/borradores";
 import { conCuenta } from "../lib/cuenta-lectura";
 import { marcarLeida, rutaParaMarcar } from "../lib/progreso-lectura";
@@ -958,7 +959,8 @@ async function iniciar(root: HTMLElement) {
   function salirVistaLector() {
     document.documentElement.removeAttribute("data-vista-lector");
     btnVerLector.setAttribute("aria-pressed", "false");
-    btnVerLector.focus();
+    // El menú que lo contiene se cierra al salir de él.
+    (btnVerLector.closest("[hidden]") ? $("[data-pagina-menu-btn]") : btnVerLector).focus();
   }
   escuchar(btnVerLector, "click", entrarVistaLector);
   escuchar(btnVerLector, "click", () => {
@@ -1216,7 +1218,7 @@ async function iniciar(root: HTMLElement) {
   });
 
   // ---------- crear página ----------
-  conectarNueva({ proyecto, disciplina, senal, slugs: () => indice.map((p) => p.slug), editarAlCrear: tienePanel, api, msg, puedeEscribir, mostrarEstado });
+  conectarNueva({ proyecto, disciplina, senal, slugs: () => indice.map((p) => p.slug), seccionActual: () => (pagina && !esTablero() ? seccionDePagina(disciplina, indice.find((p) => p.slug === pagina!.slug) ?? pagina) : ""), editarAlCrear: tienePanel, api, msg, puedeEscribir, mostrarEstado });
 
   // ---------- borrar ----------
   escuchar(btnBorrar, "click", async () => {

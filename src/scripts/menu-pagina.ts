@@ -26,16 +26,18 @@ if (btn && panel) {
     return true;
   };
 
+  // Un diálogo abierto desde el menú (borrar la página) se atiende solo, y al cerrarse el foco vuelve al menú.
+  const enDialogo = () => document.querySelector("dialog[open]") !== null;
   btn.addEventListener("click", () => evento("alternar"));
   document.addEventListener("click", (e) => {
     const t = e.target as Node;
-    if (!btn.contains(t) && !panel.contains(t)) evento("fuera");
+    if (!enDialogo() && !btn.contains(t) && !panel.contains(t)) evento("fuera");
   });
   // En captura y con stopPropagation: el Escape que cierra el menú no llega al de las barras (no sale del modo lectura).
   document.addEventListener(
     "keydown",
     (e) => {
-      if (e.key !== "Escape" || e.repeat) return;
+      if (e.key !== "Escape" || e.repeat || enDialogo()) return;
       if (evento("escape")) {
         e.preventDefault();
         e.stopPropagation();
@@ -46,6 +48,6 @@ if (btn && panel) {
   // El foco que sale del botón y del panel (Tab) cierra el menú sin mover el foco.
   document.addEventListener("focusin", (e) => {
     const t = e.target as Node;
-    if (abierto && !btn.contains(t) && !panel.contains(t)) evento("salir");
+    if (abierto && !enDialogo() && !btn.contains(t) && !panel.contains(t)) evento("salir");
   });
 }

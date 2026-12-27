@@ -345,7 +345,7 @@ test("si no se pudo revisar todo se dice, y un filtro marcado se puede quitar au
 
 test("un error de tecleo sugiere el título parecido, solo si no hay nada más", async () => {
   const { buscar, db } = await montar({ "abierto/electronica": [["bateria", "Batería principal 6S", "Celdas."], ["pcb", "PCB", "Capas."]], "secreto/electronica": [["x", "Batería principal secreta", "Nada."]] });
-  for (const texto of ["bateria pirncipal", "batria principal", "baterria", "bateria prinsipal"]) {
+  for (const texto of ["bateria pirncipal", "batria principal", "baterria", "bateria prinsipal", "BATERÍA prnicpal", "princpla"]) {
     const r = datos(await buscar(texto));
     assert.deepEqual([r.resultados, r.parecidas?.map((x) => x.slug)], [[], ["bateria"]], texto);
   }
@@ -358,9 +358,21 @@ test("un error de tecleo sugiere el título parecido, solo si no hay nada más",
   const parecida = { ...XT90, extracto: undefined };
   const vista = await combinado({ resultados: [], hayMas: false, parecidas: [parecida] }, 0);
   assert.deepEqual([vista.vacioWiki, vista.hw], [false, true]);
-  assert.match(vista.d.querySelector("[data-busqueda-hw-estado]").textContent, /Títulos parecidos/);
+  assert.match(vista.d.querySelector("[data-busqueda-hw-estado]").textContent, /No hay resultados con esas palabras\. Estos títulos se parecen/);
   assert.equal(vista.d.querySelector("[data-busqueda-hw-lista] a").getAttribute("href"), "/uuv/electronica/?p=bateria");
-  assert.equal((await combinado({ resultados: [], hayMas: false, parecidas: [parecida] }, 2)).hw, false, "con resultados en la wiki sobra");
+  // Pagefind trae algo de casi cualquier palabra: la sugerencia sigue, sin decir que no hay nada.
+  const conWiki = await combinado({ resultados: [], hayMas: false, parecidas: [parecida] }, 2);
+  assert.deepEqual([conWiki.hw, conWiki.vacioWiki], [true, true]);
+  assert.equal(conWiki.d.querySelector("[data-busqueda-hw-estado]").textContent, "Títulos parecidos a lo que escribiste:");
+});
+
+test("la wiki también sugiere títulos parecidos, y no lo hace si las palabras ya están bien", async () => {
+  const con = (titulo) => combinado({ v: 1, paginas: [], titulos: [["/uuv/polaridad/", titulo], ["//otro.sitio/", titulo]], resultados: [], hayMas: false }, 0);
+  const mal = await con("Polraidad 5 V");
+  assert.deepEqual([...mal.d.querySelectorAll("[data-busqueda-hw-lista] a")].map((a) => a.getAttribute("href")), ["/uuv/polaridad/"]);
+  assert.deepEqual([mal.hw, mal.vacioWiki, mal.d.querySelector("#busqueda-hw-titulo").textContent], [true, false, "Quizá buscabas"]);
+  assert.equal((await con("Polaridad 5 V")).hw, false);
+  assert.equal((await con("Motores")).hw, false);
 });
 
 test("si la búsqueda de hardware falla, lo dice y la de la wiki sigue", async () => {

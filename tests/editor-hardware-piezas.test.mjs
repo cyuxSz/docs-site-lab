@@ -87,6 +87,24 @@ test("nueva página: sin letras ni números se explica; el slug no repite uno qu
   assert.equal(e.w.document.activeElement, e.$("[data-hw-nueva]"));
 });
 
+test("nueva página: desde una página propone su sección, y la plantilla no la cambia; desde el tablero propone la de la plantilla", async (t) => {
+  const paginas = [{ slug: "pcb", titulo: "PCB", seccion: "potencia" }];
+  const api = (url) => (url.searchParams.has("pagina") ? null : json(200, { yo: "edi", editable: true, paginas }));
+  const plantilla = (e, v) => {
+    const o = e.$(`#hw-nueva [name=plantilla][value=${v}]`);
+    o.checked = true;
+    o.dispatchEvent(new e.w.Event("change", { bubbles: true }));
+    return e.$("#hw-nueva-seccion").value;
+  };
+  for (const [tablero, propuestas] of [[false, ["potencia", "potencia"]], [true, ["", "potencia"]]]) {
+    const e = await abrirEditor(t, { api, tablero });
+    // Las secciones las escribe el servidor.
+    e.$("#hw-nueva-seccion").innerHTML = '<option value=""></option><option value="potencia"></option><option value="circuitos"></option>';
+    e.$("[data-hw-nueva]").click();
+    assert.deepEqual([e.$("#hw-nueva-seccion").value, plantilla(e, "pinout")], propuestas);
+  }
+});
+
 test("auditoría: el cambio se guarda y la insignia lo sigue; si falla, el selector vuelve a lo guardado", async (t) => {
   const posts = [];
   let responder = (c) => json(200, { auditoria: { estado: c.estado } });
@@ -134,7 +152,7 @@ test("vista de lector: entra, sale con Escape y devuelve el foco; con un diálog
   e.$("#hw-borrar").close();
   escape();
   assert.equal(html.hasAttribute("data-vista-lector"), false);
-  assert.equal(e.w.document.activeElement, e.$("[data-hw-ver-lector]"));
+  assert.equal(e.w.document.activeElement, e.$("[data-pagina-menu-btn]"), "el menú que tiene el botón está cerrado");
   await e.editar();
   e.$("[data-hw-ver-lector]").click();
   assert.equal(html.hasAttribute("data-vista-lector"), false);

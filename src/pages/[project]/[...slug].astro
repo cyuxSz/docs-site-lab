@@ -122,6 +122,7 @@ const avisoCitas = avisoRevision(revision);
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"></path></svg>
           </button>
         </div>
+        <p class="pagina-editar" data-pagefind-ignore="all"><a class="btn btn-primary" href={editar}>Editar en GitHub</a> <span>Este texto vive en el repositorio, junto al código.</span></p>
         <article class="prose" data-pagefind-body={restricted ? undefined : ""} data-glosario={glosario && glosario.route !== route ? glosario.route : undefined}>
           {!restricted && <meta data-pagefind-filter="proyecto[content]" content={p.name} />}
           {!restricted && <meta data-pagefind-filter="tipo[content]" content={TYPE_LABEL[entry.data.type] ?? entry.data.type} />}
@@ -159,7 +160,6 @@ const avisoCitas = avisoRevision(revision);
                   )}
                 </div>
               </div>
-              <p class="pagina-editar" data-pagefind-ignore="all"><a class="btn" href={editar}>Editar en GitHub</a> <span>Este texto vive en el repositorio, junto al código, y se edita ahí.</span></p>
               {avisoCitas?.tipo === "cambio" && (
                 <details class="revision-citas" data-revision-citas data-pagefind-ignore="all">
                   <summary>{avisoCitas.texto}</summary>

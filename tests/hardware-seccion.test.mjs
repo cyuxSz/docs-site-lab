@@ -106,6 +106,7 @@ test("el selector de la página guarda la sección; si falla, vuelve a la que te
     sel.value = v;
     sel.dispatchEvent(new e.w.Event("change"));
   };
+  e.$("#pagina-menu").hidden = false; // el selector vive en el menú «Más»
   sel.focus();
   elegir("potencia");
   assert.equal(sel.disabled, true, "un cambio cada vez");

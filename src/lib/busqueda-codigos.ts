@@ -29,6 +29,12 @@ export function leerIndice(datos: unknown): PaginaCodigos[] | null {
   return d?.v === 1 && Array.isArray(d.paginas) ? (d.paginas as PaginaCodigos[]) : null;
 }
 
+/** Títulos de todas las páginas de la wiki que se pueden buscar. */
+export function leerTitulos(datos: unknown): { ruta: string; titulo: string }[] {
+  const lista = (datos as { titulos?: unknown } | null)?.titulos;
+  return (Array.isArray(lista) ? lista : []).flatMap((t) => (Array.isArray(t) && typeof t[0] === "string" && /^\/(?!\/)/.test(t[0]) && typeof t[1] === "string" ? [{ ruta: t[0], titulo: t[1] }] : []));
+}
+
 /** Una fila por página, con la primera sección que mejor coincide: primero los códigos iguales, luego los que empiezan así. */
 export function buscarCodigos(paginas: readonly PaginaCodigos[], texto: string, max = MAX_CODIGOS): { filas: FilaCodigo[]; total: number } {
   const t = codigoSolo(texto);

@@ -100,6 +100,18 @@ export function validarArchivo(archivo: { name: string; size: number }): Resulta
   return { ok: true, tipo, imagen: IMAGENES.has(tipo) };
 }
 
+// Cómo empieza cada tipo. Un archivo cortado o con otra extensión se rechaza antes de subirlo: después nadie podría abrirlo.
+const FOTO = /^(\x89PNG|\xff\xd8\xff|RIFF[^]{4}WEBP|GIF8|[^]{4}ftyp)/;
+const COMIENZO: Record<string, RegExp> = {
+  png: FOTO, jpg: FOTO, jpeg: FOTO, webp: FOTO,
+  pdf: /%PDF-/, zip: /^PK/, "3mf": /^PK/, glb: /^glTF/,
+  kicad_sch: /^(\xef\xbb\xbf)?\s*\(kicad_sch/, kicad_pcb: /^(\xef\xbb\xbf)?\s*\(kicad_pcb/,
+};
+/** ¿El contenido no es lo que dice la extensión? `inicio`: los primeros 1024 bytes. */
+export function archivoDanado(tipo: string, inicio: Uint8Array): boolean {
+  return Object.hasOwn(COMIENZO, tipo) && !COMIENZO[tipo].test(String.fromCharCode(...inicio));
+}
+
 // Markdown para el archivo subido. El texto visible sale del nombre saneado (sin corchetes ni paréntesis).
 export function enlaceArchivo({ proyecto, id, nombre, imagen }: { proyecto: string; id: string; nombre: string; imagen: boolean }): string {
   const url = `/api/archivos/?proyecto=${encodeURIComponent(proyecto)}&id=${id}`;

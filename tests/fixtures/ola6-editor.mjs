@@ -39,6 +39,8 @@ export async function abrirEditor(t, { api = () => null, subida = () => [201], t
   w.HTMLDialogElement.prototype.close ??= function () { this.removeAttribute("open"); this.dispatchEvent(new w.Event("close")); };
   w.matchMedia = () => Object.assign(new w.EventTarget(), { matches: false });
   w.File.prototype.arrayBuffer ??= async function () { return new ArrayBuffer(0); };
+  // Los archivos de prueba no llevan contenido: su comienzo es el de su tipo.
+  w.File.prototype.slice = function () { return { arrayBuffer: async () => new TextEncoder().encode(/\.pdf$/i.test(this.name) ? "%PDF-" : "1234ftyp").buffer }; };
   // Las esperas que pide el servidor (segundos) se adelantan; lo demás corre a su ritmo.
   const reloj = w.setTimeout.bind(w);
   const esperas = [];

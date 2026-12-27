@@ -1128,7 +1128,8 @@ html[data-enfoque-wiki="1"][data-enfoque] .doc-wiki .wiki-herramientas-grupo .ba
 
 /* Dónde se edita una página de Software. */
 .pagina-editar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 10px; font-size: 13px; color: var(--muted); }
-.pagina-editar span { flex: 1 1 16em; min-width: 0; }
+.pagina-editar span { flex: 1 1 9em; min-width: 0; }
+html[data-enfoque] .doc-wiki .pagina-editar { display: none; }
 @media print { .pagina-editar { display: none; } }
 
 /* Citas cuyo código cambió desde que se registraron. */

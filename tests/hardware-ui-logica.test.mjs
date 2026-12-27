@@ -125,6 +125,14 @@ test("rutaBlob ya no existe: la clave del objeto la arma el servidor (subida dir
   assert.equal(typeof lib.urlSubidaDirecta, "function");
 });
 
+test("archivoDanado: el principio del archivo tiene que ser del tipo que dice su extensión", () => {
+  const { archivoDanado } = L();
+  const bytes = (t) => Uint8Array.from(t, (c) => c.charCodeAt(0));
+  const buenos = [["pdf", "%PDF-1.7"], ["pdf", "basura\n%PDF-1.4"], ["png", "\x89PNG\r\n"], ["jpg", "\xff\xd8\xff\xe0"], ["png", "\xff\xd8\xff\xe0"], ["webp", "RIFF1234WEBP"], ["zip", "PK\x03\x04"], ["glb", "glTF"], ["kicad_sch", "(kicad_sch (version 1)"], ["kicad_pcb", "\xef\xbb\xbf\n(kicad_pcb"], ["stl", "lo que sea"], ["svg", "<svg>"], ["csv", "a,b"]];
+  for (const [tipo, inicio] of buenos) assert.equal(archivoDanado(tipo, bytes(inicio)), false, `${tipo} ${inicio}`);
+  for (const tipo of ["pdf", "png", "jpg", "zip", "glb", "kicad_sch", "kicad_pcb"]) for (const inicio of ["", "<html>Inicia sesión</html>"]) assert.equal(archivoDanado(tipo, bytes(inicio)), true, tipo);
+});
+
 test("validarArchivo: tipo de la lista blanca y tamaño máximo, con mensajes en español", () => {
   const { validarArchivo } = L();
   assert.deepEqual(validarArchivo({ name: "foto.PNG", size: 1000 }), { ok: true, tipo: "png", imagen: true });

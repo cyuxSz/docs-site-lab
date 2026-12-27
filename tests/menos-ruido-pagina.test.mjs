@@ -115,7 +115,7 @@ test("C2 el panel #pagina-menu arranca oculto y tiene Reportar (data-reportar) e
   assert.match(tag(src, 'id="pagina-menu"'), /\bhidden\b/);
   assert.match(tag(src, 'id="pagina-menu"'), /data-pagefind-ignore/);
   assert.doesNotMatch(panel, /href=\{editar\}/);
-  assert.match(src, /<p class="pagina-editar"[^>]*><a class="btn" href=\{editar\}>Editar en GitHub<\/a> <span>[^<]*repositorio[^<]*<\/span><\/p>/);
+  assert.match(src, /<p class="pagina-editar"[^>]*><a class="btn btn-primary" href=\{editar\}>Editar en GitHub<\/a> <span>[^<]*repositorio[^<]*<\/span><\/p>/);
   assert.match(panel, /data-reportar data-repo=\{p\.repo\}/);
   assert.match(panel, /Reportar un error/);
   assert.match(panel, /historial\.length\s*>\s*0\s*&&/);

@@ -9,6 +9,8 @@ interface OpcionesNueva {
   senal: AbortSignal;
   /** Direcciones que ya usa la disciplina. */
   slugs: () => string[];
+  /** Sección de la página que se está viendo; vacía en el tablero. */
+  seccionActual: () => string;
   /** La página recién creada se abre en el editor. */
   editarAlCrear: boolean;
   api: (metodo: string, opciones?: { query?: Record<string, string>; cuerpo?: Record<string, unknown> }) => Promise<Respuesta>;
@@ -17,7 +19,7 @@ interface OpcionesNueva {
   mostrarEstado: (texto: string) => void;
 }
 
-export function conectarNueva({ proyecto, disciplina, senal, slugs, editarAlCrear, api, msg, puedeEscribir, mostrarEstado }: OpcionesNueva) {
+export function conectarNueva({ proyecto, disciplina, senal, slugs, seccionActual, editarAlCrear, api, msg, puedeEscribir, mostrarEstado }: OpcionesNueva) {
   const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
   const escuchar = (el: EventTarget, tipo: string, fn: (e: any) => unknown) => el.addEventListener(tipo, fn, { signal: senal });
   const btnNueva = $<HTMLButtonElement>("[data-hw-nueva]");
@@ -43,7 +45,10 @@ export function conectarNueva({ proyecto, disciplina, senal, slugs, editarAlCrea
     origenNueva = e.currentTarget as HTMLButtonElement;
     mostrarEstado("");
     formNueva.reset();
-    seccionElegida = false;
+    // Creada desde una página, va a la misma sección que ella.
+    const actual = seccionActual();
+    seccionElegida = actual !== "" && actual !== OTRAS.id;
+    if (seccionElegida) selSeccion.value = actual;
     errNueva.hidden = true;
     dlgNueva.showModal();
     inputNueva.focus();
