@@ -614,7 +614,11 @@ prueba("subir foto, PDF, KiCad y STL; lo dañado y lo enorme se explica, y un co
   const { md } = await leerPagina(base);
   for (const t of ["pdf", "kicad", "modelo"]) assert.equal(md.split("~~~".replaceAll("~", String.fromCharCode(96)) + t + "\n").length, 2, t + "\n" + md);
   assert.ok(md.includes("![foto.png](") && md.split("[largo.pdf](").length === 2 && !/enorme|rota|roto/.test(md), md);
-  // La foto y los tres visores salen al leer.
+  // La foto y los tres visores salen al leer, y la página no se ensancha mientras cargan.
+  await p.cdp("Page.addScriptToEvaluateOnNewDocument", { source: "window.masAncho = 0; (function mirar() { const d = document.documentElement; if (d) window.masAncho = Math.max(window.masAncho, d.scrollWidth - d.clientWidth); requestAnimationFrame(mirar); })();" });
+  await p.ir("/uuv/electronica/?p=" + base.pagina);
+  await p.hasta(() => document.querySelector(".hw-kicad")?.dataset.kicadEstado === "listo");
+  assert.equal(await p.evaluar(() => window.masAncho), 0);
   await p.hasta(() => [...document.querySelectorAll("[data-hw-lectura] img")].some((i) => i.naturalWidth > 0));
   assert.deepEqual(await p.desbordes(), { ancho: 0, malos: [] });
 });
