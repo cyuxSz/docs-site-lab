@@ -281,6 +281,8 @@ El portal se puede instalar como app desde el navegador. Los pasos para cada sis
 - **Reloj**: los plazos de las copias usan el reloj del dispositivo; si va atrasado, siguen disponibles más tiempo del previsto.
 
 ## CI y probar en local
+Con Node 26, ejecuta `npm run probar` para abrir el portal con datos inventados y cambiar entre Administrador y Solo lectura desde los enlaces de la terminal. El comando instala las dependencias si falta Wrangler y rehace `.content/` y `dist/`. Pulsa Ctrl+C para cerrar el portal y borrar los datos temporales.
+
 `.github/workflows/build.yml` corre `npm test`, la comprobación de sintaxis y el build (`DOCS_STRICT=1`) en cada PR y en push a `main`. `DOCS_GITHUB_TOKEN` se pasa solo en push a `main`; en un PR los repos privados solo avisan.
 
 Los registros de Actions de este repo son públicos: ahí el build no escribe rutas de páginas, errores de git ni proyectos que solo están en D1, y dice cuántos avisos no detalló. Para verlos, construye en local.

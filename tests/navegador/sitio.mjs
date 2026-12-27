@@ -13,6 +13,9 @@ import { COOKIE, sign } from "../../lib/sesion.mjs";
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PROYECTO = "uuv";
 const PERSONA = "persona-de-prueba";
+const LECTORA = "lectora-de-prueba";
+const EDITORA = "editora-de-prueba";
+const WRANGLER = join(RAIZ, "node_modules", "wrangler", "bin", "wrangler.js");
 // El portal limita las escrituras por persona y minuto: cada prueba entra con otra.
 const PERSONAS = [PERSONA, ...Array.from({ length: 40 }, (_, i) => `persona-${i + 1}`)];
 // Archivos subidos: uno por cada caso que distingue «Archivos sin usar».
@@ -119,19 +122,70 @@ const puertoLibre = () =>
     });
   });
 
+// Wrangler lanza workerd. En Windows kill() puede dejar descendientes vivos.
+function terminarArbol(hijo) {
+  if (!hijo.pid || hijo.exitCode !== null || hijo.signalCode) return;
+  try {
+    if (process.platform === "win32") {
+      execFileSync("taskkill.exe", ["/PID", String(hijo.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+    } else {
+      process.kill(-hijo.pid, "SIGKILL");
+    }
+  } catch (e) {
+    // Puede haber terminado antes de que Node reciba el evento de salida.
+    if (e.code !== "ESRCH" && hijo.kill("SIGKILL")) console.warn("No se pudo confirmar el cierre de todos los procesos.");
+  }
+}
+
+async function ejecutar(args, cwd, env, signal) {
+  signal.throwIfAborted();
+  const hijo = spawn(process.execPath, args, { cwd, env, detached: true, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+  let salida = "";
+  for (const s of [hijo.stdout, hijo.stderr]) s.on("data", (d) => (salida = (salida + d).slice(-4000)));
+  const parar = () => terminarArbol(hijo);
+  signal.addEventListener("abort", parar, { once: true });
+  try {
+    const codigo = await new Promise((ok, mal) => hijo.once("error", mal).once("close", ok));
+    signal.throwIfAborted();
+    if (codigo !== 0) throw new Error(salida.trim() || `El proceso terminó con código ${codigo}`);
+  } finally {
+    signal.removeEventListener("abort", parar);
+  }
+}
+
+export function npmLocal(args, signal, env = process.env) {
+  return ejecutar([process.env.npm_execpath, ...args], RAIZ, env, signal);
+}
+
 /** Construye y levanta el sitio. Devuelve { origen, entrar, api, cortar, volver, cerrar }. */
-export async function levantar() {
+export async function levantar({ manual = false, signal = new AbortController().signal, avisar = () => {} } = {}) {
   const tmp = mkdtempSync(join(tmpdir(), "vtdocs-navegador-"));
+  const borrar = () => rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  try {
+    return await prepararSitio(tmp, borrar, manual, signal, avisar);
+  } catch (e) {
+    borrar();
+    throw e;
+  }
+}
+
+async function prepararSitio(tmp, borrar, manual, signal, avisar) {
   const secreto = randomBytes(32).toString("hex");
   const env = { ...process.env, DOCS_LOCAL_REPOS: `${PROYECTO}=${join(tmp, "wiki")}`, CI: "1", WRANGLER_SEND_METRICS: "false" };
   for (const k of ["DOCS_GITHUB_TOKEN", "DOCS_SOLO_PROYECTO", "DOCS_STRICT"]) delete env[k];
+  signal.throwIfAborted();
+  avisar("Preparo la wiki inventada y construyo el portal.");
   crearWiki(join(tmp, "wiki"));
-  correr("npm", ["run", "build"], env);
+  if (manual) await npmLocal(["run", "build"], signal, env);
+  else correr("npm", ["run", "build"], env);
 
   // `--env-file` sustituye a `.dev.vars`: nunca se usan las credenciales de quien corre la prueba.
-  writeFileSync(join(tmp, "vars"), `SESSION_SECRET=${secreto}\nGITHUB_CLIENT_ID=prueba\nGITHUB_CLIENT_SECRET=prueba\nALLOWED_USERS=${PERSONAS}\nADMIN_USERS=${PERSONAS}\n`);
+  const permitidas = manual ? [...PERSONAS, LECTORA, EDITORA] : PERSONAS;
+  writeFileSync(join(tmp, "vars"), `SESSION_SECRET=${secreto}\nGITHUB_CLIENT_ID=prueba\nGITHUB_CLIENT_SECRET=prueba\nALLOWED_USERS=${permitidas}\nADMIN_USERS=${PERSONAS}\n`);
   const estado = join(tmp, "estado");
-  correr("npx", ["wrangler", "d1", "migrations", "apply", "docs-site", "--local", "--persist-to", estado], env);
+  const d1 = (...args) => manual ? ejecutar([WRANGLER, "d1", ...args], RAIZ, env, signal) : correr("npx", ["wrangler", "d1", ...args], env);
+  avisar("Creo la base de datos local.");
+  await d1("migrations", "apply", "docs-site", "--local", "--persist-to", estado);
   const puerto = await puertoLibre();
   const origen = `http://localhost:${puerto}`;
   let worker = null;
@@ -139,11 +193,17 @@ export async function levantar() {
   const vivo = () => worker && worker.exitCode === null && !worker.signalCode;
   const arrancar = async () => {
     if (vivo()) return;
-    const w = (worker = spawn(process.execPath, [join(RAIZ, "node_modules", "wrangler", "bin", "wrangler.js"), "dev", "--port", String(puerto), "--persist-to", estado, "--env-file", join(tmp, "vars"), "--show-interactive-dev-session=false"], { cwd: RAIZ, env, stdio: ["ignore", "pipe", "pipe"] }));
+    signal.throwIfAborted();
+    avisar("Inicio el portal en localhost.");
+    const w = (worker = spawn(process.execPath, [WRANGLER, "dev", "--port", String(puerto), "--persist-to", estado, "--env-file", join(tmp, "vars"), "--show-interactive-dev-session=false"], { cwd: RAIZ, detached: manual, windowsHide: manual, env, stdio: ["ignore", "pipe", "pipe"] }));
+    let error;
+    w.once("error", (e) => { error = e; });
     for (const s of [w.stdout, w.stderr]) s.on("data", (d) => (salida = (salida + d).slice(-20000)));
     for (let i = 0; ; i++) {
-      if (w.exitCode !== null || i > 240) throw new Error(`wrangler dev no arrancó\n${salida}`);
-      const r = await fetch(`${origen}/manifest.webmanifest`).catch(() => null);
+      signal.throwIfAborted();
+      if (error) throw error;
+      if (!vivo() || i > 240) throw new Error(`wrangler dev no arrancó\n${salida}`);
+      const r = await fetch(`${origen}/manifest.webmanifest`, { signal }).catch(() => null);
       if (r?.ok) return;
       await new Promise((r) => setTimeout(r, 250));
     }
@@ -152,29 +212,32 @@ export async function levantar() {
   const cortar = async () => {
     if (!vivo()) return;
     const fin = new Promise((r) => worker.once("exit", r));
+    if (manual) {
+      terminarArbol(worker);
+      return fin;
+    }
     worker.kill("SIGTERM");
     if (!(await Promise.race([fin.then(() => true), new Promise((r) => setTimeout(r, 8000))]))) worker.kill("SIGKILL");
   };
-  const cerrar = async () => {
-    await cortar();
-    rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-  };
+  const cerrar = () => cortar().finally(borrar);
   try {
     await arrancar();
     let entradas = 0;
-    const entrar = async () => ({ name: COOKIE, value: await sign({ login: PERSONAS[entradas++ % PERSONAS.length], iat: Date.now(), exp: Date.now() + 864e5 }, secreto) });
+    const entrar = async (lectura = false) => ({ name: COOKIE, value: await sign({ login: manual && lectura ? LECTORA : PERSONAS[entradas++ % PERSONAS.length], iat: Date.now(), exp: Date.now() + 864e5 }, secreto) });
     const cookie = await entrar();
     const api = async (metodo, ruta, cuerpo, tipo = "application/json") => {
-      const r = await fetch(`${origen}${ruta}`, { method: metodo, headers: { cookie: `${cookie.name}=${cookie.value}`, origin: origen, ...(cuerpo !== undefined && { "content-type": tipo }) }, body: cuerpo === undefined ? undefined : tipo === "application/json" ? JSON.stringify(cuerpo) : cuerpo });
+      const r = await fetch(`${origen}${ruta}`, { signal, method: metodo, headers: { cookie: `${cookie.name}=${cookie.value}`, origin: origen, ...(cuerpo !== undefined && { "content-type": tipo }) }, body: cuerpo === undefined ? undefined : tipo === "application/json" ? JSON.stringify(cuerpo) : cuerpo });
       const json = await r.json().catch(() => null);
       if (!r.ok) throw new Error(`${metodo} ${ruta}: ${r.status} ${JSON.stringify(json)}`);
       return json;
     };
-    const sql = (texto) => correr("npx", ["wrangler", "d1", "execute", "docs-site", "--local", "--persist-to", estado, "--command", `"${texto}"`.slice(...(process.platform === "win32" ? [0] : [1, -1]))], env);
+    const sql = (texto) => d1("execute", "docs-site", "--local", "--persist-to", estado, "--command", !manual && process.platform === "win32" ? `"${texto}"` : texto);
+    avisar("Cargo páginas, archivos y permisos de prueba.");
     await sembrar(api, sql);
+    if (manual) await sql(`INSERT INTO roles (login, rol, proyecto, disciplina, otorgado_por, creado) VALUES ('${EDITORA}', 'editor', '${PROYECTO}', 'electronica', '${PERSONA}', ${Date.now()})`);
     return { origen, entrar, api, cortar, volver: arrancar, cerrar };
   } catch (e) {
-    await cerrar();
+    await cortar();
     throw e;
   }
 }
@@ -196,5 +259,5 @@ async function sembrar(api, sql) {
   }
   // Un archivo de menos de siete días nunca sale como «sin usar»: todos menos «reciente» pasan a ser de hace un mes.
   const hace = new Date(Date.now() - 30 * 864e5).toISOString();
-  sql(`UPDATE hash SET v = json_set(v, '$.fecha', '${hace}') WHERE k = 'hw:arch:${PROYECTO}' AND campo <> '${ARCHIVOS.reciente.id}'`);
+  await sql(`UPDATE hash SET v = json_set(v, '$.fecha', '${hace}') WHERE k = 'hw:arch:${PROYECTO}' AND campo <> '${ARCHIVOS.reciente.id}'`);
 }
