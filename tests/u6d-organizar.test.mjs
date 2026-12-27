@@ -219,7 +219,8 @@ test("un título guardado mientras se confirma el orden no vuelve al anterior, y
     entryPoints: [fileURLToPath(new URL("../src/scripts/hardware-indice.ts", import.meta.url))],
     bundle: true, write: false, format: "iife", globalName: "modulo", platform: "browser",
   });
-  for (const legible of [true, false]) {
+  // `tarde`: la respuesta del POST ya trae el primer título.
+  for (const [legible, tarde] of [[true, false], [false, false], [false, true]]) {
     const w = new JSDOM(html, { url: ruta, runScripts: "outside-only" }).window;
     w.eval(outputFiles[0].text + ";window.modulo = modulo;");
     let paginas = catalogo;
@@ -227,6 +228,7 @@ test("un título guardado mientras se confirma el orden no vuelve al anterior, y
     const ordenadas = (lista) => ["dos", "uno", "tres"].map((slug) => lista.find((p) => p.slug === slug));
     const api = async (metodo) => {
       if (metodo === "POST") {
+        if (tarde) titular("B");
         const json = { paginas: ordenadas(paginas) };
         titular("B"); // se guarda durante el POST
         return { status: 200, json };

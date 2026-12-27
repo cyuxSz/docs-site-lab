@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
 import { JSDOM } from "jsdom";
 import { textoPlano } from "../lib/buscar-hardware.mjs";
-import { almacenDeCuenta, almacenPersonal, claveDeCuenta, claveSinCuenta, conCuenta, EVENTO_CUENTA_INVALIDADA, fijarCuenta, hayTextoEscrito, invalidarCuenta } from "../src/lib/cuenta-lectura.ts";
+import { almacenDeCuenta, cuentaComprobada, almacenPersonal, claveDeCuenta, claveSinCuenta, conCuenta, EVENTO_CUENTA_INVALIDADA, fijarCuenta, hayTextoEscrito, invalidarCuenta } from "../src/lib/cuenta-lectura.ts";
 import { alCargarUsuario, CLAVE_USUARIO } from "../src/lib/pwa.ts";
 import { almacenSeguro, reiniciar } from "../src/lib/rutas.ts";
 import { leerVistas } from "../src/lib/vistas.ts";
@@ -440,6 +440,13 @@ test("portada del proyecto: solo cuentan los pasos marcados, y al volver con «A
   assert.deepEqual(hechos(), [false, false]);
   volver(true);
   assert.deepEqual(hechos(), [true, false]);
+});
+
+test("si ya se comprobó que no hay cuenta, no se espera otra vez el aviso", async () => {
+  const d = new JSDOM("").window.document;
+  fijarCuenta(d, null);
+  assert.equal(await Promise.race([cuentaComprobada(d, 200).then(() => "ya"), new Promise((r) => setTimeout(r, 20, "espera"))]), "ya");
+  assert.equal(d.documentElement.dataset.cuentaLectura, undefined);
 });
 
 test("«Empezar» antes de saber la cuenta espera y sigue donde iba esa cuenta; sin cuenta, desde el principio", async () => {

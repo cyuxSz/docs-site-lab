@@ -474,12 +474,13 @@ function sustituir(texto: string, cambio: Cambio): string {
 
 // Definición de un enlace por referencia, en su propia línea. Las notas al pie («[^1]: …») no lo son.
 const DEFINICION = /^( {0,3}\[(?!\^)([^\]\n]{1,1000})\]:[ \t]*)(?:<([^<>\n]{1,2048})>|([^\s<]\S{0,2047}))/gm;
-// Una definición no puede cortar un párrafo: solo lo es tras una línea vacía u otra definición. Ahí un acento grave no abre código.
+// Una definición no puede cortar un párrafo: solo lo es tras una línea vacía, otra definición, un encabezado o una raya. Ahí un acento grave no abre código.
+const CIERRA_PARRAFO = /^ {0,3}(?:#{1,6}(?:\s|$)|([-*_])(?:[ \t]*\1){2,}[ \t]*$)/;
 function sinAcentosEnDefiniciones(lineas: string[]): string[] {
   let puede = true;
   return lineas.map((linea) => {
     const es = puede && linea.search(DEFINICION) === 0;
-    puede = es || !linea.trim();
+    puede = es || !linea.trim() || CIERRA_PARRAFO.test(linea);
     return es ? linea.replace(/`/g, " ") : linea;
   });
 }

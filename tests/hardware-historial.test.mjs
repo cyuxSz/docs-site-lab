@@ -36,4 +36,13 @@ test("historial: si se abre otra página mientras carga, no se ofrecen las versi
   await vieja;
   assert.match(lista(), /bea/);
   assert.doesNotMatch(lista(), /ana/);
+  // La misma página, guardada mientras cargaba: vale la última consulta.
+  const antes = cargarHistorial();
+  const responderAntes = respuestas.b;
+  const despues = cargarHistorial();
+  respuestas.b("después de guardar");
+  await despues;
+  responderAntes("antes de guardar");
+  await antes;
+  assert.match(lista(), /después de guardar/);
 });

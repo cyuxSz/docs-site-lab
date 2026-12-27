@@ -74,10 +74,10 @@ function buscarFlujo() {
       const principal = radios.find((r) => r.dataset.principal === "true")?.value;
       const alterna = radios.find((r) => r.value !== principal)?.value;
       const bloques = [...d.querySelectorAll(".wiki-flujo")];
-      if (!principal || !alterna || !d.querySelector("[data-cita]")) continue;
+      if (!d.querySelector("[data-cita]")) continue;
       // Un paquete sin interfaces en una rama no tiene diagrama en ella: no cuenta.
       if (nodosPaqueteRamas(proyecto, entrada.name).filter((r) => flujoPaquete(rosDeRama(proyecto, r.id), entrada.name)).length > 1) candidatas++;
-      if (bloques.length > 1) return { html, principal, alterna };
+      if (principal && alterna && bloques.length > 1) return { html, principal, alterna };
     } finally { window.close(); }
   }
   assert.equal(candidatas, 0, "hay paquetes con interfaces en dos ramas, pero ninguno pinta sus diagramas");

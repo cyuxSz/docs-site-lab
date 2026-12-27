@@ -192,7 +192,7 @@ async function prepararSitio(tmp, borrar, manual, signal, avisar) {
   const origen = `http://localhost:${puerto}`;
   let worker = null;
   let salida = "";
-  const vivo = () => worker && worker.exitCode === null && !worker.signalCode;
+  const vivo = () => worker?.pid && worker.exitCode === null && !worker.signalCode;
   const arrancar = async () => {
     if (vivo()) return;
     signal.throwIfAborted();

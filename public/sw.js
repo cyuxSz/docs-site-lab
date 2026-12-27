@@ -361,26 +361,26 @@ function quitarDeDescarga(...args) {
   return ultimaRetirada;
 }
 async function retirarDeDescarga(nombre, proyecto, ademas) {
+  if (!(await cachesDescarga()).includes(nombre)) return; // se borró mientras esperaba su turno: abrirla la crearía otra vez
   const cache = await caches.open(nombre);
-  const nota = await cache.match(CLAVE_META);
-  if (!nota) {
-    try {
-      await cache.put(CLAVE_PURGA, new Response(""));
-    } catch (e) {} // sin espacio: al menos se borra lo que ya está
-  }
+  let nota = await cache.match(CLAVE_META);
+  const marcar = () => cache.put(CLAVE_PURGA, new Response("")).then(() => true, () => false);
+  const marcada = nota || (await marcar());
   let fotos = 0;
   let quitados = 0; // bytes
   for (const clave of await cache.keys()) {
     const url = typeof clave === "string" ? clave : clave && clave.url;
     const esFoto = esFotoDe(url, proyecto);
     if (!esFoto && !(ademas && ademas(url))) continue;
-    const copia = nota && esFoto ? await cache.match(url) : undefined;
+    const copia = esFoto ? await cache.match(url) : undefined;
     const tamano = copia ? await copia.blob().then((b) => b.size, () => 0) : 0; // medir nunca impide borrar
     if ((await cache.delete(url)) && esFoto) {
       fotos++;
       quitados += tamano;
     }
   }
+  if (!marcada) await marcar(); // no cabía: ahora hay sitio
+  if (!nota) nota = await cache.match(CLAVE_META); // pudo terminar mientras tanto
   if (!nota || !fotos) return;
   try {
     const meta = await nota.json();

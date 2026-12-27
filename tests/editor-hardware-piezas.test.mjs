@@ -50,6 +50,18 @@ test("cancelar con cambios pregunta: «No» y Escape conservan lo escrito; acept
   assert.equal(e.pedidos.some((p) => p.startsWith("PUT")), false);
 });
 
+test("la vista previa en Markdown enseña el título nuevo mientras se escribe, sin salir del campo", async (t) => {
+  const e = await abrirEditor(t);
+  await e.editar();
+  escribir(e, "# PCB\n\nTexto\n");
+  e.$("#hw-tab-previa").click();
+  await e.hasta(() => e.$("[data-hw-previa] h1"), "la vista previa");
+  e.$("#hw-titulo").value = "Placa nueva";
+  e.$("#hw-titulo").dispatchEvent(new e.w.Event("input", { bubbles: true }));
+  await e.hasta(() => e.$("[data-hw-previa] h1")?.textContent === "Placa nueva", "el título nuevo en la vista previa");
+  assert.equal(e.$("#hw-md").value, "# PCB\n\nTexto\n");
+});
+
 test("borrar pregunta antes y manda la versión; si el servidor lo rechaza, la página sigue", async (t) => {
   const borrados = [];
   const e = await abrirEditor(t, { api: (_u, init) => (init.method === "DELETE" ? (borrados.push(JSON.parse(init.body)), json(409, { codigo: "candado" })) : null) });

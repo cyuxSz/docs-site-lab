@@ -251,7 +251,7 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
     // Estado con que terminó el último clic en Descargar (null si no hubo o se borró después): la respuesta tardía de
     // la versión lo conserva en lugar de volver al estado base de lo guardado.
     let ultimoEstado: string | null = null;
-    let vencidaAlBorrar = false; // la medida cancelada dijo que la sesión venció mientras se borraba la descarga
+    let sesionVencida = false; // una medida dijo que la sesión venció mientras se descargaba o se borraba
 
     const anunciar = (texto: string) => {
       if (el.estado) el.estado.textContent = texto;
@@ -404,8 +404,12 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
       } catch {}
       // Una medida cancelada ya no cuenta, salvo que diga que la sesión venció: entonces lo guardado se borró de verdad.
       if (midiendo !== esta && medida?.estado !== "sesion") return;
-      if (midiendo !== esta && enCurso) {
-        vencidaAlBorrar = true;
+      if (medida?.estado === "sesion" && enCurso) {
+        sesionVencida = true;
+        if (midiendo === esta) {
+          midiendo = null;
+          el.fotos.checked = false;
+        }
         return;
       }
       if (midiendo !== esta) midiendo?.abort();
@@ -434,6 +438,7 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
       const foco = doc.activeElement;
       const conFotos = el.fotos?.checked === true;
       fotosSinMedir = false;
+      sesionVencida = false;
       let estado = "fallo";
       try {
         pintar(vistaPara({ estado: "descargando", avance: { hechas: 0, total: 0 } }));
@@ -472,6 +477,7 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
       } finally {
         enCurso = false;
       }
+      if (sesionVencida && !meta) estado = "sesion";
       ultimoEstado = estado;
       const v = vistaActual(estado);
       pintar(v, faltanEn(estado));
@@ -489,7 +495,7 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
       }
       if (!si) return;
       enCurso = true;
-      vencidaAlBorrar = false;
+      sesionVencida = false;
       try {
         await a.borrarDescarga(caches);
       } catch {}
@@ -499,7 +505,7 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
         meta = null;
       }
       enCurso = false;
-      ultimoEstado = vencidaAlBorrar && !meta ? "sesion" : null;
+      ultimoEstado = sesionVencida && !meta ? "sesion" : null;
       fallidasIncompleta = 0;
       fotosIncompleta = [];
       borradoFallido = !!meta;

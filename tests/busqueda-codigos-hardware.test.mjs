@@ -252,12 +252,13 @@ test("sin conexión: busca en la descarga y solo lee por el service worker", asy
 test("hayIndiceDescargado: solo con el índice de Pagefind en una descarga vigente", async () => {
   const ORIGEN = "https://docs.example";
   const entrada = `${ORIGEN}/pagefind/pagefind-entry.json`;
-  const caches = (nombre, urls) => ({ keys: async () => [nombre], open: async () => ({ keys: async () => urls.map((url) => ({ url })) }) });
+  const caches = (nombre, urls, nota = {}) => ({ keys: async () => [nombre], open: async () => ({ keys: async () => urls.map((url) => ({ url })), match: async () => nota && Response.json(nota) }) });
   const pedir = async (u) => (u === entrada ? Response.json({}) : Response.error());
   const deps = { caches: caches("vtdocs-descarga-0123456789abcdef-1", [`${ORIGEN}/uuv/`, entrada]), pedir, origen: ORIGEN };
   assert.equal(await hayIndiceDescargado(deps), true);
   assert.equal(await hayIndiceDescargado({ ...deps, caches: caches("vtdocs-paginas-4", [entrada]) }), false, "lo visitado puede estar a medias");
   assert.equal(await hayIndiceDescargado({ ...deps, caches: caches("vtdocs-descarga-0123456789abcdef-1", [`${ORIGEN}/uuv/`]) }), false);
   assert.equal(await hayIndiceDescargado({ ...deps, pedir: async () => { throw new TypeError("sin red"); } }), false, "descarga vencida");
+  for (const nota of [undefined, { sinBusqueda: true }]) assert.equal(await hayIndiceDescargado({ ...deps, caches: caches("vtdocs-descarga-0123456789abcdef-1", [entrada], nota ?? null) }), false, "a medias o con el índice incompleto");
   assert.equal(await hayIndiceDescargado({ ...deps, caches: undefined }), false);
 });

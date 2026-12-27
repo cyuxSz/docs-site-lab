@@ -151,7 +151,7 @@ export function conectarIndice({ proyecto, disciplina, senal, ed, zonaDescargar,
       if (senal.aborted) return;
       confirmadas = g.status === 200 && Array.isArray(g.json?.paginas)
         ? conTitulosRecientes(g.json.paginas, alPedir, ed.indice)
-        : conTitulosRecientes(confirmadas ?? [], antes, ed.indice);
+        : Array.isArray(confirmadas) ? conTitulosRecientes(conTitulosRecientes(confirmadas, antes, alPedir), alPedir, ed.indice) : undefined;
     }
     guardandoOrden = false;
     listaIndice.removeAttribute("aria-busy");
