@@ -108,7 +108,7 @@ const avisoCitas = avisoRevision(revision);
   </nav>
   <div class="container">
     <div class="doc doc-wiki">
-      <div class="barra-caja barra-caja-izq" role="dialog" aria-modal="true" aria-label="Navegación de la wiki">
+      <div class="barra-caja barra-caja-izq" role="group" aria-label="Navegación de la wiki">
         <button type="button" class="barra-btn" data-barra="izq" aria-controls="barra-izq" aria-expanded="false" aria-label="Ocultar navegación" title="Ocultar navegación"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
         <SideNav id="barra-izq" projectId={p.id} projectName={p.name} pages={p.pageList} currentRoute={route} rutas={p.rutas?.length ? `/${p.id}/rutas/` : undefined} hasDiagrams={p.diagramList.length > 0} />
       </div>
@@ -253,7 +253,7 @@ const avisoCitas = avisoRevision(revision);
           </template>
         ))}
       </main>
-      <div class="barra-caja barra-caja-der" role="dialog" aria-modal="true" aria-label="Índice y datos de la página">
+      <div class="barra-caja barra-caja-der" role="group" aria-label="Índice y datos de la página">
       <button type="button" class="barra-btn" data-barra="der" aria-controls="barra-der" aria-expanded="false" aria-label="Ocultar índice" title="Ocultar índice"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
       <aside class="meta" id="barra-der" aria-label="Datos de la página" data-pagefind-ignore="all">
         <dl>

@@ -51,7 +51,7 @@ async function probar() {
   process.on("SIGTERM", parar);
   let sitio, entrada;
   try {
-    if (!existsSync(new URL("../../node_modules/wrangler", import.meta.url))) {
+    if (!existsSync(new URL("../../node_modules/.package-lock.json", import.meta.url))) {
       console.log("Instalo las dependencias con npm ci.");
       await npmLocal(["ci", "--no-audit", "--no-fund"], signal);
     }

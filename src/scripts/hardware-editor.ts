@@ -828,6 +828,7 @@ async function iniciar(root: HTMLElement) {
   const previaViva = crearDebounce(() => {
     if (previaVisible()) void pintarMd(previa, textarea.value, tituloVisible());
   }, DEBOUNCE_PREVIA_MS);
+  escuchar(inputTitulo, "input", previaViva);
   escuchar(textarea, "input", () => {
     previaViva();
     actualizarSinGuardar();

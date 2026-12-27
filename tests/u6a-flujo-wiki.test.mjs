@@ -2,12 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { JSDOM } from "jsdom";
+import { flujoPaquete } from "../src/lib/flujo-paquete.ts";
+import { rosDeRama } from "../src/lib/ramas.ts";
+import { nodosPaqueteRamas } from "../src/lib/rama-elegida.ts";
 
 const nodo = (id, label, category, opciones = {}) => ({ id, label, category, configs: [], ...opciones });
 const arista = (source, target, kind) => ({ source, target, kind, label: null, file: "fuente.cpp", line: 1 });
 
 test("diagrama de paquete: interfaces reales sin truncar ni incluir el plan, con distintas entradas y salidas por rama", async () => {
-  const { flujoPaquete } = await import("../src/lib/flujo-paquete.ts");
   const nodoActivo = nodo("pkg/control", "control", "ros2_node", { package: "pkg", status: "en_uso" });
   const topicos = ["/a", "/b", "/c", "/d", "/e"].map((t) => nodo(t, t, "ros2_topic"));
   const principal = {
@@ -57,6 +59,8 @@ const dist = (ruta) => new URL(`../dist/uuv/${ruta}/index.html`, import.meta.url
 function buscarFlujo() {
   const paquetes = new URL("../dist/uuv/packages/", import.meta.url);
   if (!existsSync(paquetes)) return null;
+  const datos = new URL("../.content/data/uuv.json", import.meta.url);
+  const proyecto = existsSync(datos) ? JSON.parse(readFileSync(datos, "utf8")) : null;
   let candidatas = 0;
   for (const entrada of readdirSync(paquetes, { withFileTypes: true })) {
     if (!entrada.isDirectory()) continue;
@@ -71,11 +75,12 @@ function buscarFlujo() {
       const alterna = radios.find((r) => r.value !== principal)?.value;
       const bloques = [...d.querySelectorAll(".wiki-flujo")];
       if (!principal || !alterna || !d.querySelector("[data-cita]")) continue;
-      candidatas++;
+      // Un paquete sin interfaces en una rama no tiene diagrama en ella: no cuenta.
+      if (nodosPaqueteRamas(proyecto, entrada.name).filter((r) => flujoPaquete(rosDeRama(proyecto, r.id), entrada.name)).length > 1) candidatas++;
       if (bloques.length > 1) return { html, principal, alterna };
     } finally { window.close(); }
   }
-  assert.equal(candidatas, 0, "hay paquetes con dos ramas y citas, pero ninguno pinta su diagrama");
+  assert.equal(candidatas, 0, "hay paquetes con interfaces en dos ramas, pero ninguno pinta sus diagramas");
   return null;
 }
 
