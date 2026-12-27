@@ -84,7 +84,7 @@ function red(paginas, rutas = {}, archivos = ARCHIVOS) {
 const deps = (caches, r, extra = {}) => ({ caches, fetch: r.fn, storage: null, locks: null, almacen: { getItem: () => "ana" }, origen: ORIGEN, ahora: () => AHORA, fotos: true, ...extra });
 const nombres = (c) => [...c.datos.keys()].filter((n) => n.startsWith("vtdocs-descarga-"));
 const PURGA = abs("/__vtdocs/purga"); // marca del service worker en una descarga sin terminar
-const guardadas = (c, n = nombres(c)[0]) => [...(c.datos.get(n)?.keys() ?? [])].filter((u) => u !== PURGA);
+const guardadas = (c, n = nombres(c)[0]) => [...(c.datos.get(n)?.keys() ?? [])].filter((u) => !u.startsWith(PURGA));
 const MD = { pcb: `![Placa](${foto(1)})\n\n[Plano](${foto(3)})\n\n![Dibujo](${foto(4)})`, motor: `Texto\n\n![Motor](${foto(2)})` };
 
 async function anterior(c, fotos) {
@@ -519,6 +519,17 @@ test("ola7 fotos · si se pierde el acceso con la descarga en curso, no queda ni
   assert.deepEqual(nombres(s.caches), [vieja]);
 });
 
+test("ola7 fotos · perder el acceso a otro proyecto no cancela la descarga en curso", async () => {
+  const { descargar } = await cargar();
+  const s = sw(() => basica("", 403));
+  const r = red(MD, { [foto(2)]: async () => {
+    await s.pedir(foto(1, "usv"));
+    await s.pedir("/api/hardware/?proyecto=usv&disciplina=electronica");
+    return basica("x".repeat(50));
+  } });
+  assert.equal((await descargar(deps(s.caches, r))).estado, "lista");
+});
+
 test("ola7 fotos · un 403 no vuelve a crear una descarga ya borrada, y cuenta bien si la descarga termina a la vez", async () => {
   const s = sw(() => basica("", 403));
   await sembrar(s.caches, [foto(1)]);
@@ -542,7 +553,7 @@ test("ola7 fotos · un 403 no vuelve a crear una descarga ya borrada, y cuenta b
       const c = await abrir(n);
       const poner = c.put;
       c.put = async (r, res) => {
-        if (n === COPIA && r === "/__vtdocs/purga") {
+        if (n === COPIA && r === "/__vtdocs/purga/uuv") {
           if (fallos-- > 0) throw new DOMException("lleno", "QuotaExceededError");
           if (!lleno) await poner("/__vtdocs/descarga", basica({ ...META, bytes: 1100, fotos: { guardadas: 1, bytes: 100, fallidas: [] } }));
         }
@@ -552,7 +563,7 @@ test("ola7 fotos · un 403 no vuelve a crear una descarga ya borrada, y cuenta b
     };
     await s.pedir(foto(1));
     s.caches.open = abrir;
-    if (lleno) assert.ok(await cache.match(PURGA), "la marca se pone cuando ya hay sitio");
+    if (lleno) assert.ok(await cache.match(PURGA + "/uuv"), "la marca se pone cuando ya hay sitio");
     else {
       const nota = await (await cache.match("/__vtdocs/descarga")).json();
       assert.deepEqual([nota.bytes, nota.fotos.guardadas, nota.fotos.fallidas.length], [1000, 0, 1]);

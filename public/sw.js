@@ -20,7 +20,7 @@ const CABECERA_DESCARGA = "x-vtdocs-descarga";
 const CACHE_SESION = PREFIJO + "sesion";
 const CLAVE_SESION = PREFIJO_INTERNO + "sesion";
 const CLAVE_META = PREFIJO_INTERNO + "descarga"; // la escribe la descarga al terminar (src/lib/descarga.ts)
-const CLAVE_PURGA = PREFIJO_INTERNO + "purga"; // se quitó algo de una descarga sin terminar: al acabar se descarta entera
+const CLAVE_PURGA = PREFIJO_INTERNO + "purga"; // + "/<proyecto>": se perdió acceso a algo suyo con la descarga sin terminar; si lo incluye, al acabar se descarta
 // Días que duran sin comprobar la sesión lo visitado (SESSION_DAYS de lib/sesion.mjs) y la descarga.
 const DIAS_PAGINAS = 7;
 const DIAS_DESCARGA = 30;
@@ -364,7 +364,7 @@ async function retirarDeDescarga(nombre, proyecto, ademas) {
   if (!(await cachesDescarga()).includes(nombre)) return; // se borró mientras esperaba su turno: abrirla la crearía otra vez
   const cache = await caches.open(nombre);
   let nota = await cache.match(CLAVE_META);
-  const marcar = () => cache.put(CLAVE_PURGA, new Response("")).then(() => true, () => false);
+  const marcar = () => cache.put(CLAVE_PURGA + "/" + proyecto, new Response("")).then(() => true, () => false);
   const marcada = nota || (await marcar());
   let fotos = 0;
   let quitados = 0; // bytes

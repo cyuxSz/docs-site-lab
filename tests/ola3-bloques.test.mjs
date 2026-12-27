@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
 import { JSDOM } from "jsdom";
 import { partirLectura } from "../src/lib/wiki-lectura.mjs";
-import { bloquesSinIdea } from "../tools/auditoria.mjs";
+import { bloquesSinIdea } from "../tools/bloques-md.mjs";
 
 const RAIZ = fileURLToPath(new URL("..", import.meta.url));
 const leer = (rel) => readFileSync(join(RAIZ, rel), "utf8").replace(/\r\n/g, "\n");

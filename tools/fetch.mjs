@@ -13,7 +13,8 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, rm
 import { dirname, join, posix, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { walk, leerBytesDentro, leerDentro } from "./archivos.mjs";
-import { bloquesSinIdea, leerEstado } from "./auditoria.mjs";
+import { leerEstado } from "./auditoria.mjs";
+import { bloquesSinIdea } from "./bloques-md.mjs";
 import { idsAPodar, mismosDatosPublicos, quitarEntrada } from "./cache-contenido.mjs";
 import { citasDe, extraerLineas } from "./citas.mjs";
 import { codigoSalida } from "./salida.mjs";
