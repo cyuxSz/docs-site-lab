@@ -329,7 +329,7 @@ export function crearDescarga({ proyecto, disciplina, fetch, alProgreso = () => 
         fecha: cuando.toISOString(),
         completo: completa,
         ...(detenida ? { detenida } : {}),
-        faltan: [...fallos, ...pendientes()].map(({ nombre, motivo }) => ({ nombre, motivo })),
+        faltan: [...fallos, ...pendientes()].map(({ clave, nombre, motivo }) => ({ nombre, motivo, ...(clave.startsWith("adjunto:") && { id: clave.slice(8) }) })),
         paginas: listas.map((p) => ({ id: p.slug, titulo: p.titulo, estado: p.estado, revision: p.version, autor: p.autor, fecha: p.actualizado, archivo: nombres.get(p.slug) })),
         adjuntos: [...adjuntos].map(([id, a]) => ({ id, nombre: a.nombre, archivo: rutas.get(id) })),
       };

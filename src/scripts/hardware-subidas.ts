@@ -1,5 +1,5 @@
 // Subida de archivos del editor de hardware: envío con avance, tandas en fila, espera cuando el servidor la pide y reintentos.
-import { alAbortar, enlaceArchivo, mensajeError, porcentaje, urlSubidaDirecta, validarArchivo } from "../lib/hardware-editor";
+import { alAbortar, enlaceArchivo, mensajeError, porcentaje, urlSubidaDirecta, archivoDanado, validarArchivo } from "../lib/hardware-editor";
 import { prepararFoto } from "../lib/foto";
 import { crearFila, enviarConEspera, ErrorSubida, esperarSegundos, type Envio, type ResultadoTurno, type Turno } from "../lib/subir-cola";
 
@@ -73,9 +73,18 @@ export function conectarSubidas({ proyecto, disciplina, senal, corteEdicion, mis
     // porque también se guarda desde la lectura.
     const edicion = enFila?.corte ?? (bloque ? corteEdicion() : undefined);
     let temporizador: ReturnType<typeof setTimeout> | undefined;
+    const quitarBarra = () => {
+      progreso.value = 0;
+      progreso.hidden = true;
+    };
+    // Al cerrar la edición se quita en el acto; lo que esta subida tarde en acabar ya no toca la barra ni el texto de otra.
+    if (edicion) alAbortar(edicion, quitarBarra);
     try {
       const v = validarArchivo(archivo);
       if (!v.ok || (bloque && !bloque.tipos.includes(v.tipo))) return fallar(!v.ok ? v.error : `Tipo de archivo no admitido aquí. Usa: ${bloque!.tipos.join(", ")}.`);
+      const inicio = new Uint8Array(await archivo.slice(0, 1024).arrayBuffer());
+      if (edicion?.aborted) return false;
+      if (archivoDanado(v.tipo, inicio, archivo.size)) return fallar("El archivo está dañado o no es del tipo que dice su nombre.");
       const id = diagrama?.id ?? enFila?.turno.id ?? crypto.randomUUID();
       const rotulo = diagrama ? "Guardando el diagrama…" : `Subiendo ${enFila?.cuenta ?? ""}${nombre}…`;
       lblSubiendo.textContent = rotulo;
@@ -125,8 +134,8 @@ export function conectarSubidas({ proyecto, disciplina, senal, corteEdicion, mis
     } catch (err) {
       // Si el error no trae un estado HTTP conocido se da una causa general.
       const red = err instanceof TypeError;
+      if (edicion?.aborted) return false;
       lblSubiendo.textContent = "";
-      if (bloque && edicion?.aborted) return false;
       const status = err instanceof ErrorSubida ? err.status : 0;
       // El 409 de mensajeError habla de páginas; aquí es un archivo.
       const motivo = status ? mensajeError(status === 409 ? 0 : status) : red ? mensajeError("red") : "No se pudo subir. Revisa el tipo y el tamaño.";
@@ -135,8 +144,7 @@ export function conectarSubidas({ proyecto, disciplina, senal, corteEdicion, mis
       return false;
     } finally {
       clearTimeout(temporizador);
-      progreso.value = 0;
-      progreso.hidden = true;
+      if (!edicion?.aborted) quitarBarra();
     }
   }
 
@@ -146,7 +154,6 @@ export function conectarSubidas({ proyecto, disciplina, senal, corteEdicion, mis
     await pasarTanda(lista.length, (sigue, alTerminar) => fila.agregar(lista, sigue, alTerminar));
   }
 
-  let retocadas = 0; // fotos de la tanda reducidas, convertidas o sin ubicación
   // La foto que se envió en cada turno. Si pudo haber llegado, el reintento manda esa misma: su identificador ya es de esos bytes.
   const enviadas = new WeakMap<Turno<File>, Awaited<ReturnType<typeof prepararFoto>>>();
   const fila = crearFila<File>({ uuid: () => crypto.randomUUID(), subir: subirTurno });
@@ -166,21 +173,19 @@ export function conectarSubidas({ proyecto, disciplina, senal, corteEdicion, mis
     if (!foto.ok) return { ok: false, motivo: foto.error, reintentable: true };
     const fallo = (motivo: string, reintentable: boolean) => (r = { ok: false, motivo, reintentable });
     if (!(await subir(foto.archivo, undefined, undefined, { turno, cuenta: de > 1 ? `${n} de ${de}: ` : "", corte, fallo }))) return r;
-    if (foto.cambio) retocadas++;
-    return { ok: true };
+    return { ok: true, ajustada: Boolean(foto.cambio) };
   }
   // Una tanda nueva o los reintentos: bloquea «Guardar» hasta que termina, dice cómo fue y deja a la vista lo que falló.
   async function pasarTanda(n: number, pasar: (sigue: () => boolean, alTerminar: () => void) => ReturnType<typeof fila.agregar>) {
     if (!n) return;
     const sigue = mismaEdicion();
     contar(n);
-    retocadas = 0;
     const r = await pasar(
       sigue,
       () => contar(-1),
     );
     if (!sigue()) return;
-    const foto = !retocadas ? "" : retocadas === 1 ? " (foto ajustada y sin ubicación)" : ` (${retocadas} fotos ajustadas y sin ubicación)`;
+    const foto = !r.ajustadas ? "" : r.ajustadas === 1 ? " (foto ajustada y sin ubicación)" : ` (${r.ajustadas} fotos ajustadas y sin ubicación)`;
     lblSubiendo.textContent = !r.hechos ? "" : `${r.hechos === 1 ? "1 archivo subido" : `${r.hechos} archivos subidos`}${foto}`;
     const [uno] = r.fallidos;
     if (uno) errorEditor(r.fallidos.length === 1 ? `${uno.archivo.name}: ${uno.motivo}` : `No se subieron ${r.fallidos.length} de ${n} archivos.`);

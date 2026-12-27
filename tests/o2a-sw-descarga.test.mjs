@@ -471,6 +471,13 @@ test("la entrada de Pagefind lleva ?ts=<ms>: se guarda y se encuentra sin él; l
   await meta({ fallidas: 0, omitidas: 1 }); // falta una página, no el índice
   assert.equal(await servida(), "descarga /pagefind/pagefind-entry.json");
 
+  // Aunque sea más reciente, una descarga con el índice incompleto no se antepone a lo visitado; sin nada visitado, es lo que hay.
+  await visitada.put(peticion("/pagefind/pagefind-entry.json"), new Response("visitada antes", { headers: { date: new Date(0).toUTCString() } }));
+  await meta({ fallidas: 1, omitidas: 0, sinBusqueda: true });
+  assert.equal(await servida(), "visitada antes");
+  await visitada.delete(peticion("/pagefind/pagefind-entry.json"));
+  assert.equal(await servida(), "descarga /pagefind/pagefind-entry.json");
+
   const conRed = cargarSW({ red: async () => respuesta(200, { cuerpo: "{}" }) });
   await disparar(conRed, peticion("/pagefind/pagefind-entry.json?ts=1"));
   await disparar(conRed, peticion("/pagefind/pagefind-entry.json?ts=2"));

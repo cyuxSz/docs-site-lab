@@ -22,6 +22,8 @@ const RASTRO_APP_O_ESCRITORIO = new RegExp([...APP_ANTERIOR, "\\bescritorio"].jo
 
 test("o3b · el editor usa la lógica de borradores-ui y resolverConflicto", () => {
   const src = `${editor()}\n${sinComentarios(leer("../src/scripts/hardware-conflicto.ts"))}`;
+  assert.match(editor(), /from "\.\.\/lib\/borradores-ui"/, "el editor la importa");
+  assert.match(editor(), /const \{ abrirConflicto \} = conectarConflicto\(\{/, "y conecta el diálogo de conflicto");
   assert.match(src, /from "\.\.\/lib\/borradores-ui"/, "importa de ../lib/borradores-ui (sin extensión, como los demás)");
   for (const f of ["pintarContador", "resumenBorradores", "avisoCola", "avisoTrasGuardar", "borradorParaOfrecer", "textoOferta", "textoBotonOferta", "accionRecuperar", "avisoDescartar", "pintarComparacion"]) {
     assert.match(src, new RegExp(`\\b${f}\\(`), `el editor llama a ${f}`);

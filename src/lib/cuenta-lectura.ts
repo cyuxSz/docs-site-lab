@@ -32,6 +32,7 @@ export function fijarCuenta(doc: any, cuenta: string | null): void {
   try {
     const datos = doc.documentElement.dataset;
     if (cuenta && !datos.cuentaLectura) datos.cuentaLectura = cuenta;
+    datos.cuentaComprobada = "1"; // también si no es de nadie
   } catch {}
 }
 
@@ -76,7 +77,7 @@ export function conCuenta(doc: Document, alm: Almacen, usar: (propio: Almacen) =
 /** Se cumple cuando se sabe de quién es la página, o que no es de nadie. Si el aviso no llega, a los `maxMs`. */
 export const cuentaComprobada = (doc: Document, maxMs = 5000): Promise<void> =>
   new Promise((listo) => {
-    if (doc.documentElement.dataset.cuentaLectura) return listo();
+    if (doc.documentElement.dataset.cuentaComprobada) return listo();
     doc.addEventListener(EVENTO_USUARIO_COMPROBADO, () => listo(), { once: true });
     setTimeout(listo, maxMs);
   });

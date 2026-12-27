@@ -27,12 +27,15 @@ export function conectarHistorial({ senal, api, msg, pintarMd, mostrarEstado, mo
   const historialEstado = $("[data-hw-historial-estado]");
   const listaRevisiones = $("[data-hw-revisiones]");
 
+  let consulta = 0;
   async function cargarHistorial() {
     const pagina = paginaActual();
     if (!pagina) return;
+    const esta = ++consulta;
     historialEstado.textContent = "Cargando historial…";
     listaRevisiones.replaceChildren();
     const r = await api("GET", { query: { pagina: pagina.slug, revisiones: "1" } });
+    if (esta !== consulta || paginaActual()?.slug !== pagina.slug) return; // mientras llegaba se guardó o se abrió otra página
     if (r.status !== 200 || !Array.isArray(r.json?.revisiones)) {
       historialEstado.textContent = msg(r);
       return;

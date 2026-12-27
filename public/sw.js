@@ -20,6 +20,7 @@ const CABECERA_DESCARGA = "x-vtdocs-descarga";
 const CACHE_SESION = PREFIJO + "sesion";
 const CLAVE_SESION = PREFIJO_INTERNO + "sesion";
 const CLAVE_META = PREFIJO_INTERNO + "descarga"; // la escribe la descarga al terminar (src/lib/descarga.ts)
+const CLAVE_PURGA = PREFIJO_INTERNO + "purga"; // + "/<proyecto>": se perdió acceso a algo suyo con la descarga sin terminar; si lo incluye, al acabar se descarta
 // Días que duran sin comprobar la sesión lo visitado (SESSION_DAYS de lib/sesion.mjs) y la descarga.
 const DIAS_PAGINAS = 7;
 const DIAS_DESCARGA = 30;
@@ -338,13 +339,7 @@ async function purgar(peticion, decision) {
     await Promise.all([CACHE_PAGINAS].concat(descargas).map((n) => caches.delete(n)));
   } else if (decision === "fotos") {
     const proyecto = new URL(peticion.url).searchParams.get("proyecto");
-    for (const nombre of await cachesDescarga()) {
-      const cache = await caches.open(nombre);
-      for (const clave of await cache.keys()) {
-        const url = typeof clave === "string" ? clave : clave && clave.url;
-        if (esFotoDe(url, proyecto)) await cache.delete(url);
-      }
-    }
+    for (const nombre of await cachesDescarga()) await quitarDeDescarga(nombre, proyecto);
   } else if (decision === "url") {
     const descargas = await cachesDescarga();
     for (const nombre of [CACHE_PAGINAS].concat(descargas)) {
@@ -353,14 +348,49 @@ async function purgar(peticion, decision) {
     }
     const indice = indiceHardware(peticion.url);
     if (!indice) return;
-    for (const nombre of descargas) {
-      const cache = await caches.open(nombre);
-      for (const clave of await cache.keys()) {
-        const url = typeof clave === "string" ? clave : clave && clave.url;
-        if (esPaginaDeIndice(url, indice) || esFotoDe(url, indice.proyecto)) await cache.delete(url);
-      }
+    for (const nombre of descargas) await quitarDeDescarga(nombre, indice.proyecto, (url) => esPaginaDeIndice(url, indice));
+  }
+}
+
+// Quita de una descarga las fotos del proyecto y las URL que cumplan `ademas`. Si la descarga sigue en curso podría guardar
+// otra después de este recorrido: se le deja una marca. Si ya terminó, su nota pasa a decir cuántas fotos faltan.
+// De una en una: dos a la vez partirían de la misma nota y la última borraría lo que anotó la otra.
+let ultimaRetirada = Promise.resolve();
+function quitarDeDescarga(...args) {
+  ultimaRetirada = ultimaRetirada.catch(() => {}).then(() => retirarDeDescarga(...args));
+  return ultimaRetirada;
+}
+async function retirarDeDescarga(nombre, proyecto, ademas) {
+  if (!(await cachesDescarga()).includes(nombre)) return; // se borró mientras esperaba su turno: abrirla la crearía otra vez
+  const cache = await caches.open(nombre);
+  let nota = await cache.match(CLAVE_META);
+  const marcar = () => cache.put(CLAVE_PURGA + "/" + proyecto, new Response("")).then(() => true, () => false);
+  const marcada = nota || (await marcar());
+  let fotos = 0;
+  let quitados = 0; // bytes
+  for (const clave of await cache.keys()) {
+    const url = typeof clave === "string" ? clave : clave && clave.url;
+    const esFoto = esFotoDe(url, proyecto);
+    if (!esFoto && !(ademas && ademas(url))) continue;
+    const copia = esFoto ? await cache.match(url) : undefined;
+    const tamano = copia ? await copia.blob().then((b) => b.size, () => 0) : 0; // medir nunca impide borrar
+    if ((await cache.delete(url)) && esFoto) {
+      fotos++;
+      quitados += tamano;
     }
   }
+  if (!marcada) await marcar(); // no cabía: ahora hay sitio
+  if (!nota) nota = await cache.match(CLAVE_META); // pudo terminar mientras tanto
+  if (!nota || !fotos) return;
+  try {
+    const meta = await nota.json();
+    const antes = meta.fotos;
+    const bytes = Math.min(quitados, antes.bytes);
+    const faltan = Array.from({ length: fotos }, () => ({ nombre: "Foto", pagina: proyecto, motivo: "acceso" }));
+    meta.fotos = { guardadas: Math.max(0, antes.guardadas - fotos), bytes: antes.bytes - bytes, fallidas: antes.fallidas.concat(faltan) };
+    meta.bytes = Math.max(0, meta.bytes - bytes);
+    await cache.put(CLAVE_META, new Response(JSON.stringify(meta), { headers: { "Content-Type": "application/json" } }));
+  } catch (e) {} // nota de otra versión: se queda como está
 }
 
 // { proyecto, disciplina } si la URL es una lectura exacta del índice de hardware (sin pagina); si no, null. Pura.
@@ -515,8 +545,11 @@ async function redPrimero(event) {
     const clave = claveDe(peticion.url);
     // La entrada de Pagefind nombra archivos por su hash. Una descarga con el índice completo los trae todos; una entrada visitada después puede
     // ser de otra publicación, con archivos que no están guardados.
-    const deDescarga = clave.endsWith("/pagefind/pagefind-entry.json") && vig.descarga ? await entradaDescargada(clave) : undefined;
-    return deDescarga || (await copiaVigente(clave, vig)) || Response.error();
+    if (clave.endsWith("/pagefind/pagefind-entry.json")) {
+      const entrada = (vig.descarga && (await entradaDescargada(clave))) || (await copiaVigente(clave, { ...vig, descarga: false }));
+      if (entrada) return entrada; // si no, vale también la de una descarga incompleta
+    }
+    return (await copiaVigente(clave, vig)) || Response.error();
   }
 }
 

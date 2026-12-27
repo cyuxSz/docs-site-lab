@@ -2,6 +2,7 @@
 // de lector, la vista de lectura y los borradores de este dispositivo. No depende de en qué archivo vive cada pieza.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { idbFalsa } from "./fixtures/o4b-dobles.mjs";
 import { abrirEditor } from "./fixtures/ola6-editor.mjs";
 
@@ -49,6 +50,18 @@ test("cancelar con cambios pregunta: «No» y Escape conservan lo escrito; acept
   assert.equal(e.pedidos.some((p) => p.startsWith("PUT")), false);
 });
 
+test("la vista previa en Markdown enseña el título nuevo mientras se escribe, sin salir del campo", async (t) => {
+  const e = await abrirEditor(t);
+  await e.editar();
+  escribir(e, "# PCB\n\nTexto\n");
+  e.$("#hw-tab-previa").click();
+  await e.hasta(() => e.$("[data-hw-previa] h1"), "la vista previa");
+  e.$("#hw-titulo").value = "Placa nueva";
+  e.$("#hw-titulo").dispatchEvent(new e.w.Event("input", { bubbles: true }));
+  await e.hasta(() => e.$("[data-hw-previa] h1")?.textContent === "Placa nueva", "el título nuevo en la vista previa");
+  assert.equal(e.$("#hw-md").value, "# PCB\n\nTexto\n");
+});
+
 test("borrar pregunta antes y manda la versión; si el servidor lo rechaza, la página sigue", async (t) => {
   const borrados = [];
   const e = await abrirEditor(t, { api: (_u, init) => (init.method === "DELETE" ? (borrados.push(JSON.parse(init.body)), json(409, { codigo: "candado" })) : null) });
@@ -85,6 +98,31 @@ test("nueva página: sin letras ni números se explica; el slug no repite uno qu
   e.$("#hw-nueva [data-hw-no]").click();
   assert.equal(e.$("#hw-nueva").open, false);
   assert.equal(e.w.document.activeElement, e.$("[data-hw-nueva]"));
+});
+
+test("nueva página: desde una página propone su sección, y la plantilla no la cambia; desde el tablero propone la de la plantilla", async (t) => {
+  const api = (seccion) => (url) => (url.searchParams.has("pagina") ? null : json(200, { yo: "edi", editable: true, paginas: [{ slug: "pcb", titulo: "PCB", seccion }] }));
+  const plantilla = (e, v) => {
+    const o = e.$(`#hw-nueva [name=plantilla][value=${v}]`);
+    o.checked = true;
+    o.dispatchEvent(new e.w.Event("change", { bubbles: true }));
+    return e.$("#hw-nueva-seccion").value;
+  };
+  for (const [seccion, tablero, propuestas] of [["circuitos", false, ["circuitos", "circuitos"]], ["otras", false, ["otras", "otras"]], ["circuitos", true, ["", "potencia"]]]) {
+    const e = await abrirEditor(t, { api: api(seccion), tablero });
+    // Las secciones las escribe el servidor.
+    e.$("#hw-nueva-seccion").innerHTML = '<option value=""></option><option value="potencia"></option><option value="circuitos"></option><option value="otras"></option>';
+    const boton = e.$(tablero ? "[data-hw-panel-nueva]" : "[data-hw-nueva]");
+    await e.hasta(() => (boton.click(), e.$("#hw-nueva").open), "el diálogo abierto");
+    assert.deepEqual([e.$("#hw-nueva-seccion").value, plantilla(e, "pinout")], propuestas);
+  }
+});
+
+test("nueva página: se puede elegir «Otras páginas», y «Elegir después» no promete dónde queda", () => {
+  const astro = readFileSync(new URL("../src/pages/[project]/[disciplina].astro", import.meta.url), "utf8");
+  const opciones = astro.match(/<select id="hw-nueva-seccion"[\s\S]*?<\/select>/)[0];
+  assert.match(opciones, /<option value="">Elegir después<\/option>/);
+  assert.match(opciones, /\{secciones\.map\(/);
 });
 
 test("auditoría: el cambio se guarda y la insignia lo sigue; si falla, el selector vuelve a lo guardado", async (t) => {
@@ -134,7 +172,7 @@ test("vista de lector: entra, sale con Escape y devuelve el foco; con un diálog
   e.$("#hw-borrar").close();
   escape();
   assert.equal(html.hasAttribute("data-vista-lector"), false);
-  assert.equal(e.w.document.activeElement, e.$("[data-hw-ver-lector]"));
+  assert.equal(e.w.document.activeElement, e.$("[data-pagina-menu-btn]"), "el menú que tiene el botón está cerrado");
   await e.editar();
   e.$("[data-hw-ver-lector]").click();
   assert.equal(html.hasAttribute("data-vista-lector"), false);

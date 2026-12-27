@@ -6,8 +6,9 @@ import { almacenPersonal, EVENTO_CUENTA_INVALIDADA } from "../lib/cuenta-lectura
 import { almacenSeguro } from "../lib/rutas.ts";
 import { fijarRamaResultado } from "../lib/pagefind-grafo.ts";
 import { enComponente, escribiendoEn } from "../lib/atajos";
-import { buscarCodigos, leerIndice, pareceCodigo, unirCoincidencias, type Coincidencias, type PaginaCodigos } from "../lib/busqueda-codigos.ts";
-import { estadoDescarga, filasCodigoHardware, filasHardware, MIN_LETRAS, textoEstado } from "../lib/busqueda-hardware.ts";
+import { buscarCodigos, leerIndice, leerTitulos, pareceCodigo, unirCoincidencias, type Coincidencias } from "../lib/busqueda-codigos.ts";
+import { plegar, titulosParecidos } from "../lib/parecidos.ts";
+import { contarWiki, estadoDescarga, filasCodigoHardware, filasHardware, filasParecidas, MIN_LETRAS, textoEstado, textoTotal } from "../lib/busqueda-hardware.ts";
 
 // Búsquedas recientes de esta cuenta. Si el buscador ya estaba abierto al saberse cuál es, se pintan entonces.
 const { alm, cambiar } = almacenPersonal(document, almacenSeguro(() => localStorage), () => {
@@ -44,7 +45,9 @@ function relevarProvisional() {
   const { value, selectionStart, selectionEnd } = provisional;
   provisional.remove();
   // Las coincidencias exactas van justo debajo del campo, antes de los filtros y resultados de Pagefind.
-  if (cajaCod) dialog.querySelector(".pagefind-ui__drawer")?.before(cajaCod);
+  const cajon = dialog.querySelector(".pagefind-ui__drawer");
+  if (total) cajon?.before(total);
+  if (cajaCod) cajon?.before(cajaCod);
   if (value) {
     nuevo.value = value;
     ui?.triggerSearch(value);
@@ -59,9 +62,66 @@ function relevarProvisional() {
 const cajaHw = dialog.querySelector<HTMLElement>("[data-busqueda-hw]");
 const estadoHw = dialog.querySelector<HTMLElement>("[data-busqueda-hw-estado]");
 const listaHw = dialog.querySelector<HTMLElement>("[data-busqueda-hw-lista]");
+const tituloHw = dialog.querySelector<HTMLElement>("#busqueda-hw-titulo");
 let esperaHw = 0;
 let peticionHw: AbortController | null = null;
 let ultimaHw = "";
+let sugerido = 0; // el turno que ya pidió sugerencias de la wiki
+let filasWiki: HTMLElement[] = []; // las que puso
+const conFiltro = () => cajaPagefind.querySelector(".pagefind-ui__filter-checkbox:checked") !== null;
+let turnoHw = 0; // sube con cada búsqueda y al cerrar: lo que llega tarde no entra en otra, aunque el texto sea el mismo
+// «aviso» es un texto que hay que leer aunque la wiki tenga resultados: no se pudo buscar o no se revisó todo.
+let hw: { estado: "" | "buscando" | "vacio" | "parecidas" | "hay" | "aviso"; filas: number; hayMas: boolean; parcial?: boolean } = { estado: "", filas: 0, hayMas: false };
+const total = dialog.querySelector<HTMLElement>("[data-busqueda-total]");
+
+// Las dos búsquedas llegan por separado y se leen como una: «sin resultados» solo sale cuando ninguna encontró nada, y los
+// filtros, que son de la wiki, solo cuando hay algo que filtrar.
+function combinar() {
+  const wiki = contarWiki(cajaPagefind);
+  const conCodigos = cajaCod?.hidden === false;
+  if (filasWiki.length && conFiltro()) {
+    // Las sugeridas no obedecen a los filtros: se retiran, y vuelven al quitarlos.
+    for (const fila of filasWiki) fila.remove();
+    filasWiki = [];
+    sugerido = 0;
+    if (!listaHw?.childElementCount) hw = { ...hw, estado: "vacio" };
+  }
+  if (cajaHw) cajaHw.hidden = !hw.estado || (ui !== null && (hw.estado === "vacio" || (hw.estado === "parecidas" && conCodigos && !hw.parcial)));
+  if (tituloHw) tituloHw.textContent = hw.estado === "parecidas" ? "Quizá buscabas" : "Electrónica y Mecánica";
+  if (estadoHw && hw.estado === "parecidas") {
+    const parecidos = `${wiki === 0 ? "No hay resultados con esas palabras. Estos títulos se parecen:" : "Títulos parecidos a lo que escribiste:"}${hw.parcial ? " (no se pudo revisar todo)" : ""}`;
+    if (estadoHw.textContent !== parecidos) estadoHw.textContent = parecidos;
+  }
+  const texto = textoTotal(wiki, hw.filas, hw.hayMas);
+  if (total && total.textContent !== texto) total.textContent = texto;
+  const algoFuera = conCodigos || (hw.estado !== "" && hw.estado !== "vacio" && hw.estado !== "aviso") || hw.filas > 0;
+  cajaPagefind.toggleAttribute("data-sin-aviso", texto !== "" || (wiki === 0 && algoFuera));
+  cajaPagefind.toggleAttribute("data-sin-filtros", wiki === 0 && !conFiltro());
+  estadoHw?.toggleAttribute("data-en-total", texto !== "" && hw.estado === "hay" && !hw.hayMas);
+  if (wiki !== null && !conCodigos && (hw.estado === "vacio" || hw.estado === "parecidas")) void sugerirWiki();
+}
+
+// Las páginas de la wiki con un título parecido se suman a las que sugiere la API. No basta con que Pagefind no encuentre nada:
+// de una palabra que no existe busca su comienzo, y casi siempre trae algo.
+async function sugerirWiki() {
+  const texto = ultimaHw;
+  const turno = turnoHw;
+  if (!texto || turno === sugerido || conFiltro()) return;
+  sugerido = turno;
+  const titulos = leerTitulos(await pedirIndice());
+  if (!dialog.open || turno !== turnoHw) return;
+  // Se marcó un filtro mientras llegaba: al quitarlo se vuelve a intentar.
+  if (conFiltro()) return void (sugerido = 0);
+  const buscados = plegar(texto).split(/\s+/).filter(Boolean);
+  // Con un título que ya tiene esas palabras, no hay nada que corregir.
+  if (titulos.some(({ titulo }) => buscados.every((t) => plegar(titulo).includes(t)))) return;
+  const filas = titulosParecidos(titulos, buscados);
+  if (!filas.length || !listaHw) return;
+  filasWiki = filas.map(({ ruta, titulo }) => filaHw({ titulo, href: ruta, origen: "Wiki", extracto: "" }));
+  listaHw.prepend(...filasWiki);
+  hw = { ...hw, estado: "parecidas" };
+  combinar();
+}
 
 // --- Palabras sin red: Pagefind necesita su índice, que solo viene entero en la descarga ---
 const cajaPagefind = document.getElementById("pagefind")!;
@@ -80,13 +140,16 @@ function buscarHw() {
   // Pagefind puede terminar de cargar con el diálogo ya cerrado: no se gasta una búsqueda en nadie.
   if (!dialog.open || !cajaHw || !estadoHw || !listaHw || texto === ultimaHw) return;
   ultimaHw = texto;
+  turnoHw++;
+  filasWiki = [];
   clearTimeout(esperaHw);
   peticionHw?.abort();
   listaHw.replaceChildren();
   estadoHw.textContent = "";
   codigosHw = SIN_CODIGOS;
-  cajaHw.hidden = texto.length < MIN_LETRAS;
-  if (cajaHw.hidden) return;
+  hw = { estado: texto.length < MIN_LETRAS ? "" : "buscando", filas: 0, hayMas: false };
+  combinar();
+  if (!hw.estado) return;
   estadoHw.textContent = "Buscando…";
   esperaHw = window.setTimeout(async () => {
     const peticion = (peticionHw = new AbortController());
@@ -96,11 +159,14 @@ function buscarHw() {
       if (peticion.signal.aborted) return;
       avisarIndice(true);
       codigosHw = filasCodigoHardware(datos?.codigos);
-      pintarCod();
       const filas = filasHardware(datos);
+      const parecidas = filas?.length === 0 ? filasParecidas(datos) : [];
+      const [hayMas, parcial] = [datos?.hayMas === true, datos?.parcial === true];
       // Un código que solo está en una tabla de materiales o en un bloque sale arriba, no aquí: «Sin resultados» lo negaría.
-      estadoHw.textContent = textoEstado(filas?.length ?? null, datos?.hayMas === true, datos?.parcial === true, codigosHw.total);
-      listaHw.replaceChildren(...(filas ?? []).map(filaHw));
+      estadoHw.textContent = textoEstado(filas?.length ?? null, hayMas, parcial, codigosHw.total);
+      listaHw.replaceChildren(...(parecidas.length ? parecidas : filas ?? []).map(filaHw));
+      hw = { parcial, estado: parecidas.length ? "parecidas" : !filas || parcial ? "aviso" : filas.length ? "hay" : "vacio", filas: filas?.length ?? 0, hayMas };
+      pintarCod();
     } catch {
       if (peticion.signal.aborted) return;
       // Sin red, los códigos se buscan en lo descargado. El módulo solo se carga entonces.
@@ -112,6 +178,7 @@ function buscarHw() {
       avisarIndice(hayIndice);
       estadoHw.textContent = local ? estadoDescarga(local.parcial) : textoEstado(null, false);
       codigosHw = filasCodigoHardware(local);
+      hw = { estado: "aviso", filas: 0, hayMas: false };
       pintarCod();
     }
   }, 300);
@@ -122,7 +189,7 @@ const cajaCod = dialog.querySelector<HTMLElement>("[data-busqueda-codigos]");
 const estadoCod = dialog.querySelector<HTMLElement>("[data-busqueda-codigos-estado]");
 const listaCod = dialog.querySelector<HTMLElement>("[data-busqueda-codigos-lista]");
 const SIN_CODIGOS: Coincidencias = { filas: [], total: 0 };
-let indiceCod: Promise<PaginaCodigos[] | null> | null = null;
+let indiceCod: Promise<unknown> | null = null;
 let codigosWiki = SIN_CODIGOS;
 let codigosHw = SIN_CODIGOS; // los de Electrónica y Mecánica llegan después, con la respuesta de la API
 
@@ -132,6 +199,15 @@ function pintarCod() {
   cajaCod.hidden = !filas.length;
   estadoCod.textContent = !filas.length ? "" : total > filas.length ? `${filas.length} de ${total} páginas` : total === 1 ? "1 página" : `${total} páginas`;
   listaCod.replaceChildren(...filas.map(filaHw));
+  combinar();
+}
+
+// Se descarga la primera vez que hace falta. Si falla, se reintenta con la siguiente tecla.
+async function pedirIndice(): Promise<unknown> {
+  indiceCod ??= fetch("/pagefind/codigos.json", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const datos = await indiceCod;
+  if (!leerIndice(datos)) indiceCod = null;
+  return datos;
 }
 
 async function buscarCod() {
@@ -140,10 +216,7 @@ async function buscarCod() {
     codigosWiki = SIN_CODIGOS;
     return pintarCod();
   }
-  // El índice se descarga con el primer código que se escribe. Si falla, se reintenta con la siguiente tecla.
-  indiceCod ??= fetch("/pagefind/codigos.json", { credentials: "same-origin" }).then(async (r) => (r.ok ? leerIndice(await r.json()) : null)).catch(() => null);
-  const indice = await indiceCod;
-  if (!indice) indiceCod = null;
+  const indice = leerIndice(await pedirIndice());
   if (!dialog.open || (campo()?.value ?? "").trim() !== texto) return;
   codigosWiki = buscarCodigos(indice ?? [], texto);
   pintarCod();
@@ -220,13 +293,16 @@ async function openSearch() {
       if (componiendo) await new Promise((r) => provisional?.addEventListener("compositionend", r, { once: true }));
       // highlightParam: la UI lo reenvía al núcleo (pagefind_options) y los resultados enlazan a …/?q=término.
       // @ts-expect-error global que define pagefind-ui.js
-      ui = new window.PagefindUI({ element: "#pagefind", showSubResults: true, resetStyles: false, autofocus: true, highlightParam: PARAM_RESALTADO, openFilters: ["proyecto", "tipo", "paquete"], processResult: (r: Parameters<typeof fijarRamaResultado>[0]) => fijarRamaResultado(r, location.origin) }) as PagefindUIInstancia;
+      ui = new window.PagefindUI({ element: "#pagefind", showSubResults: true, resetStyles: false, autofocus: true, highlightParam: PARAM_RESALTADO, openFilters: window.matchMedia?.("(min-width: 700px)")?.matches ? ["proyecto", "tipo", "paquete"] : [], processResult: (r: Parameters<typeof fijarRamaResultado>[0]) => fijarRamaResultado(r, location.origin) }) as PagefindUIInstancia;
       if (fallo) {
         delete cajaPagefind.dataset.sinIndice;
         if (aviso) aviso.textContent = "";
         ultimaHw = ""; // la búsqueda de antes se repite: vuelve a decir si hay índice
       }
       relevarProvisional();
+      combinar();
+      // Pagefind no avisa cuando termina: se mira lo que pinta.
+      new MutationObserver(combinar).observe(cajaPagefind, { childList: true, subtree: true, characterData: true });
     } catch {
       // Sin red no cargó: se reintenta la próxima vez que se abra. En `astro dev` no existe.
       loaded = false;
@@ -267,9 +343,10 @@ document.addEventListener(EVENTO_CUENTA_INVALIDADA, () => {
   clearTimeout(esperaHw);
   peticionHw?.abort();
   ultimaHw = "";
+  turnoHw++;
   codigosHw = SIN_CODIGOS;
+  hw = { estado: "", filas: 0, hayMas: false };
   pintarCod();
-  if (cajaHw) cajaHw.hidden = true;
   if (estadoHw) estadoHw.textContent = "";
   listaHw?.replaceChildren();
   pintarRecientes();
@@ -278,6 +355,7 @@ dialog.addEventListener("close", () => {
   clearTimeout(esperaHw);
   peticionHw?.abort();
   ultimaHw = "";
+  turnoHw++;
   // Al reabrir se vuelve a pintar; aquí solo se evita mostrar datos viejos.
   pintarRecientes();
 });

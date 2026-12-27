@@ -1,7 +1,7 @@
 // Códigos de Electrónica y Mecánica sin conexión: se buscan en la descarga del dispositivo. Las lecturas pasan por el service
 // worker, que solo entrega copias vigentes; la descarga nunca incluye proyectos restringidos.
 import { codigoDeConsulta, hallarCodigo } from "./codigos-hardware.ts";
-import { esLecturaHardware, PREFIJO_DESCARGA, urlHardware } from "./descarga.ts";
+import { CLAVE_META, esLecturaHardware, PREFIJO_DESCARGA, urlHardware } from "./descarga.ts";
 
 const LOTE = 20;
 const MAX_PAGINAS = 200;
@@ -18,7 +18,10 @@ export async function hayIndiceDescargado({ caches, pedir, origen }: Deps): Prom
   if (!caches) return false;
   const url = `${origen}/pagefind/pagefind-entry.json`;
   for (const nombre of (await caches.keys()).filter((n) => n.startsWith(PREFIJO_DESCARGA))) {
-    for (const clave of await (await caches.open(nombre)).keys()) {
+    const cache = await caches.open(nombre);
+    const nota = await (await cache.match(CLAVE_META))?.json().catch(() => null);
+    if (!nota || nota.sinBusqueda) continue; // a medias, o le falta algún archivo del índice
+    for (const clave of await cache.keys()) {
       if (clave.url === url) return pedir(url, { credentials: "same-origin" }).then((r) => r.ok, () => false);
     }
   }

@@ -310,6 +310,7 @@ test("reescribirMd: no toca imágenes sin subir, externas, fuera de la raíz, HT
     `![a](${url(A)})`,
     '<img src="img/vista.png" onerror="alert(1)">',
     "`![a](img/vista.png)`",
+    "`Ejemplo:\n[p]: ../potencia.md\n`",
     "```\n![a](img/vista.png)\n[p](../potencia.md)\n```",
     "~~~md\n![a](img/vista.png)\n~~~",
     "texto sin enlaces\n\n- lista\n\n| a | b |\n|---|---|\n",
@@ -317,6 +318,12 @@ test("reescribirMd: no toca imágenes sin subir, externas, fuera de la raíz, HT
   for (const md of intactos) assert.equal(reescribirMd(md, ctx()), md, md);
   const sinSubidas = { ...ctx(), subidas: new Map() };
   assert.equal(reescribirMd("![a](img/vista.png)", sinSubidas), "![a](img/vista.png)", "imagen que falló al subir: la referencia queda como estaba");
+});
+
+test("reescribirMd: un acento grave en el destino de una definición no abre código", () => {
+  const { reescribirMd } = L();
+  const md = (b) => `[a]: foo\`bar.md\n[b]: ${b}\n\`resto\n\n[b]`;
+  for (const antes of ["", "# Guía\n", "---\n", "Guía\n===\n"]) assert.equal(reescribirMd(antes + md("../potencia.md"), ctx()), antes + md("/uuv/electronica/?p=potencia-2"), antes);
 });
 
 test("reescribirMd: los enlaces a otros .md del lote van a la URL de su página (sin ancla); los demás no se tocan", async () => {

@@ -163,7 +163,7 @@ test("hardware-editor.ts: vista previa en vivo con debounce y lado a lado según
   assert.match(js, /crearDebounce\(/);
   assert.match(js, /DEBOUNCE_PREVIA_MS/);
   assert.match(js, /escuchar\(textarea,\s*"input"/, "la previa se actualiza al escribir");
-  assert.match(js, /pintarMd\(previa,\s*textarea\.value,\s*tituloVisible\(\)\)/, "reutiliza el renderizador de lectura");
+  assert.match(js, /pintarMd\(previa,\s*contenidoBorrador\(\),\s*tituloVisible\(\)\)/, "reutiliza el renderizador de lectura");
   assert.match(js, /\.cancelar\(\)/, "al cerrar el editor se cancela la previa pendiente");
 });
 
@@ -179,6 +179,7 @@ test("hardware-editor.ts: aviso de cambios sin guardar al navegar dentro de la d
 });
 
 test("hardware-editor.ts: papelera por la API (listar y restaurar), DOM con textContent y foco devuelto al cerrar", () => {
+  assert.match(leer(SCRIPT), /^\s*conectarPapelera\(\{/m, "el editor la conecta");
   const js = leer(SCRIPT) + leer("src/scripts/hardware-papelera.ts");
   assert.match(js, /papelera:\s*"1"/, "GET ?papelera=1");
   assert.match(js, /accion:\s*"restaurar-papelera"/);

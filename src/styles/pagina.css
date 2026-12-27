@@ -1087,8 +1087,8 @@ html[data-enfoque-wiki="1"][data-enfoque] .doc-wiki .wiki-herramientas-grupo .ba
   .prose .wiki-titular h1::before { width: 22px; height: 22px; }
   .wiki-titular .wiki-intro { margin-top: 8px; font-size: 1.0625em; }
   .wiki-titular .pagina-meta-linea { gap: 2px 9px; }
-  .wiki-herramientas-grupo :is(.barras-movil button, .lectura-ajustes summary, .boton-enfoque) { min-height: 40px; }
-  .wiki-herramientas-grupo :is(.barras-movil button, .lectura-ajustes summary) { min-width: 40px; }
+  .wiki-herramientas-grupo :is(.barras-movil button, .lectura-ajustes summary, .boton-enfoque) { min-height: 44px; }
+  .wiki-herramientas-grupo :is(.barras-movil button, .lectura-ajustes summary) { min-width: 44px; }
 }
 
 @media print {
@@ -1125,6 +1125,12 @@ html[data-enfoque-wiki="1"][data-enfoque] .doc-wiki .wiki-herramientas-grupo .ba
 .proponer-errores { color: var(--danger); }
 .proponer-mio summary { min-height: 44px; padding: 10px 0; cursor: pointer; }
 .proponer-mio pre { max-height: 40dvh; overflow: auto; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); font: 13px/1.5 var(--mono); white-space: pre-wrap; }
+
+/* Dónde se edita una página de Software. */
+.pagina-editar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 10px; font-size: 13px; color: var(--muted); }
+.pagina-editar span { flex: 1 1 9em; min-width: 0; }
+html[data-enfoque] .doc-wiki .pagina-editar { display: none; }
+@media print { .pagina-editar { display: none; } }
 
 /* Citas cuyo código cambió desde que se registraron. */
 .revision-citas { margin: 0 0 10px; font-size: 13px; color: var(--muted); }

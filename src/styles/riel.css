@@ -597,6 +597,11 @@
     overflow-wrap: anywhere;
   }
 
+  .riel-nav a span,
+  .riel-nav button span {
+    white-space: normal;
+  }
+
   /* En negrita, «Electrónica» no cabe a 360 px: el fondo ya señala la página actual. */
   .riel-nav a[aria-current="page"] {
     font-weight: 600;

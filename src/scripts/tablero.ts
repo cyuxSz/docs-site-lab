@@ -52,9 +52,10 @@ function conectarTablero(): void {
       typeof window.matchMedia === "function" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    const docVt = document as Document & { startViewTransition?: (cb: () => void) => unknown };
+    const docVt = document as Document & { startViewTransition?: (cb: () => void) => { ready?: Promise<unknown> } };
     if (!reducir && typeof docVt.startViewTransition === "function") {
-      docVt.startViewTransition(aplicar);
+      // El cambio se aplica aunque el navegador se salte la animación (pestaña oculta, otra en curso): no es un error.
+      docVt.startViewTransition(aplicar)?.ready?.catch(() => {});
     } else {
       aplicar();
     }

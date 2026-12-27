@@ -9,7 +9,7 @@ import { buildSync } from "esbuild";
 import { JSDOM } from "jsdom";
 import { permitidaConSubida } from "../lib/alcance-subida.mjs";
 import { clienteD1 } from "../lib/almacen-d1.mjs";
-import { MAX_BUSQUEDAS, MAX_CONSULTA, MAX_PAGINAS, MAX_RESULTADOS, textoPlano } from "../lib/buscar-hardware.mjs";
+import { MAX_BUSQUEDAS, MAX_CONSULTA, MAX_PAGINAS, MAX_RESULTADOS, buscarHardware, terminosDeConsulta, textoPlano } from "../lib/buscar-hardware.mjs";
 import { crearHandler } from "../lib/hardware-core.mjs";
 import { filasHardware, textoEstado } from "../src/lib/busqueda-hardware.ts";
 import { crearD1 } from "./fixtures/d1-sqlite.mjs";
@@ -289,6 +289,157 @@ test("un código sin filas de texto también avisa si quedan páginas pendientes
   p.teclear("INA219");
   await esperar(400);
   assert.match(p.d.querySelector("[data-busqueda-hw-estado]").textContent, /No se pudo revisar todo/);
+});
+
+// Lo que pinta Pagefind UI 1.4 al terminar: aviso, lista y filtros.
+function pintarWiki(d, n, termino = "x") {
+  let area = d.querySelector(".pagefind-ui__drawer");
+  if (!area) d.getElementById("pagefind").append(Object.assign(area = d.createElement("div"), { className: "pagefind-ui__drawer" }));
+  const aviso = n ? `${n} resultados encontrados para ${termino}` : `No se encontraron resultados para ${termino}`;
+  area.innerHTML = `<div class="pagefind-ui__filter-panel"></div><p class="pagefind-ui__message">${aviso}</p><ol class="pagefind-ui__results">${"<li></li>".repeat(Math.min(n, 5))}</ol>`;
+}
+const XT90 = { proyecto: "uuv", nombre: "UUV", disciplina: "electronica", slug: "bateria", titulo: "Batería principal 6S", extracto: "polaridad XT90" };
+const CSS = readFileSync(join(RAIZ, "src/styles/global.css"), "utf8");
+
+// Qué se ve, con las reglas reales de la hoja de estilos.
+async function combinado(respuesta, wiki) {
+  const p = abrir(respuesta);
+  const estilo = p.d.createElement("style");
+  estilo.textContent = "[hidden] { display: none !important; }" + CSS.match(/^(?:#pagefind\[data-sin-aviso\] \.pagefind-ui__message|\.busqueda-total:empty).*$/gm).join("\n");
+  p.d.head.append(estilo);
+  p.ctrlK();
+  p.teclear("polaridad 5 V");
+  await p.cargar();
+  pintarWiki(p.d, wiki, "polaridad 5 V");
+  await esperar(400);
+  const seVe = (sel) => {
+    for (let e = p.d.querySelector(sel); e; e = e.parentElement) if (p.w.getComputedStyle(e).display === "none" && e.localName !== "dialog") return false;
+    return p.d.querySelector(sel) !== null;
+  };
+  return { ...p, seVe, vacioWiki: seVe(".pagefind-ui__message"), filtros: seVe(".pagefind-ui__filter-panel"), hw: seVe("[data-busqueda-hw]"), total: p.d.querySelector("[data-busqueda-total]").textContent };
+}
+
+test("wiki y hardware dan un solo resultado: «No se encontraron» y los filtros vacíos solo salen si nadie encontró nada", async () => {
+  const soloHw = await combinado({ resultados: [XT90], hayMas: false }, 0);
+  assert.deepEqual([soloHw.vacioWiki, soloHw.filtros, soloHw.hw, soloHw.total], [false, false, true, ""]);
+  assert.ok(soloHw.seVe("[data-busqueda-hw-estado]"), "queda «1 resultado»");
+
+  const nada = await combinado({ resultados: [], hayMas: false }, 0);
+  assert.deepEqual([nada.vacioWiki, nada.filtros, nada.hw], [true, false, false], "un solo aviso de vacío");
+
+  const soloWiki = await combinado({ resultados: [], hayMas: false }, 3);
+  assert.deepEqual([soloWiki.vacioWiki, soloWiki.filtros, soloWiki.hw], [true, true, false]);
+
+  const ambos = await combinado({ resultados: [XT90], hayMas: false }, 12);
+  assert.deepEqual([ambos.vacioWiki, ambos.filtros, ambos.hw, ambos.total], [false, true, true, "13 resultados: 12 en la wiki y 1 en Electrónica y Mecánica"]);
+  assert.equal(ambos.seVe("[data-busqueda-hw-estado]"), false, "la cuenta no se repite");
+});
+
+test("con coincidencias exactas las sugerencias sobran, salvo que haya que avisar de que no se revisó todo", async () => {
+  const fila = { proyecto: "uuv", nombre: "UUV", disciplina: "electronica", slug: "pcb", titulo: "PCB", ancla: "s-bus", seccion: "Bus", codigo: "/pose", igual: true };
+  const con = (parcial) => combinado({ resultados: [], hayMas: false, parcial, parecidas: [{ ...XT90, extracto: undefined }], codigos: { paginas: [fila], total: 1 } }, 0);
+  assert.equal((await con(false)).hw, false);
+  const parcial = await con(true);
+  assert.ok(parcial.seVe("[data-busqueda-hw-estado]"));
+  assert.match(parcial.d.querySelector("[data-busqueda-hw-estado]").textContent, /no se pudo revisar todo/);
+});
+
+test("si no se pudo revisar todo se dice, y un filtro marcado se puede quitar aunque no deje resultados", async () => {
+  const parcial = await combinado({ resultados: [], hayMas: false, parcial: true }, 0);
+  assert.deepEqual([parcial.vacioWiki, parcial.hw], [true, true]);
+  parcial.d.querySelector(".pagefind-ui__filter-panel").innerHTML = '<input type="checkbox" class="pagefind-ui__filter-checkbox" checked>';
+  await esperar();
+  assert.equal(parcial.seVe(".pagefind-ui__filter-panel"), true);
+});
+
+test("un error de tecleo sugiere el título parecido, solo si no hay nada más", async () => {
+  const { buscar, db } = await montar({ "abierto/electronica": [["bateria", "Batería principal 6S", "Celdas."], ["pcb", "PCB", "Capas."]], "secreto/electronica": [["x", "Batería principal secreta", "Nada."]] });
+  for (const texto of ["bateria pirncipal", "batria principal", "baterria", "bateria prinsipal", "BATERÍA prnicpal", "princpla"]) {
+    const r = datos(await buscar(texto));
+    assert.deepEqual([r.resultados, r.parecidas?.map((x) => x.slug)], [[], ["bateria"]], texto);
+  }
+  for (const texto of ["principal", "bateria", "bateria trasera", "pbc", "motor"]) assert.equal(datos(await buscar(texto)).parecidas, undefined, texto);
+  // Sin el índice de búsqueda se leen las páginas y sugiere lo mismo.
+  await db.prepare("DROP TABLE indice_hardware").run();
+  const r = datos(await buscar("bateria pirncipal"));
+  assert.deepEqual([r.resultados, r.parecidas?.map((x) => x.slug)], [[], ["bateria"]]);
+
+  const parecida = { ...XT90, extracto: undefined };
+  const vista = await combinado({ resultados: [], hayMas: false, parecidas: [parecida] }, 0);
+  assert.deepEqual([vista.vacioWiki, vista.hw], [false, true]);
+  assert.match(vista.d.querySelector("[data-busqueda-hw-estado]").textContent, /No hay resultados con esas palabras\. Estos títulos se parecen/);
+  assert.equal(vista.d.querySelector("[data-busqueda-hw-lista] a").getAttribute("href"), "/uuv/electronica/?p=bateria");
+  // Pagefind trae algo de casi cualquier palabra: la sugerencia sigue, sin decir que no hay nada.
+  const conWiki = await combinado({ resultados: [], hayMas: false, parecidas: [parecida] }, 2);
+  assert.deepEqual([conWiki.hw, conWiki.vacioWiki], [true, true]);
+  assert.equal(conWiki.d.querySelector("[data-busqueda-hw-estado]").textContent, "Títulos parecidos a lo que escribiste:");
+});
+
+test("la wiki también sugiere títulos parecidos, y no lo hace si las palabras ya están bien", async () => {
+  const con = (titulo) => combinado({ v: 1, paginas: [], titulos: [["/uuv/polaridad/", titulo], ["//otro.sitio/", titulo]], resultados: [], hayMas: false }, 0);
+  const mal = await con("Polraidad 5 V");
+  assert.deepEqual([...mal.d.querySelectorAll("[data-busqueda-hw-lista] a")].map((a) => a.getAttribute("href")), ["/uuv/polaridad/"]);
+  assert.deepEqual([mal.hw, mal.vacioWiki, mal.d.querySelector("#busqueda-hw-titulo").textContent], [true, false, "Quizá buscabas"]);
+  assert.equal((await con("Polaridad 5 V")).hw, false);
+  assert.equal((await con("Motores")).hw, false);
+});
+
+test("no sugiere una página que se borró o cambió de título mientras se buscaba", async () => {
+  const buscar = (viva, antes = "Batería principal", ahora = antes) => buscarHardware({
+    terminos: terminosDeConsulta("batria principal"), login: "ana", proyectos: [{ id: "abierto", disciplinas: { electronica: {} } }],
+    leerIndices: async () => [[{ slug: "bateria", titulo: antes }]],
+    leerPaginas: async () => [viva ? { titulo: ahora, md: "Celdas." } : null],
+  });
+  assert.deepEqual((await buscar(true)).parecidas?.map((x) => x.slug), ["bateria"]);
+  assert.equal((await buscar(false)).parecidas, undefined);
+  assert.equal((await buscar(true, "Batería principal", "Controlador central")).parecidas, undefined);
+  assert.deepEqual((await buscar(true, "Controlador central", "Batería principal")).parecidas?.map((x) => x.titulo), ["Batería principal"]);
+});
+
+test("la sugerencia de la wiki espera a su índice: no se repite si se vuelve a buscar lo mismo ni sale con un filtro marcado", async () => {
+  const preparar = async () => {
+    const p = abrir({ resultados: [], hayMas: false });
+    let soltar;
+    const indice = new Promise((r) => (soltar = () => r({ v: 1, paginas: [], titulos: [["/uuv/polaridad/", "Polaridad"]] })));
+    const pedir = p.w.fetch;
+    p.w.fetch = async (u) => (String(u).includes("codigos.json") ? { ok: true, json: () => indice } : pedir(u));
+    p.ctrlK();
+    await p.cargar();
+    pintarWiki(p.d, 0);
+    const escribir = async (texto) => {
+      const campo = p.d.querySelector(".pagefind-ui__search-input");
+      campo.value = texto;
+      campo.dispatchEvent(new p.w.Event("input", { bubbles: true }));
+      await esperar(350);
+    };
+    await escribir("polraidad");
+    return { ...p, escribir, enlaces: () => p.d.querySelectorAll("[data-busqueda-hw-lista] a").length, soltar: async () => { soltar(); await esperar(20); } };
+  };
+  const repetida = await preparar();
+  await repetida.escribir("motor");
+  await repetida.escribir("polraidad");
+  await repetida.soltar();
+  assert.equal(repetida.enlaces(), 1);
+
+  const reabierta = await preparar();
+  reabierta.d.getElementById("search").close();
+  reabierta.ctrlK();
+  await reabierta.escribir("polraidad");
+  await reabierta.soltar();
+  assert.equal(reabierta.enlaces(), 1);
+
+  const filtrada = await preparar();
+  const panel = filtrada.d.querySelector(".pagefind-ui__filter-panel");
+  panel.innerHTML = '<input type="checkbox" class="pagefind-ui__filter-checkbox" checked>';
+  await filtrada.soltar();
+  assert.equal(filtrada.enlaces(), 0);
+  // Al quitar el filtro ya se puede sugerir, y al marcarlo otra vez se retira.
+  const marcado = panel.firstChild;
+  for (const [hijos, n] of [[[], 1], [[marcado], 0], [[], 1]]) {
+    panel.replaceChildren(...hijos);
+    await esperar(20);
+    assert.deepEqual([filtrada.enlaces(), filtrada.d.querySelector("[data-busqueda-hw]").hidden], [n, !n]);
+  }
 });
 
 test("si la búsqueda de hardware falla, lo dice y la de la wiki sigue", async () => {

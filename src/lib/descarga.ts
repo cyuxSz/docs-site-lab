@@ -16,6 +16,7 @@ export const PREFIJO_DESCARGA = "vtdocs-descarga-";
 export const RUTA_LISTA = "/descarga.json";
 export const CABECERA_DESCARGA = "x-vtdocs-descarga";
 export const CLAVE_META = "/__vtdocs/descarga";
+const CLAVE_PURGA = "/__vtdocs/purga/"; // + proyecto: la deja public/sw.js si se pierde acceso a algo suyo con la descarga sin terminar
 const PREFIJO_INTERNO = "/__vtdocs/";
 const RUTAS_PUBLICAS = ["/sw.js", "/manifest.webmanifest", "/icono-192.png", "/icono-512.png", "/icono-maskable-512.png"];
 
@@ -32,7 +33,7 @@ export type Lista = { version: string; urls: string[]; hardware: Hardware[] };
 // `paginas`: cuántas de las guardadas son páginas (rutas con barra final y páginas de hardware). Una meta de O2a no lo trae.
 export type MetaDescarga = { version: string; fecha: string; bytes: number; guardadas: number; paginas?: number; omitidas: number; fallidas: number; persistente: boolean; fotos?: Fotos; sinBusqueda?: true };
 // `falta`: la página la nombra pero ya no existe. `pagina`: título de la página que la usa.
-export type FotoFallida = { nombre: string; pagina: string; motivo: "espacio" | "fallo" | "falta" };
+export type FotoFallida = { nombre: string; pagina: string; motivo: "espacio" | "fallo" | "falta" | "acceso" };
 // Solo está si se pidieron las fotos; sus bytes también cuentan en los de la meta.
 export type Fotos = { guardadas: number; bytes: number; fallidas: FotoFallida[] };
 export type Medida = { estado: "lista"; cuantas: number; bytes: number; aproximado: boolean } | { estado: "red" | "sesion" | "fallo" };
@@ -681,6 +682,8 @@ async function descargarSinCapturar(deps: DepsDescarga): Promise<ResultadoDescar
         }
       }
       if (!(await caches.keys()).includes(nombre)) return { estado: "cancelada" };
+      // Se perdió el acceso a algo mientras se descargaba: puede haberse guardado después de que el service worker lo quitara.
+      for (const { proyecto } of lista.hardware) if (await cache.match(CLAVE_PURGA + proyecto)) return { estado: "cancelada" };
       exito = true;
       const propio = msDe(nombre);
       for (const n of otras) {

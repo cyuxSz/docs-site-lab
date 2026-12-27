@@ -57,7 +57,7 @@ test("o4b r1-1 · con modificador o clic medio sin cambios sin enviar: sale dire
   const { conectarSalir } = await cargar();
   for (const [tipo, mods] of MODIFICADORES) {
     const clave = `${tipo} ${JSON.stringify(mods)}`;
-    const s = escenario({ registros: [borrador("l1", "local")] });
+    const s = escenario({ registros: [borrador("s1", "subido")] });
     conectarSalir(s.d.doc, s.deps);
     const e = evento(s.d, tipo, mods);
     assert.equal(e.defaultPrevented, true, clave);
@@ -190,7 +190,7 @@ test("o4b r1-4 · mientras se cuenta, [data-salir-aviso] dice «Cerrando sesión
 
 test("o4b r1-4 · sin diálogo, «Cerrando sesión…» se ve hasta navegar", async () => {
   const { conectarSalir } = await cargar();
-  const s = escenario({ registros: [borrador("l1", "local")] });
+  const s = escenario({ registros: [borrador("s1", "subido")] });
   conectarSalir(s.d.doc, s.deps);
   clic(s.d);
   await esperar(() => s.destinos.length === 1);

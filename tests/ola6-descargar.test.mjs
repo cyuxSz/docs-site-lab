@@ -280,6 +280,7 @@ test("descarga detenida: el manifiesto dice por qué y qué quedó pendiente", a
   const m = await manifiesto(await d.zip());
   assert.deepEqual([m.completo, m.detenida, m.faltan.length], [false, "Descarga cancelada.", 2]);
   assert.ok(m.faltan.every((f) => f.motivo === "Descarga cancelada." && f.nombre.includes("Placa de potencia")));
+  assert.equal(new Set(m.faltan.map((f) => f.id)).size, 2, "cada archivo pendiente se distingue por su identificador");
   const c2 = new AbortController();
   const d2 = descarga(p, "ana", { alProgreso: (x) => x.n === 2 && c2.abort() });
   await d2.ejecutar(c2.signal);

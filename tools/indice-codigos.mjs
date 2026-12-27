@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Paso del build después de Pagefind: escribe dist/pagefind/codigos.json, los códigos técnicos (tópicos, hexadecimales,
-// piezas, paquetes) de cada sección, para «Coincidencias exactas» del buscador. Lee lo mismo que Pagefind: solo
+// piezas, paquetes) de cada sección, para «Coincidencias exactas» del buscador, y los títulos, para sugerir los parecidos. Lee lo mismo que Pagefind: solo
 // data-pagefind-body, sin lo ignorado y sin proyectos restringidos. Vive en /pagefind/, detrás del mismo login.
 import { existsSync, globSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -42,14 +42,16 @@ export function seccionesConCodigos(html) {
 
 export function indiceCodigos(dist, restringidos) {
   const paginas = [];
+  const titulos = [];
   for (const archivo of globSync("**/index.html", { cwd: dist }).map((a) => a.replaceAll("\\", "/")).sort()) {
     if (isRestricted(archivo.split("/")[0], restringidos)) continue;
     const { titulo, rama, secciones } = seccionesConCodigos(readFileSync(join(dist, archivo), "utf8"));
-    if (!secciones.length) continue;
     const ruta = `/${archivo.slice(0, -"index.html".length)}${rama ? `?rama=${encodeURIComponent(rama)}` : ""}`;
+    if (titulo) titulos.push([ruta, titulo]);
+    if (!secciones.length) continue;
     paginas.push({ ruta, titulo, secciones: secciones.map((s) => [s.ancla, s.seccion, s.codigos]) });
   }
-  return { v: 1, paginas };
+  return { v: 1, paginas, titulos };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

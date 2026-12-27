@@ -60,12 +60,13 @@ export function conectarIndice({ proyecto, disciplina, senal, ed, zonaDescargar,
     limpiarArrastre();
     if (!puedeOrganizar()) cerrarOrganizar();
     if (zonaDescargar) zonaDescargar.hidden = !ed.indice.length;
-    btnOrganizar.hidden = !ed.editable || ed.indice.length < 2;
+    const sinOrden = !ed.editable || ed.indice.length < 2;
+    // En el tablero ya está entre las acciones: el del índice sale al empezar, junto a la lista, para terminar ahí.
+    btnOrganizar.hidden = sinOrden || (esTablero() && !organizando);
     listaIndice.toggleAttribute("data-hw-organizando", organizando);
     btnOrganizar.setAttribute("aria-pressed", String(organizando));
     if (btnPanelOrganizar) {
-      btnPanelOrganizar.hidden = btnOrganizar.hidden;
-      btnPanelOrganizar.setAttribute("aria-pressed", String(organizando));
+      btnPanelOrganizar.hidden = sinOrden || organizando;
     }
     ayudaOrganizar.hidden = !organizando;
     const actual = esTablero() ? null : ed.pagina?.slug ?? paginaActual(location.search, ed.indice);
@@ -125,6 +126,8 @@ export function conectarIndice({ proyecto, disciplina, senal, ed, zonaDescargar,
     if (organizando) cerrarOrganizar();
     else organizando = true;
     pintarIndice();
+    // Al terminar en el tablero, este botón se esconde: el foco sigue en la lista.
+    if (btnOrganizar.hidden) listaIndice.querySelector<HTMLAnchorElement>("a")?.focus();
   });
 
   async function guardarOrden(orden: string[], slug: string, dir: -1 | 1) {
@@ -140,15 +143,24 @@ export function conectarIndice({ proyecto, disciplina, senal, ed, zonaDescargar,
     const antes = ed.indice;
     const r = await api("POST", { cuerpo: { accion: "reordenar", orden } });
     if (senal.aborted) return;
+    let confirmadas: PaginaIndice[] | undefined = r.json?.paginas;
+    // Si aquí se guardó un título mientras tanto, esa respuesta puede ser anterior o posterior: se vuelve a preguntar.
+    if (r.status === 200 && ed.indice.some((p) => antes.find((a) => a.slug === p.slug)?.titulo !== p.titulo)) {
+      const alPedir = ed.indice; // también puede guardarse otro durante esta petición
+      const g = await api("GET");
+      if (senal.aborted) return;
+      confirmadas = g.status === 200 && Array.isArray(g.json?.paginas)
+        ? conTitulosRecientes(g.json.paginas, alPedir, ed.indice)
+        : Array.isArray(confirmadas) ? conTitulosRecientes(conTitulosRecientes(confirmadas, antes, alPedir), alPedir, ed.indice) : undefined;
+    }
     guardandoOrden = false;
     listaIndice.removeAttribute("aria-busy");
     btnOrganizar.removeAttribute("aria-disabled");
-    const confirmadas: PaginaIndice[] | undefined = r.json?.paginas;
     const mismoIndice = ed.indice.length === orden.length && ed.indice.every(({ slug }) => orden.includes(slug));
     const confirmacionValida = mismoIndice && Array.isArray(confirmadas) && confirmadas.length === orden.length
       && confirmadas.every((p, i) => p?.slug === orden[i] && typeof p?.titulo === "string");
     if (r.status === 200 && confirmacionValida) {
-      alReordenar(conTitulosRecientes(confirmadas, antes, ed.indice));
+      alReordenar(confirmadas);
       const posicion = orden.indexOf(slug);
       if (organizando) estadoOrganizar.textContent = `${ed.indice[posicion].titulo}: posición ${posicion + 1} de ${ed.indice.length}. Orden guardado.`;
     } else if (organizando) {

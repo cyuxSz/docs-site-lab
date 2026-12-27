@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { indiceCodigos, seccionesConCodigos } from "../tools/indice-codigos.mjs";
-import { buscarCodigos, leerIndice, pareceCodigo } from "../src/lib/busqueda-codigos.ts";
+import { buscarCodigos, leerIndice, leerTitulos, pareceCodigo } from "../src/lib/busqueda-codigos.ts";
 
 const pagina = (cuerpo, attrs = "") => `<body ${attrs}><nav>/fuera_de_zona</nav><main data-pagefind-body>${cuerpo}</main></body>`;
 
@@ -29,8 +29,13 @@ test("índice: los proyectos restringidos y las páginas que Pagefind ignora no 
       writeFileSync(join(dist, id, "index.html"), pagina("<h1>X</h1><p>/pose</p>", id === "ignorada" ? 'data-pagefind-ignore="all"' : ""));
     }
     writeFileSync(join(dist, "index.html"), "<body><p>/pose</p></body>");
-    const { paginas } = indiceCodigos(dist, { secreto: [] });
-    assert.deepEqual(paginas.map((p) => p.ruta), ["/uuv/"]);
+    // Sin códigos también se puede sugerir por el título.
+    mkdirSync(join(dist, "uuv", "plan"));
+    writeFileSync(join(dist, "uuv", "plan", "index.html"), pagina("<h1>Plan de pruebas</h1><p>Texto</p>"));
+    const indice = indiceCodigos(dist, { secreto: [] });
+    assert.deepEqual(indice.paginas.map((p) => p.ruta), ["/uuv/"]);
+    assert.deepEqual(leerTitulos(indice), [{ ruta: "/uuv/", titulo: "X" }, { ruta: "/uuv/plan/", titulo: "Plan de pruebas" }]);
+    assert.deepEqual(leerTitulos({ v: 1, paginas: [] }), []);
   } finally {
     rmSync(dist, { recursive: true, force: true });
   }

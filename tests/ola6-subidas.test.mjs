@@ -5,7 +5,7 @@ import { createHmac } from "node:crypto";
 import { almacenMemoria } from "./fixtures/almacen-memoria.mjs";
 import { abrirEditor } from "./fixtures/ola6-editor.mjs";
 import { crearHandler, MAX_SUBIDAS } from "../lib/archivos-core.mjs";
-import { enviarConEspera, ErrorSubida, MAX_ESPERAS } from "../src/lib/subir-cola.ts";
+import { crearFila, enviarConEspera, ErrorSubida, MAX_ESPERAS } from "../src/lib/subir-cola.ts";
 import { textoResumen } from "../src/lib/importar-plan.ts";
 
 const SECRET = "s".repeat(40);
@@ -66,6 +66,13 @@ test("editor: 15 fotos suben de una en una y en orden aunque el servidor pida es
   assert.equal(e.envios[10].id, e.envios[11].id, "se repite la misma, no otra");
   assert.match(e.$("[data-hw-subiendo]").textContent, /^15 archivos subidos/);
   assert.equal(e.$("[data-hw-subida-fallos]").hidden, true);
+});
+
+test("fila: cada tanda cuenta sus fotos ajustadas aunque se añada otra antes de que acabe", async () => {
+  let n = 0;
+  const fila = crearFila({ uuid: () => String(++n), subir: async ({ archivo }) => (await new Promise((r) => setTimeout(r, 1)), { ok: true, ajustada: archivo === "foto" }) });
+  const [a, b] = await Promise.all([fila.agregar(["foto", "foto", "plano"]), fila.agregar(["plano", "foto"])]);
+  assert.deepEqual([a.hechos, a.ajustadas, b.hechos, b.ajustadas], [3, 2, 2, 1]);
 });
 
 test("editor: se ven todos los que fallaron, no solo el último, y reintentar sube solo esos", async (t) => {
@@ -139,6 +146,54 @@ test("editor: un PDF a medio subir no entra en la edición siguiente", async (t)
   assert.equal(e.$("#hw-md").value, "");
   assert.doesNotMatch(e.$("[data-hw-editor-error]").textContent, /plano/);
   assert.equal(e.$("[data-hw-guardar]").disabled, false);
+});
+
+test("editor: el aviso de un archivo dañado no aparece en la edición siguiente", async (t) => {
+  for (const [nombre, entrada] of [["plano.pdf", "[data-hw-archivo-pdf]"], ["foto.png", undefined]]) {
+    const e = await abrirEditor(t);
+    await e.editar();
+    let leido;
+    const archivo = new e.w.File(["x"], nombre);
+    archivo.slice = () => ({ arrayBuffer: () => new Promise((r) => (leido = () => r(new TextEncoder().encode("<html>").buffer))) });
+    e.elegir([archivo], entrada);
+    await e.hasta(() => leido, "la lectura del archivo");
+    e.$("[data-hw-cancelar]").click();
+    if (e.$("#hw-descartar").open) e.$("#hw-descartar [data-hw-ok]").click();
+    await e.hasta(() => e.$("[data-hw-editor]").hidden, "el editor cerrado");
+    e.$("[data-hw-editar]").click();
+    await e.hasta(() => !e.$(".hw-editor-cuerpo").hidden, "el editor abierto otra vez");
+    leido();
+    await e.libre();
+    assert.doesNotMatch(e.$("[data-hw-editor]").textContent, /está dañado/, nombre);
+    assert.equal(e.envios.length, 0);
+  }
+});
+
+test("editor: una lectura que quedó de la edición anterior no esconde el progreso de la subida actual", async (t) => {
+  for (const falla of [false, true]) {
+    let llega;
+    const e = await abrirEditor(t, { subida: () => new Promise((r) => { llega = () => r([201]); }) });
+    await e.editar();
+    let acabar;
+    const viejo = new e.w.File(["x"], "viejo.pdf");
+    viejo.slice = () => ({ arrayBuffer: () => new Promise((r, no) => (acabar = () => (falla ? no(new Error("lectura")) : r(new TextEncoder().encode("%PDF-").buffer)))) });
+    e.elegir([viejo], "[data-hw-archivo-pdf]");
+    await e.hasta(() => acabar, "la lectura");
+    e.$("[data-hw-cancelar]").click();
+    if (e.$("#hw-descartar").open) e.$("#hw-descartar [data-hw-ok]").click();
+    await e.hasta(() => e.$("[data-hw-editor]").hidden, "el editor cerrado");
+    assert.equal(e.$("[data-hw-progreso]").hidden, true);
+    e.$("[data-hw-editar]").click();
+    await e.hasta(() => !e.$(".hw-editor-cuerpo").hidden, "el editor abierto otra vez");
+    e.elegir(["nuevo.pdf"], "[data-hw-archivo-pdf]");
+    await e.hasta(() => e.envios.length === 1, "la subida nueva");
+    acabar();
+    await new Promise((r) => setTimeout(r, 30));
+    assert.deepEqual([e.$("[data-hw-progreso]").hidden, e.$("[data-hw-subiendo]").textContent], [false, "Subiendo nuevo.pdf…"]);
+    llega();
+    await e.libre();
+    assert.equal(e.$("[data-hw-progreso]").hidden, true);
+  }
 });
 
 test("editor: el reintento de una foto que pudo haber llegado manda la misma, aunque cambie «Subir original»", async (t) => {

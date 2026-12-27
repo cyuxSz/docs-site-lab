@@ -34,7 +34,8 @@ export function conectarVistaLector({ senal, estaEditando, estaOrganizando, pint
   function salirVistaLector() {
     document.documentElement.removeAttribute("data-vista-lector");
     btnVerLector.setAttribute("aria-pressed", "false");
-    btnVerLector.focus();
+    // El menú que lo contiene se cierra al salir de él.
+    (btnVerLector.closest("[hidden]") ? $("[data-pagina-menu-btn]") : btnVerLector).focus();
   }
   escuchar(btnVerLector, "click", entrarVistaLector);
   escuchar(btnVerLector, "click", () => {

@@ -15,7 +15,7 @@ import Base from "../../layouts/Base.astro";
         <li>Si hubo errores, al terminar corre <code>vanttec-wiki actualizar</code>: vuelve a abrir tu IA, revisa y ofrece el PR. Los otros dos comandos no lo ofrecen.</li>
       </ol>
       <pre><code>vanttec-wiki crear</code></pre>
-      <p>Cuando la wiki está escrita y la revisión no tiene errores, puede abrir el PR por ti, si le dices que sí. Si prefieres hacerlo a mano o no tienes <code>gh</code>, sube los cambios como dice el paso 3. Reemplaza los pasos 2 y 3, menos el secret <code>DOCS_SITE_DISPATCH_TOKEN</code> del paso 2: créalo igual, porque sin él el portal no se entera de los cambios posteriores. El resto de la lista sigue igual.</p>
+      <p>Cuando la wiki está escrita y la revisión no tiene errores, puede abrir el PR por ti, si le dices que sí. Si prefieres hacerlo a mano o no tienes <code>gh</code>, sube <code>openwiki/</code> y también los archivos del kit que añadió el comando (los ves con <code>git status</code>). Reemplaza los pasos 2 y 3, menos el secret <code>DOCS_SITE_DISPATCH_TOKEN</code> del paso 2: créalo igual, porque sin él el portal no se entera de los cambios posteriores. El resto de la lista sigue igual.</p>
 
       <h2 id="alta">1. Dar de alta el proyecto</h2>
       <p>El alta la hace un administrador en <a href="/admin/proyectos/">/admin/proyectos/</a>. Ahí se escribe el nombre, el id y el repositorio de GitHub.</p>
@@ -66,7 +66,7 @@ import Base from "../../layouts/Base.astro";
       <pre><code>/actualizar-docs validar</code></pre>
       <p>La skill da un veredicto por cada afirmación: Confirmada, Parcial, Falsa, No verificable o No documentado.</p>
       <p>Cada página lleva un estado en su encabezado: <code>sin-auditar</code>, <code>en-revision</code> o <code>auditada</code>. Escríbelo sin tilde. Ningún agente pone <code>auditada</code>: solo la pone un editor, cuando revisó la página.</p>
-      <p>En una disciplina de hardware, el editor cambia el estado con el selector «Estado de auditoría» de cada página. La lista de lo que falta auditar y de las revisiones abiertas está en <code>/&lt;id&gt;/auditoria/</code>.</p>
+      <p>En una disciplina de hardware, el editor cambia el estado con el selector «Estado de auditoría», en el menú «Más» de cada página. La lista de lo que falta auditar y de las revisiones abiertas está en <code>/&lt;id&gt;/auditoria/</code>.</p>
 
       <h2 id="revision">8. Pedir revisión</h2>
       <p>En software, pide la revisión en el PR. Si el repositorio tiene un archivo CODEOWNERS, GitHub la pide solo a las personas que figuran ahí.</p>

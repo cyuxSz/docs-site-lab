@@ -52,7 +52,7 @@ export interface Turno<A> extends Envio {
   motivo: string; // vacío si no ha fallado
   reintentable: boolean;
 }
-export type ResultadoTurno = { ok: true } | { ok: false; motivo: string; reintentable: boolean };
+export type ResultadoTurno = { ok: true; ajustada?: boolean } | { ok: false; motivo: string; reintentable: boolean };
 
 export function crearFila<A>({ uuid, subir }: { uuid: () => string; subir: (t: Turno<A>, n: number, de: number) => Promise<ResultadoTurno> }) {
   let fallidos: Turno<A>[] = [];
@@ -63,6 +63,7 @@ export function crearFila<A>({ uuid, subir }: { uuid: () => string; subir: (t: T
   function pasar(turnos: Turno<A>[], sigue: () => boolean, alTerminarUno: () => void) {
     const tanda = ultima.then(async () => {
       let hechos = 0;
+      let ajustadas = 0;
       const nuevos: Turno<A>[] = [];
       for (const [i, t] of turnos.entries()) {
         try {
@@ -71,14 +72,17 @@ export function crearFila<A>({ uuid, subir }: { uuid: () => string; subir: (t: T
           if (!sigue()) continue;
           t.motivo = r.ok ? "" : r.motivo;
           t.reintentable = !r.ok && r.reintentable;
-          if (r.ok) hechos++;
-          else nuevos.push(t);
+          if (!r.ok) nuevos.push(t);
+          else {
+            hechos++;
+            if (r.ajustada) ajustadas++;
+          }
         } finally {
           alTerminarUno();
         }
       }
       if (sigue()) fallidos.push(...nuevos);
-      return { hechos, fallidos: nuevos };
+      return { hechos, ajustadas, fallidos: nuevos };
     });
     ultima = tanda.catch(() => {});
     return tanda;

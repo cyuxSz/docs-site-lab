@@ -15,6 +15,8 @@ figure.hw-kicad[data-kicad-estado="cargando"] kicanvas-embed {
 
 figure.hw-kicad[data-kicad-estado="cargando"] .hw-kicad-visor {
   display: grid;
+  /* Sin esto la columna crece hasta el ancho propio del lienzo y en el teléfono ensancha toda la página. */
+  grid-template-columns: minmax(0, 1fr);
 }
 /* Reserva el mismo alto que kicanvas-embed en global.css antes incluso de que exista. */
 figure.hw-kicad[data-kicad-estado="cargando"] .hw-kicad-visor > [role="region"] {

@@ -84,7 +84,7 @@ Para dejar listo el repo de un proyecto de software:
 
 **Bloques de la wiki.** Cada `##` de una página es un bloque cerrado. Bajo el título, el autor escribe su idea en una frase, `> **Idea:** …`, que se lee sin abrirlo (en GitHub se ve como una cita). Si el bloque termina con una lista o un párrafo de solo citas al código, van en «Ver evidencia». El build avisa de los bloques sin idea y no falla. El formato completo está en `plantillas/kit/openwiki/INSTRUCTIONS.md`.
 
-**Buscador.** Pagefind busca en la wiki; `GET /api/hardware?buscar=<texto>` busca en Electrónica y Mecánica (D1), solo en los proyectos que la persona puede leer, con un tope de páginas revisadas, de 8 resultados y de 30 búsquedas por minuto y login (`lib/buscar-hardware.mjs`).
+**Buscador.** Pagefind busca en la wiki; `GET /api/hardware?buscar=<texto>` busca en Electrónica y Mecánica (D1), solo en los proyectos que la persona puede leer, con un tope de páginas revisadas, de 8 resultados y de 30 búsquedas por minuto y login (`lib/buscar-hardware.mjs`). Las dos búsquedas se cuentan juntas, y «sin resultados» solo sale si ninguna encontró nada. Si Electrónica y Mecánica no tienen nada, se sugieren hasta tres títulos que se escriben casi igual en cada lado: los suyos los manda la API en `parecidas` y los de la wiki salen de `titulos`, en `/pagefind/codigos.json`. Se admite un error en palabras de 4 a 7 letras y dos en las más largas (`src/lib/parecidos.ts`).
 
 Con un solo código (`/pose`, `0x1F`, `uuv_control`, `INA219`), «Coincidencias exactas» enlaza a la sección que lo nombra. Los de la wiki salen de `dist/pagefind/codigos.json`, que escribe el build; los de Electrónica y Mecánica, de esa misma consulta a la API (`src/lib/codigos-hardware.ts`), así que siguen sus permisos y sus topes. Sin conexión se buscan en la descarga del dispositivo.
 
@@ -191,7 +191,7 @@ Cada proyecto puede documentar disciplinas de hardware con contenido guardado so
 
 - **Páginas** (`/api/hardware/`): Markdown con versiones, revisiones y papelera, guardado en D1 (binding `DB`).
 - **Sección del tablero**: los editores la eligen en «Nueva página» o en cada página, y se guarda en el índice de la disciplina (acción `seccion`). Las secciones de cada área están en `src/lib/secciones-hardware.ts`; sin elegir, las páginas de plantilla van a la suya y el resto, a «Otras páginas».
-- **Auditoría**: la acción `auditoria` de `/api/hardware` (`{ proyecto, disciplina, accion: "auditoria", pagina, estado, version }`) la usan solo los editores de la disciplina. `version` es la que se leyó: si alguien guardó otra después, responde 409 y no cambia el estado. En la web es el selector «Estado de auditoría» de cada página. El estado se guarda en la tabla `auditoria_paginas` (`migrations/0005_auditoria.sql`).
+- **Auditoría**: la acción `auditoria` de `/api/hardware` (`{ proyecto, disciplina, accion: "auditoria", pagina, estado, version }`) la usan solo los editores de la disciplina. `version` es la que se leyó: si alguien guardó otra después, responde 409 y no cambia el estado. En la web es el selector «Estado de auditoría» del menú «Más» de cada página. El estado se guarda en la tabla `auditoria_paginas` (`migrations/0005_auditoria.sql`).
 - **Archivos** (`/api/archivos/`): se suben directo al Worker (`POST /api/archivos/`, binario) y se guardan en el bucket R2 privado `ARCHIVOS` (`docs-hardware`); sus metadatos van en D1. Sin el binding `ARCHIVOS` responde 503. Se sirven siempre por el portal, con sesión; el bucket no tiene acceso público.
 - **Archivos sin usar**: antes de listar o borrar se mira D1 y `dist/archivos-software.json`, que el build escribe con los archivos que nombra la wiki. Si falta, está incompleta (algún proyecto no se pudo leer) o es anterior a la última publicación pedida en el portal, no se borra nada.
 - **Interfaz**: cada disciplina configurada añade una pestaña (`/<proyecto>/electronica/?p=<pagina>`). Los editores ven Editar, Nueva página, Subir/Bajar, Borrar, Historial y Adjuntar; el resto solo lee.
@@ -281,9 +281,11 @@ El portal se puede instalar como app desde el navegador. Los pasos para cada sis
 - **Reloj**: los plazos de las copias usan el reloj del dispositivo; si va atrasado, siguen disponibles más tiempo del previsto.
 
 ## CI y probar en local
+Con Node 26, ejecuta `npm run probar` para abrir el portal con datos inventados y cambiar entre Administrador y Solo lectura desde los enlaces de la terminal. El comando instala las dependencias si falta Wrangler y rehace `.content/` y `dist/`. Pulsa Ctrl+C para cerrar el portal y borrar los datos temporales.
+
 `.github/workflows/build.yml` corre `npm test`, la comprobación de sintaxis y el build (`DOCS_STRICT=1`) en cada PR y en push a `main`. `DOCS_GITHUB_TOKEN` se pasa solo en push a `main`; en un PR los repos privados solo avisan.
 
-Los registros de Actions de este repo son públicos: ahí el build no escribe rutas de páginas, errores de git ni proyectos que solo están en D1, y dice cuántos avisos no detalló. Para verlos, construye en local.
+Los registros de Actions de este repo son públicos: ahí el build no escribe rutas de páginas, errores de git ni proyectos que solo están en D1, y dice cuántos avisos no detalló. El despliegue tampoco: Wrangler solo escribe avisos y errores. Para verlos, construye en local.
 
 ```bash
 npm ci
@@ -303,7 +305,7 @@ Cada domingo, y a mano desde la pestaña *Actions*, un workflow guarda una copia
 **Aviso si algo se detiene.** `/admin/` enseña de cuándo son la última publicación (la fecha del build que se está viendo) y las últimas copias de la base y de los archivos (las apunta el workflow en las claves `mantenimiento:*` de D1; se leen con `GET /api/admin/roles?estado=1`). Si pasan más de 3 días sin publicar o más de 10 sin copia, la portada también lo avisa, solo a los administradores. Qué cuentas y secretos pasar al equipo siguiente está en [`docs/relevo.md`](docs/relevo.md).
 
 ## Despliegue en Cloudflare
-`.github/workflows/deploy-cloudflare.yml` corre `npm test`, construye el portal, aplica las migraciones de D1 y despliega con `wrangler-action`; si algo falla, no pasa al siguiente paso. El registro se exporta con el esquema previo a las migraciones: si una migración añade una columna a `proyectos_registro`, despliégala antes de usarla en la consulta del workflow. Solo despliega desde `main`. Se dispara con:
+`.github/workflows/deploy-cloudflare.yml` corre `npm test`, construye el portal, aplica las migraciones de D1 y despliega con Wrangler; si algo falla, no pasa al siguiente paso. El registro se exporta con el esquema previo a las migraciones: si una migración añade una columna a `proyectos_registro`, despliégala antes de usarla en la consulta del workflow. Solo despliega desde `main`. Se dispara con:
 - push a `main` (build completo). Con `concurrency`, un deploy pendiente sustituye al anterior (que aparece como cancelado);
 - a mano, por proyecto: `gh workflow run deploy-cloudflare.yml --ref main -f proyecto=uuv`;
 - `repository_dispatch` tipo `docs-actualizados` (con `client_payload: { proyecto, sha }`; solo corre desde la rama por defecto).

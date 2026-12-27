@@ -215,6 +215,46 @@ test("muchas menciones de un nombre parecido no tapan una anterior", async () =>
   assert.deepEqual([r.json.menciones.map((x) => x.id), r.json.hayMas], [[mia], false]);
 });
 
+test("si entre dos tandas un comentario deja de mencionar, no se salta ninguna mención", async () => {
+  const m = montar();
+  const mias = [await m.comentar("/uuv/quickstart/", "@ana uno"), await m.comentar("/uuv/quickstart/", "@ana dos")];
+  let ultimo;
+  for (let i = 0; i < 499; i++) ultimo = await m.comentar("/uuv/quickstart/", "@anabel");
+  const batch = m.DB.batch.bind(m.DB);
+  let editado = false;
+  m.DB.batch = async (sentencias) => {
+    const r = await batch(sentencias);
+    if (!editado && m.DB.stats.sql.some((x) => x.includes("instr(lower"))) {
+      editado = true;
+      await m.comentar("/uuv/quickstart/", "sin mención", { id: ultimo });
+    }
+    return r;
+  };
+  const r = await m.pedir("ana");
+  assert.equal(editado, true);
+  assert.deepEqual(r.json.menciones.map((x) => x.id).sort(), mias.sort());
+});
+
+test("una mención que aparece entre dos tandas sale en su sitio por fecha", async () => {
+  const m = montar();
+  await m.comentar("/uuv/quickstart/", "@anabel");
+  const vieja = await m.comentar("/uuv/quickstart/", "@ana");
+  const creado = new Date(Date.UTC(2026, 0, 1, 0, 1)).toISOString();
+  const editada = await m.comentar("/uuv/quickstart/", "@anabel", { creado });
+  for (let i = 0; i < 498; i++) await m.comentar("/uuv/quickstart/", "@anabel", { creado: new Date(Date.UTC(2026, 0, 2) + i * 1000).toISOString() });
+  const batch = m.DB.batch.bind(m.DB);
+  let cambiada = false;
+  m.DB.batch = async (sentencias) => {
+    const r = await batch(sentencias);
+    if (!cambiada && m.DB.stats.sql.some((x) => x.includes("instr(lower"))) {
+      cambiada = true;
+      await m.comentar("/uuv/quickstart/", "ahora sí: @ana", { id: editada, creado });
+    }
+    return r;
+  };
+  assert.deepEqual((await m.pedir("ana")).json.menciones.map((x) => x.id), [editada, vieja]);
+});
+
 test("menú: el clic central también la marca y, al repintar, el foco sigue en la misma mención", async (t) => {
   const m = await menu(t);
   m.$("[data-menciones-abrir]").click();

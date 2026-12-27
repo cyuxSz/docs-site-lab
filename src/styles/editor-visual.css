@@ -177,6 +177,9 @@ html .hw-visual .milkdown {
   overflow-wrap: break-word;
 }
 
+/* Columnas según su contenido, como al leer. ProseMirror las reparte iguales y parte las palabras de las angostas. */
+.hw-visual .milkdown .milkdown-table-block table { table-layout: auto; }
+
 /* Tablas: se desplazan dentro de su caja, sin desbordar la página. */
 .hw-visual .milkdown .milkdown-table-block {
   overflow-x: auto;

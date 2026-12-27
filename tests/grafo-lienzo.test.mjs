@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { exportarPng, montarMinimapa, moverDesdeMinimapa } from "../src/lib/grafo-lienzo.ts";
-import { aMinimapa, esquinaLibre } from "../src/lib/minimapa.ts";
+import { aMinimapa, esquinaLibre, rectVista } from "../src/lib/minimapa.ts";
 
 function entorno(t) {
   const puestos = [];
@@ -35,7 +35,7 @@ test("minimapa: pinta solo lo visible, junta los avisos de la cámara en un cuad
   const oyentes = new Set();
   let estado = null;
   const camara = { on: (_, f) => oyentes.add(f), off: (_, f) => oyentes.delete(f), setState: (s) => (estado = s) };
-  const r = { getCamera: () => camara, viewportToGraph: (p) => p, graphToViewport: (p) => p, viewportToFramedGraph: (p) => p };
+  const r = { getCamera: () => camara, viewportToGraph: (p) => p, graphToViewport: (p) => ({ x: p.x * 2, y: p.y * 2 }), viewportToFramedGraph: (p) => ({ x: p.x + 7, y: p.y + 9 }) };
   const cv = lienzo();
   const { encuadre, limpiar } = montarMinimapa(r, GRAFO, cv, { clientWidth: 100, clientHeight: 50 }, new Set(["a", "b"]));
 
@@ -47,12 +47,16 @@ test("minimapa: pinta solo lo visible, junta los avisos de la cámara en un cuad
   dibujar();
   assert.equal(cv.trazos.filter(([k]) => k === "arc").length, 2, "el nodo oculto no se pinta");
   assert.equal(cv.trazos.filter(([k]) => k === "strokeRect").length, 1, "marca la vista actual");
+  const puntos = cv.trazos.filter(([k]) => k === "arc").map(([, x, y]) => [x, y]);
+  assert.deepEqual(puntos, [aMinimapa(encuadre, 0, 0), aMinimapa(encuadre, 100, 50)].map(([x, y]) => [x, y]), "cada nodo en su sitio");
+  const vista = rectVista(encuadre, { x0: 0, y0: 0, x1: 100, y1: 50 }, 160, 110);
+  assert.deepEqual(cv.trazos.find(([k]) => k === "strokeRect").slice(1, 3), [vista.x + 0.75, vista.y + 0.75]);
 
   // El canvas se muestra al doble de tamaño y desplazado: el toque se convierte igual.
   const [px, py] = aMinimapa(encuadre, 100, 50);
   const tocado = { getBoundingClientRect: () => ({ left: 10, top: 20, width: 320, height: 220 }) };
   moverDesdeMinimapa(r, encuadre, { currentTarget: tocado, clientX: 10 + px * 2, clientY: 20 + py * 2 });
-  assert.ok(Math.abs(estado.x - 100) < 1e-6 && Math.abs(estado.y - 50) < 1e-6);
+  assert.ok(Math.abs(estado.x - 207) < 1e-6 && Math.abs(estado.y - 109) < 1e-6, "pasa por las dos conversiones de Sigma");
 
   for (const f of oyentes) f();
   limpiar();

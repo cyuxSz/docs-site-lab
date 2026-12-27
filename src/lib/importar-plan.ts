@@ -1,8 +1,9 @@
 // Importar páginas desde .md o .zip: lógica pura del plan. De las entradas ya leídas sale qué páginas se crean, qué
 // imágenes se suben y qué se omite (avisos). Sin DOM ni red: la usan importar-zip.ts, importar-cola.ts y
 // src/scripts/hardware-importar.ts, y la cubre tests/c1-importar-plan.test.mjs.
-import { bloquesDeCodigo } from "../../lib/texto-md.mjs";
+import { bloquesDeCodigo, ocultarCodigoEnLinea } from "../../lib/texto-md.mjs";
 import { sanearNombre, TIPOS } from "../../lib/archivos-nombre.mjs";
+import { cierraParrafo } from "../../tools/bloques-md.mjs";
 import { enlaceArchivo, slugDeTitulo, slugUnico, urlPagina } from "./hardware-editor.ts";
 
 const KB = 1024;
@@ -474,8 +475,23 @@ function sustituir(texto: string, cambio: Cambio): string {
 
 // Definición de un enlace por referencia, en su propia línea. Las notas al pie («[^1]: …») no lo son.
 const DEFINICION = /^( {0,3}\[(?!\^)([^\]\n]{1,1000})\]:[ \t]*)(?:<([^<>\n]{1,2048})>|([^\s<]\S{0,2047}))/gm;
-const sustituirDefiniciones = (texto: string, cambio: Cambio): string =>
-  texto.replace(DEFINICION, (crudo, _inicio, nombre, angulos, suelto) => cambio({ imagen: false, definicion: true, texto: nombre, destino: angulos ?? suelto, crudo }) ?? crudo);
+// Una definición no puede cortar un párrafo: solo lo es tras una línea vacía, otra definición, un encabezado o una raya. Ahí un acento grave no abre código.
+function sinAcentosEnDefiniciones(lineas: string[]): string[] {
+  let puede = true;
+  return lineas.map((linea) => {
+    const es = puede && linea.search(DEFINICION) === 0;
+    puede = es || !linea.trim() || (/^ {0,3}\S/.test(linea) && cierraParrafo(linea.trim(), !puede));
+    return es ? linea.replace(/`/g, " ") : linea;
+  });
+}
+function sustituirDefiniciones(texto: string, cambio: Cambio): string {
+  let visible: string | undefined; // el mismo texto con el código en línea en blanco: puede abarcar varias líneas
+  return texto.replace(DEFINICION, (crudo, _inicio, nombre, angulos, suelto, desde) => {
+    visible ??= ocultarCodigoEnLinea(sinAcentosEnDefiniciones(texto.split("\n"))).join("\n");
+    if (visible[desde + crudo.indexOf("[")] !== "[") return crudo;
+    return cambio({ imagen: false, definicion: true, texto: nombre, destino: angulos ?? suelto, crudo }) ?? crudo;
+  });
+}
 
 // Aplica `cambio` a los enlaces e imágenes del md, también por referencia, saltando los bloques de código.
 export function recorrer(md: string, cambio: Cambio): string {

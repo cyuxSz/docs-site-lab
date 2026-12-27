@@ -2,7 +2,7 @@
 import { actualizarAnillo } from "../lib/anillo.ts";
 import { almacenPersonal } from "../lib/cuenta-lectura.ts";
 import { almacenSeguro, rolGuardado, rutaActiva, type Ruta } from "../lib/rutas.ts";
-import { claveRolOmitidoSoftware, contarLeidas, leidas } from "../lib/progreso-lectura.ts";
+import { claveRolOmitidoSoftware, comoEnNavegador, contarLeidas, leidas } from "../lib/progreso-lectura.ts";
 import { objetivoLectura, textoAmbito, textoMasN, tramosGrupo } from "../lib/seccion-tablero.ts";
 
 function parseJsonArray<T>(raw: string | undefined): T[] {
@@ -49,7 +49,7 @@ if (raiz) {
         const ruta = el.dataset.ruta ?? "";
         const visible = objSet.has(ruta);
         el.hidden = !visible;
-        el.classList.toggle("on", visible && leidasSet.has(ruta));
+        el.classList.toggle("on", visible && leidasSet.has(comoEnNavegador(ruta)));
       }
       const hechasGrupo = tramos.filter(Boolean).length;
       seg.setAttribute("aria-label", `${hechasGrupo} de ${tramos.length} páginas leídas`);

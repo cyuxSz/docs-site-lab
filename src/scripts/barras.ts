@@ -49,6 +49,11 @@ function iniciar() {
     else delete html.dataset.cajon;
     for (const lado of ["izq", "der"] as const) {
       const expandido = visible(estado, lado, movil);
+      // En la wiki el panel solo es un diálogo mientras está abierto como cajón. Sin JavaScript es parte de la página.
+      const caja = persistirEnfoque ? paneles[lado]?.closest(".barra-caja") : null;
+      caja?.setAttribute("role", estado.cajon === lado ? "dialog" : "group");
+      if (estado.cajon === lado) caja?.setAttribute("aria-modal", "true");
+      else caja?.removeAttribute("aria-modal");
       const apertura = persistirEnfoque && lado === "der"
         ? (expandido ? "Ocultar índice" : "Mostrar índice")
         : etiquetaBarra(estado, lado, movil);

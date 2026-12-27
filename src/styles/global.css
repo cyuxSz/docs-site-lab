@@ -346,8 +346,23 @@ a.badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .busqueda-aviso { margin: 0; padding: 12px 14px; color: var(--muted); font-size: 14px; }
 .busqueda-aviso:empty, #pagefind[data-sin-indice]:has(.pagefind-ui__result-link) ~ .busqueda-aviso { display: none; }
 #pagefind[data-sin-indice]:not(:has(.pagefind-ui__result-link)) .pagefind-ui__message { display: none; }
-.busqueda-hw { flex: 0 1 auto; min-height: 0; max-height: 36vh; max-height: 36dvh; padding: 12px 14px; border-top: 1px solid var(--line); overflow-y: auto; }
+/* Wiki y hardware se cuentan juntos: el aviso de Pagefind sobra si el total ya lo dice o si lo encontrado está fuera de la wiki. */
+#pagefind[data-sin-aviso] .pagefind-ui__message, #pagefind[data-sin-filtros] .pagefind-ui__filter-panel, .busqueda-hw [data-en-total] { display: none; }
+.busqueda-total { margin: 12px 0 0; color: var(--muted); font-size: 14px; }
+.busqueda-total:empty { display: none; }
+/* Filtros al lado de los resultados; en pantallas angostas van encima y plegados. Los anchos de Pagefind no caben en el diálogo. */
+#pagefind .pagefind-ui__results-area { min-width: 0; }
+@media (max-width: 699px) {
+  #pagefind :is(.pagefind-ui__filter-panel, .pagefind-ui__results-area) { flex-basis: 100%; }
+  #pagefind .pagefind-ui__drawer { gap: 12px; }
+}
+@media (min-width: 700px) {
+  #pagefind .pagefind-ui__drawer { flex-wrap: nowrap; gap: 24px; }
+  #pagefind .pagefind-ui__filter-panel { flex: 0 0 180px; min-width: 0; }
+}
+.busqueda-hw { flex: none; max-height: 36vh; max-height: 36dvh; padding: 12px 14px; border-top: 1px solid var(--line); overflow-y: auto; }
 .busqueda-hw[hidden] { display: none; }
+#pagefind[data-sin-aviso][data-sin-filtros] ~ .busqueda-hw { flex: 0 1 auto; min-height: 0; max-height: none; }
 #pagefind .busqueda-codigos { max-height: none; margin-top: 12px; padding-inline: 0; border-top: 0; }
 .busqueda-hw h3 { margin: 0 0 4px; font-size: 15px; }
 .busqueda-hw p { margin: 0; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
@@ -393,6 +408,7 @@ a.badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   --pagefind-ui-font: inherit;
   --pagefind-ui-border-radius: 8px;
 }
+#pagefind .pagefind-ui__search-clear { padding-inline: 14px; }
 
 .footer { max-width: 1280px; margin: 40px auto 0; padding: 28px 16px 48px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
 
@@ -776,6 +792,12 @@ html[data-enfoque] .doc-wiki .migas, html[data-enfoque] .doc-wiki .favorito-btn,
   .barra-caja { display: contents; }
   .barra-btn { display: none; }
   .barras-movil { display: flex; gap: 4px; margin-bottom: 8px; }
+  .barras-movil button { width: 44px; height: 44px; }
+  .hw-acciones .btn { min-height: 44px; justify-content: center; }
+  /* Electrónica y Mecánica: «Volver al tablero» en el renglón de los cajones, y sin repetir el área que ya dicen las pestañas. */
+  [data-hw-proyecto] main > .barras-movil { float: inline-start; margin-inline-end: 8px; }
+  [data-hw-proyecto] main > :not(.barras-movil, .hw-volver-panel) { clear: both; }
+  [data-hw-proyecto] main > .page-eyebrow { display: none; }
   .doc-wiki .sidenav, .doc-wiki .meta { position: fixed; top: 0; bottom: 0; z-index: 40; width: min(320px, 85vw); max-height: none; margin: 0; padding: 16px; overflow-y: auto; background: var(--surface); box-shadow: var(--shadow); visibility: hidden; transition: transform .2s ease, visibility .2s; }
   .doc-wiki .sidenav { left: 0; border: 0; border-inline-end: 1px solid var(--line); border-radius: 0; transform: translateX(-100%); }
   .doc-wiki .meta { right: 0; grid-column: auto; border-inline-start: 1px solid var(--line); transform: translateX(100%); }
@@ -854,13 +876,14 @@ tr[hidden] { display: none; }
 @media screen { #contenido:has(> .hw-estado) { min-height: 100vh; } }
 .hw-error { margin: 0 0 12px; color: var(--danger); overflow-wrap: anywhere; }
 .hw-vacio, .hw-no-encontrada { display: grid; justify-items: start; gap: 12px; padding: 16px 0; }
-.hw-barra { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-.hw-barra label { align-self: center; font-size: 14px; font-weight: 600; }
-.hw-barra label[for="hw-auditoria"] { margin-inline-start: auto; }
+.hw-cabecera { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; }
+.hw-barra { position: relative; display: flex; gap: 8px; }
+.hw-barra .pagina-menu { inset-inline: 0 auto; }
+.hw-barra label { margin-top: 4px; font-size: 14px; font-weight: 600; }
 .hw-barra select { min-height: 36px; min-width: 0; max-width: 100%; padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; }
 .hw-barra select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.hw-auditoria-insignia { margin-bottom: 12px; }
-.hw-auditoria-cambio { margin: 0 0 12px 6px; color: var(--warn); border-color: currentColor; white-space: normal; }
+.hw-cabecera + .hw-lectura > h1:first-child { margin-top: 8px; }
+.hw-auditoria-cambio { color: var(--warn); border-color: currentColor; white-space: normal; }
 .hw-auditoria-cambio[hidden] { display: none; }
 .hw-item { display: flex; align-items: center; gap: 4px; }
 .hw-item > a { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; padding-inline-end: 10px; }
@@ -872,7 +895,7 @@ tr[hidden] { display: none; }
 .hw-nueva { margin: 16px 0 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .sidenav .hw-nueva .hw-tutorial { flex-basis: 100%; min-height: 44px; display: flex; align-items: center; }
 .hw-editor { display: grid; gap: 12px; min-width: 0; }
-.hw-modo { display: flex; justify-content: flex-end; }
+.hw-modo { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .hw-modo .btn[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
 .hw-modo .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hw-pestanas { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1004,8 +1027,8 @@ figure.hw-bom .hw-bom-exportar { margin-top: 10px; }
 }
 .hw-lectura pre, .hw-previa pre { overflow-x: auto; }
 @media (max-width: 480px) {
-  .hw-barra, .hw-pestanas, .hw-acciones, .hw-subida { gap: 6px; }
-  .hw-barra .btn, .hw-acciones .btn, .hw-subida .hw-insertar > .btn { flex: 1 1 auto; justify-content: center; white-space: normal; }
+  .hw-pestanas, .hw-acciones, .hw-subida { gap: 6px; }
+  .hw-acciones .btn, .hw-subida .hw-insertar > .btn { flex: 1 1 auto; justify-content: center; white-space: normal; }
   .hw-progreso { width: 100%; }
 }
 

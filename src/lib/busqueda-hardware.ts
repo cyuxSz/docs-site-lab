@@ -37,6 +37,26 @@ function filaBase(r: any): Omit<FilaHardware, "extracto"> | null {
 
 const ANCLA = /^s-[a-z0-9-]+$/;
 
+/** Páginas con un título casi igual a lo escrito, que solo llegan cuando no hubo ningún resultado. */
+export const filasParecidas = (respuesta: unknown): FilaHardware[] =>
+  filasHardware({ resultados: (respuesta as { parecidas?: unknown } | null)?.parecidas }) ?? [];
+
+/** Cuántas páginas de la wiki encontró Pagefind según lo que pintó; null mientras busca. */
+export function contarWiki(caja: ParentNode): number | null {
+  const lista = caja.querySelector(".pagefind-ui__results");
+  if (!lista) return null;
+  if (!lista.children.length) return 0;
+  // Solo pinta las primeras; el total va al principio de su aviso.
+  const total = /^[\d.,\s]+/.exec(caja.querySelector(".pagefind-ui__message")?.textContent ?? "")?.[0].replace(/\D/g, "");
+  return Number(total) || lista.children.length;
+}
+
+/** Una sola cuenta cuando hay resultados en los dos lados. Con uno solo basta la suya. */
+export function textoTotal(wiki: number | null, hardware: number, hayMas = false): string {
+  if (!wiki || !hardware) return "";
+  return `${hayMas ? "Más de " : ""}${wiki + hardware} resultados: ${wiki} en la wiki y ${hayMas ? "más de " : ""}${hardware} en Electrónica y Mecánica`;
+}
+
 /** Filas de «Coincidencias exactas» a partir de `codigos` de la respuesta. Lo mal formado se descarta. */
 export function filasCodigoHardware(codigos: unknown): Coincidencias {
   const { paginas, total } = (codigos ?? {}) as { paginas?: unknown; total?: unknown };

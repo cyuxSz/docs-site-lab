@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
 import { JSDOM } from "jsdom";
 import { partirLectura } from "../src/lib/wiki-lectura.mjs";
-import { bloquesSinIdea } from "../tools/auditoria.mjs";
+import { bloquesSinIdea } from "../tools/bloques-md.mjs";
 
 const RAIZ = fileURLToPath(new URL("..", import.meta.url));
 const leer = (rel) => readFileSync(join(RAIZ, rel), "utf8").replace(/\r\n/g, "\n");
@@ -240,6 +240,14 @@ test("buscador: ?q= abre el bloque de la primera coincidencia, también en Enfoq
   // Al terminar de cargar (pageshow), el ancla no quita de la vista la coincidencia; sin búsqueda, sí manda el ancla.
   for (const [busca, visible] of [["?q=motores", "dos"], ["", "uno"]]) {
     const p = abrir({ busca, hash: "#uno", enfoque: true });
+    if (!busca) {
+      const a = p.d.createElement("a");
+      a.href = "#dos";
+      p.d.querySelector("main").append(a);
+      a.click();
+      assert.deepEqual(p.visibles(), ["dos"]);
+      p.w.history.replaceState(null, "", "#uno");
+    }
     p.w.dispatchEvent(new p.w.Event("pageshow"));
     assert.deepEqual(p.visibles(), [visible], busca);
   }

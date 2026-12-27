@@ -250,6 +250,7 @@ export default function RoboticsGraph({ projectId, views, ramas, principalId = r
       if (detail?.proyecto !== projectId || !id || (id !== principalId && !ramas?.some((r) => r.id === id))) return;
       // Elegir una rama descarta la inicialización del plan del enlace anterior, aun si sigue cargando.
       planInicialAplicado.current = true;
+      vistaPend.current = null;
       ramaEnUrl.current = new URLSearchParams(location.search).get("rama") === id ? id : null;
       setEnlaceRamaRetirada(false);
       setAviso((actual) => (actual === AVISO_COPIAR_RETIRADA ? "" : actual));

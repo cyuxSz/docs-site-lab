@@ -5,17 +5,23 @@ export const claveLeidas = (p: string): string => `lectura:${p}:leidas`;
 // Solo se usa para el ámbito del anillo de Software; no cambia el rol guardado.
 export const claveRolOmitidoSoftware = (p: string): string => `lectura:${p}:rolOmitido`;
 
-function normalizarRuta(p: string, ruta: unknown): string | null {
-  if (!p || typeof p !== "string" || !/^[\w-]+$/.test(p)) return null;
-  if (typeof ruta !== "string") return null;
-  // El navegador da la ruta codificada («operaci%C3%B3n») y el índice, sin codificar. Lo que va tras «?» no se toca.
-  const sinHash = ruta.split("#")[0].replace(/^[^?]*/, (camino) => {
+/**
+ * La ruta como la da el navegador («operaci%C3%B3n»); el índice la trae sin codificar. Se puede repetir sin que cambie: lo que ya
+ * lleva «%» se queda igual. Lo que va tras «?» no se toca.
+ */
+export const comoEnNavegador = (ruta: string): string =>
+  ruta.replace(/^\/(?!\/)[^?]*/, (camino) => {
     try {
-      return decodeURI(camino);
+      return new URL(camino, "https://portal.invalid").pathname;
     } catch {
       return camino;
     }
   });
+
+function normalizarRuta(p: string, ruta: unknown): string | null {
+  if (!p || typeof p !== "string" || !/^[\w-]+$/.test(p)) return null;
+  if (typeof ruta !== "string") return null;
+  const sinHash = comoEnNavegador(ruta.split("#")[0]);
   if (!sinHash.startsWith(`/${p}/`)) return null;
   return sinHash;
 }
@@ -57,8 +63,8 @@ export function marcarLeida(alm: Almacen | null | undefined, p: string, ruta: st
 /** Cuántas de `rutas` figuran en `leidasLista`. */
 export function contarLeidas(leidasLista: readonly string[], rutas: readonly string[]): number {
   if (!Array.isArray(leidasLista) || !Array.isArray(rutas)) return 0;
-  const vistas = new Set(leidasLista);
-  const unicas = new Set(rutas);
+  const vistas = new Set(leidasLista.map(comoEnNavegador));
+  const unicas = new Set(rutas.map(comoEnNavegador));
   let total = 0;
   for (const r of unicas) {
     if (vistas.has(r)) total++;

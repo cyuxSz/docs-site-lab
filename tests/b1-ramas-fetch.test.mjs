@@ -353,7 +353,7 @@ test("el tope de tamaño mide el grafo serializado igual al bajarlo y al leerlo 
   const vacio = { ...ROS_MAIN, nota: "" };
   const deBytes = (n) => ({ ...ROS_MAIN, nota: "a".repeat(n - Buffer.byteLength(JSON.stringify(vacio))) });
   // Con sangría el archivo pasa de 256 KiB, pero lo que se publica no.
-  const conSangria = JSON.stringify(deBytes(TOPE), null, 1).replace("{", "{" + " ".repeat(50_000));
+  const conSangria = "{" + " ".repeat(50_000) + JSON.stringify(deBytes(TOPE), null, 1).slice(1);
   // 1e20 ocupa 4 bytes en el archivo y 21 al serializarlo: el archivo cabe y lo publicado no.
   const crece = JSON.stringify(ROS_MAIN).slice(0, -1) + ',"extra":[' + Array(20_000).fill("1e20").join() + "]}";
   assert.ok(Buffer.byteLength(conSangria) > TOPE && Buffer.byteLength(crece) < TOPE);

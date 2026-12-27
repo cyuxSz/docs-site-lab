@@ -83,7 +83,8 @@ function red(paginas, rutas = {}, archivos = ARCHIVOS) {
 }
 const deps = (caches, r, extra = {}) => ({ caches, fetch: r.fn, storage: null, locks: null, almacen: { getItem: () => "ana" }, origen: ORIGEN, ahora: () => AHORA, fotos: true, ...extra });
 const nombres = (c) => [...c.datos.keys()].filter((n) => n.startsWith("vtdocs-descarga-"));
-const guardadas = (c, n = nombres(c)[0]) => [...(c.datos.get(n)?.keys() ?? [])];
+const PURGA = abs("/__vtdocs/purga"); // marca del service worker en una descarga sin terminar
+const guardadas = (c, n = nombres(c)[0]) => [...(c.datos.get(n)?.keys() ?? [])].filter((u) => !u.startsWith(PURGA));
 const MD = { pcb: `![Placa](${foto(1)})\n\n[Plano](${foto(3)})\n\n![Dibujo](${foto(4)})`, motor: `Texto\n\n![Motor](${foto(2)})` };
 
 async function anterior(c, fotos) {
@@ -328,9 +329,30 @@ test("ola7 fotos · al salir, con un 401 o sin acceso al proyecto se borran; las
   assert.deepEqual(guardadas(una.caches, COPIA), urls.slice(1).map(abs), "un 404 borra solo esa foto");
 });
 
+test("ola7 fotos · la nota de la descarga resta lo que ocupaba cada foto quitada, también con dos rechazos a la vez", async () => {
+  const s = sw(() => basica("", 403));
+  await sembrar(s.caches, []);
+  const cache = await s.caches.open(COPIA);
+  await cache.put(foto(1), basica("x".repeat(100)));
+  await cache.put(foto(2, "usv"), basica("x".repeat(50)));
+  const nota = async () => (await cache.match("/__vtdocs/descarga")).json();
+  const inicial = { ...META, bytes: 1150, fotos: { guardadas: 2, bytes: 150, fallidas: [] } };
+  await cache.put("/__vtdocs/descarga", basica(inicial));
+  await s.pedir(foto(1));
+  let meta = await nota();
+  assert.deepEqual([meta.bytes, meta.fotos.bytes, meta.fotos.guardadas], [1050, 50, 1]);
+
+  await cache.put(foto(1), basica("x".repeat(100)));
+  await cache.put("/__vtdocs/descarga", basica(inicial));
+  await Promise.all([s.pedir(foto(1)), s.pedir(foto(2, "usv"))]);
+  meta = await nota();
+  assert.deepEqual([meta.bytes, meta.fotos.bytes, meta.fotos.guardadas], [1000, 0, 0]);
+  assert.deepEqual(meta.fotos.fallidas.map((f) => f.pagina).sort(), ["usv", "uuv"]);
+});
+
 // ---------- página ----------
 
-async function pagina({ meta = null, medir, descargar }) {
+async function pagina({ meta = null, medir, descargar, borrar }) {
   const { conectarLeerSinConexion } = await import("../src/lib/leer-sin-conexion.ts");
   const src = readFileSync(new URL("../src/pages/leer-sin-conexion.astro", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   const doc = new JSDOM(src.replace(/^---\n[^]*?\n---\n/, "").replace(/<script>[^]*?<\/script>/g, "")).window.document;
@@ -339,9 +361,9 @@ async function pagina({ meta = null, medir, descargar }) {
   const pedidos = [];
   const medidas = [];
   await conectarLeerSinConexion(doc, {
-    caches: {}, origen: ORIGEN, zona: "UTC", ahora: () => AHORA,
+    caches: {}, origen: ORIGEN, zona: "UTC", ahora: () => AHORA, confirmar: () => true,
     acciones: {
-      leerDescarga: async () => meta, leerMarca: async () => AHORA, consultarVersion: async () => VERSION, borrarDescarga: async () => {},
+      leerDescarga: async () => meta, leerMarca: async () => AHORA, consultarVersion: async () => VERSION, borrarDescarga: async () => { await borrar?.(); meta = null; },
       medirFotos: async (d) => (medidas.push(d), medir()), descargar: async (d) => (pedidos.push(d), descargar?.() ?? { estado: "lista", ...META }),
     },
   });
@@ -468,6 +490,117 @@ test("ola7 fotos · si al quitar la casilla la medida descubre que la sesión ve
   await f.marcar();
   await f.marcar(false);
   soltar({ estado: "sesion" });
+  await f.turno();
+  assert.match(f.doc.body.textContent, /Sesión vencida/);
+});
+
+test("ola7 fotos · un 403 en una descarga terminada: su nota deja de decir que están todas y la página las cuenta", async () => {
+  const { descargar, leerDescarga } = await cargar();
+  const { fotosQueFaltan, vistaPara } = await import("../src/lib/leer-sin-conexion.ts");
+  const s = sw(() => basica("", 403));
+  assert.equal((await descargar(deps(s.caches, red(MD)))).estado, "lista");
+  const antes = await leerDescarga(s.caches);
+  await s.pedir(foto(7));
+  const meta = await leerDescarga(s.caches);
+  assert.ok(guardadas(s.caches).every((u) => !u.includes("/api/archivos/")));
+  assert.deepEqual([meta.fotos.guardadas, meta.fotos.bytes, meta.bytes], [0, 0, antes.bytes - 150]);
+  assert.equal(fotosQueFaltan(meta).length, 2);
+  assert.match(vistaPara({ estado: "parcial", meta }).mensaje, /Faltan 2 fotos/);
+  await s.pedir(foto(7));
+  assert.equal(fotosQueFaltan(await leerDescarga(s.caches)).length, 2, "otro 403 no las cuenta dos veces");
+});
+
+test("ola7 fotos · si se pierde el acceso con la descarga en curso, no queda ninguna copia de ella", async () => {
+  const { descargar } = await cargar();
+  const s = sw(() => basica("", 403));
+  const vieja = await anterior(s.caches);
+  const r = red(MD, { [foto(2)]: async () => { await s.pedir(foto(1)); return basica("x".repeat(50)); } });
+  assert.equal((await descargar(deps(s.caches, r))).estado, "cancelada");
+  assert.deepEqual(nombres(s.caches), [vieja]);
+});
+
+test("ola7 fotos · perder el acceso a otro proyecto no cancela la descarga en curso", async () => {
+  const { descargar } = await cargar();
+  const s = sw(() => basica("", 403));
+  const r = red(MD, { [foto(2)]: async () => {
+    await s.pedir(foto(1, "usv"));
+    await s.pedir("/api/hardware/?proyecto=usv&disciplina=electronica");
+    return basica("x".repeat(50));
+  } });
+  assert.equal((await descargar(deps(s.caches, r))).estado, "lista");
+});
+
+test("ola7 fotos · un 403 no vuelve a crear una descarga ya borrada, y cuenta bien si la descarga termina a la vez", async () => {
+  const s = sw(() => basica("", 403));
+  await sembrar(s.caches, [foto(1)]);
+  const listar = s.caches.keys;
+  s.caches.keys = async () => {
+    const lista = await listar();
+    s.caches.keys = listar;
+    await s.caches.delete(COPIA); // se borra entre que se ve y le toca el turno
+    return lista;
+  };
+  await s.pedir(foto(1));
+  assert.deepEqual(nombres(s.caches), []);
+
+  for (const lleno of [false, true]) {
+    await sembrar(s.caches, []);
+    const cache = await s.caches.open(COPIA);
+    await cache.put(foto(1), basica("x".repeat(100)));
+    const abrir = s.caches.open;
+    let fallos = lleno ? 1 : 0;
+    s.caches.open = async (n) => {
+      const c = await abrir(n);
+      const poner = c.put;
+      c.put = async (r, res) => {
+        if (n === COPIA && r === "/__vtdocs/purga/uuv") {
+          if (fallos-- > 0) throw new DOMException("lleno", "QuotaExceededError");
+          if (!lleno) await poner("/__vtdocs/descarga", basica({ ...META, bytes: 1100, fotos: { guardadas: 1, bytes: 100, fallidas: [] } }));
+        }
+        return poner(r, res);
+      };
+      return c;
+    };
+    await s.pedir(foto(1));
+    s.caches.open = abrir;
+    if (lleno) assert.ok(await cache.match(PURGA + "/uuv"), "la marca se pone cuando ya hay sitio");
+    else {
+      const nota = await (await cache.match("/__vtdocs/descarga")).json();
+      assert.deepEqual([nota.bytes, nota.fotos.guardadas, nota.fotos.fallidas.length], [1000, 0, 1]);
+    }
+    await s.caches.delete(COPIA);
+  }
+});
+
+test("ola7 fotos · si la sesión vence mientras se borra sin quitar la casilla, o mientras se descarga, también lo dice", async () => {
+  for (const accion of ["borrar", "descargar"]) {
+    let soltar;
+    let acabar;
+    const espera = () => new Promise((r) => (acabar = r));
+    const f = await pagina({ meta: accion === "borrar" ? META : null, medir: () => new Promise((r) => (soltar = r)), borrar: espera, descargar: espera });
+    await f.marcar();
+    if (accion === "descargar") await f.marcar(false);
+    f.doc.querySelector(`[data-lsc-${accion}]`).click();
+    await f.turno();
+    soltar({ estado: "sesion" });
+    await f.turno();
+    acabar({ estado: "cancelada" });
+    for (let i = 0; i < 4; i++) await f.turno();
+    assert.match(f.doc.body.textContent, /Sesión vencida/, accion);
+  }
+});
+
+test("ola7 fotos · si la sesión vence mientras se borra la descarga, al terminar lo dice", async () => {
+  let soltar;
+  let borrada;
+  const f = await pagina({ meta: META, medir: () => new Promise((r) => (soltar = r)), borrar: () => new Promise((r) => (borrada = r)) });
+  await f.marcar();
+  await f.marcar(false);
+  f.doc.querySelector("[data-lsc-borrar]").click();
+  soltar({ estado: "sesion" });
+  await f.turno();
+  borrada();
+  await f.turno();
   await f.turno();
   assert.match(f.doc.body.textContent, /Sesión vencida/);
 });

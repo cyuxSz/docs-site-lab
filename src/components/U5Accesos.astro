@@ -76,6 +76,13 @@ const nombre = nombreCorto(project.name);
     stroke-width: 1.6;
   }
 
+  /* En una sola línea: en PC el grafo empieza más arriba. */
+  @media (min-width: 900px) {
+    .u5-accesos { margin-bottom: 10px; }
+    .u5-accesos a { grid-template-columns: auto auto minmax(0, 1fr); padding-block: 5px; }
+    .u5-accesos svg { grid-row: auto; }
+  }
+
   @media print {
     .u5-accesos { display: none; }
   }

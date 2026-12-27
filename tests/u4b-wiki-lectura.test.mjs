@@ -52,7 +52,8 @@ test("lectura SSR: título, contexto y acciones antes del texto; destinos y punt
     assert.ok(d.querySelector(`.pagina-cabecera [aria-controls="barra-${lado}"][aria-expanded="false"]`));
     const panel = d.getElementById(`barra-${lado}`);
     assert.ok(panel);
-    assert.equal(panel.closest('[role="dialog"]')?.getAttribute("aria-modal"), "true");
+    assert.equal(panel.closest(".barra-caja").getAttribute("role"), "group", "es un diálogo solo mientras está abierto");
+    assert.equal(panel.closest("[aria-modal]"), null);
   }
   const ind = d.querySelector("#barra-der .toc-box a");
   assert.ok(ind);
@@ -103,7 +104,10 @@ test("lectura: un diálogo nativo sobre un cajón tiene prioridad de teclado y s
       return e.defaultPrevented;
     };
     entrada.focus();
+    const caja = d.querySelector(".barra-caja");
+    assert.deepEqual([caja.getAttribute("role"), caja.hasAttribute("aria-modal")], ["group", false]);
     entrada.click();
+    assert.deepEqual([caja.getAttribute("role"), caja.getAttribute("aria-modal")], ["dialog", "true"]);
     assert.equal(d.activeElement, primero);
     dialogo.setAttribute("open", "");
     campo.focus();
@@ -120,6 +124,7 @@ test("lectura: un diálogo nativo sobre un cajón tiene prioridad de teclado y s
     assert.equal(tecla("Escape"), true);
     assert.equal(d.activeElement, entrada);
     assert.equal(salto.inert, false);
+    assert.deepEqual([caja.getAttribute("role"), caja.hasAttribute("aria-modal")], ["group", false]);
   } finally {
     w.close();
   }

@@ -85,7 +85,7 @@ const secciones = seccionesDe(disciplina);
           <div class="hw-panel-acciones" data-hw-solo-editor hidden>
             <button type="button" class="btn btn-primary" data-hw-panel-nueva aria-haspopup="dialog">Nueva página</button>
             <button type="button" class="btn" data-hw-importar aria-haspopup="dialog">Importar</button>
-            <button type="button" class="btn" data-hw-panel-organizar aria-controls="hw-indice" aria-pressed="false" hidden>Organizar páginas</button>
+            <button type="button" class="btn" data-hw-panel-organizar aria-controls="hw-indice" hidden>Organizar páginas</button>
             <button type="button" class="btn" data-hw-panel-inicializar hidden>Inicializar desde plantilla</button>
           </div>
           <p class="hw-ayuda" data-hw-solo-editor hidden>¿Tus páginas están en Notion? Allí elige «Exportar», formato «Markdown y CSV», y sube aquí el .zip con «Importar». Verás qué entra antes de guardar.</p>
@@ -114,9 +114,12 @@ const secciones = seccionesDe(disciplina);
           <button type="button" class="btn" data-hw-salir-lector>Salir de la vista de lector</button>
         </div>
         <section class="hw-pagina" data-hw-pagina hidden>
+          <div class="hw-cabecera">
           <div class="hw-barra" data-hw-solo-editor hidden>
+            <button type="button" class="btn btn-primary" data-hw-editar>Editar</button>
+            <button type="button" class="btn" data-pagina-menu-btn aria-expanded="false" aria-controls="pagina-menu" aria-label="Más opciones: ver como lector, borrar, auditoría y sección">Más <span aria-hidden="true">⋯</span></button>
+            <section class="pagina-menu" id="pagina-menu" aria-label="Más opciones" hidden>
             <button type="button" class="btn" data-hw-ver-lector aria-pressed="false">Ver como lector</button>
-            <button type="button" class="btn" data-hw-editar>Editar</button>
             <button type="button" class="btn" data-hw-borrar>Borrar página</button>
             <label for="hw-auditoria">Estado de auditoría</label>
             <select id="hw-auditoria" data-hw-auditoria>
@@ -128,9 +131,11 @@ const secciones = seccionesDe(disciplina);
             <select id="hw-seccion" data-hw-seccion>
               {secciones.map((s) => <option value={s.id}>{s.titulo}</option>)}
             </select>
+            </section>
           </div>
           <a class="badge hw-auditoria-insignia" href={`/${p.id}/auditoria/`} title="Estado de auditoría: ver lo pendiente del proyecto" data-hw-auditoria-insignia hidden></a>
           <span class="badge hw-auditoria-cambio" data-hw-auditoria-cambio hidden>Cambió después de auditarse</span>
+          </div>
           <article class="prose hw-lectura" data-hw-lectura data-pagefind-ignore="all"></article>
 
           <section class="hw-usado-por" data-hw-usado-por-seccion hidden aria-labelledby="hw-usado-por-titulo">
@@ -434,5 +439,6 @@ const secciones = seccionesDe(disciplina);
   <script>
     import "../../scripts/hardware-editor";
     import "../../scripts/barras";
+    import "../../scripts/menu-pagina";
   </script>
 </Base>

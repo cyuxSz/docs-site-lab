@@ -16,11 +16,13 @@ import { cargarProyectosRuntime } from "../lib/proyectos-core.mjs";
 import { textoEstado } from "../src/lib/busqueda-hardware.ts";
 import { almacenDeCuenta, claveDeCuenta } from "../src/lib/cuenta-lectura.ts";
 import { altoPocos, cambiaElAncho, encuadrarPocos, fueraDeVista, LETRA_POCOS } from "../src/lib/encuadre-pocos.ts";
-import { leidas, marcarLeida, rutaParaMarcar, rutasLegibles } from "../src/lib/progreso-lectura.ts";
+import { tramosGrupo } from "../src/lib/seccion-tablero.ts";
+import { contarLeidas, leidas, marcarLeida, rutaParaMarcar, rutasLegibles } from "../src/lib/progreso-lectura.ts";
 import { alCargarUsuario, CLAVE_USUARIO, EVENTO_USUARIO_COMPROBADO, limpiarAlSalir } from "../src/lib/pwa.ts";
 import { almacenSeguro } from "../src/lib/rutas.ts";
 import { partirLectura } from "../src/lib/wiki-lectura.mjs";
-import { bloquesSinIdea } from "../tools/auditoria.mjs";
+import { bloquesDeCodigo } from "../lib/texto-md.mjs";
+import { bloquesSinIdea } from "../tools/bloques-md.mjs";
 import { crearD1 } from "./fixtures/d1-sqlite.mjs";
 
 const RAIZ = fileURLToPath(new URL("..", import.meta.url));
@@ -538,6 +540,7 @@ const CASOS_MD = {
   "título dentro de una lista: no es un bloque": ["- a\n\n  ## no\n\n    > **Idea:** x.\n\n1. b\n\n   ## tampoco\n\n   y\n", []],
   "una lista es contenido del bloque y termina al volver al margen": ["## A\n\n- a\n\n  ## no\n\n## B\n\n    > **Idea:** no.\n", ["A", "B"]],
   "una raya no abre una lista": ["- - -\n  ## A\n\nx\n", ["A"]],
+  "las tres rayas valen y no hay título que subrayar": ["___\n===\n2. lista\n\n   ## A\n\ntexto", ["A"]],
   "cerco sin cerrar": ["## A\n\n~~~\n## no\n", ["A"]],
   vacío: ["", []],
 };
@@ -555,6 +558,12 @@ test("auditoría: cercos y código sangrado, igual en el portal y en la herramie
     const titulos = [...r.stdout.matchAll(new RegExp(`^AVISO\\s+openwiki/packages/c${i}\\.md:\\d+ {2}(.*?): bloque sin idea`, "gm"))].map((m) => m[1]);
     assert.deepEqual(titulos, esperado, `Python: ${caso}\n${r.stdout}${r.stderr}`);
   });
+});
+
+test("Markdown: tras un título o una raya empieza otro bloque; un «===» de continuación no es título", () => {
+  const marca = (md) => bloquesDeCodigo(md.split("\n")).at(-1);
+  for (const md of ["Título\n===\n    x", "Título\n--\n    x", "Título\n-\n    x", "- a\n  -\n      x", "texto\n___\n    x", "***\n    x", "- a\n  ===\n      x"]) assert.equal(marca(md), "codigo", md);
+  for (const md of ["texto\n    x", "- a\n===\n    x", "- a\n-\n    x", "===\n    x", "texto\n    ===\n    x"]) assert.equal(marca(md), "", md);
 });
 
 test("búsqueda técnica: tópico declarado, enlace Markdown seguido de un tópico y dirección con www", async () => {
@@ -575,7 +584,19 @@ test("lecturas: rutas con acentos y wikis con una página «electronica» sin es
   marcarLeida(alm, "uuv", "/uuv/operación/");
   marcarLeida(alm, "uuv", "/uuv/mecanica/?p=casco%20v2");
   marcarLeida(alm, "uuv", "/uuv/100%/");
-  assert.deepEqual(leidas(alm, "uuv"), ["/uuv/operación/", "/uuv/mecanica/?p=casco%20v2", "/uuv/100%/"]);
+  assert.deepEqual(leidas(alm, "uuv"), ["/uuv/operaci%C3%B3n/", "/uuv/mecanica/?p=casco%20v2", "/uuv/100%/"]);
+  assert.equal(contarLeidas(leidas(alm, "uuv"), ["/uuv/operación/", "/uuv/100%/", "/uuv/otra/"]), 2);
+  for (const ruta of ["/uuv/sensor%20literal/", "/uuv/sensor%2520literal/"]) {
+    datos.clear();
+    marcarLeida(alm, "uuv", ruta);
+    marcarLeida(alm, "uuv", ruta);
+    assert.deepEqual(leidas(alm, "uuv"), [ruta], "leer lo guardado no lo cambia");
+    assert.equal(contarLeidas(leidas(alm, "uuv"), [ruta]), 1);
+  }
+  for (const guardada of ["/uuv/operaci%C3%B3n/", "/uuv/operación/"]) {
+    datos.set("lectura:uuv:leidas", JSON.stringify([guardada]));
+    assert.deepEqual(tramosGrupo(["/uuv/operación/", "/uuv/b/"], ["/uuv/operación/", "/uuv/b/"], leidas(alm, "uuv")), [true, false], guardada);
+  }
   const paginas = [{ route: "/uuv/electronica/" }, { route: "/uuv/operación/" }];
   assert.deepEqual(rutasLegibles(paginas), ["/uuv/electronica/", "/uuv/operación/"]);
   assert.deepEqual(rutasLegibles(paginas, ["electronica"]), ["/uuv/operación/"]);

@@ -16,7 +16,7 @@ test("un texto largo sin espacios en un bloque de código no frena la búsqueda 
 });
 
 test("la ruta de una URL sigue sin ser un tópico, también con esquemas largos", () => {
-  for (const url of ["https://docs.example/uuv/pose", "git+ssh://host/uuv/pose", `${"a".repeat(60)}://host/uuv/pose`]) {
+  for (const url of ["https://docs.example/uuv/pose", "https://docs.example/a_(b_(c))?t=/cmd_vel", "git+ssh://host/uuv/pose", `${"a".repeat(60)}://host/uuv/pose`]) {
     assert.deepEqual(extraerCodigosTecnicos(url).filter((c) => c.startsWith("/")), [], url);
   }
 });

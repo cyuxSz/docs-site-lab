@@ -108,14 +108,14 @@ test("C2 [...slug].astro: botón ⋯ (disclosure) con aria-expanded=false, aria-
   assert.doesNotMatch(b, /role="menu"|aria-haspopup="menu"/, "patrón disclosure de enlaces, no role=menu");
 });
 
-test("C2 el panel #pagina-menu arranca oculto y tiene Editar, Reportar (data-reportar) e Historial", () => {
+test("C2 el panel #pagina-menu arranca oculto y tiene Reportar (data-reportar) e Historial; Editar se ve fuera, con su porqué", () => {
   const src = read(SLUG);
   const panel = bloque(src, 'id="pagina-menu"');
   assert.ok(panel, "falta id=\"pagina-menu\"");
   assert.match(tag(src, 'id="pagina-menu"'), /\bhidden\b/);
   assert.match(tag(src, 'id="pagina-menu"'), /data-pagefind-ignore/);
-  assert.match(panel, /href=\{editar\}/);
-  assert.match(panel, /Editar en GitHub/);
+  assert.doesNotMatch(panel, /href=\{editar\}/);
+  assert.match(src, /<p class="pagina-editar"[^>]*><a class="btn btn-primary" href=\{editar\}>Editar en GitHub<\/a> <span>[^<]*repositorio[^<]*<\/span><\/p>/);
   assert.match(panel, /data-reportar data-repo=\{p\.repo\}/);
   assert.match(panel, /Reportar un error/);
   assert.match(panel, /historial\.length\s*>\s*0\s*&&/);
@@ -148,6 +148,24 @@ test("C2 menuPagina: clic fuera y Tab fuera del panel cierran sin robar el foco"
   assert.equal(menuPagina(false, "fuera"), null);
   assert.equal(menuPagina(false, "salir"), null);
   assert.equal(menuPagina(true, "otra"), null, "evento desconocido: null");
+});
+
+test("C2 cancelar un diálogo abierto desde el menú no cierra el menú, que recibe el foco; un clic fuera sí", async () => {
+  const { buildSync } = await import("esbuild");
+  const { JSDOM } = await import("jsdom");
+  const js = buildSync({ entryPoints: ["src/scripts/menu-pagina.ts"], bundle: true, write: false, format: "iife" }).outputFiles[0].text;
+  const { window: w } = new JSDOM('<main><button data-pagina-menu-btn></button><div id="pagina-menu" hidden><button id="borrar"></button></div></main><dialog open><button id="no"></button></dialog>', { runScripts: "outside-only" });
+  w.eval(js);
+  const $ = (s) => w.document.querySelector(s);
+  $("[data-pagina-menu-btn]").click();
+  assert.equal($("#pagina-menu").hidden, false);
+  // Como preguntarEn: el diálogo ya está cerrado cuando el clic llega al documento.
+  $("#no").addEventListener("click", () => $("dialog").removeAttribute("open"));
+  $("#no").click();
+  assert.equal($("#pagina-menu").hidden, false);
+  $("main").click();
+  assert.equal($("#pagina-menu").hidden, true);
+  w.close();
 });
 
 test("C2 src/scripts/menu-pagina.ts: usa menuPagina, sincroniza aria-expanded/hidden, frena el Escape y coloca la línea bajo el H1", () => {

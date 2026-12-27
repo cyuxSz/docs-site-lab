@@ -429,7 +429,7 @@
   {
     "id": "editor-usar-la-mia",
     "nombre": "Editor de hardware: resolución de conflictos con Usar la mía",
-    "ubicacion": "src/pages/[project]/[disciplina].astro:339",
+    "ubicacion": "src/pages/[project]/[disciplina].astro:326",
     "codigo": [
       {
         "archivo": "src/pages/[project]/[disciplina].astro",
@@ -508,7 +508,7 @@
   {
     "id": "grafo-todo-el-sistema",
     "nombre": "Grafo: selector de sección Todo el sistema",
-    "ubicacion": "src/components/RoboticsGraph.tsx:923",
+    "ubicacion": "src/components/RoboticsGraph.tsx:924",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -519,7 +519,7 @@
   {
     "id": "grafo-panorama",
     "nombre": "Grafo: botón Panorama",
-    "ubicacion": "src/components/RoboticsGraph.tsx:929",
+    "ubicacion": "src/components/RoboticsGraph.tsx:930",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -530,7 +530,7 @@
   {
     "id": "grafo-mostrar",
     "nombre": "Grafo: menú Mostrar",
-    "ubicacion": "src/components/RoboticsGraph.tsx:952",
+    "ubicacion": "src/components/RoboticsGraph.tsx:953",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -552,7 +552,7 @@
   {
     "id": "grafo-mas",
     "nombre": "Grafo: menú Más (presentación, pantalla completa, PNG, enlace, limpieza)",
-    "ubicacion": "src/components/RoboticsGraph.tsx:973",
+    "ubicacion": "src/components/RoboticsGraph.tsx:974",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -563,7 +563,7 @@
   {
     "id": "grafo-leyenda",
     "nombre": "Grafo: botón Leyenda",
-    "ubicacion": "src/components/RoboticsGraph.tsx:982",
+    "ubicacion": "src/components/RoboticsGraph.tsx:983",
     "codigo": [
       {
         "archivo": "src/components/RoboticsGraph.tsx",
@@ -585,7 +585,7 @@
   {
     "id": "buscador-global",
     "nombre": "Buscador global con Ctrl+K y /",
-    "ubicacion": "src/scripts/busqueda.ts:200",
+    "ubicacion": "src/scripts/busqueda.ts:248",
     "codigo": [
       {
         "archivo": "src/scripts/busqueda.ts",
@@ -764,7 +764,7 @@
   {
     "id": "menu-pagina",
     "nombre": "Menú de acciones de página (editar en GitHub, reportar error, historial)",
-    "ubicacion": "src/pages/[project]/[...slug].astro:147",
+    "ubicacion": "src/pages/[project]/[...slug].astro:148",
     "codigo": [
       {
         "archivo": "src/pages/[project]/[...slug].astro",
@@ -831,7 +831,7 @@
   {
     "id": "editor-hw-insertar",
     "nombre": "Editor de hardware: menú Insertar (archivo, diagrama, PDF, BOM, KiCad, 3D)",
-    "ubicacion": "src/pages/[project]/[disciplina].astro:177",
+    "ubicacion": "src/pages/[project]/[disciplina].astro:141",
     "codigo": [
       {
         "archivo": "src/pages/[project]/[disciplina].astro",
@@ -1154,7 +1154,7 @@
   {
     "id": "buscar-hardware",
     "nombre": "El buscador incluye Electrónica y Mecánica, solo con lo que la persona puede leer",
-    "ubicacion": "lib/buscar-hardware.mjs:105",
+    "ubicacion": "lib/buscar-hardware.mjs:106",
     "codigo": [
       {
         "archivo": "lib/buscar-hardware.mjs",

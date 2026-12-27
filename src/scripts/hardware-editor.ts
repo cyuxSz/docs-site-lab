@@ -52,6 +52,7 @@ import { conectarNueva } from "./hardware-nueva";
 import { conectarPintar } from "./hardware-pintar";
 import { preguntarEn } from "./hardware-preguntar";
 import { pintarPanelHardware, pintarPiezas } from "./hardware-panel";
+import { seccionDePagina } from "../lib/secciones-hardware";
 import { pintarTexto, tituloValido, type Borrador } from "../lib/borradores";
 import { conCuenta } from "../lib/cuenta-lectura";
 import { marcarLeida, rutaParaMarcar } from "../lib/progreso-lectura";
@@ -722,8 +723,9 @@ async function iniciar(root: HTMLElement) {
   const previaVisible = () => editando && modoMarkdown && (mqLado.matches || modoActual === "previa");
   // Vista previa en vivo: se repinta al escribir, con debounce, con el mismo renderizador de la lectura.
   const previaViva = crearDebounce(() => {
-    if (previaVisible()) void pintarMd(previa, textarea.value, tituloVisible());
+    if (previaVisible()) void pintarMd(previa, contenidoBorrador(), tituloVisible());
   }, DEBOUNCE_PREVIA_MS);
+  escuchar(inputTitulo, "input", previaViva);
   escuchar(textarea, "input", () => {
     previaViva();
     actualizarSinGuardar();
@@ -733,7 +735,7 @@ async function iniciar(root: HTMLElement) {
     if (!editando || !modoMarkdown) return;
     const foco = document.activeElement;
     modoEditor(modoActual);
-    if (previaVisible()) void pintarMd(previa, textarea.value, tituloVisible());
+    if (previaVisible()) void pintarMd(previa, contenidoBorrador(), tituloVisible());
     if (foco === textarea || foco === previa) (previa.hidden && foco === previa ? textarea : (foco as HTMLElement)).focus();
   });
 
@@ -758,7 +760,7 @@ async function iniciar(root: HTMLElement) {
   async function mostrarPrevia() {
     modoEditor("previa");
     errorEditor("");
-    await pintarMd(previa, textarea.value, tituloVisible());
+    await pintarMd(previa, contenidoBorrador(), tituloVisible());
   }
 
   // Muestra el modo activo: el editor visual, o el textarea con sus pestañas y su vista previa (solo en modo Markdown).
@@ -773,7 +775,7 @@ async function iniciar(root: HTMLElement) {
     btnModoMarkdown.setAttribute("aria-pressed", String(modoMarkdown));
     if (modoMarkdown) {
       modoEditor("escribir");
-      if (mqLado.matches) void pintarMd(previa, textarea.value, tituloVisible());
+      if (mqLado.matches) void pintarMd(previa, contenidoBorrador(), tituloVisible());
     } else {
       for (const x of [btnMenuInsertar, btnInsertarDiagrama, btnInsertarPdf, btnInsertarBom, btnInsertarKicad, btnInsertarModelo]) x.hidden = false;
       previaViva.cancelar();
@@ -1090,7 +1092,7 @@ async function iniciar(root: HTMLElement) {
   });
 
   // ---------- crear página ----------
-  conectarNueva({ proyecto, disciplina, senal, slugs: () => indice.map((p) => p.slug), editarAlCrear: tienePanel, api, msg, puedeEscribir, mostrarEstado });
+  conectarNueva({ proyecto, disciplina, senal, slugs: () => indice.map((p) => p.slug), seccionActual: () => (pagina && !esTablero() ? seccionDePagina(disciplina, indice.find((p) => p.slug === pagina!.slug) ?? pagina) : ""), editarAlCrear: tienePanel, api, msg, puedeEscribir, mostrarEstado });
 
   // ---------- borrar ----------
   escuchar(btnBorrar, "click", async () => {
