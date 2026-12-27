@@ -30,8 +30,9 @@ if (btn && panel) {
   const enDialogo = () => document.querySelector("dialog[open]") !== null;
   btn.addEventListener("click", () => evento("alternar"));
   document.addEventListener("click", (e) => {
-    const t = e.target as Node;
-    if (!enDialogo() && !btn.contains(t) && !panel.contains(t)) evento("fuera");
+    const t = e.target as Element;
+    // El clic que cierra el diálogo llega aquí con él ya cerrado.
+    if (!t.closest("dialog") && !btn.contains(t) && !panel.contains(t)) evento("fuera");
   });
   // En captura y con stopPropagation: el Escape que cierra el menú no llega al de las barras (no sale del modo lectura).
   document.addEventListener(

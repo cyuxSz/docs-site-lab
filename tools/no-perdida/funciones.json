@@ -585,7 +585,7 @@
   {
     "id": "buscador-global",
     "nombre": "Buscador global con Ctrl+K y /",
-    "ubicacion": "src/scripts/busqueda.ts:238",
+    "ubicacion": "src/scripts/busqueda.ts:248",
     "codigo": [
       {
         "archivo": "src/scripts/busqueda.ts",

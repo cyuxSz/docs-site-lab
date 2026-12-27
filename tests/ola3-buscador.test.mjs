@@ -335,6 +335,15 @@ test("wiki y hardware dan un solo resultado: «No se encontraron» y los filtros
   assert.equal(ambos.seVe("[data-busqueda-hw-estado]"), false, "la cuenta no se repite");
 });
 
+test("con coincidencias exactas las sugerencias sobran, salvo que haya que avisar de que no se revisó todo", async () => {
+  const fila = { proyecto: "uuv", nombre: "UUV", disciplina: "electronica", slug: "pcb", titulo: "PCB", ancla: "s-bus", seccion: "Bus", codigo: "/pose", igual: true };
+  const con = (parcial) => combinado({ resultados: [], hayMas: false, parcial, parecidas: [{ ...XT90, extracto: undefined }], codigos: { paginas: [fila], total: 1 } }, 0);
+  assert.equal((await con(false)).hw, false);
+  const parcial = await con(true);
+  assert.ok(parcial.seVe("[data-busqueda-hw-estado]"));
+  assert.match(parcial.d.querySelector("[data-busqueda-hw-estado]").textContent, /no se pudo revisar todo/);
+});
+
 test("si no se pudo revisar todo se dice, y un filtro marcado se puede quitar aunque no deje resultados", async () => {
   const parcial = await combinado({ resultados: [], hayMas: false, parcial: true }, 0);
   assert.deepEqual([parcial.vacioWiki, parcial.hw], [true, true]);
@@ -422,10 +431,13 @@ test("la sugerencia de la wiki espera a su índice: no se repite si se vuelve a 
   panel.innerHTML = '<input type="checkbox" class="pagefind-ui__filter-checkbox" checked>';
   await filtrada.soltar();
   assert.equal(filtrada.enlaces(), 0);
-  // Al quitar el filtro ya se puede sugerir.
-  panel.replaceChildren();
-  await esperar(20);
-  assert.equal(filtrada.enlaces(), 1);
+  // Al quitar el filtro ya se puede sugerir, y al marcarlo otra vez se retira.
+  const marcado = panel.firstChild;
+  for (const [hijos, n] of [[[], 1], [[marcado], 0], [[], 1]]) {
+    panel.replaceChildren(...hijos);
+    await esperar(20);
+    assert.deepEqual([filtrada.enlaces(), filtrada.d.querySelector("[data-busqueda-hw]").hidden], [n, !n]);
+  }
 });
 
 test("si la búsqueda de hardware falla, lo dice y la de la wiki sigue", async () => {

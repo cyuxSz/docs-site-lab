@@ -619,6 +619,10 @@ prueba("subir foto, PDF, KiCad y STL; lo dañado y lo enorme se explica, y un co
   await p.ir("/uuv/electronica/?p=" + base.pagina);
   await p.hasta(() => document.querySelector(".hw-kicad")?.dataset.kicadEstado === "listo");
   assert.equal(await p.evaluar(() => window.masAncho), 0);
+  assert.equal(await p.evaluar(() => document.querySelector(".hw-kicad-nota")), null, "el visor de KiCad no se abrió");
+  await p.hasta(() => document.querySelector(".hw-pdf iframe")?.src.includes("/api/archivos/"));
+  await p.evaluar(() => document.querySelector(".hw-modelo").scrollIntoView());
+  await p.hasta(() => document.querySelector(".hw-modelo canvas")?.width > 0 && !document.querySelector(".hw-modelo-cargando"));
   await p.hasta(() => [...document.querySelectorAll("[data-hw-lectura] img")].some((i) => i.naturalWidth > 0));
   assert.deepEqual(await p.desbordes(), { ancho: 0, malos: [] });
 });
@@ -680,7 +684,13 @@ prueba("comentar, mencionar a alguien, que lo vea, responda y se resuelva", AMBA
 
     await beto.ir("/uuv/");
     await beto.hasta(() => [...document.querySelectorAll("[data-menciones-num]")].some((n) => !n.hidden && n.textContent === "1"));
-    await beto.evaluar(() => document.querySelector("[data-menciones-abrir]").click());
+    if (pantalla === "telefono") {
+      await beto.enfocar(".cabecera-btn[popovertarget=ajustes]");
+      await beto.tecla("Enter");
+      await beto.hasta(() => document.querySelector("#ajustes [data-menciones-num]").checkVisibility());
+      await beto.enfocar("#ajustes [data-menciones-abrir]");
+    } else await beto.enfocar(".riel [data-menciones-abrir]");
+    await beto.tecla("Enter");
     await dice(beto, "[data-menciones-lista]", pregunta);
     assert.deepEqual(await beto.desbordes(), { ancho: 0, malos: [] });
     const antes = beto.cargas;

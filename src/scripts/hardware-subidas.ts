@@ -73,12 +73,18 @@ export function conectarSubidas({ proyecto, disciplina, senal, corteEdicion, mis
     // porque también se guarda desde la lectura.
     const edicion = enFila?.corte ?? (bloque ? corteEdicion() : undefined);
     let temporizador: ReturnType<typeof setTimeout> | undefined;
+    const quitarBarra = () => {
+      progreso.value = 0;
+      progreso.hidden = true;
+    };
+    // Al cerrar la edición se quita en el acto; lo que esta subida tarde en acabar ya no toca la barra ni el texto de otra.
+    if (edicion) alAbortar(edicion, quitarBarra);
     try {
       const v = validarArchivo(archivo);
       if (!v.ok || (bloque && !bloque.tipos.includes(v.tipo))) return fallar(!v.ok ? v.error : `Tipo de archivo no admitido aquí. Usa: ${bloque!.tipos.join(", ")}.`);
       const inicio = new Uint8Array(await archivo.slice(0, 1024).arrayBuffer());
       if (edicion?.aborted) return false;
-      if (archivoDanado(v.tipo, inicio)) return fallar("El archivo está dañado o no es del tipo que dice su nombre.");
+      if (archivoDanado(v.tipo, inicio, archivo.size)) return fallar("El archivo está dañado o no es del tipo que dice su nombre.");
       const id = diagrama?.id ?? enFila?.turno.id ?? crypto.randomUUID();
       const rotulo = diagrama ? "Guardando el diagrama…" : `Subiendo ${enFila?.cuenta ?? ""}${nombre}…`;
       lblSubiendo.textContent = rotulo;
@@ -128,8 +134,8 @@ export function conectarSubidas({ proyecto, disciplina, senal, corteEdicion, mis
     } catch (err) {
       // Si el error no trae un estado HTTP conocido se da una causa general.
       const red = err instanceof TypeError;
+      if (edicion?.aborted) return false;
       lblSubiendo.textContent = "";
-      if (bloque && edicion?.aborted) return false;
       const status = err instanceof ErrorSubida ? err.status : 0;
       // El 409 de mensajeError habla de páginas; aquí es un archivo.
       const motivo = status ? mensajeError(status === 409 ? 0 : status) : red ? mensajeError("red") : "No se pudo subir. Revisa el tipo y el tamaño.";
@@ -138,8 +144,7 @@ export function conectarSubidas({ proyecto, disciplina, senal, corteEdicion, mis
       return false;
     } finally {
       clearTimeout(temporizador);
-      progreso.value = 0;
-      progreso.hidden = true;
+      if (!edicion?.aborted) quitarBarra();
     }
   }
 

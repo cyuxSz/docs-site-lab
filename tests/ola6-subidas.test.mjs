@@ -169,6 +169,33 @@ test("editor: el aviso de un archivo dañado no aparece en la edición siguiente
   }
 });
 
+test("editor: una lectura que quedó de la edición anterior no esconde el progreso de la subida actual", async (t) => {
+  for (const falla of [false, true]) {
+    let llega;
+    const e = await abrirEditor(t, { subida: () => new Promise((r) => { llega = () => r([201]); }) });
+    await e.editar();
+    let acabar;
+    const viejo = new e.w.File(["x"], "viejo.pdf");
+    viejo.slice = () => ({ arrayBuffer: () => new Promise((r, no) => (acabar = () => (falla ? no(new Error("lectura")) : r(new TextEncoder().encode("%PDF-").buffer)))) });
+    e.elegir([viejo], "[data-hw-archivo-pdf]");
+    await e.hasta(() => acabar, "la lectura");
+    e.$("[data-hw-cancelar]").click();
+    if (e.$("#hw-descartar").open) e.$("#hw-descartar [data-hw-ok]").click();
+    await e.hasta(() => e.$("[data-hw-editor]").hidden, "el editor cerrado");
+    assert.equal(e.$("[data-hw-progreso]").hidden, true);
+    e.$("[data-hw-editar]").click();
+    await e.hasta(() => !e.$(".hw-editor-cuerpo").hidden, "el editor abierto otra vez");
+    e.elegir(["nuevo.pdf"], "[data-hw-archivo-pdf]");
+    await e.hasta(() => e.envios.length === 1, "la subida nueva");
+    acabar();
+    await new Promise((r) => setTimeout(r, 30));
+    assert.deepEqual([e.$("[data-hw-progreso]").hidden, e.$("[data-hw-subiendo]").textContent], [false, "Subiendo nuevo.pdf…"]);
+    llega();
+    await e.libre();
+    assert.equal(e.$("[data-hw-progreso]").hidden, true);
+  }
+});
+
 test("editor: el reintento de una foto que pudo haber llegado manda la misma, aunque cambie «Subir original»", async (t) => {
   let n = 0;
   const e = await abrirEditor(t, { subida: () => (++n === 1 ? "red" : [201]) });

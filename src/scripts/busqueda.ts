@@ -66,6 +66,9 @@ const tituloHw = dialog.querySelector<HTMLElement>("#busqueda-hw-titulo");
 let esperaHw = 0;
 let peticionHw: AbortController | null = null;
 let ultimaHw = "";
+let sugerido = 0; // el turno que ya pidió sugerencias de la wiki
+let filasWiki: HTMLElement[] = []; // las que puso
+const conFiltro = () => cajaPagefind.querySelector(".pagefind-ui__filter-checkbox:checked") !== null;
 let turnoHw = 0; // sube con cada búsqueda y al cerrar: lo que llega tarde no entra en otra, aunque el texto sea el mismo
 // «aviso» es un texto que hay que leer aunque la wiki tenga resultados: no se pudo buscar o no se revisó todo.
 let hw: { estado: "" | "buscando" | "vacio" | "parecidas" | "hay" | "aviso"; filas: number; hayMas: boolean; parcial?: boolean } = { estado: "", filas: 0, hayMas: false };
@@ -76,7 +79,14 @@ const total = dialog.querySelector<HTMLElement>("[data-busqueda-total]");
 function combinar() {
   const wiki = contarWiki(cajaPagefind);
   const conCodigos = cajaCod?.hidden === false;
-  if (cajaHw) cajaHw.hidden = !hw.estado || (ui !== null && (hw.estado === "vacio" || (hw.estado === "parecidas" && conCodigos)));
+  if (filasWiki.length && conFiltro()) {
+    // Las sugeridas no obedecen a los filtros: se retiran, y vuelven al quitarlos.
+    for (const fila of filasWiki) fila.remove();
+    filasWiki = [];
+    sugerido = 0;
+    if (!listaHw?.childElementCount) hw = { ...hw, estado: "vacio" };
+  }
+  if (cajaHw) cajaHw.hidden = !hw.estado || (ui !== null && (hw.estado === "vacio" || (hw.estado === "parecidas" && conCodigos && !hw.parcial)));
   if (tituloHw) tituloHw.textContent = hw.estado === "parecidas" ? "Quizá buscabas" : "Electrónica y Mecánica";
   if (estadoHw && hw.estado === "parecidas") {
     const parecidos = `${wiki === 0 ? "No hay resultados con esas palabras. Estos títulos se parecen:" : "Títulos parecidos a lo que escribiste:"}${hw.parcial ? " (no se pudo revisar todo)" : ""}`;
@@ -86,15 +96,13 @@ function combinar() {
   if (total && total.textContent !== texto) total.textContent = texto;
   const algoFuera = conCodigos || (hw.estado !== "" && hw.estado !== "vacio" && hw.estado !== "aviso") || hw.filas > 0;
   cajaPagefind.toggleAttribute("data-sin-aviso", texto !== "" || (wiki === 0 && algoFuera));
-  cajaPagefind.toggleAttribute("data-sin-filtros", wiki === 0 && !cajaPagefind.querySelector(".pagefind-ui__filter-checkbox:checked"));
+  cajaPagefind.toggleAttribute("data-sin-filtros", wiki === 0 && !conFiltro());
   estadoHw?.toggleAttribute("data-en-total", texto !== "" && hw.estado === "hay" && !hw.hayMas);
   if (wiki !== null && !conCodigos && (hw.estado === "vacio" || hw.estado === "parecidas")) void sugerirWiki();
 }
 
 // Las páginas de la wiki con un título parecido se suman a las que sugiere la API. No basta con que Pagefind no encuentre nada:
 // de una palabra que no existe busca su comienzo, y casi siempre trae algo.
-let sugerido = 0;
-const conFiltro = () => cajaPagefind.querySelector(".pagefind-ui__filter-checkbox:checked") !== null;
 async function sugerirWiki() {
   const texto = ultimaHw;
   const turno = turnoHw;
@@ -109,7 +117,8 @@ async function sugerirWiki() {
   if (titulos.some(({ titulo }) => buscados.every((t) => plegar(titulo).includes(t)))) return;
   const filas = titulosParecidos(titulos, buscados);
   if (!filas.length || !listaHw) return;
-  listaHw.prepend(...filas.map(({ ruta, titulo }) => filaHw({ titulo, href: ruta, origen: "Wiki", extracto: "" })));
+  filasWiki = filas.map(({ ruta, titulo }) => filaHw({ titulo, href: ruta, origen: "Wiki", extracto: "" }));
+  listaHw.prepend(...filasWiki);
   hw = { ...hw, estado: "parecidas" };
   combinar();
 }
@@ -132,6 +141,7 @@ function buscarHw() {
   if (!dialog.open || !cajaHw || !estadoHw || !listaHw || texto === ultimaHw) return;
   ultimaHw = texto;
   turnoHw++;
+  filasWiki = [];
   clearTimeout(esperaHw);
   peticionHw?.abort();
   listaHw.replaceChildren();
