@@ -9,7 +9,7 @@ export const claveRolOmitidoSoftware = (p: string): string => `lectura:${p}:rolO
  * La ruta como la da el navegador («operaci%C3%B3n»); el índice la trae sin codificar. Se puede repetir sin que cambie: lo que ya
  * lleva «%» se queda igual. Lo que va tras «?» no se toca.
  */
-const comoEnNavegador = (ruta: string): string =>
+export const comoEnNavegador = (ruta: string): string =>
   ruta.replace(/^\/(?!\/)[^?]*/, (camino) => {
     try {
       return new URL(camino, "https://portal.invalid").pathname;

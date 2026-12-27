@@ -1,5 +1,6 @@
 // Lógica pura del tablero de la sección /<p>/software/: grupos, objetivo de lectura por ruta y tramos.
 import type { PageInfo } from "./data.ts";
+import { comoEnNavegador } from "./progreso-lectura.ts";
 import type { Ruta } from "./rutas.ts";
 
 export interface GrupoSeccionInput {
@@ -84,10 +85,10 @@ export function tramosGrupo(
 ): boolean[] {
   if (!Array.isArray(rutasGrupo) || !Array.isArray(objetivo)) return [];
   const objSet = new Set(objetivo.filter((x): x is string => typeof x === "string" && x.length > 0));
-  const leidasSet = new Set(Array.isArray(leidas) ? leidas.filter((x): x is string => typeof x === "string" && x.length > 0) : []);
+  const leidasSet = new Set(Array.isArray(leidas) ? leidas.filter((x): x is string => typeof x === "string" && x.length > 0).map(comoEnNavegador) : []);
   const out: boolean[] = [];
   for (const r of rutasGrupo) {
-    if (typeof r === "string" && objSet.has(r)) out.push(leidasSet.has(r));
+    if (typeof r === "string" && objSet.has(r)) out.push(leidasSet.has(comoEnNavegador(r)));
   }
   return out;
 }

@@ -1087,8 +1087,8 @@ html[data-enfoque-wiki="1"][data-enfoque] .doc-wiki .wiki-herramientas-grupo .ba
   .prose .wiki-titular h1::before { width: 22px; height: 22px; }
   .wiki-titular .wiki-intro { margin-top: 8px; font-size: 1.0625em; }
   .wiki-titular .pagina-meta-linea { gap: 2px 9px; }
-  .wiki-herramientas-grupo :is(.barras-movil button, .lectura-ajustes summary, .boton-enfoque) { min-height: 40px; }
-  .wiki-herramientas-grupo :is(.barras-movil button, .lectura-ajustes summary) { min-width: 40px; }
+  .wiki-herramientas-grupo :is(.barras-movil button, .lectura-ajustes summary, .boton-enfoque) { min-height: 44px; }
+  .wiki-herramientas-grupo :is(.barras-movil button, .lectura-ajustes summary) { min-width: 44px; }
 }
 
 @media print {

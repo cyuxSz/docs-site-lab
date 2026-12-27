@@ -29,6 +29,8 @@
   .rg-tour-actions button { flex: 1 1 auto; }
 }
 
+/* En PC el conteo va en el renglón del título «Grafo interactivo». */
+@media (min-width: 900px) { .rg-count + .u5-graph-title { margin-top: -39px; } }
 .rg-count { align-self: flex-end; min-height: 1em; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 
 .rg-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

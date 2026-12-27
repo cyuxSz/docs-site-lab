@@ -384,14 +384,16 @@ test("la wiki también sugiere títulos parecidos, y no lo hace si las palabras 
   assert.equal((await con("Motores")).hw, false);
 });
 
-test("no sugiere una página que se borró mientras se buscaba", async () => {
-  const buscar = (viva) => buscarHardware({
+test("no sugiere una página que se borró o cambió de título mientras se buscaba", async () => {
+  const buscar = (viva, antes = "Batería principal", ahora = antes) => buscarHardware({
     terminos: terminosDeConsulta("batria principal"), login: "ana", proyectos: [{ id: "abierto", disciplinas: { electronica: {} } }],
-    leerIndices: async () => [[{ slug: "bateria", titulo: "Batería principal" }]],
-    leerPaginas: async () => [viva ? { titulo: "Batería principal", md: "Celdas." } : null],
+    leerIndices: async () => [[{ slug: "bateria", titulo: antes }]],
+    leerPaginas: async () => [viva ? { titulo: ahora, md: "Celdas." } : null],
   });
   assert.deepEqual((await buscar(true)).parecidas?.map((x) => x.slug), ["bateria"]);
   assert.equal((await buscar(false)).parecidas, undefined);
+  assert.equal((await buscar(true, "Batería principal", "Controlador central")).parecidas, undefined);
+  assert.deepEqual((await buscar(true, "Controlador central", "Batería principal")).parecidas?.map((x) => x.titulo), ["Batería principal"]);
 });
 
 test("la sugerencia de la wiki espera a su índice: no se repite si se vuelve a buscar lo mismo ni sale con un filtro marcado", async () => {

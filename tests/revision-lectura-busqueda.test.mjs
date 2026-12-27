@@ -16,6 +16,7 @@ import { cargarProyectosRuntime } from "../lib/proyectos-core.mjs";
 import { textoEstado } from "../src/lib/busqueda-hardware.ts";
 import { almacenDeCuenta, claveDeCuenta } from "../src/lib/cuenta-lectura.ts";
 import { altoPocos, cambiaElAncho, encuadrarPocos, fueraDeVista, LETRA_POCOS } from "../src/lib/encuadre-pocos.ts";
+import { tramosGrupo } from "../src/lib/seccion-tablero.ts";
 import { contarLeidas, leidas, marcarLeida, rutaParaMarcar, rutasLegibles } from "../src/lib/progreso-lectura.ts";
 import { alCargarUsuario, CLAVE_USUARIO, EVENTO_USUARIO_COMPROBADO, limpiarAlSalir } from "../src/lib/pwa.ts";
 import { almacenSeguro } from "../src/lib/rutas.ts";
@@ -561,8 +562,8 @@ test("auditoría: cercos y código sangrado, igual en el portal y en la herramie
 
 test("Markdown: tras un título o una raya empieza otro bloque; un «===» de continuación no es título", () => {
   const marca = (md) => bloquesDeCodigo(md.split("\n")).at(-1);
-  for (const md of ["Título\n===\n    x", "Título\n--\n    x", "texto\n___\n    x", "***\n    x", "- a\n  ===\n      x"]) assert.equal(marca(md), "codigo", md);
-  for (const md of ["texto\n    x", "- a\n===\n    x", "===\n    x", "texto\n    ===\n    x"]) assert.equal(marca(md), "", md);
+  for (const md of ["Título\n===\n    x", "Título\n--\n    x", "Título\n-\n    x", "- a\n  -\n      x", "texto\n___\n    x", "***\n    x", "- a\n  ===\n      x"]) assert.equal(marca(md), "codigo", md);
+  for (const md of ["texto\n    x", "- a\n===\n    x", "- a\n-\n    x", "===\n    x", "texto\n    ===\n    x"]) assert.equal(marca(md), "", md);
 });
 
 test("búsqueda técnica: tópico declarado, enlace Markdown seguido de un tópico y dirección con www", async () => {
@@ -591,6 +592,10 @@ test("lecturas: rutas con acentos y wikis con una página «electronica» sin es
     marcarLeida(alm, "uuv", ruta);
     assert.deepEqual(leidas(alm, "uuv"), [ruta], "leer lo guardado no lo cambia");
     assert.equal(contarLeidas(leidas(alm, "uuv"), [ruta]), 1);
+  }
+  for (const guardada of ["/uuv/operaci%C3%B3n/", "/uuv/operación/"]) {
+    datos.set("lectura:uuv:leidas", JSON.stringify([guardada]));
+    assert.deepEqual(tramosGrupo(["/uuv/operación/", "/uuv/b/"], ["/uuv/operación/", "/uuv/b/"], leidas(alm, "uuv")), [true, false], guardada);
   }
   const paginas = [{ route: "/uuv/electronica/" }, { route: "/uuv/operación/" }];
   assert.deepEqual(rutasLegibles(paginas), ["/uuv/electronica/", "/uuv/operación/"]);

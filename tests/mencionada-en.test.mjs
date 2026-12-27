@@ -15,8 +15,8 @@ const destino = { proyecto: "uuv", desde: "mecanica", disciplina: "electronica",
 
 test("código en línea que sigue en otra línea de la cita, también sin «>»", () => {
   const ver = (md) => ocultarCodigoEnLinea(md.split("\n")).join("\n").includes("[a](no.md)");
-  for (const md of ["> texto `x\n[a](no.md) `y", "> texto `x\nsigue\n> [a](no.md) `y", ">> texto `x\n> [a](no.md) `y", "texto `x\n    ***\n[a](no.md) `y", "texto `x\n    # b\n[a](no.md) `y", "> texto `x\n===\n[a](no.md) `y", "- texto `x\n===\n[a](no.md) `y"]) assert.equal(ver(md), false, md);
-  for (const md of ["texto `x\n> [a](no.md) `y", "> texto `x\n\n[a](no.md) `y", "> texto `x\n***\n[a](no.md) `y", "texto `x\n   ***\n[a](no.md) `y", "- texto `x\n    ***\n  [a](no.md) `y", "- uno `x\n    - [a](no.md) `y", "- - uno `x\n      - [a](no.md) `y", "-\tuno `x\n      - [a](no.md) `y", "-   uno `x\n      - [a](no.md) `y", "- # Nota `x\n  [a](no.md) `y", "> título `x\n> ===\n[a](no.md) `y", "título `x\n--\n[a](no.md) `y"]) assert.equal(ver(md), true, md);
+  for (const md of ["> texto `x\n[a](no.md) `y", "> texto `x\nsigue\n> [a](no.md) `y", ">> texto `x\n> [a](no.md) `y", "texto `x\n    ***\n[a](no.md) `y", "texto `x\n    # b\n[a](no.md) `y", "> texto `x\n===\n[a](no.md) `y", "- texto `x\n===\n[a](no.md) `y", "  texto `x\n    ===\n[a](no.md) `y"]) assert.equal(ver(md), false, md);
+  for (const md of ["texto `x\n> [a](no.md) `y", "> texto `x\n\n[a](no.md) `y", "> texto `x\n***\n[a](no.md) `y", "texto `x\n   ***\n[a](no.md) `y", "- texto `x\n    ***\n  [a](no.md) `y", "- uno `x\n    - [a](no.md) `y", "- - uno `x\n      - [a](no.md) `y", "-\tuno `x\n      - [a](no.md) `y", "-   uno `x\n      - [a](no.md) `y", "- # Nota `x\n  [a](no.md) `y", "> título `x\n> ===\n[a](no.md) `y", "título `x\n--\n[a](no.md) `y", "título `x\n   ===\n[a](no.md) `y", "1.  a\n\n    título `x\n    ===\n    [a](no.md) `y"]) assert.equal(ver(md), true, md);
 });
 
 test("enlazaA: rutas del portal, relativas y definiciones; ni código, ni otras páginas, ni otros sitios", () => {

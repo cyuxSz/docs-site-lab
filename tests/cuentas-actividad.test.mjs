@@ -266,6 +266,17 @@ test("tablero de Software y portada del proyecto: el avance de las rutas es el d
   assert.deepEqual(await puntos("beto"), [false, false]);
 });
 
+test("tablero de Software: una página leída con acentos se marca en su tramo y en la etiqueta", async () => {
+  const rutas = ["/uuv/operación/", "/uuv/b/"];
+  const html = `<div data-seccion-tablero="uuv" data-seccion-rutas="${attr(rutas)}" data-rutas-proyecto="[]"><div class="tb-grupo"><div class="tb-seg">${rutas.map((r) => `<i data-ruta="${r}"></i>`).join("")}</div></div></div>`;
+  for (const guardada of ["/uuv/operaci%C3%B3n/", "/uuv/operación/"]) {
+    const p = pestana(new Map([[claveDeCuenta("ana", "lectura:uuv:leidas"), JSON.stringify([guardada])]]), "seccion", html);
+    await p.entrar("ana");
+    assert.deepEqual([...p.d.querySelectorAll("i")].map((i) => i.classList.contains("on")), [true, false], guardada);
+    assert.equal(p.$(".tb-seg").getAttribute("aria-label"), "1 de 2 páginas leídas");
+  }
+});
+
 test("almacén bloqueado: los tutoriales siguen en memoria al saberse la cuenta", async () => {
   const p = pestana(null, "tutoriales", HTML_TUTORIAL);
   p.pulsar('[data-paso="uno"]');
