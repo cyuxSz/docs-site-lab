@@ -474,10 +474,19 @@ function sustituir(texto: string, cambio: Cambio): string {
 
 // Definición de un enlace por referencia, en su propia línea. Las notas al pie («[^1]: …») no lo son.
 const DEFINICION = /^( {0,3}\[(?!\^)([^\]\n]{1,1000})\]:[ \t]*)(?:<([^<>\n]{1,2048})>|([^\s<]\S{0,2047}))/gm;
+// Una definición no puede cortar un párrafo: solo lo es tras una línea vacía u otra definición. Ahí un acento grave no abre código.
+function sinAcentosEnDefiniciones(lineas: string[]): string[] {
+  let puede = true;
+  return lineas.map((linea) => {
+    const es = puede && linea.search(DEFINICION) === 0;
+    puede = es || !linea.trim();
+    return es ? linea.replace(/`/g, " ") : linea;
+  });
+}
 function sustituirDefiniciones(texto: string, cambio: Cambio): string {
   let visible: string | undefined; // el mismo texto con el código en línea en blanco: puede abarcar varias líneas
   return texto.replace(DEFINICION, (crudo, _inicio, nombre, angulos, suelto, desde) => {
-    visible ??= ocultarCodigoEnLinea(texto.split("\n")).join("\n");
+    visible ??= ocultarCodigoEnLinea(sinAcentosEnDefiniciones(texto.split("\n"))).join("\n");
     if (visible[desde + crudo.indexOf("[")] !== "[") return crudo;
     return cambio({ imagen: false, definicion: true, texto: nombre, destino: angulos ?? suelto, crudo }) ?? crudo;
   });

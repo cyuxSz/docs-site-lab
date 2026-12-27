@@ -16,7 +16,7 @@ test("reordenar: un título guardado durante la petición no vuelve al anterior;
 });
 
 test("reordenar: si aquí se guardó un título mientras tanto, vuelve a pedir el índice antes de pintarlo", () => {
-  assert.match(leer("src/scripts/hardware-indice.ts"), /ed\.indice\.some\([^\n]*titulo !== p\.titulo\)\) \{\n\s*const g = await api\("GET"\);/);
+  assert.match(leer("src/scripts/hardware-indice.ts"), /ed\.indice\.some\([^\n]*titulo !== p\.titulo\)\) \{\n[^\n]*\n\s*const g = await api\("GET"\);/);
 });
 
 test("vista previa: usa el título del campo, no el guardado, y se repinta al escribirlo", () => {

@@ -214,6 +214,42 @@ test("si se entra en vista de lector durante el guardado, el resultado no devuel
 });
 
 
+test("un título guardado mientras se confirma el orden no vuelve al anterior, y un GET ilegible no anula lo que confirmó el POST", async () => {
+  const { outputFiles } = await build({
+    entryPoints: [fileURLToPath(new URL("../src/scripts/hardware-indice.ts", import.meta.url))],
+    bundle: true, write: false, format: "iife", globalName: "modulo", platform: "browser",
+  });
+  for (const legible of [true, false]) {
+    const w = new JSDOM(html, { url: ruta, runScripts: "outside-only" }).window;
+    w.eval(outputFiles[0].text + ";window.modulo = modulo;");
+    let paginas = catalogo;
+    const titular = (titulo) => (paginas = paginas.map((p) => (p.slug === "uno" ? { ...p, titulo } : p)));
+    const ordenadas = (lista) => ["dos", "uno", "tres"].map((slug) => lista.find((p) => p.slug === slug));
+    const api = async (metodo) => {
+      if (metodo === "POST") {
+        const json = { paginas: ordenadas(paginas) };
+        titular("B"); // se guarda durante el POST
+        return { status: 200, json };
+      }
+      const json = legible ? { paginas: ordenadas(paginas) } : null;
+      titular("C"); // y otra vez durante el GET
+      return { status: 200, json };
+    };
+    const { pintarIndice } = w.modulo.conectarIndice({
+      proyecto: "uuv", disciplina: "electronica", senal: new w.AbortController().signal, zonaDescargar: null, api, msg: () => "",
+      ed: { get indice() { return paginas; }, editable: true, pagina: null },
+      puedeEscribir: () => true, esTablero: () => false, alReordenar: (p) => (paginas = p), mostrarEstado() {},
+    });
+    pintarIndice();
+    w.document.querySelector("[data-hw-organizar]").click();
+    w.document.querySelector('button.hw-mover-btn[data-slug="dos"][data-dir="-1"]').click();
+    await tick();
+    assert.equal(w.document.querySelector("[data-hw-organizar-error]").textContent, "", `GET legible: ${legible}`);
+    assert.deepEqual(Array.from(paginas, (p) => p.titulo), ["Segunda", "C", "Tercera"], `GET legible: ${legible}`);
+    w.close();
+  }
+});
+
 test("Tab dentro del índice durante un guardado conserva el enlace enfocado", async (t) => {
   let resolver;
   const e = await entorno(t, { post: () => new Promise((r) => { resolver = r; }) });

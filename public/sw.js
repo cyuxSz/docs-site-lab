@@ -354,7 +354,13 @@ async function purgar(peticion, decision) {
 
 // Quita de una descarga las fotos del proyecto y las URL que cumplan `ademas`. Si la descarga sigue en curso podría guardar
 // otra después de este recorrido: se le deja una marca. Si ya terminó, su nota pasa a decir cuántas fotos faltan.
-async function quitarDeDescarga(nombre, proyecto, ademas) {
+// De una en una: dos a la vez partirían de la misma nota y la última borraría lo que anotó la otra.
+let ultimaRetirada = Promise.resolve();
+function quitarDeDescarga(...args) {
+  ultimaRetirada = ultimaRetirada.catch(() => {}).then(() => retirarDeDescarga(...args));
+  return ultimaRetirada;
+}
+async function retirarDeDescarga(nombre, proyecto, ademas) {
   const cache = await caches.open(nombre);
   const nota = await cache.match(CLAVE_META);
   if (!nota) {
@@ -363,17 +369,23 @@ async function quitarDeDescarga(nombre, proyecto, ademas) {
     } catch (e) {} // sin espacio: al menos se borra lo que ya está
   }
   let fotos = 0;
+  let quitados = 0; // bytes
   for (const clave of await cache.keys()) {
     const url = typeof clave === "string" ? clave : clave && clave.url;
     const esFoto = esFotoDe(url, proyecto);
     if (!esFoto && !(ademas && ademas(url))) continue;
-    if ((await cache.delete(url)) && esFoto) fotos++;
+    const copia = nota && esFoto ? await cache.match(url) : undefined;
+    const tamano = copia ? await copia.blob().then((b) => b.size, () => 0) : 0; // medir nunca impide borrar
+    if ((await cache.delete(url)) && esFoto) {
+      fotos++;
+      quitados += tamano;
+    }
   }
   if (!nota || !fotos) return;
   try {
     const meta = await nota.json();
     const antes = meta.fotos;
-    const bytes = Math.round((antes.bytes * Math.min(fotos, antes.guardadas)) / antes.guardadas) || 0; // no se sabe cuánto ocupaba cada una
+    const bytes = Math.min(quitados, antes.bytes);
     const faltan = Array.from({ length: fotos }, () => ({ nombre: "Foto", pagina: proyecto, motivo: "acceso" }));
     meta.fotos = { guardadas: Math.max(0, antes.guardadas - fotos), bytes: antes.bytes - bytes, fallidas: antes.fallidas.concat(faltan) };
     meta.bytes = Math.max(0, meta.bytes - bytes);
@@ -533,8 +545,11 @@ async function redPrimero(event) {
     const clave = claveDe(peticion.url);
     // La entrada de Pagefind nombra archivos por su hash. Una descarga con el índice completo los trae todos; una entrada visitada después puede
     // ser de otra publicación, con archivos que no están guardados.
-    const deDescarga = clave.endsWith("/pagefind/pagefind-entry.json") && vig.descarga ? await entradaDescargada(clave) : undefined;
-    return deDescarga || (await copiaVigente(clave, vig)) || Response.error();
+    if (clave.endsWith("/pagefind/pagefind-entry.json")) {
+      const entrada = (vig.descarga && (await entradaDescargada(clave))) || (await copiaVigente(clave, { ...vig, descarga: false }));
+      if (entrada) return entrada; // si no, vale también la de una descarga incompleta
+    }
+    return (await copiaVigente(clave, vig)) || Response.error();
   }
 }
 

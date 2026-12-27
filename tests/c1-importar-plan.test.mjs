@@ -320,6 +320,12 @@ test("reescribirMd: no toca imágenes sin subir, externas, fuera de la raíz, HT
   assert.equal(reescribirMd("![a](img/vista.png)", sinSubidas), "![a](img/vista.png)", "imagen que falló al subir: la referencia queda como estaba");
 });
 
+test("reescribirMd: un acento grave en el destino de una definición no abre código", () => {
+  const { reescribirMd } = L();
+  const md = (b) => `[a]: foo\`bar.md\n[b]: ${b}\n\`resto\n\n[b]`;
+  assert.equal(reescribirMd(md("../potencia.md"), ctx()), md("/uuv/electronica/?p=potencia-2"));
+});
+
 test("reescribirMd: los enlaces a otros .md del lote van a la URL de su página (sin ancla); los demás no se tocan", async () => {
   const { reescribirMd } = L();
   const { urlPagina, esEnlaceDeLaDisciplina } = await import("../src/lib/hardware-editor.ts");

@@ -35,6 +35,9 @@ export async function abrirEntrada(portada, admin, lectura) {
   return { servidor, administrador: base + "/admin", lectura: base + "/lectura" };
 }
 
+// Con «npm install --omit=dev» están las dependencias, pero no Wrangler.
+export const faltaInstalar = (modulos) => [".package-lock.json", "wrangler/package.json"].some((f) => !existsSync(new URL(f, modulos)));
+
 function abrirNavegador(url) {
   const orden = process.platform === "win32" ? "rundll32.exe" : process.platform === "darwin" ? "open" : "xdg-open";
   const args = process.platform === "win32" ? ["url.dll,FileProtocolHandler", url] : [url];
@@ -51,9 +54,9 @@ async function probar() {
   process.on("SIGTERM", parar);
   let sitio, entrada;
   try {
-    if (!existsSync(new URL("../../node_modules/.package-lock.json", import.meta.url))) {
+    if (faltaInstalar(new URL("../../node_modules/", import.meta.url))) {
       console.log("Instalo las dependencias con npm ci.");
-      await npmLocal(["ci", "--no-audit", "--no-fund"], signal);
+      await npmLocal(["ci", "--include=dev", "--no-audit", "--no-fund"], signal);
     }
     sitio = await levantar({ manual: true, signal, avisar: console.log });
     const portada = sitio.origen + "/";

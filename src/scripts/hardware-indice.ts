@@ -143,9 +143,12 @@ export function conectarIndice({ proyecto, disciplina, senal, ed, zonaDescargar,
     let confirmadas: PaginaIndice[] | undefined = r.json?.paginas;
     // Si aquí se guardó un título mientras tanto, esa respuesta puede ser anterior o posterior: se vuelve a preguntar.
     if (r.status === 200 && ed.indice.some((p) => antes.find((a) => a.slug === p.slug)?.titulo !== p.titulo)) {
+      const alPedir = ed.indice; // también puede guardarse otro durante esta petición
       const g = await api("GET");
       if (senal.aborted) return;
-      confirmadas = g.status === 200 ? g.json?.paginas : conTitulosRecientes(confirmadas ?? [], antes, ed.indice);
+      confirmadas = g.status === 200 && Array.isArray(g.json?.paginas)
+        ? conTitulosRecientes(g.json.paginas, alPedir, ed.indice)
+        : conTitulosRecientes(confirmadas ?? [], antes, ed.indice);
     }
     guardandoOrden = false;
     listaIndice.removeAttribute("aria-busy");

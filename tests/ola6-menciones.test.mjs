@@ -235,6 +235,26 @@ test("si entre dos tandas un comentario deja de mencionar, no se salta ninguna m
   assert.deepEqual(r.json.menciones.map((x) => x.id).sort(), mias.sort());
 });
 
+test("una mención que aparece entre dos tandas sale en su sitio por fecha", async () => {
+  const m = montar();
+  await m.comentar("/uuv/quickstart/", "@anabel");
+  const vieja = await m.comentar("/uuv/quickstart/", "@ana");
+  const creado = new Date(Date.UTC(2026, 0, 1, 0, 1)).toISOString();
+  const editada = await m.comentar("/uuv/quickstart/", "@anabel", { creado });
+  for (let i = 0; i < 498; i++) await m.comentar("/uuv/quickstart/", "@anabel", { creado: new Date(Date.UTC(2026, 0, 2) + i * 1000).toISOString() });
+  const batch = m.DB.batch.bind(m.DB);
+  let cambiada = false;
+  m.DB.batch = async (sentencias) => {
+    const r = await batch(sentencias);
+    if (!cambiada && m.DB.stats.sql.some((x) => x.includes("instr(lower"))) {
+      cambiada = true;
+      await m.comentar("/uuv/quickstart/", "ahora sí: @ana", { id: editada, creado });
+    }
+    return r;
+  };
+  assert.deepEqual((await m.pedir("ana")).json.menciones.map((x) => x.id), [editada, vieja]);
+});
+
 test("menú: el clic central también la marca y, al repintar, el foco sigue en la misma mención", async (t) => {
   const m = await menu(t);
   m.$("[data-menciones-abrir]").click();

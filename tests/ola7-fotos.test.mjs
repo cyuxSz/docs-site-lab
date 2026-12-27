@@ -329,6 +329,27 @@ test("ola7 fotos · al salir, con un 401 o sin acceso al proyecto se borran; las
   assert.deepEqual(guardadas(una.caches, COPIA), urls.slice(1).map(abs), "un 404 borra solo esa foto");
 });
 
+test("ola7 fotos · la nota de la descarga resta lo que ocupaba cada foto quitada, también con dos rechazos a la vez", async () => {
+  const s = sw(() => basica("", 403));
+  await sembrar(s.caches, []);
+  const cache = await s.caches.open(COPIA);
+  await cache.put(foto(1), basica("x".repeat(100)));
+  await cache.put(foto(2, "usv"), basica("x".repeat(50)));
+  const nota = async () => (await cache.match("/__vtdocs/descarga")).json();
+  const inicial = { ...META, bytes: 1150, fotos: { guardadas: 2, bytes: 150, fallidas: [] } };
+  await cache.put("/__vtdocs/descarga", basica(inicial));
+  await s.pedir(foto(1));
+  let meta = await nota();
+  assert.deepEqual([meta.bytes, meta.fotos.bytes, meta.fotos.guardadas], [1050, 50, 1]);
+
+  await cache.put(foto(1), basica("x".repeat(100)));
+  await cache.put("/__vtdocs/descarga", basica(inicial));
+  await Promise.all([s.pedir(foto(1)), s.pedir(foto(2, "usv"))]);
+  meta = await nota();
+  assert.deepEqual([meta.bytes, meta.fotos.bytes, meta.fotos.guardadas], [1000, 0, 0]);
+  assert.deepEqual(meta.fotos.fallidas.map((f) => f.pagina).sort(), ["usv", "uuv"]);
+});
+
 // ---------- página ----------
 
 async function pagina({ meta = null, medir, descargar, borrar }) {

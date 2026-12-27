@@ -1,10 +1,26 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { abrirEntrada, respuesta } from "./navegador/probar.mjs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { abrirEntrada, faltaInstalar, respuesta } from "./navegador/probar.mjs";
 
 const portada = "http://localhost:12345/";
 const admin = { name: "docs_session", value: "administrador" };
 const lectura = { name: "docs_session", value: "lectora" };
+
+test("instala si falta Wrangler, aunque haya otras dependencias", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "vtdocs-modulos-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const modulos = pathToFileURL(dir + "/");
+  assert.equal(faltaInstalar(modulos), true);
+  writeFileSync(join(dir, ".package-lock.json"), "{}"); // así queda con «npm install --omit=dev»
+  assert.equal(faltaInstalar(modulos), true);
+  mkdirSync(join(dir, "wrangler"));
+  writeFileSync(join(dir, "wrangler", "package.json"), "{}");
+  assert.equal(faltaInstalar(modulos), false);
+});
 
 test("un camino equivocado o un POST no entrega la sesión", () => {
   const sesiones = new Map([["/azar/admin", admin]]);
