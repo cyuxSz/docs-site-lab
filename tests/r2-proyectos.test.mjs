@@ -545,6 +545,11 @@ test("API /api/admin/proyectos/publicar: sin token, con token (204/2xx) y fallo 
   globalThis.fetch = async () => (poner(OTRA), new Response(null, { status: 403 }));
   await publicar({ proyecto: "asv-pub" }, envTok);
   assert.equal(marca(), OTRA);
+  // Otra petición en el mismo milisegundo: la fecha es igual, pero ya no es la mía.
+  poner(ANTES);
+  globalThis.fetch = async () => (env.DB.sqlite.exec("UPDATE claves SET v = 'otra' WHERE k = 'publicacion:peticion'"), new Response(null, { status: 403 }));
+  await publicar({ proyecto: "asv-pub" }, envTok);
+  assert.ok(marca() > ANTES);
   env.DB.sqlite.exec("DELETE FROM claves WHERE k = 'publicacion:pedida'");
   globalThis.fetch = async () => new Response(null, { status: 422 });
   await publicar({ proyecto: "asv-pub" }, envTok);

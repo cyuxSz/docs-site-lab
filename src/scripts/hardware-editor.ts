@@ -519,6 +519,17 @@ async function iniciar(root: HTMLElement) {
     else pintarPiezas(panel, proyecto, disciplina, null);
   }
 
+  // Los controles y el aviso de permiso salen de la misma respuesta. Solo la del índice trae `editores`.
+  function aplicarPermiso(r: { editable?: unknown; editores?: unknown }) {
+    const antes = editable;
+    editable = r.editable === true;
+    for (const el of soloEditor) el.hidden = !editable;
+    if (!pPermiso) return;
+    pPermiso.hidden = editable;
+    if (editable) pPermiso.textContent = "";
+    else if (antes || r.editores !== undefined || !pPermiso.textContent) pPermiso.textContent = textoPermiso(r.editores);
+  }
+
   async function cargarIndice(): Promise<boolean> {
     const r = await api("GET");
     if (r.status !== 200 || !Array.isArray(r.json?.paginas)) {
@@ -536,12 +547,7 @@ async function iniciar(root: HTMLElement) {
       return false;
     }
     indice = r.json.paginas;
-    editable = r.json.editable === true;
-    for (const el of soloEditor) el.hidden = !editable;
-    if (pPermiso) {
-      pPermiso.hidden = editable;
-      pPermiso.textContent = editable ? "" : textoPermiso(r.json.editores);
-    }
+    aplicarPermiso(r.json);
     // Límite: si la sesión llega por reintento, la página sigue como la dejó el fallo de carga (hay que recargar para
     // ver el índice); solo se arman los borradores y su cola.
     borradores.alCargarSesion(r.json.yo);
@@ -697,8 +703,7 @@ async function iniciar(root: HTMLElement) {
       }
       return;
     }
-    editable = r.json.editable === true;
-    for (const el of soloEditor) el.hidden = !editable;
+    aplicarPermiso(r.json);
     pintarIndice();
     vista("pagina");
     mostrarEstado("");

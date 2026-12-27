@@ -264,6 +264,8 @@ test("páginas con saltos de Windows: el adjunto de un bloque se incluye y una c
   const bloque = `# Placa\r\n\r\n\`\`\`pdf\r\narchivo: ${PDF}\r\ntitulo: Manual\r\n\`\`\`\r\n`;
   const cabecera = "---\r\ntitle: Otra\r\nnota: importante\r\n---\r\n\r\nTexto\r\n";
   assert.deepEqual(adjuntosDePagina(bloque, "uuv"), [PDF]);
+  // Código sangrado justo después del cerco: es un ejemplo, no otro adjunto.
+  assert.deepEqual(adjuntosDePagina(`${bloque}    archivo: ${PLANO}\r\n`, "uuv"), [PDF]);
   await p.archivo(PDF, "manual.pdf", BYTES[PDF]);
   const ctx = { proyecto: "uuv", disciplina: "electronica", rutas: new Map(), paginas: new Map() };
   assert.ok(mdParaZip({ titulo: "Otra", md: cabecera }, "otra.md", ctx).endsWith(`---\n\n${cabecera}`), "la cabecera del texto queda detrás de una propia");

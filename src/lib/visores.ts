@@ -425,6 +425,7 @@ export function parsearBom(csv: string): ResultadoBom {
     return (n: string) => [n, ...ALIAS_BOM[n]].map((x) => idx.get(x)).find((i) => i !== undefined);
   };
   let columna = columnasDe(registros[0]);
+  let separador = detectado;
   const faltante = () => ["referencia", "descripcion", "cantidad"].find((n) => columna(n) === undefined);
   const falta = faltante();
   // «Ref,<tab>Value,<tab>Qty» empata: si con el separador detectado faltan columnas, vale otro con el que estén todas.
@@ -434,6 +435,7 @@ export function parsearBom(csv: string): ResultadoBom {
     columna = columnasDe(leidos[0]);
     if (faltante()) continue;
     registros = leidos;
+    separador = otro;
     break;
   }
   if (falta && faltante()) return fallo(`Falta la columna obligatoria: ${falta}`);
@@ -488,7 +490,7 @@ export function parsearBom(csv: string): ResultadoBom {
     if (/^\$?\d{1,3}(,\d{3})+(\.\d+)?$/.test(costoTexto)) return fallo(`Fila ${num}: costo unitario no válido: «${costoTexto}». Escribe los miles sin coma (1500) y los decimales con punto (1.5)`);
     if (costoTexto && costo === null) return fallo(`Fila ${num}: costo unitario no válido`);
     // «R1,x,2,1,50»: la coma decimal partió el costo en dos celdas y corrió las siguientes.
-    if (iCos !== undefined && reg.length === registros[0].length + 1 && /^\$?\d+$/.test(costoTexto) && /^\d{1,2}$/.test(limpiarCelda(reg[iCos + 1] ?? ""))) {
+    if (separador === "," && iCos !== undefined && reg.length === registros[0].length + 1 && /^\$?\d+$/.test(costoTexto) && /^\d{1,2}$/.test(limpiarCelda(reg[iCos + 1] ?? ""))) {
       return fallo(`Fila ${num}: el costo parece llevar coma decimal, y la coma también separa columnas. Escríbelo con punto (1.50) o entre comillas ("1,50")`);
     }
     const enlace = celda(iEnl);

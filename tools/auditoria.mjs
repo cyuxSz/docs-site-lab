@@ -56,8 +56,9 @@ export function bloquesSinIdea(md) {
     if (cerco ? marca.startsWith(cerco) && !resto.trim() : marca) cerco = cerco ? "" : marca;
     const sangria = columnas(linea.match(/^\s*/)[0]);
     const enLista = lista > 0 && sangria >= lista;
+    const subrayado = parrafo && /^ {0,3}(?:=+|-+)[ \t]*$/.test(linea); // «===» o «---» lo convierte en título: ahí termina
     if (linea.trim() && !enLista) {
-      const [, sangrado, vineta, hueco] = (!cerco && !RAYA.test(linea) && linea.match(/^( {0,3})([-+*]|\d{1,9}[.)])([ \t]+|$)/)) || [];
+      const [, sangrado, vineta, hueco] = (!cerco && !subrayado && !RAYA.test(linea) && linea.match(/^( {0,3})([-+*]|\d{1,9}[.)])([ \t]+|$)/)) || [];
       const inicio = vineta ? sangrado.length + vineta.length : 0;
       const ancho = vineta ? columnas(hueco, inicio) : 0;
       // Solo el número 1 puede interrumpir un párrafo.
@@ -66,7 +67,7 @@ export function bloquesSinIdea(md) {
     }
     // Lo que va dentro de una lista o de un bloque de código, con cerco o sangrado, es contenido: ni título ni idea.
     const contenido = cerco || marca || enLista || /^(?: {4}| {0,3}\t)/.test(linea);
-    parrafo = !contenido && !lista && Boolean(linea.trim()) && !RAYA.test(linea) && !/^ {0,3}(?:#{1,6}(?:\s|$)|>)/.test(linea);
+    parrafo = !contenido && !lista && !subrayado && Boolean(linea.trim()) && !RAYA.test(linea) && !/^ {0,3}(?:#{1,6}(?:\s|$)|>)/.test(linea);
     lineas.push(contenido && linea.trim() ? "contenido" : linea.trim());
   }
   const conTexto = lineas.filter(Boolean);

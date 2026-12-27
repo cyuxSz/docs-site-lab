@@ -19,6 +19,7 @@ const CABECERA_DESCARGA = "x-vtdocs-descarga";
 // página. Igual que en src/lib/caducidad.ts.
 const CACHE_SESION = PREFIJO + "sesion";
 const CLAVE_SESION = PREFIJO_INTERNO + "sesion";
+const CLAVE_META = PREFIJO_INTERNO + "descarga"; // la escribe la descarga al terminar (src/lib/descarga.ts)
 // Días que duran sin comprobar la sesión lo visitado (SESSION_DAYS de lib/sesion.mjs) y la descarga.
 const DIAS_PAGINAS = 7;
 const DIAS_DESCARGA = 30;
@@ -278,6 +279,20 @@ async function copiaDeDescarga(url) {
   return r ? r.copia : undefined;
 }
 
+// Copia de la URL en la descarga más reciente a la que no le falte ningún archivo.
+async function copiaDeDescargaCompleta(url) {
+  for (const nombre of await cachesDescarga()) {
+    const cache = await caches.open(nombre);
+    const copia = await cache.match(url);
+    if (!copia) continue;
+    try {
+      const meta = await (await cache.match(CLAVE_META)).json();
+      if (!meta.fallidas && !meta.omitidas) return copia;
+    } catch {} // sin terminar
+  }
+  return undefined;
+}
+
 // Qué hacer con la copia según lo que respondió la red: "url" (403/404: esa URL), "todo" (sesión perdida: todas las
 // páginas guardadas), "comprobar" (opaqueredirect: cualquier 3xx de una navegación, hay que preguntar a /auth/me) o
 // "nada". Pura.
@@ -498,9 +513,9 @@ async function redPrimero(event) {
     const vig = await vigenciaActual();
     await atenderVencidas(event, vig);
     const clave = claveDe(peticion.url);
-    // La entrada de Pagefind nombra archivos por su hash. La de la descarga los trae todos; una visitada después puede ser de otra
-    // publicación, con archivos que no están guardados.
-    const deDescarga = clave.endsWith("/pagefind/pagefind-entry.json") && vig.descarga ? await copiaDeDescarga(clave) : undefined;
+    // La entrada de Pagefind nombra archivos por su hash. Una descarga completa los trae todos; una entrada visitada después puede
+    // ser de otra publicación, con archivos que no están guardados.
+    const deDescarga = clave.endsWith("/pagefind/pagefind-entry.json") && vig.descarga ? await copiaDeDescargaCompleta(clave) : undefined;
     return deDescarga || (await copiaVigente(clave, vig)) || Response.error();
   }
 }

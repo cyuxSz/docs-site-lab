@@ -361,7 +361,7 @@ function tramos(md: string): Tramo[] {
   const salida: Tramo[] = [];
   let inicio = 0;
   for (let i = 1; i <= lineas.length; i++) {
-    if (i === lineas.length || bloques[i] === "inicio" || Boolean(bloques[i]) !== Boolean(bloques[inicio])) {
+    if (i === lineas.length || bloques[i] === "inicio" || bloques[i - 1] === "fin" || Boolean(bloques[i]) !== Boolean(bloques[inicio])) {
       salida.push({ texto: lineas.slice(inicio, i).join("\n"), codigo: Boolean(bloques[inicio]) });
       inicio = i;
     }

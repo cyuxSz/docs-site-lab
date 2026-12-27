@@ -424,6 +424,7 @@ test("enlaces y estado: también se miran las citas que Python no reconoce y el 
   const existentes = new Set(["src", "src/si.py", "src/f(x).py"]);
   const ver = (md) => revisarEnlaces("openwiki/p.md", lineasSinCodigo(md), existentes).map((h) => h.que);
   assert.deepEqual(ver("[a][s]\n\n[s]: ../src/si.py#L1\n\n[b](../src/f(x).py#L2-L3)\n[c](../no.py#L1)"), []);
+  assert.deepEqual(ver("[s]: ../src/s\\i.py#L1\n[t]: ../src/f\\(x\\).py#L1").length, 1, "«\\(» es un escape y «\\i» no");
   assert.equal(ver("[s]: ../no.py#L1\n\n[b](../src/g(x).py#L2)").length, 2);
   const estado = (v) => revisarFrontmatter(pagina("x", `title: P\ntype: page\ndescription: d\nestado: ${v}`)).map((h) => h.que);
   assert.match(estado("auditada # nota")[0], /auditada # nota.* no es válido/);
@@ -749,6 +750,20 @@ test("PR: si la wiki cita código sin commit, no lo ofrece y dice cuál", async 
   assert.ok(!/commit.*src\/main\.py/.test(salida()));
   assert.deepEqual(registro.gh, []);
   assert.deepEqual(ramasRemotas(remoto), ["main"]);
+});
+
+test("PR: mira las citas de las páginas que Git puede incluir, y no las ignoradas", async () => {
+  const { dir } = clon({ ".gitignore": "openwiki/borrador.md\n", "src/main.py": "uno\n", "openwiki/p.md": pagina("hola") });
+  const cita = pagina("[b](../src/nuevo.py#L1)");
+  escribir(dir, { "src/nuevo.py": "x\n", "openwiki/borrador.md": cita, "openwiki/p.md": pagina("cambio") });
+  const ofrecer = async () => {
+    const { ctx, salida } = contexto(dir, { respuestas: ["n"] });
+    await ofrecerPr(ctx, dir, { id: "demo", repo: REPO, rama: "main" });
+    return salida();
+  };
+  assert.doesNotMatch(await ofrecer(), /nuevo\.py/);
+  escribir(dir, { "openwiki/.oculta.md": cita });
+  assert.match(await ofrecer(), /todavía no tiene commit.*src\/nuevo\.py/);
 });
 
 test("PR: sube la versión revisada de una página aunque el índice tuviera otra anterior", async () => {

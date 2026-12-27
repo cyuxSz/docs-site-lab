@@ -524,6 +524,8 @@ const CASOS_MD = {
   "tabulador tras la viñeta": ["-\titem\n\n  ## A\n\ntexto", ["A"]],
   "espacio tras la viñeta": ["- item\n\n  ## A\n\ntexto", []],
   "número que sigue el párrafo": ["Párrafo\n2. continuación\n\n   ## A\n\ntexto", ["A"]],
+  "un título subrayado termina el párrafo": ["Título\n===\n2. lista\n\n   ## A\n\ntexto", []],
+  "también subrayado con guiones": ["Título\n--\n2. lista\n\n   ## A\n\ntexto", []],
   "el uno interrumpe": ["Párrafo\n1. lista\n\n   ## A\n\ntexto", []],
   "otro número tras línea vacía": ["Párrafo\n\n2. lista\n\n   ## A\n\ntexto", []],
   "cierre de título": ["## A ##\ntexto", ["A"]],

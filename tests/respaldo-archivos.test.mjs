@@ -7,12 +7,12 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { crearD1 } from "./fixtures/d1-sqlite.mjs";
 import { crearR2, Fallo, sobrantes } from "../tools/respaldo-d1.mjs";
-import { archivosEnBase, BAJAS, CARPETA, DIAS_BAJA, guardar, restaurar } from "../tools/respaldo-archivos.mjs";
+import { archivosEnBase, BAJAS, CARPETA, DIAS_BAJA, guardar, restaurar, VERIFICADOS } from "../tools/respaldo-archivos.mjs";
 
 const HOY = Date.parse("2027-01-10T09:17:00Z");
 const DIA = 864e5;
 const LOGO = "hw/uuv/electronica/00000001-0000-4000-8000-000000000000-foto ñ.png";
-const PLANO = "hw/uuv/mecanica/00000002-0000-4000-8000-000000000000-plano.pdf";
+const PLANO = "hw/uuv/mecanica/A0000002-0000-4000-8000-000000000000-plano.pdf";
 
 const PIEZA = "hw/uuv/mecanica/00000003-0000-4000-8000-000000000000-pieza.stl";
 const enBase = (k) => `uuv/${k.split("/")[3].slice(0, 36)}`;
@@ -50,22 +50,22 @@ function montar(opciones) {
   a.poner(PLANO, "pdf");
   a.poner("hw/uuv/mecanica/00000003-0000-4000-8000-000000000000-pieza.stl", "stl", "model/stl");
   const dichos = [];
-  const base = { vivos: new Set([LOGO, PLANO, PIEZA].map(enBase)), borrados: new Set() };
+  const base = { vivos: new Set([LOGO, PLANO, PIEZA]), borrados: new Set() };
   // Como el portal: apunta la baja en la base y después borra el archivo.
-  const borrar = (k) => (base.vivos.delete(enBase(k)), base.borrados.add(enBase(k)), a.objetos.delete(k));
+  const borrar = (k) => (base.vivos.delete(k), base.borrados.add(enBase(k)), a.objetos.delete(k));
   const correr = (fn, ahora = HOY) => fn({ archivos: a.r2, respaldos: r.r2, base, ahora, decir: (t) => dichos.push(t) });
-  return { a, r, dichos, correr, borrar, bajas: () => JSON.parse(r.objetos.get(BAJAS).cuerpo) };
+  return { a, r, base, dichos, correr, borrar, bajas: () => JSON.parse(r.objetos.get(BAJAS).cuerpo) };
 }
 
 test("copia lo que falta con su tipo, y la segunda vez no vuelve a copiar nada", async () => {
   const { a, r, correr, dichos } = montar();
   await correr(guardar);
   assert.deepEqual(r.objetos.get(CARPETA + LOGO), { cuerpo: Buffer.from("png"), tipo: "image/png" });
-  assert.equal(r.objetos.size, 4, "tres archivos y la lista de bajas");
+  assert.equal(r.objetos.size, 5, "tres archivos y las dos listas");
   r.subidas.length = 0;
   a.poner("hw/uuv/mecanica/00000004-0000-4000-8000-000000000000-nuevo.pdf", "nuevo");
   await correr(guardar);
-  assert.deepEqual(r.subidas, [`${CARPETA}hw/uuv/mecanica/00000004-0000-4000-8000-000000000000-nuevo.pdf`, BAJAS]);
+  assert.deepEqual(r.subidas, [`${CARPETA}hw/uuv/mecanica/00000004-0000-4000-8000-000000000000-nuevo.pdf`, BAJAS, VERIFICADOS]);
   assert.ok(dichos.every((t) => !/foto|plano|uuv/.test(t)), "el log es público");
   // La limpieza de las copias de la base no ve estos objetos.
   assert.deepEqual(sobrantes([...r.objetos.keys()]), []);
@@ -140,11 +140,44 @@ test("un original dañado o perdido no toca su copia ni cuenta como borrado: avi
   await correr(guardar);
 });
 
+test("una copia sin comprobar nunca pisa el original ni se da por buena", async () => {
+  const { a, r, correr } = montar();
+  r.poner(CARPETA + PIEZA, "a medias"); // el proceso anterior se cortó antes de comprobarla
+  await assert.rejects(correr(guardar), (e) => e instanceof Fallo && /hay 0 archivos .* faltan 0 .*Otros 1 no coinciden/.test(e.message));
+  await assert.rejects(correr(restaurar), (e) => e instanceof Fallo && /^1 copias no se llegaron a comprobar/.test(e.message));
+  assert.equal(String(a.objetos.get(PIEZA).cuerpo), "stl");
+  r.objetos.delete(CARPETA + PIEZA);
+  await correr(guardar);
+  // Una copia comprobada que después cambia deja de valer.
+  r.poner(CARPETA + LOGO, "otra");
+  a.objetos.delete(LOGO);
+  await assert.rejects(correr(restaurar), Fallo);
+  assert.ok(!a.objetos.has(LOGO));
+});
+
+test("bajas: siguen aunque la base recuperada no las recuerde, y un intento descartado del mismo id no es una pérdida", async () => {
+  const { a, r, base, correr, borrar, bajas } = montar();
+  const intento = LOGO.replace("foto", "intento");
+  a.poner(intento, "png");
+  await correr(guardar);
+  a.objetos.delete(intento); // la base usa LOGO, con el mismo id
+  borrar(PLANO);
+  await correr(guardar);
+  assert.deepEqual(bajas(), { [PLANO]: HOY });
+  base.borrados.clear();
+  await correr(guardar, HOY + DIA);
+  assert.deepEqual(bajas(), { [PLANO]: HOY });
+  await correr(restaurar);
+  assert.ok(!a.objetos.has(PLANO));
+  await correr(guardar, HOY + (DIAS_BAJA + 1) * DIA);
+  assert.ok(!r.objetos.has(CARPETA + PLANO));
+});
+
 test("archivosEnBase: lee de la exportación los archivos en uso y los borrados, por proyecto", () => {
   const db = crearD1();
   const [vivo, borrado] = [enBase(LOGO).slice(4), enBase(PLANO).slice(4)];
   db.sqlite.exec(`INSERT INTO claves (k, tipo) VALUES ('hw:arch:uuv', 'hash'), ('hw:arch:borrados:uuv', 'set'), ('hw:otra', 'hash');
-    INSERT INTO hash (k, campo, v) VALUES ('hw:arch:uuv', '${vivo}', '{}'), ('hw:otra', 'x', '{}');
+    INSERT INTO hash (k, campo, v) VALUES ('hw:arch:uuv', '${vivo}', '${JSON.stringify({ blobUrl: LOGO })}'), ('hw:otra', 'x', '{}');
     INSERT INTO conjunto (k, m) VALUES ('hw:arch:borrados:uuv', '${borrado}')`);
   const texto = (v) => (v === null ? "NULL" : typeof v === "number" ? String(v) : `'${String(v).replaceAll("'", "''")}'`);
   const filas = (t) => db.sqlite.prepare(`SELECT * FROM ${t}`).all().map((f) => `INSERT INTO ${t} VALUES (${Object.values(f).map(texto).join(",")});`);
@@ -156,7 +189,7 @@ test("archivosEnBase: lee de la exportación los archivos en uso y los borrados,
     ...["claves", "hash", "conjunto"].flatMap(filas),
   ].join("\n");
   db.cerrar();
-  assert.deepEqual(archivosEnBase(sql), { borrados: new Set([`uuv/${borrado}`]), vivos: new Set([`uuv/${vivo}`]) });
+  assert.deepEqual(archivosEnBase(sql), { borrados: new Set([`uuv/${borrado}`]), vivos: new Set([LOGO]) });
 });
 
 test("sin bucket privado no copia, y sin secretos lo dice", async () => {

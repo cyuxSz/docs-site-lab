@@ -58,6 +58,16 @@ test("el área dice a quién pedir permiso solo a quien no puede editar", async 
   assert.equal(editor.$("[data-hw-permiso]").hidden, true);
 });
 
+test("el aviso de permiso sigue a la última respuesta, igual que los controles", async (t) => {
+  const con = (enIndice, enPagina) => abrirEditor(t, { api: (u) => (u.searchParams.has("pagina") ? json(200, { yo: "leo", editable: enPagina, pagina: { slug: "pcb", titulo: "PCB", md: "Texto", autor: "edi", actualizado: "2026-12-03T00:00:00.000Z", version: 3 } }) : u.pathname === "/api/hardware/" ? json(200, { yo: "leo", editable: enIndice, paginas: [{ slug: "pcb", titulo: "PCB" }] }) : null) });
+  for (const [antes, ahora] of [[false, true], [true, false]]) {
+    const e = await con(antes, ahora);
+    await e.hasta(() => e.$(".hw-nueva").hidden === !ahora, "los controles");
+    assert.equal(e.$("[data-hw-permiso]").hidden, ahora);
+    assert.equal(/Puedes leer esta área/.test(e.$("[data-hw-permiso]").textContent), !ahora);
+  }
+});
+
 test("sesión caducada al guardar: el aviso lleva a entrar en otra pestaña y lo escrito sigue ahí", async (t) => {
   const e = await abrirEditor(t, { api: (_u, init) => (init.method === "PUT" ? json(401, { error: "Sesión requerida" }) : null) });
   await e.editar();

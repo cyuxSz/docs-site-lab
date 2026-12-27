@@ -44,9 +44,12 @@ export function conectarBorradores({ proyecto, disciplina, senal, ed, api, conte
   const ofertaTexto = $("[data-hw-oferta-texto]");
   const btnOfertaRecuperar = $<HTMLButtonElement>("[data-hw-oferta-recuperar]");
   const btnOfertaDescartar = $<HTMLButtonElement>("[data-hw-oferta-descartar]");
-  // Es una región que se anuncia: solo se escribe si el texto cambia (el lector lo dice una vez).
+  // Es una región que se anuncia: solo se escribe si el aviso cambia (el lector lo dice una vez). Se compara el aviso y no lo que
+  // se ve, que puede llevar además el enlace para entrar.
+  let ultimoAviso = "";
   const avisar = (texto: string) => {
-    if ((avisoBorradores.textContent ?? "") === texto && avisoBorradores.hidden === !texto) return;
+    if (ultimoAviso === texto && avisoBorradores.hidden === !texto) return;
+    ultimoAviso = texto;
     pintarTexto(avisoBorradores, texto);
     if (avisoBorradores) conEnlaceSesion(avisoBorradores);
   };

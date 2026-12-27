@@ -122,6 +122,10 @@ test("bom: la coma decimal no se confunde con los miles ni con el separador de c
   for (const csv of ["referencia,descripcion,cantidad,precio\nR1,a,2,1,50\n", "referencia,descripcion,cantidad,costo_unitario,proveedor\nR1,a,2,1,50,Acme\n"]) {
     assert.match(v.parsearBom(csv).error, /Fila 2: el costo parece llevar coma decimal/);
   }
+  for (const s of [";", "\t"]) {
+    const b = ok(["referencia;descripcion;cantidad;costo_unitario", "R1;a;2;1;50"].join("\n").replaceAll(";", s));
+    assert.deepEqual([b.extras, b.filas[0].costoUnitario, b.filas[0].extras], [["Columna 5"], 1, ["50"]], "sin comas no hay coma decimal");
+  }
 });
 
 test("bom: no se pierde nada: celdas sin cabecera, cabeceras repetidas y textos largos en columnas adicionales", () => {

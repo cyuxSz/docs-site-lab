@@ -1,11 +1,10 @@
 // Ofrece abrir un PR con la wiki. Sube solo archivos del kit y openwiki/, siempre en una rama nueva.
 import { leerDentro } from "../archivos.mjs";
-import { paginasWiki } from "./revisar.mjs";
 import { join, posix } from "node:path";
 import { archivosDelKit } from "../kit-proyecto.mjs";
 import { confirmar } from "./consola.mjs";
 import { enlacesInternos, lineasSinCodigo } from "./markdown.mjs";
-import { destinosDeOrigin, git, intentarGit, listaZ } from "./repo.mjs";
+import { archivosDelRepo, destinosDeOrigin, git, intentarGit, listaZ } from "./repo.mjs";
 
 const DEL_KIT = new Set(archivosDelKit({ ros: true }));
 const esDeLaWiki = (ruta) => ruta.startsWith("openwiki/") || DEL_KIT.has(ruta);
@@ -23,7 +22,9 @@ const cambiados = (ctx, raiz) =>
 function citadosSinCommit(ctx, raiz) {
   const enCommit = new Set(listaZ(git(ctx, raiz, "ls-tree", "-r", "--name-only", "-z", "HEAD")));
   for (const ruta of listaZ(git(ctx, raiz, "diff", "HEAD", "--name-only", "--no-renames", "-z"))) enCommit.delete(ruta);
-  const citados = paginasWiki(raiz)
+  // Las páginas que «git add» puede incluir: también las que empiezan por punto, y no las de .gitignore.
+  const citados = archivosDelRepo(ctx, raiz)
+    .filter((ruta) => ruta.startsWith("openwiki/") && ruta.endsWith(".md"))
     .flatMap((pagina) =>
       enlacesInternos(lineasSinCodigo(leerDentro(raiz, join(raiz, pagina)) ?? ""))
         .filter((e) => /^#L\d/.test(e.ancla))

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { crearHandler } from "../lib/hardware-core.mjs";
 import { enlazaA } from "../lib/enlaces-hardware.mjs";
+import { ocultarCodigoEnLinea } from "../lib/texto-md.mjs";
 import { enlacesMencionada } from "../src/lib/hardware-editor.ts";
 import { clienteD1 } from "../lib/almacen-d1.mjs";
 import { crearD1 } from "./fixtures/d1-sqlite.mjs";
@@ -11,6 +12,12 @@ import { almacenMemoria } from "./fixtures/almacen-memoria.mjs";
 
 const SECRET = "s".repeat(40);
 const destino = { proyecto: "uuv", desde: "mecanica", disciplina: "electronica", slug: "placa" };
+
+test("código en línea que sigue en otra línea de la cita, también sin «>»", () => {
+  const ver = (md) => ocultarCodigoEnLinea(md.split("\n")).join("\n").includes("[a](no.md)");
+  for (const md of ["> texto `x\n[a](no.md) `y", "> texto `x\nsigue\n> [a](no.md) `y", ">> texto `x\n> [a](no.md) `y"]) assert.equal(ver(md), false, md);
+  for (const md of ["texto `x\n> [a](no.md) `y", "> texto `x\n\n[a](no.md) `y"]) assert.equal(ver(md), true, md);
+});
 
 test("enlazaA: rutas del portal, relativas y definiciones; ni código, ni otras páginas, ni otros sitios", () => {
   for (const md of ["[p](/uuv/electronica/?p=placa)", "[p](/uuv/electronica/?p=placa#pines)", "[p](../electronica/?p=placa)", "[p]\n\n[p]: /uuv/electronica/?p=placa", "| [p](/uuv/electronica/?p=placa) |"]) {

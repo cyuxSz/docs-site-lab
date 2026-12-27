@@ -837,6 +837,43 @@ test("D1: un índice que falla no impide guardar ni permite que se vea la versi�
   assert.equal(fila("pcb").plegado, "pcb editada");
 });
 
+test("D1: sin respuesta al guardar, solo se da por hecho si lo guardado es lo mío", async (t) => {
+  const { DB, handler, redis } = await conIndice(t);
+  await post(handler, { accion: "inicializar" });
+  const batch = DB.batch;
+  const alGuardar = (fn) => (DB.batch = async (sentencias) => {
+    if (!sentencias.some((s) => s.sql.startsWith("INSERT INTO hash") && s.params[0].startsWith("hw:pag:"))) return batch(sentencias);
+    DB.batch = batch;
+    await fn(sentencias);
+    throw new Error("sin respuesta");
+  });
+  alGuardar(batch);
+  assert.equal((await put(handler, { pagina: "pcb", version: 1, md: "Mía" })).status, 200);
+  assert.deepEqual(await redis.exec([["LLEN", "hw:rev:uuv:electronica:pcb"]]), [1], "una sola revisión");
+  // Caducó el candado y otra persona guardó la misma versión.
+  alGuardar(() => DB.sqlite.exec(`DELETE FROM claves WHERE k LIKE 'hw:lock:%';
+    UPDATE hash SET v='De otra persona' WHERE k='hw:pag:uuv:electronica:pcb' AND campo='md';
+    UPDATE hash SET v='3' WHERE k='hw:pag:uuv:electronica:pcb' AND campo='version'`));
+  assert.equal((await put(handler, { pagina: "pcb", version: 2, md: "Perdida" })).status, 409);
+  assert.equal((await (await pagina(handler, "pcb")).json()).pagina.md, "De otra persona");
+});
+
+test("D1: si falla la consulta del índice, se leen las páginas", async (t) => {
+  const { DB, handler, buscar } = await conIndice(t);
+  await post(handler, { accion: "inicializar" });
+  const slugs = async () => (await buscar("capas")).resultados.map((r) => r.slug);
+  const antes = await slugs();
+  assert.ok(antes.length);
+  const batch = DB.batch;
+  let fallos = 0;
+  DB.batch = async (sentencias) => {
+    if (sentencias[0].sql.includes("AS parcial")) throw new Error(`fallo ${++fallos}`);
+    return batch(sentencias);
+  };
+  assert.deepEqual(await slugs(), antes);
+  assert.equal(fallos, 1);
+});
+
 test("D1: un relleno atrasado no pisa un guardado concurrente", async (t) => {
   const { DB, handler, buscar, fila } = await conIndice(t);
   await post(handler, { accion: "inicializar" });

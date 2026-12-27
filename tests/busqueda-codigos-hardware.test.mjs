@@ -222,6 +222,11 @@ test("sin conexión: busca en la descarga y solo lee por el service worker", asy
   assert.equal(total, 1);
   assert.deepEqual([filas[0].href, filas[0].extracto], ["/uuv/electronica/?p=placa#s-conexiones-2", "uuv · Electrónica · Conexiones"]);
   assert.ok(pedidas.every((u) => u.startsWith("/api/hardware/?proyecto=uuv&disciplina=electronica")));
+  // «borrada» no se pudo leer: falta por mirar. Con un 404 se sabe que ya no está.
+  const conEstado = (status) => buscarEnDescarga("0x2A", { ...deps, pedir: async (u) => (u.includes("pagina=borrada") ? new Response("", { status }) : pedir(u)) });
+  assert.deepEqual([(await buscarEnDescarga("0x2A", deps)).parcial, (await conEstado(503)).parcial, (await conEstado(404)).parcial], [true, true, false]);
+  const corte = new AbortController();
+  assert.equal(await buscarEnDescarga("0x2A", { ...deps, signal: corte.signal, pedir: async (u) => (u.includes("pagina=") && corte.abort(), pedir(u)) }), null, "cancelada en el único lote");
   assert.equal(await buscarEnDescarga("motor", deps), null, "una palabra corriente no se busca");
   assert.equal(await buscarEnDescarga("0x2A", { ...deps, caches: caches("vtdocs-paginas-4") }), null, "sin descarga");
   guardado[api].paginas = Array.from({ length: MAX_PAGINAS + 1 }, (_, i) => ({ slug: i === MAX_PAGINAS ? "placa" : `p${i}` }));

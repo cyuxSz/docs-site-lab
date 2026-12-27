@@ -215,6 +215,21 @@ test("borradores: al perder la red se guarda lo escrito, el envío fallido queda
   assert.equal(e.$("[data-hw-editor]").hidden, false);
 });
 
+test("borradores: con la sesión caducada, volver a la pestaña no repite el aviso ni su enlace", async (t) => {
+  const b = conBorradores([borrador("mio", { estado: "pendiente" })]);
+  let envios = 0;
+  const e = await abrirEditor(t, { antes: b.antes, api: (_u, init) => (init.method === "PUT" ? (envios++, json(401, { error: "Sesión requerida" })) : null) });
+  const enlace = () => e.$("[data-hw-borradores-aviso] a");
+  await e.hasta(enlace, "el aviso con su enlace");
+  const primero = enlace();
+  const antes = envios;
+  await new Promise((r) => setTimeout(r, 30));
+  e.w.document.dispatchEvent(new e.w.Event("visibilitychange"));
+  await e.hasta(() => envios > antes, "el segundo envío");
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(enlace(), primero, "el mismo enlace: no se volvió a escribir");
+});
+
 test("borradores: guardar bien borra el de la sesión; cerrar la base desde otra pestaña lo avisa", async (t) => {
   const b = conBorradores();
   const e = await abrirEditor(t, { antes: b.antes, api: (_u, init) => (init.method === "PUT" ? json(200, { pagina: { ...PAGINA, md: JSON.parse(init.body).md, version: 4 } }) : null) });

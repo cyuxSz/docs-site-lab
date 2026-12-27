@@ -460,10 +460,16 @@ test("la entrada de Pagefind lleva ?ts=<ms>: se guarda y se encuentra sin él; l
   assert.equal(await res.text(), "descarga /pagefind/pagefind-entry.json");
   assert.equal((await disparar(sw, peticion("/uuv/img/a.png?ts=1"))).respuesta.type, "error");
 
-  // Una entrada visitada después, de otra publicación, nombra archivos que no están guardados: manda la de la descarga.
+  // Una entrada visitada después, de otra publicación, nombra archivos que no están guardados: manda la descarga si está completa.
   const visitada = await sw.caches.api.open(sw.leer("CACHE_PAGINAS"));
   await visitada.put(peticion("/pagefind/pagefind-entry.json"), new Response("otra publicación", { headers: { date: new Date(Date.now() + 1000).toUTCString() } }));
-  assert.equal(await (await disparar(sw, peticion("/pagefind/pagefind-entry.json?ts=2"))).respuesta.text(), "descarga /pagefind/pagefind-entry.json");
+  const servida = async () => (await disparar(sw, peticion("/pagefind/pagefind-entry.json?ts=2"))).respuesta.text();
+  const meta = async (m) => (await sw.caches.api.open(DESCARGA)).put("/__vtdocs/descarga", Response.json(m));
+  assert.equal(await servida(), "otra publicación", "descarga sin terminar");
+  await meta({ fallidas: 1, omitidas: 0 });
+  assert.equal(await servida(), "otra publicación", "a la descarga le faltan archivos");
+  await meta({ fallidas: 0, omitidas: 0 });
+  assert.equal(await servida(), "descarga /pagefind/pagefind-entry.json");
 
   const conRed = cargarSW({ red: async () => respuesta(200, { cuerpo: "{}" }) });
   await disparar(conRed, peticion("/pagefind/pagefind-entry.json?ts=1"));

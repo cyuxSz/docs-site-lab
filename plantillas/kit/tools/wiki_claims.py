@@ -183,8 +183,10 @@ def without_idea():
             fm = FENCE.match(line)
             sangria = len(re.match(r"\s*", line).group().expandtabs(4))
             en_lista = lista > 0 and sangria >= lista
+            # «===» o «---» bajo un párrafo lo convierte en título: ahí termina.
+            subrayado = parrafo and re.match(r" {0,3}(?:=+|-+)[ \t]*$", line)
             if line.strip() and not en_lista:
-                v = None if fence or RAYA.match(line) else VINETA.match(line)
+                v = None if fence or subrayado or RAYA.match(line) else VINETA.match(line)
                 if v and parrafo and v.group(2)[0].isdigit() and int(v.group(2)[:-1]) != 1:
                     v = None
                 hueco = len(v.group().expandtabs(4)) - v.end(2) if v else 0
@@ -195,7 +197,7 @@ def without_idea():
                 fence = None if closes(fm, line, fence) else fence
             elif fm:
                 fence = fm.group(1)
-            parrafo = not inside and not lista and bool(line.strip()) and not RAYA.match(line) and not re.match(r" {0,3}(?:#{1,6}(?:\s|$)|>)", line)
+            parrafo = not inside and not lista and not subrayado and bool(line.strip()) and not RAYA.match(line) and not re.match(r" {0,3}(?:#{1,6}(?:\s|$)|>)", line)
             if line.strip():
                 text.append((n, "contenido" if inside else line.strip()))
         for (n, line), (_, following) in zip(text, text[1:]):

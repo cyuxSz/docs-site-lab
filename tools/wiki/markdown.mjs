@@ -33,10 +33,11 @@ export function enlacesInternos(lineas) {
     const corte = destino.indexOf("#");
     enlaces.push({ linea, destino: corte < 0 ? destino : destino.slice(0, corte), ancla: corte < 0 ? "" : destino.slice(corte), imagen, referencia });
   };
+  const sinEscapes = (destino) => destino.replace(/\\([!-/:-@[-`{-~])/g, "$1");
   lineas.forEach((linea, i) => {
-    for (const m of linea.matchAll(/(!\[[^\]]*)?\]\(\s*(?:<([^<>]+)>|((?:\\.|\([^()\s<>]*\)|[^()\s<>\\])+))(?:\s+["'][^)]*)?\s*\)/g)) anotar(i + 1, (m[2] ?? m[3]).replace(/\\([!-/:-@[-`{-~])/g, "$1"), Boolean(m[1]));
+    for (const m of linea.matchAll(/(!\[[^\]]*)?\]\(\s*(?:<([^<>]+)>|((?:\\.|\([^()\s<>]*\)|[^()\s<>\\])+))(?:\s+["'][^)]*)?\s*\)/g)) anotar(i + 1, sinEscapes(m[2] ?? m[3]), Boolean(m[1]));
     const referencia = linea.match(/^ {0,3}\[[^\]^][^\]]*\]:\s*(?:<([^<>]+)>|([^\s<>]+))/);
-    if (referencia) anotar(i + 1, referencia[1] ?? referencia[2], false, true);
+    if (referencia) anotar(i + 1, sinEscapes(referencia[1] ?? referencia[2]), false, true);
   });
   return enlaces;
 }

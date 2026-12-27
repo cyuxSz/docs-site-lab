@@ -29,13 +29,16 @@ export async function hayIndiceDescargado({ caches, pedir, origen }: Deps): Prom
 export async function buscarEnDescarga(texto: string, { caches, pedir, origen, signal }: Deps): Promise<{ paginas: Record<string, unknown>[]; total: number; parcial: boolean } | null> {
   const codigo = codigoDeConsulta(texto);
   if (!codigo || !caches) return null;
+  let fallos = false; // algo no se pudo leer; un 403 o un 404 no cuentan: esa página ya no está para esta persona
   const leer = async (url: string) => {
     try {
       const r = await pedir(url, { credentials: "same-origin", signal });
-      return r.ok ? await r.json() : null;
+      if (r.ok) return await r.json();
+      if (r.status !== 403 && r.status !== 404) fallos = true;
     } catch {
-      return null;
+      fallos = true;
     }
+    return null;
   };
   const areas = new Map<string, { proyecto: string; disciplina: string }>();
   for (const nombre of (await caches.keys()).filter((n) => n.startsWith(PREFIJO_DESCARGA))) {
@@ -55,11 +58,12 @@ export async function buscarEnDescarga(texto: string, { caches, pedir, origen, s
     if (signal?.aborted) return null;
     const lote = paginas.slice(i, i + LOTE);
     const leidas = await Promise.all(lote.map((p) => leer(urlHardware(p.proyecto, p.disciplina, p.slug))));
+    if (signal?.aborted) return null;
     lote.forEach((p, n) => {
       const { titulo, md } = leidas[n]?.pagina ?? {};
       const hallado = typeof md === "string" ? hallarCodigo(String(titulo ?? ""), md, codigo) : null;
       if (hallado) halladas.push({ ...p, titulo, ...hallado });
     });
   }
-  return { paginas: halladas, total: halladas.length, parcial: todas.length > MAX_PAGINAS };
+  return { paginas: halladas, total: halladas.length, parcial: fallos || todas.length > MAX_PAGINAS };
 }
