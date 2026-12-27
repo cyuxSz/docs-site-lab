@@ -491,11 +491,12 @@ prueba("en un teléfono de 375 × 812 el título y el principio del texto se ven
     assert.deepEqual(await p.desbordes(), { ancho: 0, malos: [] });
   }
   // Desde una página, la nueva propone su misma sección.
-  await p.ir("/uuv/electronica/?p=placa");
+  const base = await crearPagina("con-seccion", "Con sección");
+  await sitio.api("POST", "/api/hardware/", { ...base, accion: "seccion", seccion: "circuitos" });
+  await p.ir("/uuv/electronica/?p=con-seccion");
   await p.hasta(() => Boolean(document.querySelector("[data-hw-editar]")?.offsetParent));
-  const seccion = await p.evaluar(() => document.querySelector("[data-hw-seccion]").value);
   await p.evaluar(() => document.querySelector("[data-hw-nueva]").click());
-  assert.equal(await p.evaluar(() => document.querySelector("#hw-nueva-seccion").value), seccion);
+  assert.equal(await p.evaluar(() => document.querySelector("#hw-nueva-seccion").value), "circuitos");
 });
 
 const crearPagina = async (pagina, titulo) => {
@@ -703,7 +704,7 @@ prueba("comentar, mencionar a alguien, que lo vea, responda y se resuelva", AMBA
   }
 });
 
-prueba("una página ya visitada abre sin red, sin haber descargado nada", AMBAS, async (p) => {
+prueba("una página de la wiki ya visitada abre sin red; una de Electrónica pide la descarga, y se dice que no hay conexión", AMBAS, async (p) => {
   await p.ir("/uuv/control/");
   await p.hasta(() => navigator.serviceWorker.ready.then(() => true));
   assert.match(await p.evaluar(() => navigator.serviceWorker.getRegistration().then((r) => r.active.scriptURL)), /\/sw\.js/);
@@ -716,8 +717,9 @@ prueba("una página ya visitada abre sin red, sin haber descargado nada", AMBAS,
   try {
     await p.ir("/uuv/control/");
     assert.match(await p.evaluar(() => document.querySelector("main").textContent), /Prueba inventada en la alberca/);
+    // Electrónica y Mecánica solo se guardan en el dispositivo si la persona las descarga.
     await p.ir("/uuv/electronica/?p=placa");
-    await dice(p, "[data-hw-lectura]", "reparte la batería");
+    await p.hasta(() => /No hay conexión con el servidor/.test(document.querySelector("main").innerText));
   } finally {
     await sitio.volver();
   }
