@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Valida proyecto, sha y remitente antes de construir en deploy-cloudflare.yml. Sin dependencias.
 // CLI: node tools/proyecto-valido.mjs <proyecto> <sha> <remitente>  (sha puede ser ""). Sale con 0 si es válido, con 1 si no.
+//      node tools/proyecto-valido.mjs --tapar <evento.json>  tapa en el registro el proyecto pedido si no está en projects.json.
 // Del entorno lee PORTAL_SERVICE_LOGIN (cuenta de servicio del portal), ORIGEN y SOLICITANTE (solo se registra).
 // Los mensajes de error nunca repiten la entrada (evita inyectar comandos de workflow en el log).
 import { readFileSync } from "node:fs";
@@ -55,8 +56,21 @@ export function lineaSolicitante(solicitante) {
   return `Solicitado desde el portal por @${solicitante}`;
 }
 
+// Orden de Actions que tapa el proyecto pedido en el registro público, o "" si ya es público (projects.json) o no es un id.
+export function ordenTapar(evento, estaticos) {
+  const id = evento?.inputs?.proyecto ?? evento?.client_payload?.proyecto;
+  if (typeof id !== "string" || !RE_ID_PROYECTO.test(id) || esProyectoValido(id, estaticos)) return "";
+  return `::add-mask::${id}`;
+}
+
 function cli() {
   const args = process.argv.slice(2);
+  if (args[0] === "--tapar") {
+    const leer = (ruta) => JSON.parse(readFileSync(ruta, "utf8"));
+    const orden = ordenTapar(leer(args[1]), leer(join(dirname(fileURLToPath(import.meta.url)), "..", "projects.json")));
+    if (orden) console.log(orden);
+    return 0;
+  }
   if (args.length < 3) {
     console.error("Uso: node tools/proyecto-valido.mjs <proyecto> <sha> <remitente> (el sha puede ser \"\").");
     return 1;

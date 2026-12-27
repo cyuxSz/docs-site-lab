@@ -285,7 +285,7 @@ Con Node 26, ejecuta `npm run probar` para abrir el portal con datos inventados 
 
 `.github/workflows/build.yml` corre `npm test`, la comprobación de sintaxis y el build (`DOCS_STRICT=1`) en cada PR y en push a `main`. `DOCS_GITHUB_TOKEN` se pasa solo en push a `main`; en un PR los repos privados solo avisan.
 
-Los registros de Actions de este repo son públicos: ahí el build no escribe rutas de páginas, errores de git ni proyectos que solo están en D1, y dice cuántos avisos no detalló. Para verlos, construye en local.
+Los registros de Actions de este repo son públicos: ahí el build no escribe rutas de páginas, errores de git ni proyectos que solo están en D1, y dice cuántos avisos no detalló. El despliegue tampoco: Wrangler solo escribe avisos y errores. Para verlos, construye en local.
 
 ```bash
 npm ci
@@ -305,7 +305,7 @@ Cada domingo, y a mano desde la pestaña *Actions*, un workflow guarda una copia
 **Aviso si algo se detiene.** `/admin/` enseña de cuándo son la última publicación (la fecha del build que se está viendo) y las últimas copias de la base y de los archivos (las apunta el workflow en las claves `mantenimiento:*` de D1; se leen con `GET /api/admin/roles?estado=1`). Si pasan más de 3 días sin publicar o más de 10 sin copia, la portada también lo avisa, solo a los administradores. Qué cuentas y secretos pasar al equipo siguiente está en [`docs/relevo.md`](docs/relevo.md).
 
 ## Despliegue en Cloudflare
-`.github/workflows/deploy-cloudflare.yml` corre `npm test`, construye el portal, aplica las migraciones de D1 y despliega con `wrangler-action`; si algo falla, no pasa al siguiente paso. El registro se exporta con el esquema previo a las migraciones: si una migración añade una columna a `proyectos_registro`, despliégala antes de usarla en la consulta del workflow. Solo despliega desde `main`. Se dispara con:
+`.github/workflows/deploy-cloudflare.yml` corre `npm test`, construye el portal, aplica las migraciones de D1 y despliega con Wrangler; si algo falla, no pasa al siguiente paso. El registro se exporta con el esquema previo a las migraciones: si una migración añade una columna a `proyectos_registro`, despliégala antes de usarla en la consulta del workflow. Solo despliega desde `main`. Se dispara con:
 - push a `main` (build completo). Con `concurrency`, un deploy pendiente sustituye al anterior (que aparece como cancelado);
 - a mano, por proyecto: `gh workflow run deploy-cloudflare.yml --ref main -f proyecto=uuv`;
 - `repository_dispatch` tipo `docs-actualizados` (con `client_payload: { proyecto, sha }`; solo corre desde la rama por defecto).
