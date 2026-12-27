@@ -62,7 +62,7 @@ test("[disciplina].astro: comentarios con clave por página que el script fija a
   const src = leer(PAGINA);
   assert.match(src, /import Comentarios from "\.\.\/\.\.\/components\/Comentarios\.astro"/);
   assert.match(src, /<Comentarios\b[^>]*pagina=/);
-  const js = leer(SCRIPT);
+  const js = leer("src/scripts/hardware-lectura.ts");
   assert.match(js, /clavePagina\(/);
   assert.match(js, /dataset\.pagina\s*=/);
   assert.match(js, /await import\(\s*["']\.\/comentarios(\.ts)?["']\s*\)/, "comentarios se importan después de fijar data-pagina");
@@ -87,7 +87,19 @@ test("hardware-editor.ts: lógica en src/lib/hardware-editor.ts; fetch same-orig
 });
 
 test("hardware-editor.ts: DOM seguro; el HTML (renderizado y saneado en el navegador, M2b) entra en un único punto", () => {
-  const js = leer(SCRIPT) + leer("src/scripts/hardware-pintar.ts") + leer("src/scripts/hardware-insertar.ts") + leer("src/scripts/hardware-indice.ts") + leer("src/scripts/hardware-historial.ts") + leer(SUBIDAS) + leer("src/scripts/hardware-diagramas.ts") + leer("src/scripts/hardware-conflicto.ts");
+  const js = [
+    SCRIPT,
+    "src/scripts/hardware-pintar.ts",
+    "src/scripts/hardware-insertar.ts",
+    "src/scripts/hardware-indice.ts",
+    "src/scripts/hardware-historial.ts",
+    SUBIDAS,
+    "src/scripts/hardware-diagramas.ts",
+    "src/scripts/hardware-conflicto.ts",
+    "src/scripts/hardware-lectura.ts",
+    "src/scripts/hardware-referencias.ts",
+    "src/scripts/hardware-vista-lector.ts",
+  ].map(leer).join("\n");
   assert.doesNotMatch(js, /\.innerHTML\s*=|outerHTML|insertAdjacentHTML|document\.write|new DOMParser/);
   assert.equal((js.match(/\.fragmento\(/g) ?? []).length, 1, "un único punto de entrada de HTML");
   assert.match(js, /textContent/);

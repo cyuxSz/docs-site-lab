@@ -13,7 +13,7 @@ const leer = (p) => {
 };
 const PAGINA = "src/pages/[project]/[disciplina].astro";
 const GRAFO = "src/pages/[project]/grafo.astro";
-const SCRIPT = "src/scripts/hardware-editor.ts";
+const SCRIPT = "src/scripts/hardware-referencias.ts";
 const COMPONENTE = "src/components/RoboticsGraph.tsx";
 const DETALLE = "src/components/DetalleNodo.tsx";
 const HTML_CRUDO = /innerHTML|outerHTML|insertAdjacentHTML|set:html|document\.write/;
@@ -98,7 +98,7 @@ test("[disciplina].astro: sección «Usado por» oculta por defecto, con encabez
   assert.ok(pagina && pagina[0].includes("data-hw-usado-por-seccion"), "va dentro de la página, no en el editor ni en la barra lateral");
 });
 
-test("hardware-editor.ts: pinta «Usado por» con usoDePagina y DOM seguro, y la oculta al editar o sin datos", () => {
+test("hardware-referencias.ts: pinta «Usado por» con usoDePagina y DOM seguro, y la oculta al editar o sin datos", () => {
   const src = leer(SCRIPT);
   assert.match(src, /import\s*\{[^}]*usoDePagina[^}]*\}\s*from\s*["']\.\.\/lib\/hw-enlaces(\.ts)?["']/);
   assert.match(src, /usoDePagina\(\s*root\.dataset\.hwUsadoPor/);
@@ -109,7 +109,7 @@ test("hardware-editor.ts: pinta «Usado por» con usoDePagina y DOM seguro, y la
   assert.doesNotMatch(cuerpo, HTML_CRUDO, "solo textContent/createElement en todo pintarUsadoPor");
 });
 
-test("hardware-editor.ts: pintarUsadoPor no interpreta HTML en etiquetas (jsdom, payload <img onerror>)", () => {
+test("hardware-referencias.ts: pintarUsadoPor no interpreta HTML en etiquetas (jsdom, payload <img onerror>)", () => {
   const ts = funcionCompleta(leer(SCRIPT), "pintarUsadoPor");
   const js = transformSync(ts, { loader: "ts" }).code;
   const { window } = new JSDOM("<!doctype html><div id=r></div><ul id=l></ul><section id=s hidden></section>");
@@ -124,8 +124,8 @@ test("hardware-editor.ts: pintarUsadoPor no interpreta HTML en etiquetas (jsdom,
   });
   const lista = d.getElementById("l");
   const sec = d.getElementById("s");
-  const pintar = new Function("usoDePagina", "root", "listaUsado", "secUsado", "editando", "document", `${js}\nreturn pintarUsadoPor;`)(
-    usoDePagina, root, lista, sec, false, d,
+  const pintar = new Function("usoDePagina", "root", "listaUsado", "secUsado", "estaEditando", "document", `${js}\nreturn pintarUsadoPor;`)(
+    usoDePagina, root, lista, sec, () => false, d,
   );
   pintar("pagina");
   assert.equal(d.querySelectorAll("img").length, 0, "no se crea ningún <img>");

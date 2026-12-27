@@ -348,8 +348,8 @@ test("C5 CSS: sin la vista de lector, .comentario no gana scroll-margin-top (nad
   assert.ok(declarado(r, docHtml("data-vista-lector", HILOS).getElementById("hilo"), "scroll-margin-top"), "con la vista de lector sí lo lleva");
 });
 
-test("C5 hardware-editor.ts: mide el aviso con ResizeObserver y publica --aviso-lector-alto con altoAviso()", () => {
-  const s = read("src/scripts/hardware-editor.ts");
+test("C5 hardware-vista-lector.ts: mide el aviso con ResizeObserver y publica --aviso-lector-alto con altoAviso()", () => {
+  const s = read("src/scripts/hardware-vista-lector.ts");
   assert.match(s, /import \{[^}]*\baltoAviso\b[^}]*\} from "\.\.\/lib\/cabecera(\.ts)?"/);
   assert.match(s, /\[data-hw-aviso-lector\]/, "localiza el aviso por su atributo");
   assert.match(s, /setProperty\(\s*"--aviso-lector-alto",\s*altoAviso\(/, "publica la variable en el documento");

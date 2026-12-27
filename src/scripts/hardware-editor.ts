@@ -2,12 +2,9 @@
 // Habla con /api/hardware/ (misma sesión) y sube los archivos directo al Worker (/api/archivos/). La lógica pura
 // está en src/lib/hardware-editor.ts. El Markdown se renderiza en el navegador (marked + DOMPurify, carga diferida) y entra al DOM por un único punto.
 import { conEnlaceSesion } from "./enlace-sesion";
-import { fechaRelativa } from "../lib/comentarios";
-import { mencionesSoftware, usoDePagina } from "../lib/hw-enlaces";
 import { conectarMenuInsertar, conectarPlegable, tomarReferenciaVisual } from "../lib/editor-controles";
 import {
   actualizarTituloIndice,
-  clavePagina,
   crearCerrojoGuardado,
   crearDebounce,
   debeAvisarSalida,
@@ -33,12 +30,13 @@ import {
   resultadoGuardado,
   TEXTO_SIN_GUARDAR,
   textoSinGuardar,
-  enlacesMencionada,
   urlPagina,
   type PaginaIndice,
 } from "../lib/hardware-editor";
 import { selectorInsercion } from "../lib/catalogo-insertar";
-import { altoAviso } from "../lib/cabecera";
+import { conectarLectura } from "./hardware-lectura";
+import { conectarReferencias } from "./hardware-referencias";
+import { conectarVistaLector, medirAvisoLector } from "./hardware-vista-lector";
 import { conectarHistorial } from "./hardware-historial";
 import { conectarIndice } from "./hardware-indice";
 import { conectarInsertar } from "./hardware-insertar";
@@ -58,7 +56,6 @@ import { pintarTexto, tituloValido, type Borrador } from "../lib/borradores";
 import { conCuenta } from "../lib/cuenta-lectura";
 import { marcarLeida, rutaParaMarcar } from "../lib/progreso-lectura";
 import { almacenSeguro } from "../lib/rutas";
-import { decodificarAncla } from "../lib/lectura";
 import { avisoAlReconectar, avisoDescartar, avisoTrasGuardar, cuerpoGuardar } from "../lib/borradores-ui";
 
 export interface PaginaHw {
@@ -108,16 +105,10 @@ async function iniciar(root: HTMLElement) {
   const secPagina = $("[data-hw-pagina]");
   // El del HTML: al volver de una página (o al borrarla) la pestaña deja de llevar su nombre.
   const tituloTablero = document.title;
-  const secUsado = $("[data-hw-usado-por-seccion]");
-  const listaUsado = $("[data-hw-usado-por-lista]");
-  const secMencionada = $("[data-hw-mencionada]");
-  const listaMencionada = $("[data-hw-mencionada-lista]");
   const lectura = $("[data-hw-lectura]");
   const soloEditor = [...document.querySelectorAll<HTMLElement>("[data-hw-solo-editor]")];
   const btnEditar = $<HTMLButtonElement>("[data-hw-editar]");
   const btnBorrar = $<HTMLButtonElement>("[data-hw-borrar]");
-  const btnVerLector = $<HTMLButtonElement>("[data-hw-ver-lector]");
-  const btnSalirLector = $<HTMLButtonElement>("[data-hw-salir-lector]");
   const form = $<HTMLFormElement>("[data-hw-editor]");
   const inputTitulo = $<HTMLInputElement>("#hw-titulo");
   const textarea = $<HTMLTextAreaElement>("#hw-md");
@@ -130,9 +121,6 @@ async function iniciar(root: HTMLElement) {
   const btnCancelar = $<HTMLButtonElement>("[data-hw-cancelar]");
   const inputArchivo = $<HTMLInputElement>("#hw-archivo");
   const lblSubiendo = $("[data-hw-subiendo]");
-  const metaAutor = $("[data-hw-autor]");
-  const metaFecha = $<HTMLTimeElement>("[data-hw-actualizado]");
-  const metaVersion = $("[data-hw-version]");
   const historial = $<HTMLDetailsElement>("[data-hw-historial]");
   const dlgBorrar = $<HTMLDialogElement>("#hw-borrar");
   const dlgDescartar = $<HTMLDialogElement>("#hw-descartar");
@@ -162,13 +150,7 @@ async function iniciar(root: HTMLElement) {
   const cuerpoEditor = $(".hw-editor-cuerpo");
   const textoDescartar = $("[data-hw-descartar-texto]");
   const TEXTO_DESCARTAR = textoDescartar.textContent ?? "";
-  // Alto del aviso de la vista de lector: el comentario enlazado deja ese espacio libre bajo la cabecera.
-  const avisoLector = document.querySelector<HTMLElement>("[data-hw-aviso-lector]");
-  if (avisoLector) {
-    const publicarAviso = () => document.documentElement.style.setProperty("--aviso-lector-alto", altoAviso(avisoLector.offsetHeight));
-    publicarAviso();
-    if (typeof ResizeObserver !== "undefined") new ResizeObserver(publicarAviso).observe(avisoLector);
-  }
+  medirAvisoLector();
 
   let indice: PaginaIndice[] = [];
   let editable = false;
@@ -269,7 +251,6 @@ async function iniciar(root: HTMLElement) {
     if (e.aviso && avisar) mostrarEstado(e.aviso);
     else if (!e.aviso && lblEstado.textContent === AVISO_SUBIDAS) mostrarEstado("");
   }
-  let comentariosListos = false;
 
   // ---------- red ----------
   async function api(metodo: string, opciones: { query?: Record<string, string>; cuerpo?: Record<string, unknown> } = {}): Promise<Respuesta> {
@@ -306,64 +287,16 @@ async function iniciar(root: HTMLElement) {
     secVacio.hidden = cual !== "vacio";
     secNoEncontrada.hidden = cual !== "no-encontrada";
     secPagina.hidden = cual !== "pagina";
-    if (cual !== "pagina") secUsado.hidden = secMencionada.hidden = true;
+    if (cual !== "pagina") ocultarReferencias();
   }
 
-  // «Usado por»: nodos ROS que usan las piezas enlazadas a esta página (datos del build, solo createElement/textContent).
-  function pintarUsadoPor(slug: string) {
-    const usos = usoDePagina(root.dataset.hwUsadoPor, slug);
-    listaUsado.replaceChildren(
-      ...usos.map((u) => {
-        const li = document.createElement("li");
-        const nombre = document.createElement("strong");
-        nombre.textContent = u.label;
-        li.append(nombre);
-        if (!u.nodos.length) {
-          const p = document.createElement("span");
-          p.className = "hw-usado-nodos";
-          p.textContent = "Ningún nodo ROS lo usa directamente";
-          li.append(p);
-          return li;
-        }
-        const nodos = document.createElement("span");
-        nodos.className = "hw-usado-nodos";
-        for (const n of u.nodos) {
-          const a = document.createElement("a");
-          a.href = n.href;
-          a.textContent = n.label;
-          nodos.append(a);
-          if (n.plan) nodos.append(" (planeado)");
-        }
-        li.append(nodos);
-        return li;
-      }),
-    );
-    secUsado.hidden = editando || !usos.length;
-  }
-  // «Mencionada en»: páginas del proyecto que enlazan a esta. Las de hardware las da la API y las de Software vienen del build:
-  // si la consulta falla, quedan las de Software.
-  async function pintarMencionada(slug: string) {
-    secMencionada.hidden = true;
-    const r = await api("GET", { query: { menciona: slug } });
-    if (pagina?.slug !== slug) return;
-    const enlaces = [...enlacesMencionada(proyecto, r.json?.mencionada), ...mencionesSoftware(root.dataset.hwMencionadaSoftware, slug)];
-    listaMencionada.replaceChildren(
-      ...enlaces.map((e) => {
-        const li = document.createElement("li");
-        const a = document.createElement("a");
-        a.href = e.href;
-        a.textContent = e.titulo;
-        li.append(a);
-        return li;
-      }),
-    );
-    if (r.json?.parcial === true) {
-      const aviso = document.createElement("li");
-      aviso.textContent = "Faltan páginas por revisar. Puede haber más menciones.";
-      listaMencionada.append(aviso);
-    }
-    secMencionada.hidden = editando || !listaMencionada.childElementCount;
-  }
+  const { pintarUsadoPor, pintarMencionada, ocultarReferencias } = conectarReferencias({
+    root,
+    proyecto,
+    api,
+    paginaActual: () => pagina,
+    estaEditando: () => editando,
+  });
   const primera = () => (indice[0] ? urlPagina(proyecto, disciplina, indice[0].slug) : `/${proyecto}/${disciplina}/`);
 
   // ---------- barra lateral ----------
@@ -395,18 +328,7 @@ async function iniciar(root: HTMLElement) {
     mostrarEstado,
   });
 
-  // ---------- metadatos ----------
-  function pintarMetadatos(p: PaginaHw | null) {
-    metaAutor.textContent = p?.autor || "—";
-    metaVersion.textContent = p ? String(p.version) : "—";
-    if (p) {
-      metaFecha.dateTime = p.actualizado;
-      metaFecha.textContent = fechaRelativa(p.actualizado) || p.actualizado;
-    } else {
-      metaFecha.removeAttribute("datetime");
-      metaFecha.textContent = "—";
-    }
-  }
+  const { pintarMetadatos, irAlAncla, activarComentarios } = conectarLectura({ proyecto, disciplina, lectura });
 
   // ---------- sección del tablero ----------
   const { pintarSeccion } = conectarSeccion({
@@ -717,17 +639,7 @@ async function iniciar(root: HTMLElement) {
     if (pintada && abierta) {
       conCuenta(document, almacenSeguro(() => localStorage), (alm) => marcarLeida(alm, abierta.proyecto, abierta.ruta));
     }
-    // La página se pinta después de cargar: el navegador ya no salta solo a la sección del enlace.
-    const ancla = decodificarAncla(location.hash);
-    const seccion = ancla.startsWith("s-") ? lectura.querySelector<HTMLElement>(`#${CSS.escape(ancla)}`) : null;
-    if (seccion) {
-      // Tampoco lleva allí el teclado: sin foco, el siguiente Tab empezaría por arriba. Si la persona ya está en otra cosa, no se toca.
-      if (document.activeElement === document.body) {
-        seccion.tabIndex = -1;
-        seccion.focus({ preventScroll: true });
-      }
-      seccion.scrollIntoView({ block: "start" });
-    }
+    irAlAncla();
     pintarUsadoPor(r.json.pagina.slug);
     void pintarMencionada(r.json.pagina.slug);
     historial.hidden = false;
@@ -740,22 +652,6 @@ async function iniciar(root: HTMLElement) {
       abrirEditor();
     }
     await activarComentarios(r.json.pagina.slug);
-  }
-
-  async function activarComentarios(slug: string) {
-    if (comentariosListos) return;
-    const seccion = document.querySelector<HTMLElement>("section.comentarios");
-    const caja = document.querySelector<HTMLElement>("[data-hw-comentarios]");
-    if (!seccion || !caja) return;
-    // La clave se fija antes de cargar el script de comentarios: él lee data-pagina al iniciar.
-    seccion.dataset.pagina = clavePagina(proyecto, disciplina, slug);
-    caja.hidden = false;
-    comentariosListos = true;
-    try {
-      await import("./comentarios");
-    } catch {
-      caja.hidden = true;
-    }
   }
 
   // ---------- vacío: inicializar ----------
@@ -948,28 +844,7 @@ async function iniciar(root: HTMLElement) {
     contVisual.replaceChildren();
   }
 
-  function entrarVistaLector() {
-    if (editando) return;
-    document.documentElement.setAttribute("data-vista-lector", "");
-    btnVerLector.setAttribute("aria-pressed", "true");
-    btnSalirLector.focus();
-  }
-  function salirVistaLector() {
-    document.documentElement.removeAttribute("data-vista-lector");
-    btnVerLector.setAttribute("aria-pressed", "false");
-    btnVerLector.focus();
-  }
-  escuchar(btnVerLector, "click", entrarVistaLector);
-  escuchar(btnVerLector, "click", () => {
-    if (estaOrganizando() && document.documentElement.hasAttribute("data-vista-lector")) pintarIndice();
-  });
-  escuchar(btnSalirLector, "click", salirVistaLector);
-  escuchar(document, "keydown", (e: KeyboardEvent) => {
-    if (e.key !== "Escape" || e.ctrlKey || e.altKey || e.shiftKey || e.metaKey || e.defaultPrevented) return;
-    if (!document.documentElement.hasAttribute("data-vista-lector")) return;
-    if (document.querySelector("dialog[open]")) return;
-    salirVistaLector();
-  });
+  conectarVistaLector({ senal, estaEditando: () => editando, estaOrganizando, pintarIndice });
 
   function abrirEditor() {
     if (document.documentElement.hasAttribute("data-vista-lector")) return;
@@ -987,7 +862,7 @@ async function iniciar(root: HTMLElement) {
     modoMarkdown = false;
     errorEditor("");
     lectura.hidden = true;
-    secUsado.hidden = secMencionada.hidden = true;
+    ocultarReferencias();
     form.hidden = false;
     for (const el of soloEditor) if (el.closest("[data-hw-pagina]")) el.hidden = true;
     mostrarModo();
