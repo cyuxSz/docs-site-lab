@@ -16,8 +16,10 @@ const PERSONA = "persona-de-prueba";
 const LECTORA = "lectora-de-prueba";
 const EDITORA = "editora-de-prueba";
 const WRANGLER = join(RAIZ, "node_modules", "wrangler", "bin", "wrangler.js");
-// El portal limita las escrituras por persona y minuto: cada prueba entra con otra.
-const PERSONAS = [PERSONA, ...Array.from({ length: 40 }, (_, i) => `persona-${i + 1}`)];
+// El portal limita las escrituras por persona y minuto: cada prueba entra con otra, y lo que se prepara por la API se
+// reparte entre las últimas.
+const PERSONAS = [PERSONA, ...Array.from({ length: 80 }, (_, i) => `persona-${i + 1}`)];
+const DE_API = 20;
 // Archivos subidos: uno por cada caso que distingue «Archivos sin usar».
 export const ARCHIVOS = {
   pagina: { id: "11111111-1111-4111-8111-111111111111", nombre: "foto-placa.png" },
@@ -223,9 +225,11 @@ async function prepararSitio(tmp, borrar, manual, signal, avisar) {
   try {
     await arrancar();
     let entradas = 0;
-    const entrar = async (lectura = false) => ({ name: COOKIE, value: await sign({ login: manual && lectura ? LECTORA : PERSONAS[entradas++ % PERSONAS.length], iat: Date.now(), exp: Date.now() + 864e5 }, secreto) });
-    const cookie = await entrar();
+    const sesion = async (login) => ({ name: COOKIE, value: await sign({ login, iat: Date.now(), exp: Date.now() + 864e5 }, secreto) });
+    const entrar = (lectura = false) => sesion(manual && lectura ? LECTORA : PERSONAS[entradas++ % (PERSONAS.length - DE_API)]);
+    let llamadas = 0;
     const api = async (metodo, ruta, cuerpo, tipo = "application/json") => {
+      const cookie = await sesion(manual ? PERSONA : PERSONAS.at(-1 - (llamadas++ % DE_API)));
       const r = await fetch(`${origen}${ruta}`, { signal, method: metodo, headers: { cookie: `${cookie.name}=${cookie.value}`, origin: origen, ...(cuerpo !== undefined && { "content-type": tipo }) }, body: cuerpo === undefined ? undefined : tipo === "application/json" ? JSON.stringify(cuerpo) : cuerpo });
       const json = await r.json().catch(() => null);
       if (!r.ok) throw new Error(`${metodo} ${ruta}: ${r.status} ${JSON.stringify(json)}`);
