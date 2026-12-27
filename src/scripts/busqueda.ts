@@ -66,6 +66,7 @@ const tituloHw = dialog.querySelector<HTMLElement>("#busqueda-hw-titulo");
 let esperaHw = 0;
 let peticionHw: AbortController | null = null;
 let ultimaHw = "";
+let turnoHw = 0; // sube con cada búsqueda y al cerrar: lo que llega tarde no entra en otra, aunque el texto sea el mismo
 // «aviso» es un texto que hay que leer aunque la wiki tenga resultados: no se pudo buscar o no se revisó todo.
 let hw: { estado: "" | "buscando" | "vacio" | "parecidas" | "hay" | "aviso"; filas: number; hayMas: boolean; parcial?: boolean } = { estado: "", filas: 0, hayMas: false };
 const total = dialog.querySelector<HTMLElement>("[data-busqueda-total]");
@@ -92,14 +93,17 @@ function combinar() {
 
 // Las páginas de la wiki con un título parecido se suman a las que sugiere la API. No basta con que Pagefind no encuentre nada:
 // de una palabra que no existe busca su comienzo, y casi siempre trae algo.
-let sugerida = "";
+let sugerido = 0;
+const conFiltro = () => cajaPagefind.querySelector(".pagefind-ui__filter-checkbox:checked") !== null;
 async function sugerirWiki() {
   const texto = ultimaHw;
-  if (!texto || texto === sugerida || cajaPagefind.querySelector(".pagefind-ui__filter-checkbox:checked")) return;
-  sugerida = texto;
+  const turno = turnoHw;
+  if (!texto || turno === sugerido || conFiltro()) return;
+  sugerido = turno;
   const titulos = leerTitulos(await pedirIndice());
-  // Mientras llegaba pudo cambiar el texto.
-  if (!dialog.open || ultimaHw !== texto || (hw.estado !== "vacio" && hw.estado !== "parecidas")) return;
+  if (!dialog.open || turno !== turnoHw) return;
+  // Se marcó un filtro mientras llegaba: al quitarlo se vuelve a intentar.
+  if (conFiltro()) return void (sugerido = 0);
   const buscados = plegar(texto).split(/\s+/).filter(Boolean);
   // Con un título que ya tiene esas palabras, no hay nada que corregir.
   if (titulos.some(({ titulo }) => buscados.every((t) => plegar(titulo).includes(t)))) return;
@@ -127,7 +131,7 @@ function buscarHw() {
   // Pagefind puede terminar de cargar con el diálogo ya cerrado: no se gasta una búsqueda en nadie.
   if (!dialog.open || !cajaHw || !estadoHw || !listaHw || texto === ultimaHw) return;
   ultimaHw = texto;
-  sugerida = "";
+  turnoHw++;
   clearTimeout(esperaHw);
   peticionHw?.abort();
   listaHw.replaceChildren();
@@ -329,6 +333,7 @@ document.addEventListener(EVENTO_CUENTA_INVALIDADA, () => {
   clearTimeout(esperaHw);
   peticionHw?.abort();
   ultimaHw = "";
+  turnoHw++;
   codigosHw = SIN_CODIGOS;
   hw = { estado: "", filas: 0, hayMas: false };
   pintarCod();
@@ -340,6 +345,7 @@ dialog.addEventListener("close", () => {
   clearTimeout(esperaHw);
   peticionHw?.abort();
   ultimaHw = "";
+  turnoHw++;
   // Al reabrir se vuelve a pintar; aquí solo se evita mostrar datos viejos.
   pintarRecientes();
 });

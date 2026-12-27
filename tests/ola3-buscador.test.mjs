@@ -9,7 +9,7 @@ import { buildSync } from "esbuild";
 import { JSDOM } from "jsdom";
 import { permitidaConSubida } from "../lib/alcance-subida.mjs";
 import { clienteD1 } from "../lib/almacen-d1.mjs";
-import { MAX_BUSQUEDAS, MAX_CONSULTA, MAX_PAGINAS, MAX_RESULTADOS, textoPlano } from "../lib/buscar-hardware.mjs";
+import { MAX_BUSQUEDAS, MAX_CONSULTA, MAX_PAGINAS, MAX_RESULTADOS, buscarHardware, terminosDeConsulta, textoPlano } from "../lib/buscar-hardware.mjs";
 import { crearHandler } from "../lib/hardware-core.mjs";
 import { filasHardware, textoEstado } from "../src/lib/busqueda-hardware.ts";
 import { crearD1 } from "./fixtures/d1-sqlite.mjs";
@@ -373,6 +373,59 @@ test("la wiki también sugiere títulos parecidos, y no lo hace si las palabras 
   assert.deepEqual([mal.hw, mal.vacioWiki, mal.d.querySelector("#busqueda-hw-titulo").textContent], [true, false, "Quizá buscabas"]);
   assert.equal((await con("Polaridad 5 V")).hw, false);
   assert.equal((await con("Motores")).hw, false);
+});
+
+test("no sugiere una página que se borró mientras se buscaba", async () => {
+  const buscar = (viva) => buscarHardware({
+    terminos: terminosDeConsulta("batria principal"), login: "ana", proyectos: [{ id: "abierto", disciplinas: { electronica: {} } }],
+    leerIndices: async () => [[{ slug: "bateria", titulo: "Batería principal" }]],
+    leerPaginas: async () => [viva ? { titulo: "Batería principal", md: "Celdas." } : null],
+  });
+  assert.deepEqual((await buscar(true)).parecidas?.map((x) => x.slug), ["bateria"]);
+  assert.equal((await buscar(false)).parecidas, undefined);
+});
+
+test("la sugerencia de la wiki espera a su índice: no se repite si se vuelve a buscar lo mismo ni sale con un filtro marcado", async () => {
+  const preparar = async () => {
+    const p = abrir({ resultados: [], hayMas: false });
+    let soltar;
+    const indice = new Promise((r) => (soltar = () => r({ v: 1, paginas: [], titulos: [["/uuv/polaridad/", "Polaridad"]] })));
+    const pedir = p.w.fetch;
+    p.w.fetch = async (u) => (String(u).includes("codigos.json") ? { ok: true, json: () => indice } : pedir(u));
+    p.ctrlK();
+    await p.cargar();
+    pintarWiki(p.d, 0);
+    const escribir = async (texto) => {
+      const campo = p.d.querySelector(".pagefind-ui__search-input");
+      campo.value = texto;
+      campo.dispatchEvent(new p.w.Event("input", { bubbles: true }));
+      await esperar(350);
+    };
+    await escribir("polraidad");
+    return { ...p, escribir, enlaces: () => p.d.querySelectorAll("[data-busqueda-hw-lista] a").length, soltar: async () => { soltar(); await esperar(20); } };
+  };
+  const repetida = await preparar();
+  await repetida.escribir("motor");
+  await repetida.escribir("polraidad");
+  await repetida.soltar();
+  assert.equal(repetida.enlaces(), 1);
+
+  const reabierta = await preparar();
+  reabierta.d.getElementById("search").close();
+  reabierta.ctrlK();
+  await reabierta.escribir("polraidad");
+  await reabierta.soltar();
+  assert.equal(reabierta.enlaces(), 1);
+
+  const filtrada = await preparar();
+  const panel = filtrada.d.querySelector(".pagefind-ui__filter-panel");
+  panel.innerHTML = '<input type="checkbox" class="pagefind-ui__filter-checkbox" checked>';
+  await filtrada.soltar();
+  assert.equal(filtrada.enlaces(), 0);
+  // Al quitar el filtro ya se puede sugerir.
+  panel.replaceChildren();
+  await esperar(20);
+  assert.equal(filtrada.enlaces(), 1);
 });
 
 test("si la búsqueda de hardware falla, lo dice y la de la wiki sigue", async () => {

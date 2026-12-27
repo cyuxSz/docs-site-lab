@@ -47,7 +47,7 @@ export function conectarNueva({ proyecto, disciplina, senal, slugs, seccionActua
     formNueva.reset();
     // Creada desde una página, va a la misma sección que ella.
     const actual = seccionActual();
-    seccionElegida = actual !== "" && actual !== OTRAS.id;
+    seccionElegida = actual !== "";
     if (seccionElegida) selSeccion.value = actual;
     errNueva.hidden = true;
     dlgNueva.showModal();

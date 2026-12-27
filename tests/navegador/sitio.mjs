@@ -229,7 +229,7 @@ async function prepararSitio(tmp, borrar, manual, signal, avisar) {
     const entrar = (lectura = false) => sesion(manual && lectura ? LECTORA : PERSONAS[entradas++ % (PERSONAS.length - DE_API)]);
     let llamadas = 0;
     const api = async (metodo, ruta, cuerpo, tipo = "application/json") => {
-      const cookie = await sesion(manual ? PERSONA : PERSONAS.at(-1 - (llamadas++ % DE_API)));
+      const cookie = await sesion(PERSONAS.at(-1 - (llamadas++ % DE_API)));
       const r = await fetch(`${origen}${ruta}`, { signal, method: metodo, headers: { cookie: `${cookie.name}=${cookie.value}`, origin: origen, ...(cuerpo !== undefined && { "content-type": tipo }) }, body: cuerpo === undefined ? undefined : tipo === "application/json" ? JSON.stringify(cuerpo) : cuerpo });
       const json = await r.json().catch(() => null);
       if (!r.ok) throw new Error(`${metodo} ${ruta}: ${r.status} ${JSON.stringify(json)}`);

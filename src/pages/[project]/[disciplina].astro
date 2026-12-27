@@ -9,7 +9,7 @@ import HwImportar from "../../components/HwImportar.astro";
 import HwDescargar from "../../components/HwDescargar.astro";
 import HwEnlazar from "../../components/HwEnlazar.astro";
 import "../../styles/hardware-panel.css";
-import { OTRAS, seccionesDe } from "../../lib/secciones-hardware";
+import { seccionesDe } from "../../lib/secciones-hardware";
 import { principalPublicada } from "../../lib/ramas";
 import { tutorialEditar } from "../../lib/tutorial-editar";
 import mdTutorial from "../../../plantillas/tutoriales/editar-paginas.md?raw";
@@ -267,8 +267,8 @@ const secciones = seccionesDe(disciplina);
         <input type="text" id="hw-nueva-nombre" name="titulo" maxlength="120" autocomplete="off" />
         <label for="hw-nueva-seccion">Sección del tablero</label>
         <select id="hw-nueva-seccion" name="seccion">
-          <option value="">Elegir después: queda en «{OTRAS.titulo}»</option>
-          {secciones.filter((s) => s.id !== OTRAS.id).map((s) => <option value={s.id}>{s.titulo}</option>)}
+          <option value="">Elegir después</option>
+          {secciones.map((s) => <option value={s.id}>{s.titulo}</option>)}
         </select>
         <fieldset class="hw-diag-opciones hw-plantillas">
           <legend>Empezar con</legend>

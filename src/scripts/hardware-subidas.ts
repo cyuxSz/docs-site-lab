@@ -76,7 +76,9 @@ export function conectarSubidas({ proyecto, disciplina, senal, corteEdicion, mis
     try {
       const v = validarArchivo(archivo);
       if (!v.ok || (bloque && !bloque.tipos.includes(v.tipo))) return fallar(!v.ok ? v.error : `Tipo de archivo no admitido aquí. Usa: ${bloque!.tipos.join(", ")}.`);
-      if (archivoDanado(v.tipo, new Uint8Array(await archivo.slice(0, 1024).arrayBuffer()))) return fallar("El archivo está dañado o no es del tipo que dice su nombre.");
+      const inicio = new Uint8Array(await archivo.slice(0, 1024).arrayBuffer());
+      if (edicion?.aborted) return false;
+      if (archivoDanado(v.tipo, inicio)) return fallar("El archivo está dañado o no es del tipo que dice su nombre.");
       const id = diagrama?.id ?? enFila?.turno.id ?? crypto.randomUUID();
       const rotulo = diagrama ? "Guardando el diagrama…" : `Subiendo ${enFila?.cuenta ?? ""}${nombre}…`;
       lblSubiendo.textContent = rotulo;

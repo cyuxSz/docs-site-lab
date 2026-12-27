@@ -148,6 +148,27 @@ test("editor: un PDF a medio subir no entra en la edición siguiente", async (t)
   assert.equal(e.$("[data-hw-guardar]").disabled, false);
 });
 
+test("editor: el aviso de un archivo dañado no aparece en la edición siguiente", async (t) => {
+  for (const [nombre, entrada] of [["plano.pdf", "[data-hw-archivo-pdf]"], ["foto.png", undefined]]) {
+    const e = await abrirEditor(t);
+    await e.editar();
+    let leido;
+    const archivo = new e.w.File(["x"], nombre);
+    archivo.slice = () => ({ arrayBuffer: () => new Promise((r) => (leido = () => r(new TextEncoder().encode("<html>").buffer))) });
+    e.elegir([archivo], entrada);
+    await e.hasta(() => leido, "la lectura del archivo");
+    e.$("[data-hw-cancelar]").click();
+    if (e.$("#hw-descartar").open) e.$("#hw-descartar [data-hw-ok]").click();
+    await e.hasta(() => e.$("[data-hw-editor]").hidden, "el editor cerrado");
+    e.$("[data-hw-editar]").click();
+    await e.hasta(() => !e.$(".hw-editor-cuerpo").hidden, "el editor abierto otra vez");
+    leido();
+    await e.libre();
+    assert.doesNotMatch(e.$("[data-hw-editor]").textContent, /está dañado/, nombre);
+    assert.equal(e.envios.length, 0);
+  }
+});
+
 test("editor: el reintento de una foto que pudo haber llegado manda la misma, aunque cambie «Subir original»", async (t) => {
   let n = 0;
   const e = await abrirEditor(t, { subida: () => (++n === 1 ? "red" : [201]) });
