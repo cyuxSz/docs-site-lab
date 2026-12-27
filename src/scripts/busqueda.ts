@@ -7,7 +7,7 @@ import { almacenSeguro } from "../lib/rutas.ts";
 import { fijarRamaResultado } from "../lib/pagefind-grafo.ts";
 import { enComponente, escribiendoEn } from "../lib/atajos";
 import { buscarCodigos, leerIndice, pareceCodigo, unirCoincidencias, type Coincidencias, type PaginaCodigos } from "../lib/busqueda-codigos.ts";
-import { estadoDescarga, filasCodigoHardware, filasHardware, MIN_LETRAS, textoEstado } from "../lib/busqueda-hardware.ts";
+import { contarWiki, estadoDescarga, filasCodigoHardware, filasHardware, filasParecidas, MIN_LETRAS, textoEstado, textoTotal } from "../lib/busqueda-hardware.ts";
 
 // Búsquedas recientes de esta cuenta. Si el buscador ya estaba abierto al saberse cuál es, se pintan entonces.
 const { alm, cambiar } = almacenPersonal(document, almacenSeguro(() => localStorage), () => {
@@ -44,7 +44,9 @@ function relevarProvisional() {
   const { value, selectionStart, selectionEnd } = provisional;
   provisional.remove();
   // Las coincidencias exactas van justo debajo del campo, antes de los filtros y resultados de Pagefind.
-  if (cajaCod) dialog.querySelector(".pagefind-ui__drawer")?.before(cajaCod);
+  const cajon = dialog.querySelector(".pagefind-ui__drawer");
+  if (total) cajon?.before(total);
+  if (cajaCod) cajon?.before(cajaCod);
   if (value) {
     nuevo.value = value;
     ui?.triggerSearch(value);
@@ -62,6 +64,23 @@ const listaHw = dialog.querySelector<HTMLElement>("[data-busqueda-hw-lista]");
 let esperaHw = 0;
 let peticionHw: AbortController | null = null;
 let ultimaHw = "";
+// «aviso» es un texto que hay que leer aunque la wiki tenga resultados: no se pudo buscar o no se revisó todo.
+let hw: { estado: "" | "buscando" | "vacio" | "parecidas" | "hay" | "aviso"; filas: number; hayMas: boolean } = { estado: "", filas: 0, hayMas: false };
+const total = dialog.querySelector<HTMLElement>("[data-busqueda-total]");
+
+// Las dos búsquedas llegan por separado y se leen como una: «sin resultados» solo sale cuando ninguna encontró nada, y los
+// filtros, que son de la wiki, solo cuando hay algo que filtrar.
+function combinar() {
+  const wiki = contarWiki(cajaPagefind);
+  const conCodigos = cajaCod?.hidden === false;
+  if (cajaHw) cajaHw.hidden = !hw.estado || (ui !== null && (hw.estado === "vacio" || (hw.estado === "parecidas" && (wiki !== 0 || conCodigos))));
+  const texto = textoTotal(wiki, hw.filas, hw.hayMas);
+  if (total && total.textContent !== texto) total.textContent = texto;
+  const algoFuera = conCodigos || (hw.estado !== "" && hw.estado !== "vacio" && hw.estado !== "aviso") || hw.filas > 0;
+  cajaPagefind.toggleAttribute("data-sin-aviso", texto !== "" || (wiki === 0 && algoFuera));
+  cajaPagefind.toggleAttribute("data-sin-filtros", wiki === 0 && !cajaPagefind.querySelector(".pagefind-ui__filter-checkbox:checked"));
+  estadoHw?.toggleAttribute("data-en-total", texto !== "" && hw.estado === "hay" && !hw.hayMas);
+}
 
 // --- Palabras sin red: Pagefind necesita su índice, que solo viene entero en la descarga ---
 const cajaPagefind = document.getElementById("pagefind")!;
@@ -85,8 +104,9 @@ function buscarHw() {
   listaHw.replaceChildren();
   estadoHw.textContent = "";
   codigosHw = SIN_CODIGOS;
-  cajaHw.hidden = texto.length < MIN_LETRAS;
-  if (cajaHw.hidden) return;
+  hw = { estado: texto.length < MIN_LETRAS ? "" : "buscando", filas: 0, hayMas: false };
+  combinar();
+  if (!hw.estado) return;
   estadoHw.textContent = "Buscando…";
   esperaHw = window.setTimeout(async () => {
     const peticion = (peticionHw = new AbortController());
@@ -96,11 +116,14 @@ function buscarHw() {
       if (peticion.signal.aborted) return;
       avisarIndice(true);
       codigosHw = filasCodigoHardware(datos?.codigos);
-      pintarCod();
       const filas = filasHardware(datos);
+      const parecidas = filas?.length === 0 ? filasParecidas(datos) : [];
+      const [hayMas, parcial] = [datos?.hayMas === true, datos?.parcial === true];
       // Un código que solo está en una tabla de materiales o en un bloque sale arriba, no aquí: «Sin resultados» lo negaría.
-      estadoHw.textContent = textoEstado(filas?.length ?? null, datos?.hayMas === true, datos?.parcial === true, codigosHw.total);
-      listaHw.replaceChildren(...(filas ?? []).map(filaHw));
+      estadoHw.textContent = parecidas.length ? `Nada con esas palabras.${parcial ? " No se pudo revisar todo." : ""} Títulos parecidos:` : textoEstado(filas?.length ?? null, hayMas, parcial, codigosHw.total);
+      listaHw.replaceChildren(...(parecidas.length ? parecidas : filas ?? []).map(filaHw));
+      hw = { estado: !filas || parcial ? "aviso" : filas.length ? "hay" : parecidas.length ? "parecidas" : "vacio", filas: filas?.length ?? 0, hayMas };
+      pintarCod();
     } catch {
       if (peticion.signal.aborted) return;
       // Sin red, los códigos se buscan en lo descargado. El módulo solo se carga entonces.
@@ -112,6 +135,7 @@ function buscarHw() {
       avisarIndice(hayIndice);
       estadoHw.textContent = local ? estadoDescarga(local.parcial) : textoEstado(null, false);
       codigosHw = filasCodigoHardware(local);
+      hw = { estado: "aviso", filas: 0, hayMas: false };
       pintarCod();
     }
   }, 300);
@@ -132,6 +156,7 @@ function pintarCod() {
   cajaCod.hidden = !filas.length;
   estadoCod.textContent = !filas.length ? "" : total > filas.length ? `${filas.length} de ${total} páginas` : total === 1 ? "1 página" : `${total} páginas`;
   listaCod.replaceChildren(...filas.map(filaHw));
+  combinar();
 }
 
 async function buscarCod() {
@@ -220,13 +245,16 @@ async function openSearch() {
       if (componiendo) await new Promise((r) => provisional?.addEventListener("compositionend", r, { once: true }));
       // highlightParam: la UI lo reenvía al núcleo (pagefind_options) y los resultados enlazan a …/?q=término.
       // @ts-expect-error global que define pagefind-ui.js
-      ui = new window.PagefindUI({ element: "#pagefind", showSubResults: true, resetStyles: false, autofocus: true, highlightParam: PARAM_RESALTADO, openFilters: ["proyecto", "tipo", "paquete"], processResult: (r: Parameters<typeof fijarRamaResultado>[0]) => fijarRamaResultado(r, location.origin) }) as PagefindUIInstancia;
+      ui = new window.PagefindUI({ element: "#pagefind", showSubResults: true, resetStyles: false, autofocus: true, highlightParam: PARAM_RESALTADO, openFilters: window.matchMedia?.("(min-width: 700px)")?.matches ? ["proyecto", "tipo", "paquete"] : [], processResult: (r: Parameters<typeof fijarRamaResultado>[0]) => fijarRamaResultado(r, location.origin) }) as PagefindUIInstancia;
       if (fallo) {
         delete cajaPagefind.dataset.sinIndice;
         if (aviso) aviso.textContent = "";
         ultimaHw = ""; // la búsqueda de antes se repite: vuelve a decir si hay índice
       }
       relevarProvisional();
+      combinar();
+      // Pagefind no avisa cuando termina: se mira lo que pinta.
+      new MutationObserver(combinar).observe(cajaPagefind, { childList: true, subtree: true, characterData: true });
     } catch {
       // Sin red no cargó: se reintenta la próxima vez que se abra. En `astro dev` no existe.
       loaded = false;
@@ -268,8 +296,8 @@ document.addEventListener(EVENTO_CUENTA_INVALIDADA, () => {
   peticionHw?.abort();
   ultimaHw = "";
   codigosHw = SIN_CODIGOS;
+  hw = { estado: "", filas: 0, hayMas: false };
   pintarCod();
-  if (cajaHw) cajaHw.hidden = true;
   if (estadoHw) estadoHw.textContent = "";
   listaHw?.replaceChildren();
   pintarRecientes();

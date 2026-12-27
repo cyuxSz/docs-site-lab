@@ -60,12 +60,13 @@ export function conectarIndice({ proyecto, disciplina, senal, ed, zonaDescargar,
     limpiarArrastre();
     if (!puedeOrganizar()) cerrarOrganizar();
     if (zonaDescargar) zonaDescargar.hidden = !ed.indice.length;
-    btnOrganizar.hidden = !ed.editable || ed.indice.length < 2;
+    const sinOrden = !ed.editable || ed.indice.length < 2;
+    // En el tablero ya está entre las acciones: el del índice sale al empezar, junto a la lista, para terminar ahí.
+    btnOrganizar.hidden = sinOrden || (esTablero() && !organizando);
     listaIndice.toggleAttribute("data-hw-organizando", organizando);
     btnOrganizar.setAttribute("aria-pressed", String(organizando));
     if (btnPanelOrganizar) {
-      btnPanelOrganizar.hidden = btnOrganizar.hidden;
-      btnPanelOrganizar.setAttribute("aria-pressed", String(organizando));
+      btnPanelOrganizar.hidden = sinOrden || organizando;
     }
     ayudaOrganizar.hidden = !organizando;
     const actual = esTablero() ? null : ed.pagina?.slug ?? paginaActual(location.search, ed.indice);
@@ -125,6 +126,8 @@ export function conectarIndice({ proyecto, disciplina, senal, ed, zonaDescargar,
     if (organizando) cerrarOrganizar();
     else organizando = true;
     pintarIndice();
+    // Al terminar en el tablero, este botón se esconde: el foco sigue en la lista.
+    if (btnOrganizar.hidden) listaIndice.querySelector<HTMLAnchorElement>("a")?.focus();
   });
 
   async function guardarOrden(orden: string[], slug: string, dir: -1 | 1) {

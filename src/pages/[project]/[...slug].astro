@@ -136,10 +136,9 @@ const avisoCitas = avisoRevision(revision);
                   {estado && <a class={claseEstado(estado)} href={`/${p.id}/auditoria/`} title="Estado de auditoría: ver lo pendiente del proyecto"><span class="sr-only">Estado de auditoría: </span>{etiquetaEstado(estado)}</a>}
                   <a href={entry.data.source} aria-label="Ver en GitHub (se abre en otra pestaña)" target="_blank" rel="noopener noreferrer">GitHub <span aria-hidden="true">↗</span></a>
                 </p>
-                <button type="button" class="pagina-menu-btn" data-pagina-menu-btn aria-expanded="false" aria-controls="pagina-menu" aria-label="Más acciones de la página: editar, reportar e historial"><span aria-hidden="true">⋯</span></button>
+                <button type="button" class="pagina-menu-btn" data-pagina-menu-btn aria-expanded="false" aria-controls="pagina-menu" aria-label="Más acciones de la página: reportar un error e historial"><span aria-hidden="true">⋯</span></button>
                 <div class="pagina-menu" id="pagina-menu" data-pagefind-ignore hidden>
                   {p.repo && <button type="button" data-proponer-abrir hidden>Proponer cambio</button>}
-                  <a href={editar}>Editar en GitHub</a>
                   <a href={urlReportar(p.repo ?? "", pageRef)} data-reportar data-repo={p.repo} data-title={pageRef.title} data-route={pageRef.route} data-path={pageRef.path}>Reportar un error</a>
                   {historial.length > 0 && (
                     <details class="historial">
@@ -160,6 +159,7 @@ const avisoCitas = avisoRevision(revision);
                   )}
                 </div>
               </div>
+              <p class="pagina-editar" data-pagefind-ignore="all"><a class="btn" href={editar}>Editar en GitHub</a> <span>Este texto vive en el repositorio, junto al código, y se edita ahí.</span></p>
               {avisoCitas?.tipo === "cambio" && (
                 <details class="revision-citas" data-revision-citas data-pagefind-ignore="all">
                   <summary>{avisoCitas.texto}</summary>

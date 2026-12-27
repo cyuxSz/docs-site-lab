@@ -128,6 +128,14 @@ test("editor y admin siguen el editable de hardware; el acceso a roles sigue el 
     assert.equal(f.visible("[data-hw-panel-nueva]"), editable);
     assert.equal(f.visible("[data-hw-panel] [data-hw-importar]"), editable);
     assert.equal(f.visible("[data-hw-panel-organizar]"), editable);
+    assert.equal(f.visible("[data-hw-organizar]"), false, "en el tablero, un solo «Organizar páginas»");
+    if (editable) {
+      f.$("[data-hw-panel-organizar]").click();
+      assert.deepEqual([f.visible("[data-hw-organizar]"), f.visible("[data-hw-panel-organizar]")], [true, false], "se termina junto a la lista");
+      f.$("[data-hw-organizar]").click();
+      assert.deepEqual([f.visible("[data-hw-organizar]"), f.visible("[data-hw-panel-organizar]")], [false, true]);
+      assert.ok(f.$("[data-hw-indice]").contains(f.w.document.activeElement), "el foco no se pierde");
+    }
     assert.equal(f.visible("[data-admin-enlace]"), admin);
     f.$("[data-hw-panel-nueva]").click();
     assert.equal(f.$("#hw-nueva").open, editable);

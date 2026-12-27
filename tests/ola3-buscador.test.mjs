@@ -291,6 +291,78 @@ test("un código sin filas de texto también avisa si quedan páginas pendientes
   assert.match(p.d.querySelector("[data-busqueda-hw-estado]").textContent, /No se pudo revisar todo/);
 });
 
+// Lo que pinta Pagefind UI 1.4 al terminar: aviso, lista y filtros.
+function pintarWiki(d, n, termino = "x") {
+  let area = d.querySelector(".pagefind-ui__drawer");
+  if (!area) d.getElementById("pagefind").append(Object.assign(area = d.createElement("div"), { className: "pagefind-ui__drawer" }));
+  const aviso = n ? `${n} resultados encontrados para ${termino}` : `No se encontraron resultados para ${termino}`;
+  area.innerHTML = `<div class="pagefind-ui__filter-panel"></div><p class="pagefind-ui__message">${aviso}</p><ol class="pagefind-ui__results">${"<li></li>".repeat(Math.min(n, 5))}</ol>`;
+}
+const XT90 = { proyecto: "uuv", nombre: "UUV", disciplina: "electronica", slug: "bateria", titulo: "Batería principal 6S", extracto: "polaridad XT90" };
+const CSS = readFileSync(join(RAIZ, "src/styles/global.css"), "utf8");
+
+// Qué se ve, con las reglas reales de la hoja de estilos.
+async function combinado(respuesta, wiki) {
+  const p = abrir(respuesta);
+  const estilo = p.d.createElement("style");
+  estilo.textContent = "[hidden] { display: none !important; }" + CSS.match(/^(?:#pagefind\[data-sin-aviso\] \.pagefind-ui__message|\.busqueda-total:empty).*$/gm).join("\n");
+  p.d.head.append(estilo);
+  p.ctrlK();
+  p.teclear("polaridad 5 V");
+  await p.cargar();
+  pintarWiki(p.d, wiki, "polaridad 5 V");
+  await esperar(400);
+  const seVe = (sel) => {
+    for (let e = p.d.querySelector(sel); e; e = e.parentElement) if (p.w.getComputedStyle(e).display === "none" && e.localName !== "dialog") return false;
+    return p.d.querySelector(sel) !== null;
+  };
+  return { ...p, seVe, vacioWiki: seVe(".pagefind-ui__message"), filtros: seVe(".pagefind-ui__filter-panel"), hw: seVe("[data-busqueda-hw]"), total: p.d.querySelector("[data-busqueda-total]").textContent };
+}
+
+test("wiki y hardware dan un solo resultado: «No se encontraron» y los filtros vacíos solo salen si nadie encontró nada", async () => {
+  const soloHw = await combinado({ resultados: [XT90], hayMas: false }, 0);
+  assert.deepEqual([soloHw.vacioWiki, soloHw.filtros, soloHw.hw, soloHw.total], [false, false, true, ""]);
+  assert.ok(soloHw.seVe("[data-busqueda-hw-estado]"), "queda «1 resultado»");
+
+  const nada = await combinado({ resultados: [], hayMas: false }, 0);
+  assert.deepEqual([nada.vacioWiki, nada.filtros, nada.hw], [true, false, false], "un solo aviso de vacío");
+
+  const soloWiki = await combinado({ resultados: [], hayMas: false }, 3);
+  assert.deepEqual([soloWiki.vacioWiki, soloWiki.filtros, soloWiki.hw], [true, true, false]);
+
+  const ambos = await combinado({ resultados: [XT90], hayMas: false }, 12);
+  assert.deepEqual([ambos.vacioWiki, ambos.filtros, ambos.hw, ambos.total], [false, true, true, "13 resultados: 12 en la wiki y 1 en Electrónica y Mecánica"]);
+  assert.equal(ambos.seVe("[data-busqueda-hw-estado]"), false, "la cuenta no se repite");
+});
+
+test("si no se pudo revisar todo se dice, y un filtro marcado se puede quitar aunque no deje resultados", async () => {
+  const parcial = await combinado({ resultados: [], hayMas: false, parcial: true }, 0);
+  assert.deepEqual([parcial.vacioWiki, parcial.hw], [true, true]);
+  parcial.d.querySelector(".pagefind-ui__filter-panel").innerHTML = '<input type="checkbox" class="pagefind-ui__filter-checkbox" checked>';
+  await esperar();
+  assert.equal(parcial.seVe(".pagefind-ui__filter-panel"), true);
+});
+
+test("un error de tecleo sugiere el título parecido, solo si no hay nada más", async () => {
+  const { buscar, db } = await montar({ "abierto/electronica": [["bateria", "Batería principal 6S", "Celdas."], ["pcb", "PCB", "Capas."]], "secreto/electronica": [["x", "Batería principal secreta", "Nada."]] });
+  for (const texto of ["bateria pirncipal", "batria principal", "baterria", "bateria prinsipal"]) {
+    const r = datos(await buscar(texto));
+    assert.deepEqual([r.resultados, r.parecidas?.map((x) => x.slug)], [[], ["bateria"]], texto);
+  }
+  for (const texto of ["principal", "bateria", "bateria trasera", "pbc", "motor"]) assert.equal(datos(await buscar(texto)).parecidas, undefined, texto);
+  // Sin el índice de búsqueda se leen las páginas y sugiere lo mismo.
+  await db.prepare("DROP TABLE indice_hardware").run();
+  const r = datos(await buscar("bateria pirncipal"));
+  assert.deepEqual([r.resultados, r.parecidas?.map((x) => x.slug)], [[], ["bateria"]]);
+
+  const parecida = { ...XT90, extracto: undefined };
+  const vista = await combinado({ resultados: [], hayMas: false, parecidas: [parecida] }, 0);
+  assert.deepEqual([vista.vacioWiki, vista.hw], [false, true]);
+  assert.match(vista.d.querySelector("[data-busqueda-hw-estado]").textContent, /Títulos parecidos/);
+  assert.equal(vista.d.querySelector("[data-busqueda-hw-lista] a").getAttribute("href"), "/uuv/electronica/?p=bateria");
+  assert.equal((await combinado({ resultados: [], hayMas: false, parecidas: [parecida] }, 2)).hw, false, "con resultados en la wiki sobra");
+});
+
 test("si la búsqueda de hardware falla, lo dice y la de la wiki sigue", async () => {
   const p = abrir(null);
   p.ctrlK();

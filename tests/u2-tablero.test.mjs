@@ -437,7 +437,7 @@ test("11 · CSS movimiento: al pasar el cursor solo crece la foto (1.04, 300 ms 
   assert.match(fotoQuieta, /transform:\s*none/);
   const cliente = leerSi("src/scripts/tablero.ts");
   assert.ok(cliente, "falta src/scripts/tablero.ts");
-  assert.match(cliente, /startViewTransition/);
+  assert.match(cliente, /startViewTransition\(aplicar\)\?\.ready\?\.catch\(/, "si el navegador se salta la animación no queda un error sin capturar");
   assert.match(cliente, /prefers-reduced-motion: reduce/, "sin View Transition con reduced-motion");
 });
 

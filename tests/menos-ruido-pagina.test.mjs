@@ -108,14 +108,14 @@ test("C2 [...slug].astro: botón ⋯ (disclosure) con aria-expanded=false, aria-
   assert.doesNotMatch(b, /role="menu"|aria-haspopup="menu"/, "patrón disclosure de enlaces, no role=menu");
 });
 
-test("C2 el panel #pagina-menu arranca oculto y tiene Editar, Reportar (data-reportar) e Historial", () => {
+test("C2 el panel #pagina-menu arranca oculto y tiene Reportar (data-reportar) e Historial; Editar se ve fuera, con su porqué", () => {
   const src = read(SLUG);
   const panel = bloque(src, 'id="pagina-menu"');
   assert.ok(panel, "falta id=\"pagina-menu\"");
   assert.match(tag(src, 'id="pagina-menu"'), /\bhidden\b/);
   assert.match(tag(src, 'id="pagina-menu"'), /data-pagefind-ignore/);
-  assert.match(panel, /href=\{editar\}/);
-  assert.match(panel, /Editar en GitHub/);
+  assert.doesNotMatch(panel, /href=\{editar\}/);
+  assert.match(src, /<p class="pagina-editar"[^>]*><a class="btn" href=\{editar\}>Editar en GitHub<\/a> <span>[^<]*repositorio[^<]*<\/span><\/p>/);
   assert.match(panel, /data-reportar data-repo=\{p\.repo\}/);
   assert.match(panel, /Reportar un error/);
   assert.match(panel, /historial\.length\s*>\s*0\s*&&/);

@@ -84,7 +84,7 @@ Para dejar listo el repo de un proyecto de software:
 
 **Bloques de la wiki.** Cada `##` de una página es un bloque cerrado. Bajo el título, el autor escribe su idea en una frase, `> **Idea:** …`, que se lee sin abrirlo (en GitHub se ve como una cita). Si el bloque termina con una lista o un párrafo de solo citas al código, van en «Ver evidencia». El build avisa de los bloques sin idea y no falla. El formato completo está en `plantillas/kit/openwiki/INSTRUCTIONS.md`.
 
-**Buscador.** Pagefind busca en la wiki; `GET /api/hardware?buscar=<texto>` busca en Electrónica y Mecánica (D1), solo en los proyectos que la persona puede leer, con un tope de páginas revisadas, de 8 resultados y de 30 búsquedas por minuto y login (`lib/buscar-hardware.mjs`).
+**Buscador.** Pagefind busca en la wiki; `GET /api/hardware?buscar=<texto>` busca en Electrónica y Mecánica (D1), solo en los proyectos que la persona puede leer, con un tope de páginas revisadas, de 8 resultados y de 30 búsquedas por minuto y login (`lib/buscar-hardware.mjs`). Las dos búsquedas se cuentan juntas, y «sin resultados» solo sale si ninguna encontró nada. Entonces la API sugiere en `parecidas` hasta tres títulos que se escriben casi igual.
 
 Con un solo código (`/pose`, `0x1F`, `uuv_control`, `INA219`), «Coincidencias exactas» enlaza a la sección que lo nombra. Los de la wiki salen de `dist/pagefind/codigos.json`, que escribe el build; los de Electrónica y Mecánica, de esa misma consulta a la API (`src/lib/codigos-hardware.ts`), así que siguen sus permisos y sus topes. Sin conexión se buscan en la descarga del dispositivo.
 

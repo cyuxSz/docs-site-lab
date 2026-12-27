@@ -347,6 +347,65 @@ prueba("crear una página, insertar dos listas seguidas, encontrar una pieza y m
   await p.hasta(() => [...document.querySelectorAll("h1")].some((h) => h.getClientRects().length && h.textContent === "Página no encontrada"));
 });
 
+prueba("la plantilla Pinout se edita con las palabras enteras, en la sección que propone, y se busca aunque la wiki no la tenga", AMBAS, async (p, pantalla) => {
+  await p.ir("/uuv/electronica/");
+  await p.hasta(() => [...document.querySelectorAll("[data-hw-panel-nueva]")].some((e) => e.getClientRects().length));
+  assert.equal(await p.evaluar(() => [...document.querySelectorAll("button")].filter((b) => b.textContent === "Organizar páginas" && b.checkVisibility({ visibilityProperty: true })).length), 1);
+  await p.enfocar("[data-hw-panel-nueva]");
+  await p.tecla("Enter");
+  await p.enfocar("#hw-nueva-nombre");
+  await p.escribir(`Conector de ${pantalla}`);
+  await p.evaluar(() => document.querySelector("#hw-nueva [name=plantilla][value=pinout]").click());
+  assert.equal(await p.evaluar(() => document.querySelector("#hw-nueva-seccion").value), "potencia");
+  await p.enfocar("#hw-nueva-nombre");
+  const antes = p.cargas;
+  await p.tecla("Enter");
+  await p.cargada(antes);
+  await p.hasta(() => Boolean(document.querySelector(".ProseMirror th")));
+  await p.quieta();
+  // Una palabra partida ocupa más de un renglón.
+  const partidas = await p.evaluar(() => {
+    const malas = [];
+    for (const celda of document.querySelectorAll(".ProseMirror :is(th, td)")) {
+      const textos = document.createTreeWalker(celda, NodeFilter.SHOW_TEXT);
+      while (textos.nextNode()) {
+        for (const m of textos.currentNode.data.matchAll(/[^\s-]+/g)) {
+          const r = document.createRange();
+          r.setStart(textos.currentNode, m.index);
+          r.setEnd(textos.currentNode, m.index + m[0].length);
+          if (new Set([...r.getClientRects()].map((c) => Math.round(c.top))).size > 1) malas.push(m[0]);
+        }
+      }
+    }
+    return malas;
+  });
+  assert.deepEqual(partidas, []);
+  assert.deepEqual(await p.desbordes(), { ancho: 0, malos: [] });
+
+  await p.ir("/uuv/");
+  await p.tecla("/");
+  await p.hasta(() => document.activeElement?.matches("input.pagefind-ui__search-input"));
+  const buscar = async (texto) => {
+    await p.evaluar(() => document.querySelector("input.pagefind-ui__search-input").select());
+    await p.escribir(texto);
+  };
+  // Lo encontrado se ve sin bajar y nadie dice que no hay nada.
+  const seVe = (t) => p.hasta((titulo) => {
+    const a = [...document.querySelectorAll("[data-busqueda-hw-lista] a")].find((x) => x.textContent === titulo);
+    const c = a?.getBoundingClientRect();
+    return c && a.contains(document.elementFromPoint(c.x + 5, c.y + c.height / 2)) && document.querySelector(".pagefind-ui__results")
+      && ![...document.querySelectorAll(".pagefind-ui__message, .pagefind-ui__filter-panel")].some((e) => e.checkVisibility());
+  }, t);
+  await buscar(`conector ${pantalla} voltaje`);
+  await seVe(`Conector de ${pantalla}`);
+  await buscar(`conetcor ${pantalla}`);
+  await seVe(`Conector de ${pantalla}`);
+  await buscar("zzxxqq");
+  await p.hasta(() => document.querySelector(".pagefind-ui__message")?.checkVisibility() && /No se encontraron/.test(document.querySelector(".pagefind-ui__message").textContent) && document.querySelector("[data-busqueda-hw]").hidden);
+  assert.deepEqual(await p.desbordes(), { ancho: 0, malos: [] });
+  assert.deepEqual(p.errores, []);
+});
+
 prueba("escribir sin red, recuperar un borrador y resolver un conflicto con el editor visual", AMBAS, async (p, pantalla) => {
   const PAGINA = { proyecto: "uuv", disciplina: "electronica", pagina: "red" };
   const leer = async () => (await sitio.api("GET", `/api/hardware/?${new URLSearchParams(PAGINA)}`)).pagina;

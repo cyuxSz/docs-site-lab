@@ -1,5 +1,6 @@
 // Diálogo «Nueva página» de Electrónica y Mecánica: título, plantilla y dirección que no choque con otra.
 import { slugDeTitulo, slugUnico, urlPagina } from "../lib/hardware-editor";
+import { OTRAS, seccionDePagina } from "../lib/secciones-hardware.ts";
 import type { Respuesta } from "./hardware-editor";
 
 interface OpcionesNueva {
@@ -25,12 +26,24 @@ export function conectarNueva({ proyecto, disciplina, senal, slugs, editarAlCrea
   const formNueva = dlgNueva.querySelector<HTMLFormElement>("[data-hw-nueva-form]")!;
   const inputNueva = $<HTMLInputElement>("#hw-nueva-nombre");
   const errNueva = $("[data-hw-nueva-error]");
+  const selSeccion = $<HTMLSelectElement>("#hw-nueva-seccion");
+  let seccionElegida = false;
+  // La plantilla propone la sección donde suele ir (Pinout, en «Potencia y conexiones»), mientras nadie elija otra.
+  escuchar(selSeccion, "change", () => (seccionElegida = true));
+  for (const opcion of formNueva.querySelectorAll<HTMLInputElement>("[name=plantilla]")) {
+    escuchar(opcion, "change", () => {
+      if (seccionElegida) return;
+      const propuesta = seccionDePagina(disciplina, { slug: opcion.value });
+      selSeccion.value = propuesta === OTRAS.id ? "" : propuesta;
+    });
+  }
   let origenNueva: HTMLButtonElement | null = null;
   function abrirNueva(e: Event) {
     if (!puedeEscribir() || dlgNueva.open) return;
     origenNueva = e.currentTarget as HTMLButtonElement;
     mostrarEstado("");
     formNueva.reset();
+    seccionElegida = false;
     errNueva.hidden = true;
     dlgNueva.showModal();
     inputNueva.focus();
