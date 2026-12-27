@@ -49,6 +49,7 @@ export async function buscarEnDescarga(texto: string, { caches, pedir, origen, s
     }
   }
   const indices = await Promise.all([...areas.values()].map(async (a) => ({ ...a, indice: await leer(urlHardware(a.proyecto, a.disciplina)) })));
+  if (signal?.aborted) return null;
   if (!indices.some((a) => Array.isArray(a.indice?.paginas))) return null;
   const todas = indices
     .flatMap(({ proyecto, disciplina, indice }) => (Array.isArray(indice?.paginas) ? indice.paginas : []).map((p: any) => ({ proyecto, disciplina, slug: String(p?.slug ?? "") })));

@@ -279,15 +279,15 @@ async function copiaDeDescarga(url) {
   return r ? r.copia : undefined;
 }
 
-// Copia de la URL en la descarga más reciente a la que no le falte ningún archivo.
-async function copiaDeDescargaCompleta(url) {
+// Entrada de Pagefind de la descarga terminada más reciente a la que no le falte ningún archivo del índice.
+async function entradaDescargada(url) {
   for (const nombre of await cachesDescarga()) {
     const cache = await caches.open(nombre);
     const copia = await cache.match(url);
     if (!copia) continue;
     try {
       const meta = await (await cache.match(CLAVE_META)).json();
-      if (!meta.fallidas && !meta.omitidas) return copia;
+      if (!meta.sinBusqueda) return copia;
     } catch {} // sin terminar
   }
   return undefined;
@@ -513,9 +513,9 @@ async function redPrimero(event) {
     const vig = await vigenciaActual();
     await atenderVencidas(event, vig);
     const clave = claveDe(peticion.url);
-    // La entrada de Pagefind nombra archivos por su hash. Una descarga completa los trae todos; una entrada visitada después puede
+    // La entrada de Pagefind nombra archivos por su hash. Una descarga con el índice completo los trae todos; una entrada visitada después puede
     // ser de otra publicación, con archivos que no están guardados.
-    const deDescarga = clave.endsWith("/pagefind/pagefind-entry.json") && vig.descarga ? await copiaDeDescargaCompleta(clave) : undefined;
+    const deDescarga = clave.endsWith("/pagefind/pagefind-entry.json") && vig.descarga ? await entradaDescargada(clave) : undefined;
     return deDescarga || (await copiaVigente(clave, vig)) || Response.error();
   }
 }

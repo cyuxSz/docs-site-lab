@@ -140,6 +140,12 @@ test("un original dañado o perdido no toca su copia ni cuenta como borrado: avi
   await correr(guardar);
 });
 
+test("un archivo en uso que falta y del que no hay copia también se avisa", async () => {
+  const { a, correr } = montar();
+  a.objetos.delete(LOGO);
+  await assert.rejects(correr(guardar), (e) => e instanceof Fallo && /Faltan otros 1 de los que no hay copia/.test(e.message) && !e.message.includes("uuv"));
+});
+
 test("una copia sin comprobar nunca pisa el original ni se da por buena", async () => {
   const { a, r, correr } = montar();
   r.poner(CARPETA + PIEZA, "a medias"); // el proceso anterior se cortó antes de comprobarla

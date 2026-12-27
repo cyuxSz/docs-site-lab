@@ -466,9 +466,9 @@ test("la entrada de Pagefind lleva ?ts=<ms>: se guarda y se encuentra sin él; l
   const servida = async () => (await disparar(sw, peticion("/pagefind/pagefind-entry.json?ts=2"))).respuesta.text();
   const meta = async (m) => (await sw.caches.api.open(DESCARGA)).put("/__vtdocs/descarga", Response.json(m));
   assert.equal(await servida(), "otra publicación", "descarga sin terminar");
-  await meta({ fallidas: 1, omitidas: 0 });
-  assert.equal(await servida(), "otra publicación", "a la descarga le faltan archivos");
-  await meta({ fallidas: 0, omitidas: 0 });
+  await meta({ fallidas: 1, omitidas: 0, sinBusqueda: true });
+  assert.equal(await servida(), "otra publicación", "al índice de la descarga le faltan archivos");
+  await meta({ fallidas: 0, omitidas: 1 }); // falta una página, no el índice
   assert.equal(await servida(), "descarga /pagefind/pagefind-entry.json");
 
   const conRed = cargarSW({ red: async () => respuesta(200, { cuerpo: "{}" }) });

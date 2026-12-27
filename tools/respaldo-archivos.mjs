@@ -107,6 +107,8 @@ export async function guardar({ archivos, respaldos, base, ahora = Date.now(), d
     if (ahora - desde > DIAS_BAJA * DIA) vencidas.push(k);
     else siguen[k] = desde;
   }
+  // En uso según la base, pero ni en el portal ni en la copia.
+  const sinCopia = [...base.vivos].filter((k) => typeof k === "string" && !originales.has(k) && !copias.has(k)).length;
   await repartir(vencidas, (k) => respaldos.borrar(CARPETA + k));
   await respaldos.subir(BAJAS, JSON.stringify(siguen), "application/json");
   // Comprobadas: las que hoy son iguales a su original, las recién copiadas y las que ya lo estaban.
@@ -116,9 +118,9 @@ export async function guardar({ archivos, respaldos, base, ahora = Date.now(), d
   for (const k of faltan) apuntar(k, originales.get(k));
   await respaldos.subir(VERIFICADOS, JSON.stringify(comprobadas), "application/json");
   decir(`Archivos: ${originales.size}. Copiados ahora: ${faltan.length}. Borrados en el portal que aún se guardan: ${Object.keys(siguen).length}. Quitados de la copia: ${vencidas.length}.`);
-  if (danados.length || perdidos || dudosos) {
+  if (danados.length || perdidos || dudosos || sinCopia) {
     const sinSaber = dudosos ? ` Otros ${dudosos} no coinciden con una copia que no se llegó a comprobar: revisa los dos a mano antes de borrar el malo.` : "";
-    throw new Fallo(`En «${ORIGEN}» hay ${danados.length} archivos que ya no son como su copia y faltan ${perdidos} que nadie borró.${sinSaber} Las copias siguen intactas: mira «Restaurar los archivos» en docs/respaldo.md.`);
+    throw new Fallo(`En «${ORIGEN}» hay ${danados.length} archivos que ya no son como su copia y faltan ${perdidos} que nadie borró.${sinSaber}${sinCopia ? ` Faltan otros ${sinCopia} de los que no hay copia: hay que volver a subirlos en el portal.` : ""} Las copias siguen intactas: mira «Restaurar los archivos» en docs/respaldo.md.`);
   }
 }
 

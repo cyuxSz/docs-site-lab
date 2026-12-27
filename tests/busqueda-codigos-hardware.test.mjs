@@ -227,6 +227,8 @@ test("sin conexión: busca en la descarga y solo lee por el service worker", asy
   assert.deepEqual([(await buscarEnDescarga("0x2A", deps)).parcial, (await conEstado(503)).parcial, (await conEstado(404)).parcial], [true, true, false]);
   const corte = new AbortController();
   assert.equal(await buscarEnDescarga("0x2A", { ...deps, signal: corte.signal, pedir: async (u) => (u.includes("pagina=") && corte.abort(), pedir(u)) }), null, "cancelada en el único lote");
+  const corteAntes = new AbortController();
+  assert.equal(await buscarEnDescarga("0x2A", { ...deps, signal: corteAntes.signal, pedir: async () => (corteAntes.abort(), Response.json({ paginas: [] })) }), null, "cancelada al leer el índice");
   assert.equal(await buscarEnDescarga("motor", deps), null, "una palabra corriente no se busca");
   assert.equal(await buscarEnDescarga("0x2A", { ...deps, caches: caches("vtdocs-paginas-4") }), null, "sin descarga");
   guardado[api].paginas = Array.from({ length: MAX_PAGINAS + 1 }, (_, i) => ({ slug: i === MAX_PAGINAS ? "placa" : `p${i}` }));

@@ -30,7 +30,7 @@ const VERSION_LISTA = /^[0-9a-f]{16}$/;
 export type Hardware = { proyecto: string; disciplina: string };
 export type Lista = { version: string; urls: string[]; hardware: Hardware[] };
 // `paginas`: cuántas de las guardadas son páginas (rutas con barra final y páginas de hardware). Una meta de O2a no lo trae.
-export type MetaDescarga = { version: string; fecha: string; bytes: number; guardadas: number; paginas?: number; omitidas: number; fallidas: number; persistente: boolean; fotos?: Fotos };
+export type MetaDescarga = { version: string; fecha: string; bytes: number; guardadas: number; paginas?: number; omitidas: number; fallidas: number; persistente: boolean; fotos?: Fotos; sinBusqueda?: true };
 // `falta`: la página la nombra pero ya no existe. `pagina`: título de la página que la usa.
 export type FotoFallida = { nombre: string; pagina: string; motivo: "espacio" | "fallo" | "falta" };
 // Solo está si se pidieron las fotos; sus bytes también cuentan en los de la meta.
@@ -508,12 +508,14 @@ async function descargarSinCapturar(deps: DepsDescarga): Promise<ResultadoDescar
   let guardadas = 0;
   let omitidas = 0;
   let fallidas = 0;
+  let sinBusqueda = false; // falta algún archivo del índice: el service worker no lo antepone a otro (public/sw.js)
   let bytes = 0;
   let paginas = 0;
 
   // null: se salta (omitida o fallida, ya contada). Lanza Fatal en sesión vencida o sin red.
   const obtener = async (url: string): Promise<Response | null> => {
     const res = await lector.obtener(url);
+    if (typeof res === "string" && new URL(url, origen).pathname.startsWith("/pagefind/")) sinBusqueda = true;
     if (res === "omitida") omitidas++;
     else if (res === "fallida") fallidas++;
     return typeof res === "string" ? null : res;
@@ -662,7 +664,7 @@ async function descargarSinCapturar(deps: DepsDescarga): Promise<ResultadoDescar
       let meta: MetaDescarga;
       for (;;) {
         if (await anteriorMejor()) return { estado: "incompleta", fallidas, ...conFotos };
-        meta = { version: lista.version, fecha: new Date(t).toISOString(), bytes, guardadas, paginas, omitidas, fallidas, persistente, ...conFotos };
+        meta = { version: lista.version, fecha: new Date(t).toISOString(), bytes, guardadas, paginas, omitidas, fallidas, persistente, ...conFotos, ...(sinBusqueda && { sinBusqueda }) };
         try {
           await cache.put(CLAVE_META, new Response(JSON.stringify(meta), { headers: { "Content-Type": "application/json" } }));
           break;
