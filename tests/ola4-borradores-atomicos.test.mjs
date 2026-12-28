@@ -212,20 +212,20 @@ test("dos pestañas: descartar una oferta antigua no borra lo que la otra guard�
   for (const nuevo of [{ md: "nuevo", estado: "pendiente" }, { md: "nuevo" }, { titulo: "Otro" }, { estado: "pendiente" }]) {
     const p = await pestanas({ ...visto, ...nuevo });
     assert.equal(await descartarBorrador(p.a, "b1", "ana", visto), false);
-    assert.ok(p.idb.datos.has("b1"), JSON.stringify(nuevo));
+    assert.deepEqual(p.idb.datos.get("b1"), { ...visto, ...nuevo }, "queda tal como lo dejó la otra pestaña");
   }
   const p = await pestanas({ ...visto, actualizado: 9 });
   assert.equal(await descartarBorrador(p.a, "b1", "ana", visto), true, "el mismo texto sí se descarta");
 });
 
 test("dos pestañas: cancelar la que retomó un borrador no borra lo que la otra siguió escribiendo en él", async () => {
-  for (const [md, queda] of [["nuevo de la otra", true], ["inicial", false]]) {
+  for (const [cambios, queda] of [[{ md: "nuevo de la otra" }, true], [{ titulo: "Otro título" }, true], [{}, false]]) {
     const visto = base({ estado: "local", md: "inicial" });
     const p = await pestanas(visto);
     const auto = crearAutoguardado({ almacen: p.a, usuario: "ana", proyecto: "uuv", disciplina: "electronica", intervalo: { iniciar: () => 1, parar() {} } });
     auto.iniciar({ pagina: "pcb", version: 1, base: "publicado", leer: () => "inicial", desde: visto });
-    await p.b.guardar({ ...visto, md });
+    await p.b.guardar({ ...visto, ...cambios });
     await auto.terminar({ borrar: true });
-    assert.equal(p.idb.datos.has("b1"), queda, md);
+    assert.deepEqual(p.idb.datos.get("b1"), queda ? { ...visto, ...cambios } : undefined, JSON.stringify(cambios));
   }
 });
