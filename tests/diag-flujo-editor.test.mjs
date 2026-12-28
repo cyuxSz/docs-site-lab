@@ -9,7 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { prepararDom } from "./fixtures/dom-editor.mjs";
+import { abrirMenu, prepararDom } from "./fixtures/dom-editor.mjs";
 
 const dom = prepararDom({ bloquesVisibles: true });
 const doc = dom.window.document;
@@ -160,6 +160,7 @@ test("ampliarMenu: el ítem de flujo va primero en el grupo «advanced», con ic
 test("menú /: «Diagrama de flujo» y «Diagrama Mermaid» aparecen al final de «Avanzado», con icono, y lo demás sigue igual", async () => {
   const { raiz, ed } = await montar("Texto.\n");
   try {
+    await abrirMenu(ed.vista);
     const items = avanzado(raiz);
     assert.deepEqual(items.map((li) => li.textContent.trim()), ["Código", "Tabla", "Diagrama de flujo", "Diagrama Mermaid"]);
     assert.ok(items[2].querySelector("svg"), "el ítem lleva su icono");

@@ -25,6 +25,7 @@ export { EJEMPLO_FLUJO } from "./catalogo-insertar.ts";
 export const TEXTOS = {
   placeholder: { text: "Escribe, o teclea / para insertar…", mode: "block" as const },
   blockEdit: {
+    handleAddLabel: "Agregar bloque",
     textGroup: {
       label: "Texto",
       text: { label: etiquetaInsercion("texto") },
@@ -46,6 +47,7 @@ export const TEXTOS = {
   codeMirror: {
     searchPlaceholder: "Buscar lenguaje",
     noResultText: "Sin resultados",
+    noLanguageText: "Texto",
     copyText: "Copiar",
     previewLabel: "Vista",
     previewLoading: "Cargando…",
@@ -53,7 +55,17 @@ export const TEXTOS = {
     previewToggleText: (soloVista: boolean) => (soloVista ? "Modificar" : "Ocultar vista"),
   },
   toolbar: { boldLabel: "Negrita", italicLabel: "Cursiva", strikethroughLabel: "Tachado", codeLabel: "Código en línea", linkLabel: "Enlace" },
-  linkTooltip: { inputPlaceholder: "Pega o escribe el enlace…" },
+  linkTooltip: { inputPlaceholder: "Pega o escribe el enlace…", copyLabel: "Copiar enlace", editLabel: "Editar enlace", removeLabel: "Quitar enlace", confirmLabel: "Aceptar" },
+  // Los mismos nombres que pone nombrarBotonesTabla: Crepe los usa también en el texto que sale al pasar el cursor.
+  table: {
+    addRowLabel: "Agregar fila aquí",
+    addColLabel: "Agregar columna aquí",
+    deleteRowLabel: "Borrar fila",
+    deleteColLabel: "Borrar columna",
+    alignLeftLabel: "Alinear columna a la izquierda",
+    alignCenterLabel: "Centrar columna",
+    alignRightLabel: "Alinear columna a la derecha",
+  },
 };
 
 // Qué Markdown se guarda: si en modo visual no se tocó nada, el original byte a byte (el serializador solo rellena tablas, etc.).
