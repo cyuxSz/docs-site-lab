@@ -405,7 +405,7 @@ export async function montarCrepe(raiz: HTMLElement, md: string, opciones: Opcio
       languages: lenguajes,
       renderPreview: (lenguaje: string, contenido: string) => conBotonPieza(opciones, lenguaje, opciones.renderizarBloque?.(lenguaje, contenido) ?? null),
     } as any)
-    .addFeature(table);
+    .addFeature(table, TEXTOS.table);
 
   crepe.editor.config((ctx) => {
     ctx.update(remarkStringifyOptionsCtx, (prev: any) => ({

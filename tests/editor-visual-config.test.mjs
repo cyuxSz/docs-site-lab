@@ -90,11 +90,10 @@ test("TEXTOS: menú /, barra, enlaces y bloques de código en español (ningún 
   assert.equal(typeof cm.previewToggleText, "function");
   const tb = TEXTOS.toolbar;
   for (const k of ["boldLabel", "italicLabel", "strikethroughLabel", "codeLabel", "linkLabel"]) assert.equal(typeof tb[k], "string", k);
-  assert.equal(typeof TEXTOS.linkTooltip.inputPlaceholder, "string");
-  const ingles = /^(Search|No result|Copy|Preview|Loading|Edit|Hide|Bold|Italic|Strikethrough|Code|Link|Text|Heading|Quote|Divider|List|Advanced|Table|Paste link)/;
+  const ingles = /^(Search|No result|Copy|Preview|Loading|Edit\b|Add|Delete|Align|Remove|Confirm|Hide|Bold|Italic|Strikethrough|Code|Link|Text\b|Heading|Quote|Divider|List|Advanced|Table|Paste link)/;
   const textos = [
-    TEXTOS.placeholder.text, cm.searchPlaceholder, cm.noResultText, cm.copyText, cm.previewLabel, cm.previewLoading,
-    cm.previewToggleText(true), cm.previewToggleText(false), ...Object.values(tb).filter((v) => typeof v === "string"), TEXTOS.linkTooltip.inputPlaceholder,
+    TEXTOS.placeholder.text, be.handleAddLabel, cm.searchPlaceholder, cm.noResultText, cm.noLanguageText, cm.copyText, cm.previewLabel, cm.previewLoading,
+    cm.previewToggleText(true), cm.previewToggleText(false), ...Object.values(tb).filter((v) => typeof v === "string"), ...Object.values(TEXTOS.linkTooltip), ...Object.values(TEXTOS.table),
   ];
   for (const t of textos) assert.doesNotMatch(t, ingles, t);
 });

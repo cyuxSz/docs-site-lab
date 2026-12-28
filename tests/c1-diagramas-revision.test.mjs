@@ -45,8 +45,9 @@ function entorno() {
   globalThis.window = w;
   globalThis.document = w.document;
   globalThis.AbortController = w.AbortController;
-  globalThis.setTimeout = (fn, ms) => (temporizadores.push({ fn, ms, activo: true }), temporizadores.length);
-  globalThis.clearTimeout = (id) => { if (temporizadores[id - 1]) temporizadores[id - 1].activo = false; };
+  // Los de menos de 100 ms son de jsdom (repinta a 60 Hz), no del controlador.
+  globalThis.setTimeout = (fn, ms) => ms < 100 ? guardado.setTimeout(fn, ms) : (temporizadores.push({ fn, ms, activo: true }), temporizadores.length);
+  globalThis.clearTimeout = (id) => { if (typeof id === "object") return guardado.clearTimeout(id); if (temporizadores[id - 1]) temporizadores[id - 1].activo = false; };
   const enviados = [];
   const marco = () => w.document.querySelector("iframe");
   return {

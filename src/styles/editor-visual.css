@@ -271,6 +271,8 @@ html .hw-visual .milkdown {
   margin-top: 10px;
 }
 @media (max-width: 720px) {
+  /* Crepe quita el asa de los bloques; aquí el editor ya le reserva su margen. */
+  .hw-visual .milkdown .milkdown-block-handle { display: flex; }
   .hw-visual .milkdown figure.hw-mermaid-previa .hw-mermaid-editar {
     min-height: 44px;
   }

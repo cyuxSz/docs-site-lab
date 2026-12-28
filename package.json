@@ -20,29 +20,29 @@
     "cf:deploy": "wrangler deploy"
   },
   "dependencies": {
-    "@astrojs/react": "7.0.1",
+    "@astrojs/react": "7.1.11",
     "@codemirror/language-data": "6.5.2",
-    "@excalidraw/excalidraw": "0.18.0",
-    "@fontsource-variable/nunito": "5.3.0",
-    "@fontsource-variable/raleway": "5.3.0",
-    "@fontsource-variable/urbanist": "5.3.0",
-    "@milkdown/crepe": "7.23.0",
-    "astro": "7.3.8",
+    "@excalidraw/excalidraw": "0.18.1",
+    "@fontsource-variable/nunito": "5.3.1",
+    "@fontsource-variable/raleway": "5.3.1",
+    "@fontsource-variable/urbanist": "5.3.1",
+    "@milkdown/crepe": "7.27.0",
+    "astro": "7.5.3",
     "dompurify": "3.5.2",
     "graphology": "0.26.0",
     "graphology-layout-forceatlas2": "0.10.1",
     "marked": "16.4.2",
-    "mdast-util-to-markdown": "2.2.3",
+    "mdast-util-to-markdown": "2.2.6",
     "mermaid": "11.17.2",
-    "pagefind": "1.4.0",
-    "react": "19.1.1",
-    "react-dom": "19.1.1",
-    "satteri": "0.10.5",
+    "pagefind": "1.6.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "satteri": "0.12.0",
     "sigma": "3.0.3"
   },
   "devDependencies": {
     "esbuild": "0.28.2",
-    "jsdom": "31.0.1",
-    "wrangler": "4.162.0"
+    "jsdom": "31.3.0",
+    "wrangler": "4.177.0"
   }
 }

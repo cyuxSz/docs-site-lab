@@ -3,6 +3,19 @@
 // SVGElement y el bloque de código usa IntersectionObserver. Se llama antes de importar nada de Milkdown.
 import { JSDOM } from "jsdom";
 
+// Crepe monta el menú «/» al abrirlo por primera vez: se escribe «/» en el primer párrafo.
+export async function abrirMenu(vista) {
+  const { TextSelection } = await import("@milkdown/kit/prose/state");
+  let inicio = -1, fin = -1;
+  vista.state.doc.descendants((nodo, p) => {
+    if (inicio < 0 && nodo.type.name === "paragraph") [inicio, fin] = [p + 1, p + 1 + nodo.content.size];
+  });
+  vista.dispatch(vista.state.tr.insertText("/", inicio, fin));
+  vista.dispatch(vista.state.tr.setSelection(TextSelection.create(vista.state.doc, inicio + 1)));
+  vista.focus();
+  await new Promise((r) => setTimeout(r, 350));
+}
+
 // Con { bloquesVisibles: true } los bloques de código se montan al momento (CodeMirror y la tarjeta de renderPreview), como si
 // estuvieran en pantalla; sin la opción se quedan en el marcador de posición, igual que hasta ahora.
 export function prepararDom({ bloquesVisibles = false } = {}) {
@@ -14,6 +27,7 @@ export function prepararDom({ bloquesVisibles = false } = {}) {
     "SVGElement", "Text", "Range", "Selection", "DocumentFragment", "ShadowRoot", "DOMParser", "MutationObserver", "getComputedStyle",
     "getSelection", "requestAnimationFrame", "cancelAnimationFrame", "customElements", "Image", "KeyboardEvent", "MouseEvent",
     "InputEvent", "FocusEvent", "UIEvent", "CompositionEvent", "ClipboardEvent", "DragEvent",
+    "AbortController", "AbortSignal", // jsdom solo acepta sus propias señales en addEventListener
   ];
   for (const k of nombres) {
     if (w[k] === undefined) continue;
@@ -38,6 +52,7 @@ export function prepararDom({ bloquesVisibles = false } = {}) {
   }
   w.IntersectionObserver = globalThis.IntersectionObserver;
   w.ResizeObserver = globalThis.ResizeObserver;
+  w.Element.prototype.scrollIntoView ??= () => {};
   const rango = w.document.createRange.bind(w.document);
   w.document.createRange = () => {
     const r = rango();

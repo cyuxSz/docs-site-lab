@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { prepararDom } from "./fixtures/dom-editor.mjs";
+import { abrirMenu, prepararDom } from "./fixtures/dom-editor.mjs";
 
 const dom = prepararDom({ bloquesVisibles: true });
 const { montarCrepe } = await import("../src/lib/editor-visual-crepe.ts");
@@ -26,7 +26,7 @@ const PIEZA = `\`\`\`kicad\narchivo: ${A}\ntitulo: PDB\n\`\`\`\n`;
 
 test("menú «/»: tiene cada acción del catálogo una vez, con el mismo nombre", async () => {
   const { ed, raiz } = await montar("Texto\n", { insertar() {} });
-  await pausa(300);
+  await abrirMenu(ed.vista);
   const items = [...raiz.querySelectorAll(".menu-group li")].map((li) => li.textContent.trim());
   for (const x of CATALOGO_INSERTAR) {
     const n = items.filter((i) => i === x.etiqueta).length;

@@ -21,11 +21,11 @@ const leerSi = (rel) => {
 
 // ---------- dependencia ----------
 
-test("package.json: @milkdown/crepe con versión exacta 7.23.0 y en el lockfile", () => {
+test("package.json: @milkdown/crepe con versión exacta 7.27.0 y en el lockfile", () => {
   const pkg = JSON.parse(leer("package.json"));
-  assert.equal(pkg.dependencies?.["@milkdown/crepe"], "7.23.0");
+  assert.equal(pkg.dependencies?.["@milkdown/crepe"], "7.27.0");
   const lock = JSON.parse(leer("package-lock.json"));
-  assert.equal(lock.packages?.["node_modules/@milkdown/crepe"]?.version, "7.23.0");
+  assert.equal(lock.packages?.["node_modules/@milkdown/crepe"]?.version, "7.27.0");
   for (const [nombre, v] of Object.entries(pkg.dependencies)) assert.match(v, /^\d+\.\d+\.\d+$/, `${nombre} sin rango (^ o ~)`);
 });
 
