@@ -5,21 +5,10 @@
 import { globSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { idsEnTexto } from "../lib/archivos-nombre.mjs";
 import { huella, RUTA_LISTA } from "../lib/archivos-software.mjs";
 
-const UUID = /(?=([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}))/gi;
-const caracter = (n) => (n < 128 ? String.fromCharCode(n) : " ");
-
-/** Ids de un texto, también con entidades HTML (&#51;), en %xx o con «\-», que el navegador abre igual. */
-export function idsEnTexto(texto) {
-  const claro = texto
-    .replaceAll("\\", "")
-    .replace(/&#x([0-9a-f]+);?/gi, (_, h) => caracter(parseInt(h, 16)))
-    .replace(/&#(\d+);?/g, (_, d) => caracter(Number(d)))
-    .replaceAll("&percnt;", "%")
-    .replace(/%([0-9a-f]{2})/gi, (_, h) => caracter(parseInt(h, 16)));
-  return new Set([texto, claro].flatMap((t) => [...t.matchAll(UUID)].map((m) => m[1].toLowerCase())));
-}
+export { idsEnTexto };
 
 /** `contenido`: .content/projects.json. Un proyecto con error no tiene sus páginas en dist/, así que la lista no está completa. */
 export function listaSoftware(dist, contenido) {

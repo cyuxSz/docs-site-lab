@@ -31,6 +31,7 @@ import {
   pedirApi,
   resultadoBorrado,
   resultadoGuardado,
+  avisoGuardado,
   TEXTO_SIN_GUARDAR,
   textoSinGuardar,
   enlacesMencionada,
@@ -1186,7 +1187,7 @@ async function iniciar(root: HTMLElement) {
         textarea.scrollTop = scroll;
       }
     }
-    mostrarEstado("Guardado");
+    mostrarEstado(avisoGuardado("Guardado", r.json.pagina));
     borradores.limpiarAvisoReconexion();
     if (historial.open) void cargarHistorial();
   }

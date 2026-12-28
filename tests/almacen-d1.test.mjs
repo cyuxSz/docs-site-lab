@@ -197,6 +197,8 @@ test("paridad: conjuntos (SADD/SREM cuentan, SISMEMBER, SREM vacía la clave)", 
   await compararSecuencia([
     [["SADD", "s", "/uuv/a/"], ["SADD", "s", "/uuv/a/"], ["SADD", "s", "/uuv/b/", "/uuv/c/"], ["SMEMBERS", "s"]],
     [["SISMEMBER", "s", "/uuv/b/"], ["SISMEMBER", "s", "x"], ["SISMEMBER", "nada", "x"], ["SMEMBERS", "nada"]],
+    [["HSET", "h", "a", "1"], ["SREMSI", "s", "/uuv/a/", "h"], ["SREMSI", "s", "x", "vacio"], ["SMEMBERS", "s"]],
+    [["SADD", "t", "z"], ["SREMSI", "t", "z", "vacio"], ["EXISTS", "t"]],
     [["SREM", "s", "/uuv/a/", "x"], ["SMEMBERS", "s"], ["SREM", "s", "/uuv/b/", "/uuv/c/"], ["EXISTS", "s"], ["SMEMBERS", "s"]],
   ]);
 });

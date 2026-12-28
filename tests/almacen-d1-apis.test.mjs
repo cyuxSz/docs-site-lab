@@ -117,7 +117,7 @@ for (const [nombre, crear] of Object.entries(BACKENDS)) {
     lista = await json(await h(req("/api/comentarios/", "GET", { login: "ana", query: { pagina: PAG } })));
     assert.deepEqual(lista.body.comentarios.map((c) => [c.id, c.borrado]), [[raiz.body.comentario.id, true]]);
 
-    // Una página que se queda sin comentarios sale del índice del proyecto (HDEL + HLEN → SREM).
+    // Una página que se queda sin comentarios sale del índice del proyecto (HDELSI + SREMSI).
     const PAG2 = "/uuv/potencia/";
     const solo = await json(await h(req("/api/comentarios/", "POST", { login: "ana", body: { pagina: PAG2, tipo: "bug", texto: "solo" } })));
     let [miembros] = await b.almacen.exec([["SMEMBERS", "com:idx:uuv"]]);
