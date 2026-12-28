@@ -570,7 +570,11 @@ async function iniciar(root: HTMLElement) {
     } else if (modoMarkdown) {
       textarea.value = md;
       previaViva();
-    } else visual!.reemplazarTodo(md);
+    } else {
+      visual!.reemplazarTodo(md);
+      // Lo que el editor visual no enseña (una definición de enlace, por ejemplo) sigue en lo que se guarda.
+      fijarReferencia({ origen: md, inicialEditor: visual!.getMarkdown() });
+    }
     actualizarSinGuardar();
   }
   const borradores = conectarBorradores({
@@ -1323,7 +1327,12 @@ async function iniciar(root: HTMLElement) {
   conectarSinUsar({ proyecto, disciplina, senal });
 
   // ---------- importar páginas ----------
-  conectarImportar({ proyecto, disciplina, senal, slugs: () => indice.map((p) => p.slug), hayCambios, mostrarEstado, mostrarError, recargar: async () => (await cargarIndice()) && mostrar() });
+  conectarImportar({ proyecto, disciplina, senal, slugs: () => indice.map((p) => p.slug), hayCambios, mostrarEstado, mostrarError, recargar: async () => {
+    if (!(await cargarIndice())) return;
+    // Con el editor abierto, `pagina` es la versión que se está editando: traer otra haría que guardar pisara lo de otra persona.
+    if (editando) pintarIndice();
+    else await mostrar();
+  } });
 
   // ---------- descargar en .zip ----------
   // El módulo se carga al primer clic: casi nadie lo usa en cada visita.

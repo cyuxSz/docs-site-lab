@@ -286,12 +286,13 @@ export async function borradoresDe(almacen: Almacen | null | undefined, usuario:
 }
 
 // Borra un borrador guardado («Descartar» de la oferta al reabrir): lo vuelve a leer y solo lo borra si es del
-// usuario. Devuelve true si lo borró. Nunca lanza.
-export async function descartarBorrador(almacen: Almacen | null | undefined, id: unknown, usuario: unknown): Promise<boolean> {
+// usuario y, con `visto`, si sigue siendo lo que la persona vio (otra pestaña pudo escribir en él). Devuelve true si lo
+// borró. Nunca lanza.
+export async function descartarBorrador(almacen: Almacen | null | undefined, id: unknown, usuario: unknown, visto?: Borrador): Promise<boolean> {
   const login = normalizarUsuario(usuario);
   if (!almacen || !login || typeof id !== "string" || !id) return false;
   try {
-    return (await cambiarBorrador(almacen, id, (b) => (b && normalizarUsuario(b.usuario) === login ? null : undefined))) === null;
+    return (await cambiarBorrador(almacen, id, (b) => (b && normalizarUsuario(b.usuario) === login && (!visto || (b.md === visto.md && b.titulo === visto.titulo && b.estado === visto.estado)) ? null : undefined))) === null;
   } catch {
     return false;
   }
@@ -423,7 +424,9 @@ export function crearAutoguardado({
     }
   }
 
-  const borrarPropio = (id: string) => cambiarBorrador(almacen!, id, (b) => (b && deOtraPestana(b) ? undefined : null));
+  // Solo lo último que escribió o retomó esta sesión: si es otro texto, lo guardó otra pestaña.
+  const borrarPropio = (s: Sesion, id: string) =>
+    cambiarBorrador(almacen!, id, (b) => (b && (deOtraPestana(b) || b.md !== s.ultimo || b.titulo !== s.ultimoTitulo) ? undefined : null));
 
   function guardarYa(): Promise<boolean> {
     const s = ses;
@@ -436,7 +439,7 @@ export function crearAutoguardado({
       if (md === s.base && titulo === undefined) {
         if (s.ultimo !== null) {
           try {
-            await borrarPropio(s.id);
+            await borrarPropio(s, s.id);
             s.ultimo = null;
             s.ultimoTitulo = undefined;
           } catch {
@@ -625,7 +628,7 @@ export function crearAutoguardado({
         for (const id of idsDe(s)) {
           try {
             if (s.congelados.some((c) => c.id === id)) await almacen!.borrar(id);
-            else await borrarPropio(id);
+            else await borrarPropio(s, id);
           } catch {
             // el borrador queda; los locales no se envían solos
           }

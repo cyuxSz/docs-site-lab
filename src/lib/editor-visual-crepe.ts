@@ -537,9 +537,13 @@ export async function montarCrepe(raiz: HTMLElement, md: string, opciones: Opcio
       vista.focus();
     },
     // Si la página empieza con el encabezado «anterior», lo cambia por «nuevo» sin mover el cursor. Devuelve si lo cambió.
+    // Con un enlace o una imagen dentro se queda como está: el texto nuevo los borraría.
     cambiarEncabezado: (anterior: string, nuevo: string): boolean => {
       const h = vista.state.doc.firstChild;
       if (!h || h.type.name !== "heading" || h.attrs.level !== 1 || h.textContent.trim() !== anterior.trim()) return false;
+      let soloTexto = true;
+      h.forEach((n) => void (soloTexto &&= n.isText && !n.marks.some((m) => m.type.name === "link")));
+      if (!soloTexto) return false;
       vista.dispatch(vista.state.tr.replaceWith(1, 1 + h.content.size, vista.state.schema.text(nuevo)));
       return true;
     },

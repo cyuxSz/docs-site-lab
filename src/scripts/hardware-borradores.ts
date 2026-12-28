@@ -266,8 +266,9 @@ export function conectarBorradores({ proyecto, disciplina, senal, ed, api, conte
     if (!b) return;
     ocultarOferta();
     enfocarActivo();
-    await descartarBorrador(almacenBorradores, b.id, usuarioSesion);
+    const descartado = await descartarBorrador(almacenBorradores, b.id, usuarioSesion, b);
     void refrescarBorradores();
+    if (!descartado) void ofrecerBorrador(); // cambió en otra pestaña: se ofrece como está ahora
   });
 
   return {

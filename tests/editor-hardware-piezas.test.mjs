@@ -282,3 +282,32 @@ test("borradores: guardar bien borra el de la sesión; cerrar la base desde otra
   await e.hasta(() => /se borraron desde otra pestaña/.test(e.$("[data-hw-borradores-aviso]").textContent), "el aviso");
   await e.hasta(() => !b.idb.bases.has(BD), "que la página suelte la base");
 });
+
+test("importar con el editor abierto: si otra persona guardó entre medias, guardar manda la versión que se estaba editando", async (t) => {
+  let version = 3;
+  const puts = [];
+  const e = await abrirEditor(t, {
+    api(url, init) {
+      if (init.method === "POST") return json(409, {});
+      if (init.method === "PUT") return puts.push(JSON.parse(init.body)), json(409, { codigo: "version", version });
+      return url.searchParams.has("pagina") ? json(200, { yo: "edi", editable: true, pagina: { ...PAGINA, version, md: version === 3 ? PAGINA.md : "# PCB\n\nDe otra persona\n" } }) : null;
+    },
+  });
+  e.w.File.prototype.arrayBuffer = async () => new TextEncoder().encode("# Rotor\n").buffer;
+  await e.editar();
+  escribir(e, PAGINA.md);
+  version = 4;
+  e.$("[data-hw-importar]").click();
+  e.elegir(["rotor.md"], "[data-hw-importar-archivos]");
+  await e.hasta(() => !e.$("[data-hw-imp-ok]").closest("[hidden]") && !e.$("[data-hw-imp-ok]").disabled && e.$("[data-hw-imp-ok]").closest("dialog").open, "el plan");
+  e.$("[data-hw-imp-ok]").click();
+  await e.hasta(() => !e.$("[data-hw-imp-cerrar]").closest("[hidden]"), "el resultado");
+  const lecturas = e.pedidos.length;
+  e.$("[data-hw-imp-cerrar]").click();
+  await e.hasta(() => e.pedidos.length > lecturas, "el índice nuevo");
+  await new Promise((r) => setTimeout(r, 60));
+  escribir(e, "# PCB\n\nMi texto\n");
+  e.$("[data-hw-guardar]").click();
+  await e.hasta(() => puts.length, "el PUT");
+  assert.equal(puts[0].version, 3, "con la versión 4 pisaría lo de la otra persona");
+});
