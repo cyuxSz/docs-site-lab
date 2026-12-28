@@ -8,6 +8,9 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { almacenMemoria as fakeRedis } from "./fixtures/almacen-memoria.mjs";
 import { DEMO } from "./fixtures/acceso-demo.mjs";
+import { crearD1 } from "./fixtures/d1-sqlite.mjs";
+import { envejecer, WIKI_SIN_ARCHIVOS } from "./fixtures/archivos-borrables.mjs";
+import { clienteD1 } from "../lib/almacen-d1.mjs";
 
 const SECRET = "s".repeat(40);
 const ORIGIN = "https://docs.example";
@@ -61,7 +64,7 @@ function fakeNube() {
 
 async function montar({ redis = fakeRedis(), nube = fakeNube(), env = {} } = {}) {
   const { crearHandler } = await core();
-  const handler = crearHandler({ env: { SESSION_SECRET: SECRET, ...env }, redis, blob: nube, proyectos: PROYECTOS, restringidos: DEMO, ahora: () => T0 });
+  const handler = crearHandler({ env: { SESSION_SECRET: SECRET, ...env }, redis, blob: nube, proyectos: PROYECTOS, restringidos: DEMO, enlazadosSoftware: async () => WIKI_SIN_ARCHIVOS, ahora: () => T0 });
   return { handler, redis, nube };
 }
 
@@ -276,8 +279,10 @@ test("sin acceso al proyecto el 403 va antes del 404 de disciplina", async () =>
 // ---------- Borrado ----------
 
 test("DELETE {proyecto, id}: solo editores de la disciplina del archivo; borra el objeto y los metadatos", async () => {
-  const m = await montar();
+  const DB = crearD1();
+  const m = await montar({ redis: clienteD1(DB), env: { DB } });
   const { clave } = await subir(m);
+  await envejecer(DB, "uuv", ID);
   const del = (login, body = { proyecto: "uuv", id: ID }, extra = {}) => m.handler(req("DELETE", { login, body, ...extra }));
   assert.equal((await del(null)).status, 401);
   assert.equal((await del("ana")).status, 403);
@@ -287,7 +292,7 @@ test("DELETE {proyecto, id}: solo editores de la disciplina del archivo; borra e
   const res = await del(EDITOR);
   assert.equal(res.status, 200);
   assert.deepEqual(m.nube.borrados, [clave]);
-  assert.ok(!(m.redis.data.get("hw:arch:uuv")?.has(ID)), "metadatos borrados");
+  assert.equal((await m.redis.exec([["HEXISTS", "hw:arch:uuv", ID]]))[0], 0, "metadatos borrados");
   assert.equal((await del(EDITOR)).status, 404);
   assert.equal((await pedirSubida(m.handler, { id: ID })).status, 409, "un id borrado no se reutiliza (lápida)");
 });
