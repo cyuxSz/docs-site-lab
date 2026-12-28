@@ -7,7 +7,7 @@
 // El CSS se resuelve de verdad (media, especificidad, !important y orden) sobre un DOM de jsdom; no se busca solo texto.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
@@ -256,10 +256,27 @@ test("P1b: en la página de disciplina (autor, actualizado, versión, historial)
   assert.notEqual(valor(r, botonDer(d), "display", TABLET), "none");
 });
 
-test("P1b: la forma del cajón de la wiki sigue siendo <dl> + nav.toc-box dentro de aside.meta", () => {
+test("P1b: los datos y el índice adaptativo son hermanos dentro de aside.meta", () => {
   const aside = /<aside class="meta" id="barra-der"[^>]*>[^]*?<\/aside>/.exec(read(SLUG))?.[0] ?? "";
   assert.match(aside, /<aside[^>]*>\s*<dl>/, "el <dl> es hijo directo del cajón");
-  assert.match(aside, /<\/dl>[^]*<nav class="toc-box"/, "el índice va fuera del <dl>");
+  assert.match(aside, /<\/dl>[^]*<nav\b[^>]*class="(?:[^"]*\s)?toc-box(?:\s[^"]*)?"/, "el índice va fuera del <dl>");
+  const html = new URL("../dist/uuv/packages/uuv_control/index.html", import.meta.url);
+  if (!existsSync(html)) return;
+  const { window } = new JSDOM(readFileSync(html, "utf8"));
+  try {
+    const d = window.document;
+    const cajon = d.querySelector("aside.meta#barra-der");
+    const datos = cajon?.querySelector(":scope > dl");
+    const indice = cajon?.querySelector(":scope > nav.toc-box");
+    assert.ok(datos?.querySelector("dt") && datos?.querySelector("dd"), "el cajón conserva los datos");
+    assert.equal(indice?.getAttribute("aria-label"), "En esta página");
+    assert.equal(d.querySelectorAll("nav.toc-box").length, 1, "un índice compartido, no duplicado");
+    assert.ok(datos.compareDocumentPosition(indice) & window.Node.DOCUMENT_POSITION_FOLLOWING);
+    const enlace = indice.querySelector('a[href^="#"]');
+    assert.ok(enlace && d.getElementById(decodeURIComponent(enlace.getAttribute("href").slice(1))));
+  } finally {
+    window.close();
+  }
 });
 
 const barrasLib = await import("../src/lib/barras.ts");
@@ -522,4 +539,22 @@ test("las reglas nuevas del lote no traen colores fijos", () => {
   const aviso = global().find((r) => r.selectores.includes(":root[data-vista-lector] .hw-aviso-lector"));
   assert.ok(aviso, "sigue la regla del aviso de la vista de lector");
   for (const d of aviso.decls) assert.doesNotMatch(d.valor, /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/, `aviso { ${d.prop} }`);
+});
+
+test("wiki sin JS: la navegación y el índice se ven en el texto y no hay botones que no hagan nada; con JS son cajones", () => {
+  const r = reglasDe(`${read(GLOBAL)}\n${read("src/styles/pagina.css")}`);
+  const pagina = (attrs) => dom(`<div class="container"><div class="doc doc-wiki"><div class="barra-caja barra-caja-izq"><button class="barra-btn"></button><nav class="sidenav"></nav></div>
+    <main><div class="wiki-herramientas-grupo"><div class="barras-movil"></div></div></main><div class="barra-caja barra-caja-der"><button class="barra-btn"></button><aside class="meta"></aside></div></div></div>`, `data-enfoque-wiki="1" ${attrs}`);
+  for (const ctx of [MOVIL, ESCRITORIO]) {
+    for (const [attrs, caja, boton, movil] of [["", "block", "none", "none"], ["data-js", "none", "inline-flex", "flex"]]) {
+      const d = pagina(attrs);
+      for (const lado of ["izq", "der"]) {
+        assert.equal(valor(r, d.querySelector(`.barra-caja-${lado}`), "display", ctx), caja, `${lado} «${attrs}» a ${ctx.ancho} px`);
+        assert.equal(valor(r, d.querySelector(`.barra-caja-${lado} > .barra-btn`), "display", ctx), boton);
+        if (!attrs) assert.equal(valor(r, d.querySelector(`.barra-caja-${lado}`), "position", ctx), "static");
+      }
+      assert.equal(valor(r, d.querySelector(".barras-movil"), "display", ctx), movil);
+    }
+    assert.equal(valor(r, pagina('data-js data-cajon="izq"').querySelector(".barra-caja-izq"), "display", ctx), "grid", "el cajón se abre");
+  }
 });

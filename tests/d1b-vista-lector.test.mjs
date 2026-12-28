@@ -60,7 +60,7 @@ test("C17 script: entrar/salir alternan el atributo en <html> y no tocan hidden 
   }
   assert.match(entrar, /if\s*\(\s*editando\b[^)]*\)\s*return/, "no disponible mientras se edita");
   assert.match(entrar, /aria-pressed/);
-  assert.match(salir, /btnVerLector\.focus\(\)/, "salir devuelve el foco al botón");
+  assert.match(salir, /closest\("\[hidden\]"\) \? \$\("\[data-pagina-menu-btn\]"\) : btnVerLector\)\.focus\(\)/, "salir devuelve el foco al botón, o al del menú si ya se cerró");
   assert.match(entrar, /btnSalirLector\.focus\(\)/, "entrar lleva el foco al botón de salida del aviso");
   assert.match(script, /escuchar\(btnVerLector, "click", entrarVistaLector\)/);
   assert.match(script, /escuchar\(btnSalirLector, "click", salirVistaLector\)/);

@@ -4,8 +4,9 @@ import { aplicarFondoPcbKicad, aplicarTemaVisorKicad, esperarVisorKicad, guardar
 import { type Diagrama } from "./diagramas.ts";
 import { localizarBloques } from "./bloques-md.ts";
 import { construirFlujo, type Flujo } from "./flujo.ts";
-export { reemplazarDiagrama, diagramaReemplazable } from "./bloques-md.ts";
-import { csvBom, formatoCantidad, formatoCosto, formatoUnitario, nombreCsvBom, tipoKicad, MAX_KICAD_VISOR, type Bom, type DatosKicad, type DatosModelo, type DatosPdf } from "./visores.ts";
+export { cabeBom, reemplazarDiagrama, diagramaReemplazable } from "./bloques-md.ts";
+export { anclarEncabezados } from "./codigos-hardware.ts";
+import { csvBom, ETIQUETAS_PIEZA, formatoCantidad, formatoCosto, formatoUnitario, nombreCsvBom, tipoKicad, MAX_KICAD_VISOR, type Bom, type DatosKicad, type DatosModelo, type DatosPdf, type DatosPieza } from "./visores.ts";
 import { cargarThree, leerArchivoModelo, liberarModelos, montarModelo, soportaWebgl, type OpcionesModelo } from "./modelo-visor.ts";
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const esc2 = (s: string) => esc(s).replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -26,6 +27,8 @@ export function urlSegura(valor: string, tipo: "href" | "src"): string | null {
   if (/&colon;|&#/i.test(v)) return null;
   return v;
 }
+// El HTML del Markdown se muestra como texto; solo <br> (sin atributos) vuelve a ser un salto de línea.
+const htmlComoTexto = (s: string) => esc(s).replace(/&lt;br\s*\/?&gt;/gi, "<br>");
 const TAGS = ["a","p","br","hr","h1","h2","h3","h4","h5","h6","strong","em","del","s","code","pre","blockquote","ul","ol","li","table","thead","tbody","tfoot","tr","th","td","img","input","figure","figcaption"];
 const ATTR = ["href","src","alt","title","align","start","type","checked","disabled","class"];
 const PROYECTO = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
@@ -41,14 +44,39 @@ const nombreEnlace = (url: string) => { try { return new URL(url).hostname || ur
 // Tabla del BOM: todo el texto va escapado; el único atributo dinámico es el href http(s) ya validado por parsearBom.
 function tablaBom(b: Bom): string {
   const { proveedor, enlace } = b.opcionales;
-  const extra = (proveedor ? 1 : 0) + (enlace ? 1 : 0);
-  const cab = ["Referencia", "Descripción", "Cantidad", "Costo unitario", "Subtotal", ...(proveedor ? ["Proveedor"] : []), ...(enlace ? ["Enlace"] : [])];
+  const extra = (proveedor ? 1 : 0) + (enlace ? 1 : 0) + b.extras.length;
+  const cab = ["Referencia", "Descripción", "Cantidad", "Costo unitario", "Subtotal", ...(proveedor ? ["Proveedor"] : []), ...(enlace ? ["Enlace"] : []), ...b.extras.map(esc)];
+  // Sin costo se dice «Sin costo»: nunca un cero que parezca un precio.
+  const costo = (n: number | null, formato: (n: number) => string) => (n === null ? "Sin costo" : formato(n));
   const filas = b.filas.map((f) => {
     const link = f.enlace ? `<a href="${esc2(f.enlace)}">${esc(nombreEnlace(f.enlace))}</a>` : "";
-    return `<tr><td>${esc(f.referencia)}</td><td>${esc(f.descripcion)}</td><td>${formatoCantidad(f.cantidad)}</td><td>${formatoUnitario(f.costoUnitario)}</td><td>${formatoCosto(f.subtotal)}</td>${proveedor ? `<td>${esc(f.proveedor ?? "")}</td>` : ""}${enlace ? `<td>${link}</td>` : ""}</tr>`;
+    return `<tr><td>${esc(f.referencia)}</td><td>${esc(f.descripcion)}</td><td>${formatoCantidad(f.cantidad)}</td><td>${costo(f.costoUnitario, formatoUnitario)}</td><td>${costo(f.subtotal, formatoCosto)}</td>${proveedor ? `<td>${esc(f.proveedor ?? "")}</td>` : ""}${enlace ? `<td>${link}</td>` : ""}${b.extras.map((_, i) => `<td>${esc(f.extras?.[i] ?? "")}</td>`).join("")}</tr>`;
   });
-  const pie = `<tr><th>Total</th> <td></td> <td>${formatoCantidad(b.totales.cantidad)}</td> <td></td> <td>${formatoCosto(b.totales.costo)}</td>${"<td></td>".repeat(extra)}</tr>`;
+  const falta = b.sinCosto === 1 ? "falta 1 costo" : `faltan ${b.sinCosto} costos`;
+  const pie = `<tr><th>${b.sinCosto ? `Total incompleto: ${falta}` : "Total"}</th> <td></td> <td>${formatoCantidad(b.totales.cantidad)}</td> <td></td> <td>${formatoCosto(b.totales.costo)}</td>${"<td></td>".repeat(extra)}</tr>`;
   return `<figure class="hw-bom"><table><thead><tr>${cab.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>${filas.join("")}</tbody><tfoot>${pie}</tfoot></table></figure>\n`;
+}
+
+// Revisión y estado de una pieza, en texto (no solo color). Vacío si el bloque no los trae: la figura queda como siempre.
+function datosPieza(d: DatosPieza): string {
+  const partes = [d.estado ? `<strong>Estado:</strong> ${esc(ETIQUETAS_PIEZA[d.estado])}` : "", d.revision ? `<strong>Revisión:</strong> ${esc(d.revision)}` : ""].filter(Boolean);
+  return partes.length ? `<p>${partes.join(" · ")}</p>` : "";
+}
+
+// Cada tabla del texto queda en una caja que se desliza de lado (también con el teclado): una palabra muy larga no ensancha la
+// página. Las de materiales ya van en su <figure>.
+function envolverTablas(frag: DocumentFragment): DocumentFragment {
+  for (const tabla of frag.querySelectorAll("table")) {
+    if (tabla.closest("figure")) continue;
+    const caja = tabla.ownerDocument.createElement("div");
+    caja.className = "hw-tabla";
+    caja.setAttribute("tabindex", "0");
+    caja.setAttribute("role", "group");
+    caja.setAttribute("aria-label", "Tabla");
+    tabla.replaceWith(caja);
+    caja.append(tabla);
+  }
+  return frag;
 }
 
 export function crearRenderizador(win: any, opciones: { proyecto?: string } = {}) {
@@ -74,7 +102,7 @@ export function crearRenderizador(win: any, opciones: { proyecto?: string } = {}
     renderer(t: any) {
       const d = t.datos as DatosKicad;
       const respaldo = d.respaldo ? ` <a href="${esc2(urlArchivo(proyecto, d.respaldo))}">Abrir respaldo (PDF/SVG)</a>` : "";
-      return `<figure class="hw-kicad"><a href="${esc2(urlArchivo(proyecto, d.archivo))}">Descargar archivo de KiCad</a>${respaldo}${d.titulo ? `<figcaption>${esc(d.titulo)}</figcaption>` : ""}</figure>\n`;
+      return `<figure class="hw-kicad"><a href="${esc2(urlArchivo(proyecto, d.archivo))}">Descargar archivo de KiCad</a>${respaldo}${datosPieza(d)}${d.titulo ? `<figcaption>${esc(d.titulo)}</figcaption>` : ""}</figure>\n`;
     },
   };
   // Solo el enlace de descarga: el lienzo lo añade montarVisores (src/lib/modelo-visor.ts).
@@ -82,13 +110,13 @@ export function crearRenderizador(win: any, opciones: { proyecto?: string } = {}
     name: "modelo",
     renderer(t: any) {
       const d = t.datos as DatosModelo;
-      return `<figure class="hw-modelo"><a href="${esc2(urlArchivo(proyecto, d.archivo))}">Descargar modelo 3D</a>${d.titulo ? `<figcaption>${esc(d.titulo)}</figcaption>` : ""}</figure>\n`;
+      return `<figure class="hw-modelo"><a href="${esc2(urlArchivo(proyecto, d.archivo))}">Descargar modelo 3D</a>${datosPieza(d)}${d.titulo ? `<figcaption>${esc(d.titulo)}</figcaption>` : ""}</figure>\n`;
     },
   };
   const bom = { name: "bom", renderer: (t: any) => tablaBom(t.datos as Bom) };
   // Solo el código de respaldo: montarVisores lo cambia por el SVG (construirFlujo) a partir de los datos del bloque.
   const flujo = { name: "flujo", renderer: (t: any) => `<figure class="hw-flujo"><pre><code class="language-flujo">${esc(String(t.texto ?? ""))}</code></pre></figure>\n` };
-  const marked = new Marked({ gfm: true, renderer: { html({ text }: any) { return esc(text); } }, extensions: [figura, pdf, kicad, modelo, bom, flujo] as any });
+  const marked = new Marked({ gfm: true, renderer: { html({ text }: any) { return htmlComoTexto(text); } }, extensions: [figura, pdf, kicad, modelo, bom, flujo] as any });
   // Solo bloques de primer nivel y con proyecto: el resto de bloques ```diagrama sigue siendo código.
   const analizar = (md: string) => {
     const tokens = marked.lexer(String(md));
@@ -111,7 +139,7 @@ export function crearRenderizador(win: any, opciones: { proyecto?: string } = {}
   const conf = { ALLOWED_TAGS: TAGS, ALLOWED_ATTR: ATTR, ALLOW_DATA_ATTR: false, ALLOW_ARIA_ATTR: false };
   return {
     html: (md: string) => P.sanitize(convertir(md), conf) as string,
-    fragmento: (md: string) => P.sanitize(convertir(md), { ...conf, RETURN_DOM_FRAGMENT: true }) as DocumentFragment,
+    fragmento: (md: string) => envolverTablas(P.sanitize(convertir(md), { ...conf, RETURN_DOM_FRAGMENT: true }) as DocumentFragment),
   };
 }
 
@@ -209,11 +237,13 @@ function colocarBoton(doc: any, fig: any, fondo: FondoKicad): void {
   else fig.insertBefore(boton, fig.querySelector("figcaption"));
 }
 
-// Pasa la figura a «listo» y quita aria-busy: en un requestAnimationFrame pedido ahora (corre tras el on_draw del visor); sin rAF, en el acto.
-function descubrirKicad(doc: any, fig: any, enActo = false): void {
+// Quita el indicador después de on_draw, en el mismo cuadro. Si no hay cuadro que esperar, lo quita en el acto.
+function descubrirKicad(doc: any, fig: any, region: any, aviso: any, enActo = false): void {
   const listo = () => {
+    if (!region.isConnected) return;
     fig.setAttribute("data-kicad-estado", "listo");
-    for (const r of fig.querySelectorAll(":scope > [role=region]")) r.removeAttribute("aria-busy");
+    region.removeAttribute("aria-busy");
+    aviso.remove();
   };
   const win = doc.defaultView;
   if (!enActo && win && typeof win.requestAnimationFrame === "function") {
@@ -223,51 +253,71 @@ function descubrirKicad(doc: any, fig: any, enActo = false): void {
 }
 
 async function montarKicad(doc: any, fig: any, d: DatosKicad, proyecto: string, kicad: OpcionesKicad): Promise<void> {
-  if (fig.querySelector("kicanvas-embed") || fig.querySelector("[role=status]") || fig.hasAttribute("data-kicad-montando")) return;
-  fig.setAttribute("data-kicad-montando", "");
-  let embed: any = null;
-  let esquema = false;
+  if (fig.hasAttribute("data-kicad-estado")) return;
+  const marco = doc.createElement("div");
+  marco.className = "hw-kicad-visor";
+  const region = doc.createElement("div");
+  region.setAttribute("role", "region");
+  region.setAttribute("aria-label", d.titulo ? `Visor de KiCad: ${d.titulo}` : "Visor de KiCad");
+  region.setAttribute("aria-busy", "true");
+  // El aviso es hermano de la región ocupada: aria-busy no bloquea su anuncio.
+  const aviso = doc.createElement("p");
+  aviso.className = "hw-kicad-cargando";
+  aviso.setAttribute("role", "status");
+  marco.append(region, aviso);
+  fig.setAttribute("data-kicad-fondo", fondoActual(doc));
+  fig.setAttribute("data-kicad-estado", "cargando");
+  fig.insertBefore(marco, fig.firstChild);
+  aviso.textContent = "Cargando visor de KiCad…";
+
+  let embed: any;
+  let esquema: boolean;
   try {
     if (!kicad.webgl2()) throw new Error("Sin WebGL2");
     const texto = await kicad.leer(urlArchivo(proyecto, d.archivo));
-    if (texto.length > MAX_KICAD_VISOR || !tipoKicad(texto)) throw new Error("No es un archivo de KiCad");
+    const tipo = tipoKicad(texto);
+    if (texto.length > MAX_KICAD_VISOR || !tipo) throw new Error("No es un archivo de KiCad");
     await kicad.cargarScript();
-    const region = doc.createElement("div");
-    region.setAttribute("role", "region");
-    esquema = tipoKicad(texto) !== "pcb";
+    esquema = tipo !== "pcb";
     const nombre = esquema ? "Esquemático de KiCad" : "PCB de KiCad";
     region.setAttribute("aria-label", d.titulo ? `${nombre}: ${d.titulo}` : nombre);
     embed = crearEmbed(doc, texto);
+    // La preferencia pudo cambiar (otra figura) durante la descarga o la carga del script.
+    fig.setAttribute("data-kicad-fondo", fondoActual(doc));
     region.appendChild(embed);
     visoresKicad.set(fig, { embed, esquema });
-    region.setAttribute("aria-busy", "true");
-    fig.setAttribute("data-kicad-fondo", fondoActual(doc));
-    fig.setAttribute("data-kicad-estado", "cargando");
-    fig.insertBefore(region, fig.firstChild);
   } catch {
-    embed = null;
-    fig.removeAttribute("data-kicad-estado");
+    fig.setAttribute("data-kicad-estado", "error");
     fig.removeAttribute("data-kicad-fondo");
-    const aviso = doc.createElement("p");
-    aviso.setAttribute("role", "status");
-    aviso.textContent = "No se pudo mostrar el visor de KiCad. Usa el respaldo o descarga el archivo.";
-    fig.insertBefore(aviso, fig.firstChild);
-  } finally {
-    fig.removeAttribute("data-kicad-montando");
+    region.remove();
+    aviso.classList.remove("hw-kicad-cargando");
+    aviso.textContent = d.respaldo
+      ? "No se pudo mostrar el visor de KiCad. Usa el respaldo o descarga el archivo."
+      : "No se pudo mostrar el visor de KiCad. Descarga el archivo.";
+    return;
   }
-  if (!embed) return;
-  // En segundo plano: espera acotada al visor interno, aplica el fondo y solo entonces ofrece el botón (esquemático, y PCB si admite la paleta propia).
-  const ms = kicad.esperaVisorMs ?? 20000;
-  void esperarVisorKicad(embed, doc.defaultView, ms).then((visor) => {
+  // Espera acotada al visor interno y aplica su fondo antes de mostrarlo.
+  const finalizar = (visor: any) => {
     if (!embed.isConnected) return;
-    if (!visor) return descubrirKicad(doc, fig, true); // nada que pintar: se descubre en el acto
+    if (!visor) {
+      // Si vence la espera o el bundle no expone el visor, revela lo que haya sin afirmar que se cargó.
+      descubrirKicad(doc, fig, region, aviso, true);
+      const nota = doc.createElement("p");
+      nota.className = "hw-kicad-nota";
+      nota.textContent = d.respaldo
+        ? "Si el visor no aparece, usa el respaldo o descarga el archivo."
+        : "Si el visor no aparece, descarga el archivo.";
+      marco.appendChild(nota);
+      return;
+    }
     const fondo = fondoActual(doc);
-    fig.setAttribute("data-kicad-fondo", fondo); // la preferencia pudo cambiar (otra figura) mientras cargaba
+    fig.setAttribute("data-kicad-fondo", fondo);
     let ok = false;
     try { ok = aplicarFondoVisor(visor, esquema, fondo); } catch { ok = false; }
     if (ok) colocarBoton(doc, fig, fondo);
-    descubrirKicad(doc, fig);
-  }, () => { if (embed.isConnected) descubrirKicad(doc, fig, true); });
+    descubrirKicad(doc, fig, region, aviso);
+  };
+  void esperarVisorKicad(embed, doc.defaultView, kicad.esperaVisorMs ?? 20000).then(finalizar, () => finalizar(null));
 }
 
 // Añade a los visores ya pintados (y saneados) lo que no puede venir del Markdown: el <iframe> del PDF y el botón "Exportar CSV".

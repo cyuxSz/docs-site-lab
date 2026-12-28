@@ -2,6 +2,7 @@
 // Todo el texto (de la wiki y de la URL) se pinta con nodos DOM y textContent; nunca con HTML.
 import { CLAVE_ANCHO, CLAVE_LETRA, coincidencias, decodificarAncla, normalizarAncho, normalizarLetra, PARAM_RESALTADO, terminosResaltado } from "../lib/lectura.ts";
 import { almacenSeguro } from "../lib/rutas.ts";
+import { mostrarDestino } from "./bloques.ts";
 
 const alm = almacenSeguro(() => localStorage);
 const MAX_MARCAS = 200;
@@ -32,6 +33,30 @@ const params = new URLSearchParams(location.search);
 // Pagefind agrega un ?q= por cada palabra buscada.
 const q = params.getAll(PARAM_RESALTADO).join(" ");
 const terminos = terminosResaltado(q);
+
+// --- Enlaces directos a los bloques plegados ---
+if (document.querySelector(".wiki-mapa")) {
+  const revelarAncla = () => {
+    const id = decodificarAncla(location.hash);
+    const destino = id ? document.getElementById(id) : null;
+    if (destino && mostrarDestino(destino) && !terminos.length) {
+      requestAnimationFrame(() => destino.scrollIntoView({ block: "start" }));
+    }
+  };
+  revelarAncla();
+  addEventListener("hashchange", revelarAncla);
+  // Con búsqueda manda la coincidencia, que ya abrió su bloque.
+  addEventListener("pageshow", () => {
+    if (!terminos.length) revelarAncla();
+  });
+  document.addEventListener("click", (e) => {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !(e.target instanceof Element)) return;
+    const enlace = e.target.closest<HTMLAnchorElement>("a[href]");
+    if (!enlace?.hash || enlace.download || (enlace.target && enlace.target !== "_self")
+      || enlace.origin !== location.origin || enlace.pathname !== location.pathname || enlace.search !== location.search) return;
+    mostrarDestino(document.getElementById(decodificarAncla(enlace.hash)));
+  }, true);
+}
 
 if (barra && prose && terminos.length) {
   const saltar = "pre, svg, .mermaid, .anchor, button, mark, script, style, .lectura-meta";
@@ -74,6 +99,7 @@ if (barra && prose && terminos.length) {
     const ancla = decodificarAncla(location.hash);
     const el = ancla ? document.getElementById(ancla) : null;
     if (el) destino = marcas.find((m) => el.compareDocumentPosition(m) & Node.DOCUMENT_POSITION_FOLLOWING) ?? marcas[0];
+    mostrarDestino(destino); // Solo se abre un bloque a la vez: el de la coincidencia a la que se salta.
     destino.scrollIntoView({ block: "center", behavior: reducido ? "auto" : "smooth" });
   }
 

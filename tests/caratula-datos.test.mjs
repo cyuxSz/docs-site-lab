@@ -29,13 +29,13 @@ test("projects.json: descripcionCaratula es texto y la de uuv no lleva año", ()
   assert.ok(!Object.hasOwn(uuv, "sitioOficial"), "sitioOficial ya no existe");
 });
 
-test("carátula: h1 corto, repositorio y nota en la tarjeta Software, sin la sección «¿Por qué aquí?»", () => {
+test("carátula: nombre y descripción general; el repositorio y la nota se encuentran en Software", () => {
   const s = read(INDEX);
+  const sw = read("src/pages/[project]/software.astro");
   assert.match(s, /<h1>\{corto\}<\/h1>/);
   assert.match(s, /p\.descripcionCaratula \?\? p\.summary/);
-  assert.match(s, /Repositorio <code>\{repoNombre\}<\/code>/);
-  const hero = s.slice(s.indexOf('class="hero phero"'), s.indexOf("</section>", s.indexOf('class="hero phero"')));
-  assert.doesNotMatch(hero, /p\.note/, "la nota ya no va en el encabezado");
-  assert.doesNotMatch(s, /sitioOficial|Por qué aquí/);
-  assert.doesNotMatch(s, /vanttec\.com|UUV/, "nada de nombres hardcodeados en la plantilla");
+  assert.doesNotMatch(s, /p\.note|Detalle por área|sitioOficial|Por qué aquí/);
+  assert.match(sw, /class="tb-software-nombre">\{p\.name\}/);
+  assert.match(sw, /\{p\.note &&/);
+  assert.match(sw, /href=\{nav\.repoUrl\}>Código/);
 });

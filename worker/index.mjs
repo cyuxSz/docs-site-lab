@@ -5,12 +5,14 @@ import { decodificar } from "../lib/decodificar-ruta.mjs";
 import { sinBarraFinal } from "../lib/normalizar-ruta.mjs";
 import { crearHandler as crearComentarios } from "../lib/comentarios-core.mjs";
 import { crearHandler as crearArchivos } from "../lib/archivos-core.mjs";
+import { crearLector } from "../lib/archivos-software.mjs";
 import { clienteD1 } from "../lib/almacen-d1.mjs";
 import { crearAlmacenR2 } from "../lib/almacen-r2.mjs";
 import { crearHandler as crearHardware } from "../lib/hardware-core.mjs";
 import { crearHandler as crearRoles } from "../lib/roles-core.mjs";
 import { crearHandler as crearProyectos, cargarProyectosRuntime } from "../lib/proyectos-core.mjs";
 import { crearHandler as crearBorrado } from "../lib/borrado-core.mjs";
+import { crearHandler as crearWiki } from "../lib/wiki-core.mjs";
 import PROYECTOS from "../projects.json" with { type: "json" };
 import electronica from "../plantillas/electronica.json" with { type: "json" };
 import mecanica from "../plantillas/mecanica.json" with { type: "json" };
@@ -30,12 +32,17 @@ const SANDBOX = "sandbox allow-scripts allow-downloads allow-popups; frame-ances
 // /:project/arch/* y /:project/img/* (sin distinguir mayúsculas, ruta decodificada). Si no se puede decodificar, falla
 // cerrado: sandbox.
 const CARPETAS_SANDBOX = new Set(["arch", "img"]);
-function esSandbox(pathname) {
+export function esSandbox(pathname) {
   const ruta = decodificar(pathname);
   if (ruta === null) return true;
   // Misma segmentación que canAccess: separa por / y \, descarta vacíos y ".".
   const segs = ruta.split(/[/\\]/).filter((s) => s !== "" && s !== ".");
   return CARPETAS_SANDBOX.has((segs[1] ?? "").toLowerCase());
+}
+
+// Las mismas cabeceras para la vista previa de vanttec-wiki (tools/wiki/aislamiento.mjs), que no pasa por este Worker.
+export function cabecerasFijas(aislada) {
+  return aislada ? { ...GLOBALES, "Content-Security-Policy": SANDBOX } : { ...GLOBALES };
 }
 
 // Copia la respuesta (las de ASSETS tienen cabeceras inmutables) y fija las cabeceras. Si falta Date, la pone: el edge
@@ -59,7 +66,7 @@ function crearAtenderApi(restringidos, proyectos) {
     if (!h[nombre]) {
       // Con binding D1 el almacén es D1; sin él, null y las APIs responden 503.
       const redis = env.DB ? clienteD1(env.DB) : null;
-      const proyectosActivos = () => cargarProyectosRuntime(proyectos, env?.DB, { soloActivos: true });
+      const proyectosActivos = (_env, opciones) => cargarProyectosRuntime(proyectos, env?.DB, { ...opciones, soloActivos: true });
       const proyectosTodos = () => cargarProyectosRuntime(proyectos, env?.DB, { soloActivos: false });
       h[nombre] =
         nombre === "comentarios"
@@ -67,11 +74,13 @@ function crearAtenderApi(restringidos, proyectos) {
           : nombre === "hardware"
             ? crearHardware({ env, proyectos: proyectosActivos, redis, plantillas: { electronica, mecanica }, restringidos })
             : nombre === "archivos"
-              ? crearArchivos({ env, proyectos: proyectosActivos, redis, blob: env.ARCHIVOS ? crearAlmacenR2(env.ARCHIVOS) : null, restringidos })
+              ? crearArchivos({ env, proyectos: proyectosActivos, redis, blob: env.ARCHIVOS ? crearAlmacenR2(env.ARCHIVOS) : null, enlazadosSoftware: crearLector(env.ASSETS), restringidos })
               : nombre === "roles"
                 ? crearRoles({ env, proyectos: proyectosTodos, redis })
                 : nombre === "borrado"
                   ? crearBorrado({ env, estaticos: proyectos, redis, restringidos })
+                  : nombre === "wiki"
+                  ? crearWiki({ env, proyectos: proyectosActivos, redis, restringidos })
                   : crearProyectos({ env, estaticos: proyectos, redis, restringidos });
     }
     return h[nombre];
@@ -85,6 +94,7 @@ function crearAtenderApi(restringidos, proyectos) {
     if (path === "/api/admin/proyectos" || path === "/api/admin/proyectos/publicar") return handlerDe(env, "proyectos")(request);
     // Fuera de /api/admin/: también la usan los editores del proyecto. Los permisos los comprueba el propio core.
     if (path === "/api/borrado") return handlerDe(env, "borrado")(request);
+    if (path === "/api/wiki") return handlerDe(env, "wiki")(request);
     if (path === "/api/proyectos/publicar") return handlerDe(env, "proyectos")(request);
     return Response.json({ error: "No encontrado" }, { status: 404 });
   };
@@ -134,6 +144,9 @@ export function crearWorker({ restringidos, proyectos = PROYECTOS } = {}) {
           else res = await env.ASSETS.fetch(request);
         }
         const fijas = { ...GLOBALES, ...extras };
+        // El nombre de /_astro/ lleva un hash del contenido: el navegador lo reutiliza sin preguntar. `private`: ninguna caché
+        // compartida lo guarda. Al cerrar la sesión, Clear-Site-Data lo borra. Los errores siguen sin guardarse.
+        if (path.startsWith("/_astro/") && (res.status === 200 || res.status === 304)) fijas["Cache-Control"] = "private, max-age=31536000, immutable";
         if (esSandbox(path)) fijas["Content-Security-Policy"] = SANDBOX;
         const out = conCabeceras(res, fijas);
         propias.add(out);

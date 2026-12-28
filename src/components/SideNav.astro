@@ -40,6 +40,7 @@ const actual = grupoActual(grupos, currentRoute);
       {rutas && <li><a href={rutas} data-astro-prefetch aria-current={currentRoute === rutas ? "page" : undefined}>Rutas por rol</a></li>}
       {software && <li><a href={`/${projectId}/novedades/`} data-astro-prefetch aria-current={currentRoute === `/${projectId}/novedades/` ? "page" : undefined}>Novedades</a></li>}
       <li><a href={`/${projectId}/comentarios/`} data-astro-prefetch aria-current={currentRoute === `/${projectId}/comentarios/` ? "page" : undefined}>Comentarios abiertos</a></li>
+      <li data-nav-auditoria hidden><a href={`/${projectId}/auditoria/`}>Auditoría y publicar</a></li>
       {software && <li><a href={`/${projectId}/grafo/`} data-astro-prefetch>Grafo de nodos ROS</a></li>}
       {software && hasDiagrams && <li><a href={`/${projectId}/software/#diagramas`} data-astro-prefetch>Diagramas</a></li>}
     </ul>
@@ -48,6 +49,7 @@ const actual = grupoActual(grupos, currentRoute);
 <script>
   import "../scripts/personal";
   import "../scripts/contador-nav";
+  import "../scripts/nav-auditoria";
   import "../scripts/nav-grupos";
   document.querySelectorAll<HTMLButtonElement>(".sidenav-toggle").forEach((b) =>
     b.addEventListener("click", () => {

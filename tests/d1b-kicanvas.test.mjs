@@ -303,7 +303,7 @@ test("página de hardware: ítem 'Esquemático o PCB de KiCad' con input de arch
 });
 
 test("script del editor: Insertar KiCad bloqueado con insercionBloqueada, usa archivosKicad + subir() + bloqueKicad; el visor solo lo crea montarVisores", () => {
-  const s = leer("src/scripts/hardware-editor.ts");
+  const s = leer("src/scripts/hardware-editor.ts") + leer("src/scripts/hardware-insertar.ts");
   assert.match(s, /btnInsertarKicad\.disabled = insercionBloqueada\(guardando, cargandoVisual\)/);
   assert.match(s, /archivosKicad\(/);
   assert.match(s, /bloqueKicad\(/);

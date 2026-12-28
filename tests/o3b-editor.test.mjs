@@ -8,9 +8,9 @@ import { sinComentarios } from "./fixtures/sin-comentarios.mjs";
 import { sinLoPermitidoO4b } from "./fixtures/permitido-o4b.mjs";
 
 const leer = (rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
-// Las guardas estructurales miran el código de hardware-editor.ts sin comentarios: un comentario no puede satisfacer
+// Las guardas estructurales miran el código de hardware-editor.ts y hardware-borradores.ts sin comentarios: un comentario no puede satisfacer
 // ni esquivar una guarda. editorCrudo() solo para las comprobaciones de ausencia, que son más estrictas con comentarios.
-const editorCrudo = () => leer("../src/scripts/hardware-editor.ts");
+const editorCrudo = () => `${leer("../src/scripts/hardware-editor.ts")}\n${leer("../src/scripts/hardware-borradores.ts")}`;
 const editor = () => sinComentarios(editorCrudo());
 const pagina = () => leer("../src/pages/[project]/[disciplina].astro");
 const ui = () => leer("../src/lib/borradores-ui.ts");
@@ -21,7 +21,9 @@ const RASTRO_APP = new RegExp(APP_ANTERIOR.join("|"), "i");
 const RASTRO_APP_O_ESCRITORIO = new RegExp([...APP_ANTERIOR, "\\bescritorio"].join("|"), "i");
 
 test("o3b · el editor usa la lógica de borradores-ui y resolverConflicto", () => {
-  const src = editor();
+  const src = `${editor()}\n${sinComentarios(leer("../src/scripts/hardware-conflicto.ts"))}`;
+  assert.match(editor(), /from "\.\.\/lib\/borradores-ui"/, "el editor la importa");
+  assert.match(editor(), /const \{ abrirConflicto \} = conectarConflicto\(\{/, "y conecta el diálogo de conflicto");
   assert.match(src, /from "\.\.\/lib\/borradores-ui"/, "importa de ../lib/borradores-ui (sin extensión, como los demás)");
   for (const f of ["pintarContador", "resumenBorradores", "avisoCola", "avisoTrasGuardar", "borradorParaOfrecer", "textoOferta", "textoBotonOferta", "accionRecuperar", "avisoDescartar", "pintarComparacion"]) {
     assert.match(src, new RegExp(`\\b${f}\\(`), `el editor llama a ${f}`);
@@ -38,12 +40,12 @@ test("o3b · el PUT manual del editor manda el usuario de la sesión (solo si se
   const i = src.indexOf("async function guardar(");
   assert.ok(i >= 0, "existe guardar");
   const g = src.slice(i, src.indexOf("\n  }\n", i));
-  assert.match(g, /api\("PUT",\s*\{\s*cuerpo:\s*cuerpoGuardar\(\{[^}]*usuario:\s*usuarioSesion[^}]*\}\)\s*\}\)/, "api(\"PUT\", { cuerpo: cuerpoGuardar({ …, usuario: usuarioSesion }) }) dentro de guardar");
+  assert.match(g, /api\("PUT",\s*\{\s*cuerpo:\s*cuerpoGuardar\(\{[^}]*usuario:\s*borradores\.usuario[^}]*\}\)\s*\}\)/, "api(\"PUT\", { cuerpo: cuerpoGuardar({ …, usuario: borradores.usuario }) }) dentro de guardar");
   const auto = src.slice(src.indexOf("crearAutoguardado({"), src.indexOf("crearAutoguardado({") + 600);
   assert.match(auto, /locks:\s*navigator\.locks/, "crearAutoguardado recibe navigator.locks");
   assert.match(src, /abrirAlmacen\([^)]*alCerrar/s, "abrirAlmacen con alCerrar para avisar si otra pestaña cierra la base");
   // O4c r1: el aviso sale de mensajeCierreAlmacen (cerrada → MENSAJE_ALMACEN_CERRADO, borrada → MENSAJE_ALMACEN_BORRADO).
-  assert.match(src, /MENSAJE_ALMACEN_CERRADO|avisar\(avisoBorradores,\s*mensajeCierreAlmacen\(/, "el cierre del almacén avisa al usuario");
+  assert.match(src, /MENSAJE_ALMACEN_CERRADO|avisar\(mensajeCierreAlmacen\(/, "el cierre del almacén avisa al usuario");
 });
 
 test("o3b · (O4c r1) mensajeCierreAlmacen da MENSAJE_ALMACEN_CERRADO cuando otra pestaña cierra la base sin borrarla", async () => {

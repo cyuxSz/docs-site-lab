@@ -4,7 +4,14 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import Base from "../../layouts/Base.astro";
+import { portal } from "../../lib/data";
 
+let construido = "";
+try {
+  construido = portal().builtAt;
+} catch {
+  // Sin .content/ (astro dev recién clonado) el panel dice que no sabe la fecha.
+}
 let proyectosIniciales: { id: string; name: string; disciplinas: string[] }[] = [];
 try {
   const rutaContent = join(process.cwd(), ".content", "projects.json");
@@ -32,7 +39,7 @@ try {
     <header class="admin-cabecera">
       <p class="eyebrow">Administración</p>
       <h1>Panel de editores</h1>
-      <p class="lead">Gestiona quién administra el portal completo y quién puede editar documentación por proyecto o disciplina. Los permisos definidos por respaldo en entorno o configuración se muestran como solo lectura.</p>
+      <p class="lead">Gestiona quién administra el portal completo y quién puede editar documentación por proyecto o disciplina. Los permisos fijados en la configuración del portal se muestran como solo lectura.</p>
       <nav class="admin-nav" aria-label="Navegación de administración">
         <a class="btn" href="/admin/proyectos/">Agregar o gestionar proyectos</a>
         <a class="btn" href="/guia/agregar-proyecto/">Tutorial: agregar proyecto</a>
@@ -120,6 +127,33 @@ try {
         <p class="hint">Permisos por proyecto completo o por disciplina concreta.</p>
         <div class="admin-proyectos" data-admin-lista-proyectos></div>
       </section>
+
+      <section class="admin-bloque" aria-labelledby="admin-estado-titulo">
+        <h2 id="admin-estado-titulo">Estado del portal</h2>
+        <p class="hint">La publicación diaria y las copias corren solas en GitHub Actions. GitHub las apaga si el repositorio pasa 60 días sin cambios: se vuelven a activar en la pestaña <em>Actions</em>. Qué cuentas y secretos hay que pasar al equipo siguiente está en <code>docs/relevo.md</code>.</p>
+        <div class="estado-portal" role="status" data-estado-portal="todo" data-construido={construido}>Comprobando…</div>
+      </section>
+
+      <section class="admin-bloque" aria-labelledby="admin-sesiones-titulo">
+        <h2 id="admin-sesiones-titulo">Cerrar las sesiones de una persona</h2>
+        <p class="hint">Úsalo cuando alguien deja el equipo o pierde un dispositivo. Tendrá que entrar de nuevo con GitHub y se borran sus tokens de subida. No le quita permisos: eso se hace arriba, y su acceso, en la organización de GitHub.</p>
+        <form class="admin-buscar-form" data-admin-sesiones novalidate>
+          <div class="admin-campo">
+            <label for="admin-sesiones-login">Usuario de GitHub</label>
+            <div class="admin-buscar-fila">
+              <input type="text" id="admin-sesiones-login" name="login" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="40" />
+              <button type="submit" class="btn">Cerrar sesiones</button>
+            </div>
+          </div>
+          <p class="hint" data-admin-sesiones-estado role="status"></p>
+        </form>
+      </section>
+
+      <section class="admin-bloque" aria-labelledby="admin-wiki-titulo">
+        <h2 id="admin-wiki-titulo">Proponer cambios a la wiki</h2>
+        <p class="hint">Los editores corrigen la wiki de software desde el portal y su propuesta llega a GitHub para que alguien la revise. Necesita una GitHub App: los pasos están en <code>docs/github-app-wiki.md</code>.</p>
+        <p data-admin-wiki role="status">Comprobando…</p>
+      </section>
     </div>
 
     <dialog class="atajos-dialog admin-dialogo" id="admin-confirmar-quitar" aria-labelledby="admin-quitar-titulo">
@@ -139,5 +173,7 @@ try {
 
   <script>
     import "../../scripts/admin-roles";
+    import "../../scripts/admin-wiki";
+    import "../../scripts/admin-sesiones";
   </script>
 </Base>

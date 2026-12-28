@@ -21,7 +21,10 @@ const FENCING_PARTES = [
   "return 'APLICADO'",
 ];
 const FENCING = FENCING_PARTES.join("");
-const INSERTAR = "if redis.call('sismember', KEYS[2], ARGV[1]) == 1 then return 0 end return redis.call('hsetnx', KEYS[1], ARGV[1], ARGV[2])";
+const INSERTAR =
+  "if redis.call('sismember', KEYS[2], ARGV[1]) == 1 or redis.call('hexists', KEYS[1], ARGV[1]) == 1 then return 0 end " +
+  "local t = tonumber(ARGV[3]) for _, v in ipairs(redis.call('hvals', KEYS[1])) do t = t + (tonumber(cjson.decode(v).tamano) or 0) end " +
+  "if t > tonumber(ARGV[4]) then return -1 end return redis.call('hset', KEYS[1], ARGV[1], ARGV[2])";
 const fencing = (candados, cmds) => ["EVAL", FENCING, candados.length, ...candados.map((c) => c[0]), ...candados.map((c) => c[1]), cmds.length, ...cmds.flatMap((c) => [c.length, ...c])];
 
 const T0 = Date.parse("2026-11-16T10:00:00Z");
@@ -117,7 +120,7 @@ test("wrangler.jsonc: binding D1 DB → docs-site con migrations/, sin database_
 test("deploy-cloudflare.yml aplica las migraciones remotas antes del deploy, con la misma condición", () => {
   const w = leer(".github/workflows/deploy-cloudflare.yml");
   const iMig = w.search(/command:\s*d1 migrations apply docs-site --remote\s*$/m);
-  const iDep = w.search(/command:\s*deploy\s*$/m);
+  const iDep = w.search(/run:\s*npx wrangler deploy\s*$/m);
   assert.ok(iMig >= 0, "falta el paso `d1 migrations apply docs-site --remote`");
   assert.ok(iDep > iMig, "las migraciones van antes del deploy");
   const paso = w.slice(w.lastIndexOf("- name:", iMig), iMig);
@@ -180,6 +183,16 @@ test("paridad: hashes (HSET cuenta campos nuevos, orden de inserción, HDEL vac�
   ]);
 });
 
+test("paridad: HSETSI y HDELSI solo escriben si lo leído sigue igual, y HDELSI no quita un campo que otro valor nombra", async () => {
+  await compararSecuencia([
+    [["HSET", "h", "a", "1", "b", "hijo de a"]],
+    [["HSETSI", "h", "a", "2", "a", "viejo"], ["HGET", "h", "a"]],
+    [["HSETSI", "h", "a", "2", "a", "1"], ["HSETSI", "h", "c", "nuevo", "a", "2"], ["HSETSI", "h", "d", "x", "nada", "x"], ["HGETALL", "h"]],
+    [["HSETSI", "vacio", "a", "x", "a", "x"], ["EXISTS", "vacio"]],
+    [["HDELSI", "h", "a", "1", "zzz"], ["HDELSI", "h", "a", "2", "hijo de a"], ["HGET", "h", "a"]],
+    [["HDELSI", "h", "b", "hijo de a", "zzz"], ["HDELSI", "h", "a", "2", "zzz"], ["HDELSI", "h", "c", "nuevo", "zzz"], ["EXISTS", "h"]],
+  ]);
+});
 test("paridad: conjuntos (SADD/SREM cuentan, SISMEMBER, SREM vacía la clave)", async () => {
   await compararSecuencia([
     [["SADD", "s", "/uuv/a/"], ["SADD", "s", "/uuv/a/"], ["SADD", "s", "/uuv/b/", "/uuv/c/"], ["SMEMBERS", "s"]],
@@ -247,11 +260,12 @@ test("valores grandes (página de 200 KB + revisiones) se guardan y leen enteros
 
 // ---------- EVAL ----------
 
-test("guardia: los scripts reconocidos son exactamente los de los cores", () => {
+test("guardia: los scripts reconocidos son exactamente los de los cores", async () => {
+  const { INSERTAR_SI_CABE } = await import("../lib/archivos-core.mjs");
   assert.ok(leer("lib/hardware-core.mjs").includes(`const LIBERAR = "${LIBERAR}"`), "LIBERAR cambió en hardware-core: actualiza el adaptador D1");
   const hw = leer("lib/hardware-core.mjs");
   for (const parte of FENCING_PARTES) assert.ok(hw.includes(JSON.stringify(parte)), "FENCING cambió en hardware-core: actualiza el adaptador D1");
-  assert.ok(leer("lib/archivos-core.mjs").includes(INSERTAR), "INSERTAR_SI_NO_BORRADO cambió en archivos-core");
+  assert.equal(INSERTAR_SI_CABE, INSERTAR, "INSERTAR_SI_CABE cambió en archivos-core: actualiza el adaptador D1");
 });
 
 test("EVAL LIBERAR (compare-and-del): solo borra si el valor coincide", async () => {
@@ -264,11 +278,12 @@ test("EVAL LIBERAR (compare-and-del): solo borra si el valor coincide", async ()
   ]);
 });
 
-test("EVAL INSERTAR_SI_NO_BORRADO: inserta una vez, nunca pisa y respeta la lápida", async () => {
+test("EVAL INSERTAR_SI_CABE: inserta una vez, nunca pisa, respeta la lápida y no pasa del tope", async () => {
   await compararSecuencia([
-    [["EVAL", INSERTAR, 2, "hw:arch:uuv", "hw:arch:borrados:uuv", "id1", '{"n":1}'], ["EVAL", INSERTAR, 2, "hw:arch:uuv", "hw:arch:borrados:uuv", "id1", '{"n":2}'], ["HGET", "hw:arch:uuv", "id1"]],
-    [["SADD", "hw:arch:borrados:uuv", "id2"], ["EVAL", INSERTAR, 2, "hw:arch:uuv", "hw:arch:borrados:uuv", "id2", '{"n":3}'], ["HEXISTS", "hw:arch:uuv", "id2"]],
-    [["SADD", "hw:arch:borrados:uuv", "id1"], ["HDEL", "hw:arch:uuv", "id1"], ["EVAL", INSERTAR, 2, "hw:arch:uuv", "hw:arch:borrados:uuv", "id1", '{"n":4}'], ["HGETALL", "hw:arch:uuv"]],
+    [["EVAL", INSERTAR, 2, "hw:arch:uuv", "hw:arch:borrados:uuv", "id1", '{"n":1}', 5, 100], ["EVAL", INSERTAR, 2, "hw:arch:uuv", "hw:arch:borrados:uuv", "id1", '{"n":2}', 5, 100], ["HGET", "hw:arch:uuv", "id1"]],
+    [["SADD", "hw:arch:borrados:uuv", "id2"], ["EVAL", INSERTAR, 2, "hw:arch:uuv", "hw:arch:borrados:uuv", "id2", '{"n":3}', 5, 100], ["HEXISTS", "hw:arch:uuv", "id2"]],
+    [["SADD", "hw:arch:borrados:uuv", "id1"], ["HDEL", "hw:arch:uuv", "id1"], ["EVAL", INSERTAR, 2, "hw:arch:uuv", "hw:arch:borrados:uuv", "id1", '{"n":4}', 5, 100], ["HGETALL", "hw:arch:uuv"]],
+    [["EVAL", INSERTAR, 2, "hw:arch:usv", "hw:arch:borrados:usv", "a", '{"tamano":60}', 60, 100], ["EVAL", INSERTAR, 2, "hw:arch:usv", "hw:arch:borrados:usv", "b", '{"tamano":41}', 41, 100], ["EVAL", INSERTAR, 2, "hw:arch:usv", "hw:arch:borrados:usv", "b", '{"tamano":40}', 40, 100], ["EVAL", INSERTAR, 2, "hw:arch:usv", "hw:arch:borrados:usv", "b", '{"tamano":40}', 40, 100], ["HGETALL", "hw:arch:usv"]],
   ]);
 });
 
@@ -388,4 +403,14 @@ test("sin reloj inyectado usa la hora real (TTL en segundos dentro de la ventana
 test("archivos del lote: lib/almacen-d1.mjs y migraciones existen", () => {
   assert.ok(existe("lib/almacen-d1.mjs"));
   assert.ok(existe("migrations"));
+});
+
+test("SETMAX conserva el máximo numérico y su caducidad en ambos almacenes", async () => {
+  const p = await compararSecuencia([
+    [["SETMAX", "corte", 9, 3], ["SETMAX", "corte", 10, 5]],
+    1000,
+    [["SETMAX", "corte", 9, 1], ["SETMAX", "corte", 10, 1]],
+    2000,
+  ]);
+  for (const almacen of [p.redis, p.d1]) assert.deepEqual(await almacen.exec([["GET", "corte"], ["TTL", "corte"]]), ["10", 2]);
 });

@@ -147,10 +147,10 @@ test("22 (guarda): en un párrafo, insertarMarkdown en línea devuelve true y de
 });
 
 test("22: subir solo muestra «subido» si insertar devolvió true; si no, error", () => {
-  const js = leer(SCRIPT);
+  const js = leer("src/scripts/hardware-insertar.ts");
   const ins = funcion(js, "function insertar\\(");
   assert.match(ins, /function insertar\([^)]*\)\s*:\s*boolean/, "insertar devuelve boolean");
-  const s = funcion(js, "async function subir\\(");
+  const s = funcion(leer("src/scripts/hardware-subidas.ts"), "async function subir\\(");
   assert.match(s, /(!|=\s*)insertar\(enlaceArchivo/, "subir usa el resultado de insertar");
   assert.match(s, /errorEditor\(/);
 });
@@ -196,7 +196,7 @@ test("23: diagramaReemplazable: primer nivel y fuente única sí; en cita, en li
 });
 
 test("23: «Editar diagrama» en el editor visual comprueba que se puede reemplazar antes de descargar y antes de subir", () => {
-  const js = leer(SCRIPT);
+  const js = leer("src/scripts/hardware-diagramas.ts");
   const ed = funcion(js, "async function editarDiagramaDeBoton");
   assert.ok(ed.includes("diagramaReemplazable("), "editarDiagramaDeBoton usa diagramaReemplazable");
   assert.ok(ed.indexOf("diagramaReemplazable(") < ed.indexOf("fetch("), "antes del fetch");
@@ -239,7 +239,7 @@ test("24: el indicador visual no se anuncia (aria-hidden) y el script escribe y 
 // ---------- 25: sesión de edición ----------
 
 test("25: la descarga del diagrama queda ligada a la sesión de edición", () => {
-  const js = leer(SCRIPT);
+  const js = `${leer(SCRIPT)}\n${leer("src/scripts/hardware-diagramas.ts").replace(/\bed\./g, "")}`;
   assert.ok(/let sesionEdicion = 0;/.test(js), "let sesionEdicion = 0; en hardware-editor.ts");
   assert.match(funcion(js, "function abrirEditor"), /sesionEdicion\+\+|\+\+sesionEdicion/);
   assert.match(funcion(js, "function cerrarEditor"), /sesionEdicion\+\+|\+\+sesionEdicion/);
@@ -274,7 +274,8 @@ test("27: tras guardar sin salir, inicialEditor es la serialización capturada c
 });
 
 test("29: subirVarios no sube mientras se guarda ni mientras carga el editor visual", () => {
-  const s = funcion(leer(SCRIPT), "async function subirVarios");
+  const s = funcion(leer("src/scripts/hardware-subidas.ts"), "async function subirVarios");
   const primera = s.split(/\r?\n/)[1]?.trim();
-  assert.equal(primera, "if (insercionBloqueada(guardando, cargandoVisual)) return;");
+  assert.equal(primera, "if (bloqueada()) return;");
+  assert.match(leer("src/scripts/hardware-insertar.ts"), /bloqueada: \(\) => insercionBloqueada\(ed\.guardando, ed\.cargandoVisual\) \|\| ed\.guardando,/);
 });

@@ -83,12 +83,12 @@ test("C1 software.astro: la tira es un <dl> con pares dt/dd y sin segunda línea
 test("C1 etiquetas visibles cortas (≤ 14 caracteres) y texto accesible completo con sr-only", () => {
   const dl = tira();
   const dts = [...dl.matchAll(/<dt\b[^>]*>([\s\S]*?)<\/dt>/g)].map((m) => m[1]);
-  assert.ok(dts.length >= 3, "al menos páginas, afirmaciones y fecha");
+  assert.ok(dts.length >= 3, "al menos páginas, citas y fecha");
   for (const dt of dts) assert.ok(visible(dt).length <= 14, `etiqueta visible larga: «${visible(dt)}»`);
   assert.match(dl, /class="sr-only"/, "lo recortado sigue disponible para el lector de pantalla");
   const accesible = texto(dl);
   assert.match(accesible, /Páginas/i);
-  assert.match(accesible, /Afirmaciones verificadas/i);
+  assert.match(accesible, /Citas al código/i);
   assert.match(accesible, /Nodos( ROS)? en uso/i);
   assert.match(dl, /de \{conteo\.total\}/, "el total de nodos se anuncia como «de N»");
   assert.match(accesible, /Nodos rotos/i);
@@ -283,7 +283,7 @@ test("C3 global.css: sin reglas huérfanas del recuadro (.footer h3 / .footer ol
 });
 
 // ---------- C4. «En esta página» en móvil ----------
-test("C4 [...slug].astro: índice móvil como <details> sin open, en un <nav> etiquetado, antes del artículo y fuera de Pagefind", () => {
+test("C4 [...slug].astro: índice plegado con el cajón derecho: etiquetas, destinos y exclusión de Pagefind intactos", () => {
   const src = read(SLUG);
   const nav = tag(src, "data-toc-movil");
   assert.ok(nav, "falta el elemento data-toc-movil");
@@ -295,21 +295,21 @@ test("C4 [...slug].astro: índice móvil como <details> sin open, en un <nav> et
   const bloqueMovil = src.slice(i, src.indexOf("</nav>", i));
   const det = bloqueMovil.match(/<details\b[^>]*>/)?.[0] ?? "";
   assert.ok(det, "dentro va un <details>");
-  assert.doesNotMatch(det, /\bopen\b/, "plegado por defecto (sin JS ni salto al cargar)");
+  assert.match(det, /\bopen\b/, "el índice ya está desplegado cuando se abre el cajón");
   assert.match(bloqueMovil, /<summary\b[^>]*>[^<]*En esta página/);
   assert.match(bloqueMovil, /<ul class="toc">/, "mismos enlaces .toc (el resaltado de prose.ts los marca)");
   assert.match(bloqueMovil, /toc\.map\(/);
-  assert.ok(i < src.indexOf('class="prose"'), "va arriba, antes del artículo");
+  assert.ok(i > src.indexOf('<aside class="meta"'), "ya no ocupa otra fila antes del título");
   assert.match(src.slice(Math.max(0, i - 200), i), /toc\.length\s*>\s*1\s*&&/, "solo si hay índice");
 });
 
-test("C4 el índice de escritorio sigue abierto en el panel derecho (sin <details>) con su título", () => {
+test("C4 el mismo índice con título sirve al cajón móvil y de escritorio, sin duplicar enlaces", () => {
   const src = read(SLUG);
   const i = src.indexOf('<aside class="meta"');
   const a = src.slice(i, src.indexOf("</aside>", i));
-  assert.match(a, /class="toc-box"/);
+  assert.match(a, /class="[^"]*\btoc-box\b/);
   assert.match(a, /id="toc-title"/);
-  assert.doesNotMatch(a, /<details\b/);
+  assert.equal((src.match(/<ul class="toc">/g) ?? []).length, 1);
 });
 
 test("C4 global.css: .toc-movil oculto por defecto y visible solo bajo 900 px; foco visible en su summary; impresión lo oculta", () => {

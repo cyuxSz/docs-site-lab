@@ -97,7 +97,7 @@ test("bajas-pwa 1 · sigue habiendo un solo script en línea y la CSP toma su ha
   const base = leer("src/layouts/Base.astro");
   assert.equal((base.match(/is:inline/g) ?? []).length, 1);
   const cfg = leer("astro.config.mjs");
-  assert.match(cfg, /createHash\("sha256"\)\.update\(readFileSync\(new URL\("\.\/src\/scripts\/tema-inline\.js"/);
+  assert.match(cfg, /"tema-inline\.js"[^;]*hashEnLinea\(readFileSync\(new URL\(`\.\/src\/scripts\//);
   assert.ok(!/sha256-[A-Za-z0-9+/]{43}=/.test(cfg), "sin hash literal en astro.config.mjs");
 });
 

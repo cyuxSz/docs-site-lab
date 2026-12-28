@@ -15,6 +15,7 @@ const PAGINA = "src/pages/[project]/[disciplina].astro";
 const GRAFO = "src/pages/[project]/grafo.astro";
 const SCRIPT = "src/scripts/hardware-editor.ts";
 const COMPONENTE = "src/components/RoboticsGraph.tsx";
+const DETALLE = "src/components/DetalleNodo.tsx";
 const HTML_CRUDO = /innerHTML|outerHTML|insertAdjacentHTML|set:html|document\.write/;
 
 // Delimita la función completa (declaración → llave de cierre), contando llaves y saltando cadenas y comentarios.
@@ -59,7 +60,8 @@ test("graph.ts: GraphNode declara hwPagina y rosGraph usa enlacesHardware", () =
 
 // ---------- panel del grafo ----------
 test("RoboticsGraph: el panel del nodo enlaza a su página de hardware con un <a> real (teclado y lector de pantalla)", () => {
-  const src = leer(COMPONENTE);
+  assert.match(leer(COMPONENTE), /<DetalleNodo\s/);
+  const src = leer(COMPONENTE) + leer(DETALLE);
   assert.match(src, /node\.hwPagina\s*&&\s*\(?\s*<a\b[^>]*href=\{node\.hwPagina\.href\}[^>]*>\s*\{node\.hwPagina\.etiqueta\}\s*<\/a>/);
   assert.doesNotMatch(src, /<a\b[^>]*href=\{node\.hwPagina\.href\}[^>]*target=/, "misma pestaña: es una página del portal");
 });

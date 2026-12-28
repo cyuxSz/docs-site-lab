@@ -1,0 +1,29 @@
+---
+import { partirLectura } from "../lib/wiki-lectura.mjs";
+
+interface Props {
+  titulo: string;
+  intro?: string;
+  plegarSecciones?: boolean;
+}
+
+const { titulo, intro, plegarSecciones } = Astro.props;
+const { titulo: tituloOriginal, cuerpo, bloques } = partirLectura((await Astro.slots.render("default")) ?? "", plegarSecciones);
+---
+<header class="wiki-titular">
+  {tituloOriginal ? <Fragment set:html={tituloOriginal} /> : <h1>{titulo}</h1>}
+  {intro && <p class="wiki-intro">{intro}</p>}
+  <slot name="meta" />
+</header>
+<slot name="herramientas" />
+<slot name="flujo" />
+<div class="wiki-cuerpo">
+  <Fragment set:html={cuerpo} />
+</div>
+{bloques > 0 && (
+  <nav class="wiki-pasos" aria-label="Paso a paso" data-wiki-pasos data-pagefind-ignore="all" hidden>
+    <p role="status"><strong data-paso-actual></strong> <span data-paso-revisados></span></p>
+    <button type="button" data-paso-anterior>Anterior</button>
+    <button type="button" class="wiki-paso-siguiente" data-paso-siguiente>Revisado, siguiente</button>
+  </nav>
+)}

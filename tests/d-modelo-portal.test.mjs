@@ -87,7 +87,7 @@ test("CSP: idéntica a la de antes del lote (sin worker-src, blob: solo en img-s
   const config = (await import("../astro.config.mjs")).default;
   const csp = config.security.csp;
   assert.deepEqual(csp.scriptDirective.resources, ["'self'", "'wasm-unsafe-eval'"]);
-  assert.equal(csp.scriptDirective.hashes.length, 1, "solo el hash del script del tema");
+  assert.equal(csp.scriptDirective.hashes.length, 2, "solo los hashes de tema y tablero");
   assert.deepEqual(csp.styleDirective.resources, ["'self'", "'unsafe-inline'"]);
   assert.deepEqual(csp.directives, [
     "default-src 'self'",
@@ -208,7 +208,7 @@ test("página de hardware: ítem «Modelo 3D (STL o GLB)» después del de KiCad
 });
 
 test("script del editor: conecta el ítem con conectarInsertarModelo y lo trata igual que KiCad (disabled, hidden, modo visual)", () => {
-  const s = leer("src/scripts/hardware-editor.ts");
+  const s = leer("src/scripts/hardware-editor.ts") + leer("src/scripts/hardware-insertar.ts");
   assert.match(s, /import\s*\{[^}]*\bconectarInsertarModelo\b[^}]*\}\s*from\s*["']\.\/hardware-insertar-modelo["']/);
   assert.match(s, /conectarInsertarModelo\(/);
   assert.match(s, /btnInsertarModelo\s*=\s*\$<HTMLButtonElement>\("\[data-hw-insertar-modelo\]"\)/);
@@ -289,7 +289,7 @@ test("conectarInsertarModelo: archivo no válido o de más de 20 MB → error en
   const casos = [
     [[{ name: "pieza.step", size: 10 }], /\.stl.*\.glb|\.glb.*\.stl/],
     [[{ name: "a.stl", size: 10 }, { name: "b.glb", size: 10 }], /\.stl.*\.glb|\.glb.*\.stl/],
-    [[{ name: "enorme.glb", size: 20 * MB + 1 }], /^El visor muestra modelos de hasta 20 MB\. Súbelo con "Adjuntar archivo"\.$/],
+    [[{ name: "enorme.glb", size: 20 * MB + 1 }], /^El visor muestra modelos de hasta 20 MB\. Súbelo con "Adjuntar archivos"\.$/],
   ];
   for (const [archivos, re] of casos) {
     const c = conexion();

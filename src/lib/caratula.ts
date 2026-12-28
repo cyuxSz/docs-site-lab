@@ -37,6 +37,13 @@ export function datosTarjeta(json: unknown): { paginas: number; actualizado: str
   return { paginas: paginas.length, actualizado: valida ? (actualizado as string) : null };
 }
 
+// URLs de las páginas que hoy están en el índice de /api/hardware/ (mismo formato que se guarda al leerlas).
+export function rutasIndice(json: unknown, proyecto: string, disciplina: string): string[] {
+  const paginas = (json as { paginas?: unknown } | null)?.paginas;
+  if (!Array.isArray(paginas)) return [];
+  return paginas.flatMap((x) => (typeof x?.slug === "string" ? [`/${proyecto}/${disciplina}/?p=${encodeURIComponent(x.slug)}`] : []));
+}
+
 export function textoCifras(d: { paginas: number; actualizado: string | null }): string {
   if (d.paginas === 0) return "Sin páginas todavía";
   const base = d.paginas === 1 ? "1 página" : `${d.paginas} páginas`;

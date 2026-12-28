@@ -174,7 +174,7 @@ test("o3a r1 · pintarTexto nunca lanza y no interpreta lo que no es texto", asy
 test("o3a r1 · el aviso del editor (errorEditor, donde sale MENSAJE_EN_COLA) pasa por pintarTexto", () => {
   const src = readFileSync(new URL("../src/scripts/hardware-editor.ts", import.meta.url), "utf8");
   assert.ok(/import\s*\{[^}]*\bpintarTexto\b[^}]*\}\s*from "\.\.\/lib\/borradores"/.test(src), "el editor importa pintarTexto de ../lib/borradores");
-  assert.ok(/function errorEditor\(texto: string\)\s*\{\s*pintarTexto\(errEditor, texto\);?\s*\}/.test(src), "errorEditor delega en pintarTexto");
+  assert.ok(/function errorEditor\(texto: string\)\s*\{\s*pintarTexto\(errEditor, texto\);\s*conEnlaceSesion\(errEditor\);\s*\}/.test(src), "errorEditor delega en pintarTexto");
 });
 
 // ---------- 11. ninguna petición de la cola lleva Authorization ----------
@@ -376,7 +376,7 @@ test("o3a r1 · procesarCola acepta en excluir() una lista de ids (la sesión ab
 });
 
 test("o3a r1 · el editor excluye de la cola todas las sesiones del autoguardado (ids())", () => {
-  const src = readFileSync(new URL("../src/scripts/hardware-editor.ts", import.meta.url), "utf8");
+  const src = readFileSync(new URL("../src/scripts/hardware-borradores.ts", import.meta.url), "utf8");
   assert.ok(/excluir:\s*\(\)\s*=>\s*auto\?\.ids\(\)/.test(src), "excluir: () => auto?.ids() ?? []");
 });
 

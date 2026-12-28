@@ -280,7 +280,7 @@ function escenario({ registros = [], idbOpts = {}, onLine = true, doc = {} } = {
 
 test("o4b c1 · pwa.ts exporta los estados que se conservan y las funciones de los borradores al salir", async () => {
   const pwa = await cargar();
-  assert.deepEqual([...pwa.ESTADOS_A_CONSERVAR].sort(), ["conflicto", "no-enviable", "pendiente"]);
+  assert.deepEqual([...pwa.ESTADOS_A_CONSERVAR].sort(), ["conflicto", "local", "no-enviable", "pendiente"]);
   for (const f of ["contarBorradoresAConservar", "borrarBorradores", "textoAvisoSalir", "preguntarSalir"]) assert.equal(typeof pwa[f], "function", f);
 });
 
@@ -290,10 +290,10 @@ test("o4b c2 · contarBorradoresAConservar cuenta pendiente, conflicto y no-envi
   const { contarBorradoresAConservar } = await cargar();
   const idb = idbFalsa();
   idb.sembrar(BD, MIXTOS);
-  assert.equal(await contarBorradoresAConservar(idb), 4);
+  assert.equal(await contarBorradoresAConservar(idb), 5);
   assert.deepEqual(idb.ids(), ["c1", "l1", "n1", "p1", "p2", "s1"], "contar no borra");
   const vacia = idbFalsa();
-  vacia.sembrar(BD, [borrador("l1", "local")]);
+  vacia.sembrar(BD, [borrador("s1", "subido")]);
   assert.equal(await contarBorradoresAConservar(vacia), 0);
 });
 
@@ -314,7 +314,7 @@ test("o4b c2 · contarBorradoresAConservar da 0 sin IndexedDB, null si falla o s
   assert.ok(Date.now() - t0 < 1000, "respeta el tope");
   const perezosa = idbFalsa();
   perezosa.sembrar(BD, MIXTOS);
-  assert.equal(await contarBorradoresAConservar(() => perezosa), 4, "acepta una función que da la IndexedDB (acceso perezoso)");
+  assert.equal(await contarBorradoresAConservar(() => perezosa), 5, "acepta una función que da la IndexedDB (acceso perezoso)");
 });
 
 // ---------- 3. Lo que borra limpiarAlSalir ----------
@@ -408,7 +408,7 @@ test("o4b c4 · textoAvisoSalir: dice cuántos, en singular y plural, y que se b
 
 test("o4b c5 · sin borradores por conservar, «Salir» sale directo: sin diálogo, borra todo y navega", async () => {
   const { conectarSalir } = await cargar();
-  const s = escenario({ registros: [borrador("l1", "local"), borrador("s1", "subido")] });
+  const s = escenario({ registros: [borrador("s1", "subido")] });
   conectarSalir(s.d.doc, s.deps);
   const e = clic(s.d);
   assert.equal(e.defaultPrevented, true);
@@ -420,13 +420,24 @@ test("o4b c5 · sin borradores por conservar, «Salir» sale directo: sin diálo
   assert.deepEqual(s.nav.mensajes, [{ tipo: "salir" }]);
 });
 
+test("«Salir» pregunta antes de borrar un texto autoguardado que nadie llegó a guardar", async () => {
+  const { conectarSalir, textoAvisoSalir } = await cargar();
+  const s = escenario({ registros: [borrador("l1", "local")] });
+  conectarSalir(s.d.doc, s.deps);
+  clic(s.d);
+  await esperar(() => s.d.dlg.open || s.destinos.length);
+  assert.deepEqual(s.destinos, [], "no sale sin preguntar");
+  assert.equal(s.d.texto.textContent, textoAvisoSalir(1));
+  assert.deepEqual(s.idb.ids(), ["l1"], "el borrador sigue ahí");
+});
+
 test("o4b c5 · con borradores por conservar abre el diálogo con cuántos, foco en «Cancelar», y no borra nada todavía", async () => {
   const { conectarSalir, textoAvisoSalir } = await cargar();
   const s = escenario({ registros: MIXTOS });
   conectarSalir(s.d.doc, s.deps);
   clic(s.d);
   await esperar(() => s.d.dlg.open);
-  assert.equal(s.d.texto.textContent, textoAvisoSalir(4));
+  assert.equal(s.d.texto.textContent, textoAvisoSalir(5));
   assert.equal(s.d.texto.children.length, 0, "texto llano");
   assert.equal(s.d.doc.activeElement, s.d.no, "el foco empieza en «Cancelar» (lo que no borra)");
   await pausa();

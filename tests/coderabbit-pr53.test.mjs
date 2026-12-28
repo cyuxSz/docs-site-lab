@@ -1,7 +1,7 @@
 // CodeRabbit PR #53: el eco asíncrono de `toggle` al cargar no debe pisar la preferencia; rutas no pinta índices vacíos.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
@@ -31,7 +31,24 @@ test("jsdom: el grupo actual con preferencia «cerrado» no la pisa al cargar", 
   assert.equal(alm.a, false);
 });
 
-test("slug.astro: «En esta página» (móvil y escritorio) no se pinta en rutas", () => {
+test("rutas conserva los roles y no ofrece un índice de página a ningún ancho", () => {
   const src = read("src/pages/[project]/[...slug].astro");
-  assert.equal(src.match(/!esRutas && toc\.length > 1 &&/g)?.length, 2);
+  assert.match(src, /\{!esRutas && toc\.length > 1 && \(\s*<nav class="toc-movil toc-box"/, "el índice adaptativo se omite en rutas");
+  assert.match(src, /const hayCajonDer = \(!esRutas && toc\.length > 1\)/);
+  assert.match(src, /data-barra="der"\s+disabled=\{!hayCajonDer\}/);
+
+  const html = new URL("../dist/uuv/rutas/index.html", import.meta.url);
+  if (!existsSync(html)) return; // Sin build se conserva la guarda de la plantilla.
+  const { window } = new JSDOM(readFileSync(html, "utf8"));
+  try {
+    const d = window.document;
+    assert.equal(d.querySelectorAll('nav[aria-label="En esta página"], #barra-der .toc').length, 0);
+    const boton = d.querySelector(".pagina-cabecera [data-barra=der]");
+    assert.ok(boton?.disabled, "el acceso compartido por móvil y escritorio no abre un cajón vacío");
+    assert.equal(boton.getAttribute("aria-expanded"), "false");
+    assert.ok(d.querySelectorAll(".rutas-roles input[name=rol]").length > 1);
+    assert.ok(d.querySelector(".rutas-panel[data-rol]:not([hidden]) .rutas-pasos a[href]"));
+  } finally {
+    window.close();
+  }
 });

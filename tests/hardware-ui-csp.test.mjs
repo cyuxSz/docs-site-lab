@@ -28,8 +28,8 @@ test("CSP: sin comodines, sin worker-src ni hosts de almacenamiento; scripts y e
   assert.deepEqual(csp.directives.filter((d) => /blob:/.test(d)), ["img-src 'self' data: blob:"]);
   assert.doesNotMatch(JSON.stringify([csp.scriptDirective, csp.styleDirective]), /blob:/);
   assert.deepEqual(csp.scriptDirective.resources, ["'self'", "'wasm-unsafe-eval'"]);
-  assert.equal(csp.scriptDirective.hashes.length, 1, "solo el hash del tema");
-  assert.match(leer("astro.config.mjs"), /hashes:\s*\[\s*temaHash\s*\]/);
+  assert.equal(csp.scriptDirective.hashes.length, 2, "solo los hashes del tema y tablero");
+  assert.match(leer("astro.config.mjs"), /hashes:\s*\[\s*temaHash,\s*tableroHash\s*\]/);
   assert.deepEqual(csp.styleDirective.resources, ["'self'", "'unsafe-inline'"]);
 });
 

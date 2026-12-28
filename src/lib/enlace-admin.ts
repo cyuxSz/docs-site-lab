@@ -2,7 +2,7 @@
 // Es solo un atajo visual: el Worker sigue exigiendo admin en /admin* y /api/admin*. Nada aquí lanza ni escribe HTML.
 import { CLAVE_USUARIO } from "./pwa.ts";
 
-type Respuesta = { ok: boolean; json(): Promise<unknown> };
+type Respuesta = { ok: boolean; status?: number; json(): Promise<unknown> };
 type Pedir = (url: string, init: { credentials: "same-origin"; cache: "no-store" }) => Promise<Respuesta>;
 type DocLike = { querySelector(sel: string): Element | null; activeElement?: Element | null; location?: { pathname?: string } | null };
 type WinLike = { addEventListener(tipo: string, fn: (e: Event) => void): void };
@@ -17,7 +17,10 @@ function esRutaAdmin(pathname: unknown): boolean {
   return typeof pathname === "string" && (pathname === "/admin" || pathname.startsWith("/admin/"));
 }
 
-export async function conectarEnlaceAdmin(doc: DocLike, win: WinLike, { pedir }: { pedir: Pedir }): Promise<unknown> {
+// Devuelve la respuesta de /auth/me, o null si no la hay; si mientras tanto se volvió a preguntar, la de la última consulta.
+// `alResponder` recibe de quién es la sesión cada vez que el servidor lo dice, también después de cargar: el login, o null si
+// no hay (401, 403 o sin login). Un fallo de conexión o del servidor no dice nada y no avisa.
+export async function conectarEnlaceAdmin(doc: DocLike, win: WinLike, { pedir, alResponder }: { pedir: Pedir; alResponder?: (login: string | null) => void }): Promise<unknown> {
   let enlace: HTMLElement | null = null;
   try {
     enlace = doc.querySelector("[data-admin-enlace]") as HTMLElement | null;
@@ -60,17 +63,29 @@ export async function conectarEnlaceAdmin(doc: DocLike, win: WinLike, { pedir }:
     } catch {}
   };
 
-  const consultar = async (): Promise<unknown> => {
+  let ultima: Promise<unknown> = Promise.resolve(null);
+  const consultar = (): Promise<unknown> => (ultima = preguntar());
+  const preguntar = async (): Promise<unknown> => {
     const n = ++secuencia;
     ocultar();
     let me: unknown = null;
+    let responde = false;
     try {
       const r = await pedir("/auth/me", { credentials: "same-origin", cache: "no-store" });
-      me = r && r.ok ? await r.json() : null;
+      responde = r?.status === 401 || r?.status === 403;
+      if (r?.ok) {
+        me = await r.json();
+        responde = true;
+      }
     } catch {
       me = null;
     }
-    if (n === secuencia) aplicar(me);
+    if (n !== secuencia) return ultima;
+    aplicar(me);
+    if (responde) {
+      const login = (me as { login?: unknown } | null)?.login;
+      alResponder?.(typeof login === "string" && login ? login : null);
+    }
     return me;
   };
 

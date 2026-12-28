@@ -1,0 +1,122 @@
+{
+  "textos": [
+    "^Portal construido el ",
+    "^Último intento: ",
+    "^hace (un momento|\\d+ (segundos?|minutos?|horas?|días?|semanas?|mes(es)?|años?))$",
+    "^Abrir →$",
+    "^Afirmaciones verificadas$",
+    "^Documentación técnica de los vehículos de VantTEC\\. El software se genera desde su repositorio: wiki, grafo de nodos ROS y afirmaciones que enlazan a la línea de código que las respalda\\. La electrónica y la mecánica se documentan aquí mismo, con páginas, imágenes y archivos que el equipo edita\\.$",
+    "^Explorar UUV$",
+    "^Proyectos$",
+    "^Páginas de wiki$",
+    "^Software, electrónica y mecánica de$",
+    "^VantTEC · Documentación técnica$",
+    "^cada vehículo$"
+  ],
+  "enlaces": [],
+  "retiros": [
+    {
+      "ruta": "/uuv/software/",
+      "tipo": "texto",
+      "valor": "Páginas de UUV · uuv_software",
+      "motivo": "Decisión del usuario (U3b): se retira el índice duplicado de Software; las páginas siguen en las tarjetas del tablero y en la navegación de Wiki."
+    },
+    {
+      "ruta": "/uuv/software/",
+      "tipo": "control",
+      "valor": "boton:Páginas de UUV · uuv_software",
+      "motivo": "Decisión del usuario (U3b): se retira el botón móvil del mismo índice duplicado; las tarjetas permiten recorrer las mismas páginas."
+    },
+    {
+      "ruta": "/uuv/software/",
+      "tipo": "texto",
+      "valor": "Secciones de UUV",
+      "motivo": "Decisión del usuario (U3b): se retira el encabezado de pestañas duplicado en Software; se conservan sus destinos en las tarjetas y enlaces del tablero."
+    },
+    {
+      "ruta": "/uuv/software/",
+      "tipo": "control",
+      "valor": "boton:Empezar",
+      "motivo": "Decisión del usuario (U3b): se retira el acordeón duplicado; Empezar conserva sus enlaces y el control +N en la tarjeta."
+    },
+    {
+      "ruta": "/uuv/software/",
+      "tipo": "control",
+      "valor": "boton:Arquitectura",
+      "motivo": "Decisión del usuario (U3b): se retira el acordeón duplicado; Arquitectura conserva sus enlaces y el control +N en la tarjeta."
+    },
+    {
+      "ruta": "/uuv/software/",
+      "tipo": "control",
+      "valor": "boton:Paquetes",
+      "motivo": "Decisión del usuario (U3b): se retira el acordeón duplicado; Paquetes conserva sus enlaces y el control +N en la tarjeta."
+    },
+    {
+      "ruta": "/uuv/software/",
+      "tipo": "control",
+      "valor": "boton:Operación",
+      "motivo": "Decisión del usuario (U3b): se retira el acordeón duplicado; Operación conserva sus enlaces y el control +N en la tarjeta."
+    },
+    {
+      "ruta": "/uuv/software/",
+      "tipo": "control",
+      "valor": "boton:Discrepancias (a revisar)",
+      "motivo": "Decisión del usuario (U3b): se retira el acordeón duplicado; la única página de Discrepancias sigue accesible directamente en la tarjeta."
+    },
+    {
+      "ruta": "/uuv/software/",
+      "tipo": "texto",
+      "valor": "Wiki",
+      "motivo": "Decisión del usuario (U3b): se retira el enlace suelto tachado a Wiki. Quickstart, su mismo destino, sigue en el tablero de Empezar."
+    },
+    {
+      "ruta": "/uuv/software/",
+      "tipo": "enlace",
+      "valor": "/uuv/software/#diagramas",
+      "motivo": "Decisión del usuario (U3b): se retira el salto redundante dentro de Software; la pieza ofrece el acceso y el ancla pública #diagramas se conserva."
+    },
+    {
+      "ruta": "/uuv/software/",
+      "tipo": "texto",
+      "valor": "Elegir mi ruta →",
+      "motivo": "Decisión del usuario (U3b): el enlace y su explicación se conservan, sin el texto repetido de la gran tarjeta."
+    },
+    {
+      "ruta": "/uuv/software/",
+      "tipo": "texto",
+      "valor": "Leer →",
+      "motivo": "Decisión del usuario (U3b): las páginas se abren desde el tablero y sus descripciones continúan en Empieza aquí, sin repetir los botones de lectura."
+    },
+    {
+      "ruta": "/uuv/software/",
+      "tipo": "texto",
+      "valor": "Resumen de discrepancias (a revisar)",
+      "motivo": "La misma página se abre desde la tarjeta Discrepancias en Recursos."
+    }
+  ],
+  "motivos": {
+    "^Abrir →$": "retirado por decisión del usuario 15-dic (U2b)",
+    "^Afirmaciones verificadas$": "retirado por decisión del usuario 15-dic (U2b)",
+    "^Documentación técnica de los vehículos de VantTEC\\. El software se genera desde su repositorio: wiki, grafo de nodos ROS y afirmaciones que enlazan a la línea de código que las respalda\\. La electrónica y la mecánica se documentan aquí mismo, con páginas, imágenes y archivos que el equipo edita\\.$": "retirado por decisión del usuario 15-dic (U2b)",
+    "^Explorar UUV$": "retirado por decisión del usuario 15-dic (U2b)",
+    "^Proyectos$": "retirado por decisión del usuario 15-dic (U2b)",
+    "^Páginas de wiki$": "retirado por decisión del usuario 15-dic (U2b)",
+    "^Software, electrónica y mecánica de$": "retirado por decisión del usuario 15-dic (U2b)",
+    "^VantTEC · Documentación técnica$": "retirado por decisión del usuario 15-dic (U2b)",
+    "^cada vehículo$": "retirado por decisión del usuario 15-dic (U2b)"
+  },
+  "traslados": {
+    "/uuv/novedades/": [
+      "/uuv/quickstart/",
+      "/uuv/software/",
+      "/uuv/"
+    ],
+    "/uuv/software/": [
+      "/uuv/software/paquetes/",
+      "/uuv/software/diagramas/",
+      "/uuv/software/acerca/",
+      "/uuv/grafo/",
+      "/uuv/discrepancias/"
+    ]
+  }
+}

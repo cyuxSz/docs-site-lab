@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { JSDOM } from "jsdom";
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const exists = (p) => existsSync(new URL(`../${p}`, import.meta.url));
@@ -158,10 +159,21 @@ test("lectura.ts y prose.ts usan decodificarAncla en vez de decodeURIComponent d
   }
 });
 
-test("Ajustes de lectura: summary descriptivo", () => {
+test("Ajustes de lectura: el resumen compacto conserva su nombre accesible", () => {
   const s = read("src/pages/[project]/[...slug].astro");
-  assert.match(s, /<summary>Ajustes de texto<\/summary>/);
+  assert.match(s, /<summary\b[^>]*aria-label="Ajustes de texto"[^>]*>/);
   assert.doesNotMatch(s, /<summary>Texto<\/summary>/);
+  const html = "dist/uuv/packages/uuv_control/index.html";
+  if (!exists(html)) return;
+  const { window } = new JSDOM(read(html));
+  try {
+    const resumen = window.document.querySelector('details[data-lectura-ajustes] > summary');
+    assert.equal(resumen?.getAttribute("aria-label"), "Ajustes de texto");
+    assert.equal(resumen?.querySelector(".sr-only")?.textContent, "Ajustes de texto");
+    assert.equal(resumen?.querySelector('[aria-hidden="true"]')?.textContent, "Aa");
+  } finally {
+    window.close();
+  }
 });
 
 test(".to-top sube cuando la barra de resaltado está visible", () => {
@@ -188,4 +200,14 @@ test("Sin scripts en línea nuevos: Base conserva un solo is:inline y los compon
 test("impresión: las citas de código no imprimen su URL", () => {
   const css = readFileSync(new URL("../src/styles/global.css", import.meta.url), "utf8");
   assert.match(css, /a\[href\^="http"\]:not\(\[href\*="\/blob\/"\]\[href\*="#L"\]\)::after/);
+});
+
+test("@media print: la paleta de la Wiki también pasa a negro sobre blanco en los dos temas", () => {
+  const src = readFileSync(new URL("../src/styles/pagina.css", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const regla = src.match(/@media print \{(?:(?!\n\})[^])*?html\[data-enfoque-wiki="1"\],\s*html\[data-enfoque-wiki="1"\]\[data-theme="light"\] \{([^}]*)\}/);
+  assert.ok(regla, "falta la paleta de impresión de la Wiki");
+  const valor = (n) => regla[1].match(new RegExp(`--wiki-${n}:\\s*([^;]+);`))?.[1];
+  for (const n of ["fondo", "capa", "superficie"]) assert.equal(valor(n), "#fff", n);
+  for (const [n, v] of [["texto", "#000"], ["tenue", "#222"], ["linea", "#888"], ["via", "#000"]]) assert.equal(valor(n), v, n);
+  assert.ok(regla.index > src.lastIndexOf("--wiki-fondo: #f6f8fc"), "va después de las paletas de pantalla");
 });

@@ -1,5 +1,5 @@
 // Lógica pura de las barras laterales de la wiki: plegado en escritorio (persistente), cajones en móvil y modo enfoque
-// (no persistente). El script del navegador (src/scripts/barras.ts) solo traduce eventos y aplica el estado.
+// (persistente en localStorage). El script del navegador (src/scripts/barras.ts) solo traduce eventos y aplica el estado.
 export type Lado = "izq" | "der";
 export interface EstadoBarras {
   izqPlegada: boolean;
@@ -19,6 +19,7 @@ export interface AlmacenBarras {
 }
 
 export const CLAVES_BARRA = { izq: "wiki:barra-izq", der: "wiki:barra-der" } as const;
+export const CLAVE_ENFOQUE = "wiki:enfoque";
 export const ANCHO_CAJON = 900;
 export const esMovil = (ancho: number): boolean => ancho < ANCHO_CAJON;
 
@@ -79,4 +80,25 @@ export function guardarBarras(alm: AlmacenBarras, e: EstadoBarras): void {
   } catch {
     /* almacén no disponible */
   }
+}
+
+export function leerEnfoque(alm: AlmacenBarras): boolean {
+  try {
+    return alm.get(CLAVE_ENFOQUE) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function guardarEnfoque(alm: AlmacenBarras, on: boolean): void {
+  try {
+    if (on) alm.set(CLAVE_ENFOQUE, "1");
+    else alm.remove(CLAVE_ENFOQUE);
+  } catch {
+    /* almacén no disponible */
+  }
+}
+
+export function etiquetaEnfoque(on: boolean): string {
+  return on ? "Salir del enfoque" : "Enfoque";
 }

@@ -87,7 +87,7 @@ test("CSP sin aflojar: estilos como hoy ('self' 'unsafe-inline'), sin unsafe-eva
 });
 
 test("las tarjetas de bloques salen del renderizador saneado de la lectura (vistaBloque + crearRenderizador)", () => {
-  const js = leer(SCRIPT);
+  const js = `${leer(SCRIPT)}\n${leer("src/scripts/hardware-pintar.ts")}`;
   // El `html` que recibe vistaBloque es el de cargarRender(), que es crearRenderizador(window, { proyecto }) (marked + DOMPurify).
   assert.match(js, /cargaRender \?\?= import\("\.\.\/lib\/hardware-md"\)\.then\(\(m\) => \(\{ \.\.\.m\.crearRenderizador\(window, \{ proyecto \}\)/);
   const montar = js.match(/async function montarVisual[^]*?\r?\n  \}\r?\n/)?.[0] ?? "";
@@ -145,13 +145,13 @@ test("hardware-editor.ts: conmutador con aria-pressed y los dos modos editan el 
 });
 
 test("hardware-editor.ts: adjuntar, PDF, BOM y diagramas se insertan en el cursor del editor visual", () => {
-  const js = leer(SCRIPT);
+  const js = leer(SCRIPT) + leer("src/scripts/hardware-diagramas.ts");
   assert.ok((js.match(/insertarMarkdown\(/g) ?? []).length >= 2, "enlaces de archivo y bloques");
   assert.match(js, /reemplazarDiagrama\([^)]*getMarkdown\(\)|reemplazarDiagrama\(\s*contenido\w*\(\)/, "segundo guardado del diagrama sobre el Markdown del editor");
 });
 
 test("hardware-editor.ts: pegar y soltar archivos también en el editor visual (y antes que Milkdown)", () => {
-  const js = leer(SCRIPT);
+  const js = leer("src/scripts/hardware-insertar.ts");
   assert.ok((js.match(/"paste"/g) ?? []).length >= 2, "paste en textarea y en el editor visual");
   assert.ok((js.match(/"drop"/g) ?? []).length >= 2, "drop en textarea y en el editor visual");
   // Argumento efectivo (sin comentarios): escuchar(..., capture = true) o { capture: true }.
@@ -163,7 +163,7 @@ test("hardware-editor.ts: pegar y soltar archivos también en el editor visual (
 });
 
 test("hardware-editor.ts: «Editar diagrama» funciona desde la tarjeta del editor visual", () => {
-  const js = leer(SCRIPT);
+  const js = leer("src/scripts/hardware-diagramas.ts");
   assert.ok((js.match(/closest<HTMLButtonElement>\("button\.hw-diagrama-editar"\)/g) ?? []).length >= 2, "delegación en la lectura y en el editor visual");
 });
 

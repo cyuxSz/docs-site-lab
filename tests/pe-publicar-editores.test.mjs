@@ -157,10 +157,17 @@ test("3 · despacho: mismos inputs (origen=portal, solicitante=<login de la sesi
   const env = await escenario({ DEPLOY_DISPATCH_TOKEN: TOKEN_GH });
   const r = await publicar(env, "ana", "p-uno");
   assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { publicado: false, despachado: true, mensaje: AVISO_DESPACHO });
+  {
+    const { desde: _d, ejecuciones: _e, ...resto } = await r.json(); // los comprueba ola7-publicar-estado
+    assert.deepEqual(resto, { publicado: false, despachado: true, mensaje: AVISO_DESPACHO });
+  }
   assert.equal(llamadas.length, 1);
   assert.equal(llamadas[0].url, "https://api.github.com/repos/cyuxSz/docs-site-lab/actions/workflows/deploy-cloudflare.yml/dispatches");
   assert.deepEqual(JSON.parse(llamadas[0].init.body), { ref: "main", inputs: { proyecto: "p-uno", origen: "portal", solicitante: "ana" } });
+
+  // Queda anotado cuándo se pidió: hasta que llegue ese despliegue no se borran archivos «sin usar».
+  const anotada = await env.DB.prepare("SELECT v FROM claves WHERE k = 'publicacion:pedida'").first();
+  assert.ok(Math.abs(Date.parse(anotada.v) - Date.now()) < 60_000);
 
   // El solicitante sale de la sesión: un campo del cuerpo no lo cambia.
   await pedir(env, RUTA, { login: "gina", method: "POST", body: { proyecto: "p-uno", solicitante: "otra" } });

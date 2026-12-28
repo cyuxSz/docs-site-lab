@@ -1,8 +1,13 @@
 // Rutas por rol en el navegador: página /<id>/rutas/ (checklist) y bloque "Ruta X · paso N de M" al pie de cada paso.
 // El texto de la wiki llega por atributos de datos y se pinta con textContent; nunca con HTML.
-import { activarRuta, almacenSeguro, claveRol, desactivarRuta, leidos, marcar, pasoActivo, progreso, reiniciar, rolGuardado, textoContinuar, type Ruta } from "../lib/rutas.ts";
+import { activarRuta, almacenSeguro, claveRol, desactivarRuta, leidos, marcar, pasoActivo, progreso, reiniciar, rolDeHash, rolGuardado, textoContinuar, type Ruta } from "../lib/rutas.ts";
+import { almacenPersonal, cuentaComprobada } from "../lib/cuenta-lectura.ts";
+import { claveRolOmitidoSoftware } from "../lib/progreso-lectura.ts";
 
-const alm = almacenSeguro(() => localStorage);
+// Lo de cada cuenta. Al saberse cuál es, se vuelve a pintar con su avance.
+const repintar: Array<() => void> = [];
+const { alm, cambiar } = almacenPersonal(document, almacenSeguro(() => localStorage), () => repintar.forEach((f) => f()));
+const comprobada = cuentaComprobada(document);
 const parse = (s: string | undefined): Ruta[] => {
   try {
     const v = JSON.parse(s ?? "[]");
@@ -46,16 +51,35 @@ if (root) {
     document.dispatchEvent(new CustomEvent("rutas:rol", { detail: { rol: id } }));
   };
 
-  const inicial = rolGuardado(alm, proyecto, rutas) ?? rutas[0]?.id;
+  const elegirRol = (rol: string) =>
+    cambiar(() => {
+      alm.remove(claveRolOmitidoSoftware(proyecto));
+      if (alm.get(claveRol(proyecto)) !== rol) alm.set(claveRol(proyecto), rol);
+    });
+  // Ruta elegida en la portada: se guarda como elección y se quita el hash para que no gane a un cambio posterior al recargar.
+  const pedido = rolDeHash(location.hash, rutas);
+  if (pedido) {
+    elegirRol(pedido);
+    history.replaceState(history.state, "", location.pathname + location.search);
+  }
+  const inicial = pedido ?? rolGuardado(alm, proyecto, rutas) ?? rutas[0]?.id;
   if (inicial) mostrar(inicial);
+  repintar.push(() => {
+    const rol = rolGuardado(alm, proyecto, rutas) ?? inicial;
+    if (rol) mostrar(rol);
+  });
 
-  radios.forEach((r) =>
+  for (const r of radios) {
+    // Un clic sobre el radio ya marcado es una elección explícita, sin evento change.
+    r.addEventListener("click", () => {
+      if (r.checked) elegirRol(r.value);
+    });
     r.addEventListener("change", () => {
       if (!r.checked) return;
-      alm.set(claveRol(proyecto), r.value);
+      elegirRol(r.value);
       mostrar(r.value);
-    }),
-  );
+    });
+  }
 
   const dlg = root.querySelector<HTMLDialogElement>("dialog#rutas-reiniciar");
   const txt = dlg?.querySelector<HTMLElement>("#rutas-reiniciar-texto");
@@ -80,13 +104,20 @@ if (root) {
     panel.addEventListener("change", (e) => {
       const c = e.target as HTMLInputElement;
       if (c.type !== "checkbox") return;
-      marcar(alm, proyecto, ruta.id, ruta.pasos[Number(c.dataset.i)], c.checked, Number(c.dataset.i));
+      cambiar(() => {
+        marcar(alm, proyecto, ruta.id, ruta.pasos[Number(c.dataset.i)], c.checked, Number(c.dataset.i));
+      });
       pintar(ruta, panel);
     });
-    panel.querySelector("[data-continuar]")?.addEventListener("click", () => {
+    panel.querySelector("[data-continuar]")?.addEventListener("click", async () => {
+      await comprobada; // antes no se sabe qué pasos lleva hechos, y al salir de la página se perdería la ruta elegida
+      if (panel.hidden) return; // mientras tanto eligió otro rol
       const { siguiente } = progreso(leidos(alm, proyecto, ruta));
       if (siguiente === null) return;
-      activarRuta(alm, proyecto, ruta.id);
+      cambiar(() => {
+        alm.remove(claveRolOmitidoSoftware(proyecto));
+        activarRuta(alm, proyecto, ruta.id);
+      });
       location.href = ruta.pasos[siguiente].route;
     });
     const btnReiniciar = panel.querySelector<HTMLButtonElement>("[data-reiniciar]");
@@ -94,7 +125,7 @@ if (root) {
       if (!dlg) return;
       if (txt) txt.textContent = `¿Reiniciar la ruta ${ruta.nombre}? Se borrará lo que marcaste como leído.`;
       pendiente = () => {
-        reiniciar(alm, proyecto, ruta);
+        cambiar(() => reiniciar(alm, proyecto, ruta));
         pintar(ruta, panel);
       };
       origen = btnReiniciar;
@@ -127,7 +158,9 @@ if (pie) {
       const box = document.createElement("input");
       box.type = "checkbox";
       box.checked = l[i];
-      box.addEventListener("change", () => marcar(alm, proyecto, ruta.id, ruta.pasos[i], box.checked, i));
+      box.addEventListener("change", () => {
+        cambiar(() => marcar(alm, proyecto, ruta.id, ruta.pasos[i], box.checked, i));
+      });
       label.append(box, document.createTextNode(" Marcar como leído"));
 
       const nav = document.createElement("a");
@@ -147,7 +180,11 @@ if (pie) {
       salir.setAttribute("aria-label", `Salir de la ruta ${ruta.nombre}`);
       salir.title = `Salir de la ruta ${ruta.nombre}`;
       salir.addEventListener("click", () => {
-        desactivarRuta(alm, proyecto);
+        // Terminar la ruta deja Software sin filtro, pero conserva el rol de rutas y tutoriales.
+        cambiar(() => {
+          if (rolGuardado(alm, proyecto, rutas) === ruta.id) alm.set(claveRolOmitidoSoftware(proyecto), ruta.id);
+          desactivarRuta(alm, proyecto);
+        });
         pie.hidden = true;
         const h1 = document.querySelector<HTMLElement>("h1");
         if (h1) {
@@ -161,6 +198,7 @@ if (pie) {
     }
   };
   pintarPie();
+  repintar.push(pintarPie);
   // El script no usa AbortController ni astro:before-swap: se ejecuta una vez por carga de página.
   window.addEventListener("hashchange", pintarPie);
 }

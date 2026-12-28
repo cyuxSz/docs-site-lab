@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { ordenTapar } from "../tools/proyecto-valido.mjs";
 
 const leer = (p) => {
   const url = new URL(`../${p}`, import.meta.url);
@@ -141,7 +142,7 @@ test("deploy-cloudflare: build con DOCS_GITHUB_TOKEN y DOCS_SOLO_PROYECTO, despu
   assert.ok(iCi >= 0 && iBuild > iCi);
   const b = ps[iBuild];
   assert.match(b, /DOCS_GITHUB_TOKEN:\s*\$\{\{\s*secrets\.DOCS_GITHUB_TOKEN\s*\}\}/);
-  assert.match(b, /DOCS_SOLO_PROYECTO:\s*\$\{\{\s*env\.PROYECTO\s*\}\}/);
+  assert.match(b, /DOCS_SOLO_PROYECTO:\s*\$\{\{[^}]*inputs\.proyecto[^}]*client_payload\.proyecto[^}]*\}\}/);
   assert.match(sinComentarios(wf()), /node-version:\s*["']?26["']?/);
 });
 
@@ -154,23 +155,43 @@ test("deploy-cloudflare: guarda de secrets → ::warning:: y salida, sin fallar"
   assert.doesNotMatch(g, /exit 1|continue-on-error/, "sin secrets termina en verde");
 });
 
-test("deploy-cloudflare: wrangler-action deploy solo si la guarda lo permite", () => {
+test("deploy-cloudflare: despliega con Wrangler solo si la guarda lo permite", () => {
   const ps = pasos(sinComentarios(wf()));
   const esWrangler = (p) => /uses:\s*cloudflare\/wrangler-action@[0-9a-f]{40}\s*$/m.test(p);
   const guarda = /if:\s*.*steps\.[\w-]+\.outputs\.listo\s*==\s*'true'/;
-  const iW = ps.findIndex((p) => esWrangler(p) && /command:\s*deploy\s*$/m.test(p));
-  assert.ok(iW >= 0, "hay un paso wrangler-action (SHA fijado) con command: deploy");
+  const iW = ps.findIndex((p) => /run:\s*npx wrangler deploy\s*$/m.test(p));
+  assert.ok(iW >= 0, "hay un paso que despliega con el Wrangler del proyecto");
   const iBuild = ps.findIndex((p) => /run:\s*npm run build\b/.test(p));
   assert.ok(iW > iBuild, "despliega después del build");
   const w = ps[iW];
   assert.match(w, guarda);
-  assert.match(w, /apiToken:\s*\$\{\{\s*secrets\.CLOUDFLARE_API_TOKEN\s*\}\}/);
-  assert.match(w, /accountId:\s*\$\{\{\s*secrets\.CLOUDFLARE_ACCOUNT_ID\s*\}\}/);
+  assert.match(w, /CLOUDFLARE_API_TOKEN:\s*\$\{\{\s*secrets\.CLOUDFLARE_API_TOKEN\s*\}\}/);
+  assert.match(w, /CLOUDFLARE_ACCOUNT_ID:\s*\$\{\{\s*secrets\.CLOUDFLARE_ACCOUNT_ID\s*\}\}/);
   // M2c: las migraciones D1 remotas van antes del deploy y con la misma guarda.
   const iM = ps.findIndex((p) => esWrangler(p) && /command:\s*d1 migrations apply docs-site --remote\s*$/m.test(p));
   assert.ok(iM >= 0, "hay un paso wrangler-action con d1 migrations apply docs-site --remote");
   assert.ok(iM < iW, "las migraciones van antes del deploy");
   assert.match(ps[iM], guarda);
+});
+
+test("deploy-cloudflare: el registro público no enseña rutas de páginas ni un proyecto que solo está en D1", () => {
+  const ps = pasos(sinComentarios(wf()));
+  // Wrangler escribe «+ /ruta» por cada archivo que sube, salvo con este nivel.
+  assert.match(ps.find((p) => /wrangler deploy/.test(p)), /WRANGLER_LOG:\s*warn\b/);
+  assert.ok(!ps.some((p) => /wrangler-action@/.test(p) && /command:\s*deploy\s*$/m.test(p)));
+  // Actions enseña el env de cada paso: el proyecto no aparece en ninguno antes de taparlo, ni en el del job.
+  const iTapar = ps.findIndex((p) => p.includes('node tools/proyecto-valido.mjs --tapar "$GITHUB_EVENT_PATH"'));
+  assert.ok(iTapar >= 0, "hay un paso que lo tapa");
+  const dePedido = /inputs\.proyecto|client_payload\.proyecto/;
+  ps.forEach((p, i) => assert.ok(i > iTapar || !dePedido.test(p), `el paso ${i} lo enseñaría`));
+  assert.doesNotMatch(sinComentarios(wf()).split(/^    steps:/m)[0].split(/^jobs:/m)[1], dePedido, "el env del job sale en todos los pasos");
+});
+
+test("ordenTapar: tapa un proyecto que solo está en D1 y deja ver los de projects.json", () => {
+  const publicos = [{ id: "uuv" }];
+  assert.equal(ordenTapar({ inputs: { proyecto: "secreto-1" } }, publicos), "::add-mask::secreto-1");
+  assert.equal(ordenTapar({ client_payload: { proyecto: "secreto-1" } }, publicos), "::add-mask::secreto-1");
+  for (const e of [{ inputs: { proyecto: "uuv" } }, {}, null, { inputs: null }, { inputs: { proyecto: "x\n::error::y" } }, { inputs: { proyecto: 3 } }]) assert.equal(ordenTapar(e, publicos), "");
 });
 
 test("ejemplo notify: workflow_dispatch del deploy con proyecto y sha, token por env:", () => {

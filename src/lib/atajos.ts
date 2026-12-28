@@ -69,19 +69,52 @@ export function enComponente(e: { target?: unknown; composedPath?: () => unknown
   return esAnfitrion(activo);
 }
 
-export function destino(accion: Accion | null, rutas: { wiki?: string; grafo?: string; novedades?: string }): string | null {
+export interface RutasAtajos {
+  wiki?: string;
+  grafo?: string;
+  novedades?: string;
+}
+
+export function destino(accion: Accion | null, rutas: RutasAtajos): string | null {
   if (accion === "wiki" || accion === "grafo" || accion === "novedades") return rutas[accion] || null;
   return null;
 }
 
-export const ATAJOS: { teclas: string[]; descripcion: string }[] = [
-  { teclas: ["g", "w"], descripcion: "Ir a la wiki" },
-  { teclas: ["g", "g"], descripcion: "Ir al grafo" },
-  { teclas: ["g", "n"], descripcion: "Ir a novedades" },
+/**
+ * Rutas de navegación rápida disponibles para un proyecto.
+ * Sin software no incluye grafo ni novedades, y sin proyecto no devuelve rutas.
+ */
+export function rutasAtajos(project?: { id: string; wiki?: string; software?: boolean }): RutasAtajos {
+  if (!project) return {};
+  if (project.software === false) return project.wiki ? { wiki: project.wiki } : {};
+  return {
+    wiki: project.wiki,
+    grafo: `/${project.id}/grafo/`,
+    novedades: `/${project.id}/novedades/`,
+  };
+}
+
+export interface AtajoInfo {
+  teclas: string[];
+  descripcion: string;
+  accion?: Accion;
+}
+
+export const ATAJOS: AtajoInfo[] = [
+  { teclas: ["g", "w"], descripcion: "Ir a la wiki", accion: "wiki" },
+  { teclas: ["g", "g"], descripcion: "Ir al grafo", accion: "grafo" },
+  { teclas: ["g", "n"], descripcion: "Ir a novedades", accion: "novedades" },
   { teclas: ["?"], descripcion: "Mostrar u ocultar esta ayuda" },
   { teclas: ["["], descripcion: "Mostrar u ocultar la navegación" },
   { teclas: ["]"], descripcion: "Mostrar u ocultar el índice o los datos de la página" },
-  { teclas: ["f"], descripcion: "Modo lectura (enfoque: oculta las barras laterales)" },
+  { teclas: ["f"], descripcion: "Modo lectura (enfoque: oculta las barras laterales). En la wiki también oculta el riel y se recuerda al recargar." },
   { teclas: ["Ctrl", "K"], descripcion: "Buscar en la documentación" },
   { teclas: ["/"], descripcion: "Buscar en la documentación" },
 ];
+
+/**
+ * Filtra `ATAJOS` para mostrar solo los atajos globales y los de navegación cuya ruta existe.
+ */
+export function atajosVisibles(rutas: RutasAtajos = {}): AtajoInfo[] {
+  return ATAJOS.filter((a) => !a.accion || Boolean(destino(a.accion, rutas)));
+}

@@ -161,7 +161,7 @@ test("o1b · variantes que NO son públicas: otros métodos, mayúsculas, barra 
 });
 
 test("o1b · el resto de respuestas conserva no-store (también los iconos que ya existían)", async () => {
-  for (const path of ["/uuv/", "/sin-conexion/", "/favicon-32.png", "/apple-touch-icon.png", "/logo-mark.png", "/_astro/Base.css"]) {
+  for (const path of ["/uuv/", "/sin-conexion/", "/favicon-32.png", "/apple-touch-icon.png", "/logo-mark.png"]) {
     const res = await pedir(path, { cookie: sesion("ana") });
     assert.equal(res.status, 200, path);
     assert.equal(res.headers.get("cache-control"), "private, no-store", path);

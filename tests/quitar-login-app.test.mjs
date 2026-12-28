@@ -354,9 +354,7 @@ const migracion0007 = () => archivosMigracion().filter((f) => f.startsWith("0007
 test("c10 · hay una sola migración 0007, sin DROP ni control de transacción, y las seis anteriores no cambian", () => {
   const nuevas = migracion0007();
   assert.equal(nuevas.length, 1, "falta migrations/0007_*.sql (una sola)");
-  // Lote editor-global: después de 0007 solo puede venir 0008_editor_global.sql (índice de editores globales), y 0007
-  // queda fijada por su huella para que añadir 0008 no permita reescribirla.
-  assert.deepEqual(archivosMigracion(), [...Object.keys(HUELLAS), nuevas[0], "0008_editor_global.sql"], "0007 va justo antes de 0008_editor_global.sql, que es la última");
+  assert.deepEqual(archivosMigracion(), [...Object.keys(HUELLAS), nuevas[0], "0008_editor_global.sql", "0009_indice_hardware.sql"]);
   assert.equal(nuevas[0], "0007_quitar_tokens_completos.sql");
   assert.equal(createHash("sha256").update(leer(`migrations/${nuevas[0]}`)).digest("hex"), HUELLA_0007, "migrations/0007 no se toca");
   const sql = leer(`migrations/${nuevas[0]}`);

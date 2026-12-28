@@ -213,7 +213,7 @@ export async function iniciarAdminRoles(root: HTMLElement, deps: { fetchFn?: typ
     p.className = "admin-meta";
 
     if (respaldo) {
-      p.textContent = "Configurado en respaldo (no se borra desde D1)";
+      p.textContent = "Fijado en la configuración del portal: no se quita desde aquí";
       return p;
     }
 

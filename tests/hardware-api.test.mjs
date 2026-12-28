@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { almacenMemoria as fakeRedis } from "./fixtures/almacen-memoria.mjs";
 import { DEMO } from "./fixtures/acceso-demo.mjs";
+import { clienteD1 } from "../lib/almacen-d1.mjs";
+import { crearD1 } from "./fixtures/d1-sqlite.mjs";
 
 const SECRET = "s".repeat(40);
 const ORIGIN = "https://docs.example";
@@ -364,8 +366,10 @@ test("cada PUT guarda la versión anterior en hw:rev:<proy>:<disc>:<slug> (LPUSH
   for (const r of revisiones) {
     assert.equal(typeof r.autor, "string");
     assert.equal(typeof r.actualizado, "string");
-    assert.equal(typeof r.titulo, "string");
+    assert.equal("titulo" in r, false, "quien solo lee no recibe títulos retirados");
   }
+  const deEditor = await (await pagina(handler, "pcb", "edi", { revisiones: "1" })).json();
+  assert.ok(deEditor.revisiones.every((r) => typeof r.titulo === "string"));
 });
 
 test("restaurar revision n: el md vuelve, la versión sube y el estado anterior pasa a revisiones", async () => {
@@ -761,4 +765,188 @@ test("DELETE: historial pequeño se lee entero y en orden; sin revisiones, papel
   e = [...redis.data.get("hw:papelera:uuv:electronica").values()].map((x) => JSON.parse(x)).find((x) => x.titulo === "Otra");
   assert.deepEqual(e.revisiones, []);
   assert.equal(e.revisionesOmitidas, 0);
+});
+
+// ---------- Índice de búsqueda ----------
+async function conIndice(t, migrada = true) {
+  const DB = crearD1();
+  t.after(() => DB.cerrar());
+  if (!migrada) DB.sqlite.exec("DROP TABLE indice_hardware");
+  const { handler, redis } = await montar({ redis: clienteD1(DB), env: { DB } });
+  const buscar = async (buscar) => {
+    const r = await indice(handler, "ana", { buscar });
+    assert.equal(r.status, 200);
+    return r.json();
+  };
+  const fila = (slug) => DB.sqlite.prepare("SELECT * FROM indice_hardware WHERE slug=?").get(slug);
+  return { DB, handler, redis, buscar, fila };
+}
+
+test("D1: inicializar, crear, editar, restaurar, papelera y diagrama actualizan el índice en el lote de la página", async (t) => {
+  const { DB, handler, redis, buscar, fila } = await conIndice(t);
+  const batch = DB.batch;
+  let lotes = 0;
+  DB.batch = (sentencias) => {
+    if (sentencias.some((s) => s.sql.startsWith("INSERT INTO hash") && s.params[0].startsWith("hw:pag:"))) {
+      assert.ok(sentencias.some((s) => s.sql.includes("INTO indice_hardware")));
+      lotes++;
+    }
+    return batch(sentencias);
+  };
+  assert.equal((await post(handler, { accion: "inicializar" })).status, 201);
+  assert.equal(fila("potencia").version, "1");
+  const p = { pagina: "prueba" };
+  assert.equal((await post(handler, { ...p, accion: "crear", titulo: "Anterior", seccion: "potencia" })).status, 201);
+  assert.equal(fila(p.pagina).titulo, "Anterior");
+  assert.equal((await put(handler, { ...p, version: 1, titulo: "Nuevo", md: "Única /pose" })).status, 200);
+  assert.equal(fila(p.pagina).version, "2");
+  assert.equal((await buscar("unica")).resultados[0].seccion, "potencia");
+  assert.equal((await buscar("/pose")).codigos.total, 1);
+  assert.equal((await post(handler, { ...p, accion: "restaurar", revision: 0, version: 2 })).status, 200);
+  assert.equal(fila(p.pagina).version, "3");
+  assert.equal((await buscar("/pose")).codigos.total, 0);
+  assert.equal((await del(handler, { ...p, version: 3 })).status, 200);
+  assert.equal(fila(p.pagina), undefined);
+  assert.deepEqual((await buscar("anterior")).resultados, []);
+  assert.equal((await post(handler, { accion: "restaurar-papelera", id: `prueba:${T0}` })).status, 200);
+  assert.equal(fila(p.pagina).version, "4");
+  assert.equal((await buscar("anterior")).resultados[0].slug, p.pagina);
+  const fuente = "11111111-1111-4111-8111-111111111111";
+  const svg = "22222222-2222-4222-8222-222222222222";
+  const meta = (tipo) => JSON.stringify({ tipo, disciplina: BASE.disciplina });
+  await redis.exec([["HSET", "hw:arch:uuv", fuente, meta("drawio"), svg, meta("svg")]]);
+  assert.equal((await post(handler, { ...p, accion: "diagrama", version: 4, fuenteAnterior: null, fuente, svg })).status, 200);
+  assert.equal(fila(p.pagina).version, "5");
+  assert.equal(lotes, 6);
+});
+
+test("D1: un índice que falla no impide guardar ni permite que se vea la versión antigua", async (t) => {
+  const { DB, handler, redis, buscar, fila } = await conIndice(t);
+  await post(handler, { accion: "inicializar" });
+  DB.sqlite.exec("CREATE TRIGGER falla BEFORE INSERT ON indice_hardware BEGIN SELECT RAISE(ABORT, 'fallo'); END");
+  assert.equal((await put(handler, { pagina: "pcb", version: 1, md: "Editada" })).status, 200);
+  assert.equal(fila("pcb").version, "1");
+  assert.equal((await (await pagina(handler, "pcb")).json()).pagina.md, "Editada");
+  assert.deepEqual(await redis.exec([["LLEN", "hw:rev:uuv:electronica:pcb"]]), [1]);
+  assert.deepEqual(await buscar("capas"), { resultados: [], hayMas: false, parcial: true });
+  DB.sqlite.exec("DROP TRIGGER falla");
+  assert.equal((await buscar("editada")).resultados[0].slug, "pcb");
+  assert.equal(fila("pcb").version, "2");
+  DB.sqlite.exec("UPDATE indice_hardware SET formato=0, plegado='fantasma' WHERE slug='pcb'");
+  assert.deepEqual(await buscar("fantasma"), { resultados: [], hayMas: false, parcial: false });
+  assert.equal(fila("pcb").plegado, "pcb editada");
+});
+
+test("D1: sin respuesta al guardar, solo se da por hecho si lo guardado es lo mío", async (t) => {
+  const { DB, handler, redis } = await conIndice(t);
+  await post(handler, { accion: "inicializar" });
+  const batch = DB.batch;
+  const alGuardar = (fn) => (DB.batch = async (sentencias) => {
+    if (!sentencias.some((s) => s.sql.startsWith("INSERT INTO hash") && s.params[0].startsWith("hw:pag:"))) return batch(sentencias);
+    DB.batch = batch;
+    await fn(sentencias);
+    throw new Error("sin respuesta");
+  });
+  alGuardar(batch);
+  assert.equal((await put(handler, { pagina: "pcb", version: 1, md: "Mía" })).status, 200);
+  assert.deepEqual(await redis.exec([["LLEN", "hw:rev:uuv:electronica:pcb"]]), [1], "una sola revisión");
+  // Caducó el candado y otra persona guardó la misma versión.
+  alGuardar(() => DB.sqlite.exec(`DELETE FROM claves WHERE k LIKE 'hw:lock:%';
+    UPDATE hash SET v='De otra persona' WHERE k='hw:pag:uuv:electronica:pcb' AND campo='md';
+    UPDATE hash SET v='3' WHERE k='hw:pag:uuv:electronica:pcb' AND campo='version'`));
+  assert.equal((await put(handler, { pagina: "pcb", version: 2, md: "Perdida" })).status, 409);
+  assert.equal((await (await pagina(handler, "pcb")).json()).pagina.md, "De otra persona");
+});
+
+test("D1: si falla la consulta del índice, se leen las páginas", async (t) => {
+  const { DB, handler, buscar } = await conIndice(t);
+  await post(handler, { accion: "inicializar" });
+  const slugs = async () => (await buscar("capas")).resultados.map((r) => r.slug);
+  const antes = await slugs();
+  assert.ok(antes.length);
+  const batch = DB.batch;
+  let fallos = 0;
+  DB.batch = async (sentencias) => {
+    if (sentencias[0].sql.includes("AS parcial")) throw new Error(`fallo ${++fallos}`);
+    return batch(sentencias);
+  };
+  assert.deepEqual(await slugs(), antes);
+  assert.equal(fallos, 1);
+});
+
+test("D1: un relleno atrasado no pisa un guardado concurrente", async (t) => {
+  const { DB, handler, buscar, fila } = await conIndice(t);
+  await post(handler, { accion: "inicializar" });
+  DB.sqlite.exec("DELETE FROM indice_hardware WHERE slug='pcb'");
+  const batch = DB.batch;
+  let guardado;
+  DB.batch = async (sentencias) => {
+    if (sentencias[0].sql.includes("INTO indice_hardware")) {
+      DB.batch = batch;
+      guardado = await put(handler, { pagina: "pcb", version: 1, titulo: "Cambio", md: "Actual" });
+    }
+    return batch(sentencias);
+  };
+  const r = await buscar("actual");
+  assert.equal(guardado.status, 200);
+  assert.equal(fila("pcb").version, "2");
+  assert.equal(r.parcial, false);
+  assert.equal(r.resultados[0].titulo, "Cambio");
+});
+
+test("D1 sin 0009: guarda, lee, busca y encuentra menciones y piezas", async (t) => {
+  const { handler, buscar } = await conIndice(t, false);
+  assert.equal((await post(handler, { accion: "inicializar" })).status, 201);
+  const md = "Fusible [ir](?p=potencia)\n\n```kicad\narchivo: 11111111-1111-4111-8111-111111111111\nestado: rota\n```";
+  assert.equal((await put(handler, { pagina: "pcb", version: 1, md })).status, 200);
+  assert.equal((await (await pagina(handler, "pcb")).json()).pagina.md, md);
+  assert.equal((await buscar("fusible")).resultados[0].slug, "pcb");
+  assert.equal((await (await indice(handler, "ana", { menciona: "potencia" })).json()).mencionada[0].slug, "pcb");
+  assert.equal((await (await indice(handler, "ana", { piezas: "1" })).json()).piezas[0].slug, "pcb");
+});
+
+// ---------- Estado de placas y piezas ----------
+
+test("?piezas=1: revisión y estado de los bloques válidos del área; sin acceso al proyecto no dice nada", async () => {
+  const { handler } = await inicializado();
+  const id = "3f2b8c1e-9a4d-4e7f-8b21-0c5d6e7f8a90";
+  const bloque = (tipo, extra) => `\`\`\`${tipo}\narchivo: ${id}\n${extra}\n\`\`\`\n`;
+  const md = ["# PCB", bloque("kicad", "titulo: Placa\nrevision: B2\nestado: rota"), bloque("modelo", "estado: quemada"), bloque("modelo", "titulo: Sin datos"), `\`\`\`\`text\n${bloque("kicad", "estado: rota")}\`\`\`\``].join("\n\n");
+  assert.equal((await put(handler, { pagina: "pcb", titulo: "PCB", md, version: 1 })).status, 200);
+  const res = await indice(handler, "ana", { piezas: "1" });
+  assert.equal(res.status, 200);
+  cabecerasJson(res, "piezas");
+  assert.deepEqual(await res.json(), { piezas: [{ titulo: "Placa", tipo: "kicad", estado: "rota", revision: "B2", slug: "pcb", pagina: "PCB" }] });
+  assert.deepEqual(await (await indice(handler, "ana", { disciplina: "mecanica", piezas: "1" })).json(), { piezas: [] });
+  const sinAcceso = await indice(handler, "ana", { proyecto: "restringido-demo", piezas: "1" });
+  assert.equal(sinAcceso.status, 403);
+  assert.equal((await sinAcceso.json()).piezas, undefined);
+});
+
+test("D1: tablero y código de la última de 205 páginas, también tras una edición", async (t) => {
+  const { handler, redis, buscar } = await conIndice(t);
+  const lista = Array.from({ length: 205 }, (_, i) => ({ slug: `p${i}`, titulo: `Hoja ${i}` }));
+  const md = "```kicad\narchivo: 11111111-1111-4111-8111-111111111111\ntitulo: placa_potencia\nrevision: R1\n```";
+  await redis.exec([
+    ["SET", "hw:uuv:electronica:indice", JSON.stringify(lista)],
+    ...lista.map(({ slug, titulo }) => ["HSET", `hw:pag:uuv:electronica:${slug}`, "titulo", titulo, "version", 1, "md", slug === "p204" ? md : "nada"]),
+  ]);
+  const tablero = async () => (await indice(handler, "ana", { piezas: "1" })).json();
+  let r = await tablero();
+  assert.deepEqual(r, { piezas: [], parcial: true });
+  for (let i = 0; i < 25 && r.parcial; i++) r = await tablero();
+  assert.deepEqual(r, { piezas: [{ titulo: "placa_potencia", tipo: "kicad", estado: "", revision: "R1", slug: "p204", pagina: "Hoja 204" }] });
+  assert.equal((await buscar("placa_potencia")).codigos.paginas[0].slug, "p204");
+  assert.equal((await put(handler, { pagina: "p204", version: 1, md: "sin pieza" })).status, 200);
+  assert.deepEqual(await tablero(), { piezas: [] });
+  assert.equal((await buscar("placa_potencia")).codigos.total, 0);
+});
+
+test("?piezas=1: si el área tiene más páginas de las que se revisan, lo dice", async () => {
+  const { handler, redis } = await inicializado();
+  const muchas = Array.from({ length: 201 }, (_, i) => ({ slug: `p${i}`, titulo: `P ${i}`, orden: i }));
+  const [indiceReal] = await redis.exec([["GET", "hw:uuv:electronica:indice"]]);
+  assert.ok(indiceReal);
+  await redis.exec([["SET", "hw:uuv:electronica:indice", JSON.stringify(muchas)]]);
+  assert.deepEqual(await (await indice(handler, "ana", { piezas: "1" })).json(), { piezas: [], parcial: true });
 });

@@ -125,6 +125,17 @@ test("rutaBlob ya no existe: la clave del objeto la arma el servidor (subida dir
   assert.equal(typeof lib.urlSubidaDirecta, "function");
 });
 
+test("archivoDanado: el principio del archivo tiene que ser del tipo que dice su extensión", () => {
+  const { archivoDanado } = L();
+  const bytes = (t) => Uint8Array.from(t, (c) => c.charCodeAt(0));
+  const buenos = [["pdf", "%PDF-1.7"], ["pdf", "basura\n%PDF-1.4"], ["png", "\x89PNG\r\n"], ["jpg", "\xff\xd8\xff\xe0"], ["png", "\xff\xd8\xff\xe0"], ["webp", "RIFF1234WEBP"], ["zip", "PK\x03\x04"], ["kicad_sch", "(kicad_sch (version 1)"], ["kicad_pcb", "\xef\xbb\xbf\n(kicad_pcb"], ["stl", "lo que sea"], ["svg", "<svg>"], ["csv", "a,b"]];
+  for (const [tipo, inicio] of buenos) assert.equal(archivoDanado(tipo, bytes(inicio)), false, `${tipo} ${inicio}`);
+  // Un GLB dice cuánto mide: cortado a medias no abre.
+  const glb = bytes("glTF\x02\0\0\0\x20\0\0\0");
+  assert.deepEqual([archivoDanado("glb", glb, 32), archivoDanado("glb", glb, 31), archivoDanado("glb", bytes("glTF"), 4)], [false, true, true]);
+  for (const tipo of ["pdf", "png", "jpg", "zip", "glb", "kicad_sch", "kicad_pcb"]) for (const inicio of ["", "<html>Inicia sesión</html>"]) assert.equal(archivoDanado(tipo, bytes(inicio)), true, tipo);
+});
+
 test("validarArchivo: tipo de la lista blanca y tamaño máximo, con mensajes en español", () => {
   const { validarArchivo } = L();
   assert.deepEqual(validarArchivo({ name: "foto.PNG", size: 1000 }), { ok: true, tipo: "png", imagen: true });
@@ -182,8 +193,8 @@ test("mensajeError: 409 pide recargar sin perder el texto; 401/403/413/429/503 c
 });
 
 test("editor: mientras guarda o carga el editor visual se deshabilita el selector de archivos; mientras guarda, el textarea, y se ignoran inserciones y subidas", async () => {
-  const src = leer("src/scripts/hardware-editor.ts");
-  const cuerpo = (firma) => {
+  const subidas = leer("src/scripts/hardware-subidas.ts");
+  const cuerpo = (firma, src = leer("src/scripts/hardware-editor.ts")) => {
     const i = src.indexOf(firma);
     assert.ok(i >= 0, `no encontré ${firma}`);
     return src.slice(i, i + 400);
@@ -195,6 +206,7 @@ test("editor: mientras guarda o carga el editor visual se deshabilita el selecto
   assert.equal(insercionBloqueada(false, true), true, "bloqueado mientras carga el editor visual");
   assert.equal(insercionBloqueada(true, true), true);
   assert.equal(insercionBloqueada(false, false), false, "libre en reposo");
-  assert.match(cuerpo("function insertar("), /if \(guardando\) return/);
-  assert.match(cuerpo("async function subirVarios("), /if \(guardando\) return/);
+  assert.match(cuerpo("function insertar(", leer("src/scripts/hardware-insertar.ts")), /if \(ed\.guardando\) return/);
+  assert.match(cuerpo("bloqueada: ()", leer("src/scripts/hardware-insertar.ts")), /insercionBloqueada\(ed\.guardando, ed\.cargandoVisual\) \|\| ed\.guardando/);
+  assert.match(cuerpo("async function subirVarios(", subidas), /if \(bloqueada\(\)\) return/);
 });

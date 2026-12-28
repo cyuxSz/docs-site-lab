@@ -513,7 +513,8 @@ test("API /api/admin/proyectos/publicar: sin token, con token (204/2xx) y fallo 
   const envTok = { ...env, DEPLOY_DISPATCH_TOKEN: "ghp_SECRETO_DISPATCH_999" };
   const conTok = await publicar({ proyecto: "asv-pub" }, envTok);
   assert.equal(conTok.status, 200);
-  assert.deepEqual(await conTok.json(), { publicado: false, despachado: true, mensaje: "Despliegue solicitado: GitHub Actions lo valida y lo publica en unos minutos" });
+  const { desde: _d, ejecuciones: _e, ...resto } = await conTok.json(); // los comprueba ola7-publicar-estado
+  assert.deepEqual(resto, { publicado: false, despachado: true, mensaje: "Despliegue solicitado: GitHub Actions lo valida y lo publica en unos minutos" });
   assert.equal(llamadasGh.length, 1);
   assert.equal(llamadasGh[0].url, "https://api.github.com/repos/cyuxSz/docs-site-lab/actions/workflows/deploy-cloudflare.yml/dispatches");
   assert.equal(llamadasGh[0].init.method, "POST");
@@ -532,6 +533,65 @@ test("API /api/admin/proyectos/publicar: sin token, con token (204/2xx) y fallo 
   const r502 = await publicar({ proyecto: "asv-pub" }, envTok);
   assert.equal(r502.status, 502);
   assert.ok(!(await r502.text()).includes("ghp_SECRETO_DISPATCH_999"));
+
+  // La marca de «publicación pedida» vuelve a la de antes si GitHub la rechazó; con un 5xx se queda, y no pisa una posterior.
+  const marca = () => env.DB.sqlite.prepare("SELECT v FROM claves WHERE k = 'publicacion:pedida'").get()?.v;
+  const poner = (v) => env.DB.sqlite.prepare("UPDATE claves SET v = ? WHERE k = 'publicacion:pedida'").run(v);
+  const ANTES = "2026-01-01T00:00:00.000Z";
+  const OTRA = "2099-01-01T00:00:00.000Z";
+  poner(ANTES);
+  await publicar({ proyecto: "asv-pub" }, envTok);
+  assert.equal(marca(), ANTES);
+  const ajena = "UPDATE claves SET v = 'otra' WHERE k = 'publicacion:peticion'";
+  globalThis.fetch = async () => (poner(OTRA), env.DB.sqlite.exec(ajena), new Response(null, { status: 403 }));
+  await publicar({ proyecto: "asv-pub" }, envTok);
+  assert.equal(marca(), OTRA);
+  // Otra petición en el mismo milisegundo: la fecha es igual, pero ya no es la mía.
+  poner(ANTES);
+  globalThis.fetch = async () => (env.DB.sqlite.exec(ajena), new Response(null, { status: 403 }));
+  await publicar({ proyecto: "asv-pub" }, envTok);
+  assert.ok(marca() > ANTES);
+  // Dos a la vez y las dos rechazadas, primero la segunda: no queda ninguna marca.
+  env.DB.sqlite.exec("DELETE FROM claves WHERE k LIKE 'publicar:rl:%'");
+  poner(ANTES);
+  let segunda;
+  globalThis.fetch = async () => {
+    globalThis.fetch = async () => new Response(null, { status: 403 });
+    segunda = await publicar({ proyecto: "asv-pub" }, envTok);
+    return new Response(null, { status: 403 });
+  };
+  await publicar({ proyecto: "asv-pub" }, envTok);
+  assert.equal(segunda.status, 502);
+  assert.equal(marca(), ANTES);
+  // Y si se rechaza primero la primera, tampoco.
+  const rechazo = () => new Response(null, { status: 403 });
+  let soltarSegunda;
+  let otra;
+  globalThis.fetch = async () => {
+    await new Promise((enviada) => {
+      globalThis.fetch = () => new Promise((r) => { soltarSegunda = () => r(rechazo()); enviada(); });
+      otra = publicar({ proyecto: "asv-pub" }, envTok);
+    });
+    return rechazo();
+  };
+  await publicar({ proyecto: "asv-pub" }, envTok);
+  soltarSegunda();
+  assert.equal((await otra).status, 502);
+  assert.equal(marca(), ANTES);
+  const rechazadas = () => env.DB.sqlite.prepare("SELECT count(*) AS n FROM claves WHERE k LIKE 'publicacion:rechazada:%'").get().n;
+  assert.ok(rechazadas() > 1);
+  env.DB.sqlite.exec("UPDATE claves SET exp = 1 WHERE k LIKE 'publicacion:rechazada:%'");
+  globalThis.fetch = async () => rechazo();
+  await publicar({ proyecto: "asv-pub" }, envTok);
+  assert.equal(rechazadas(), 1, "las caducadas se borran");
+  env.DB.sqlite.exec("DELETE FROM claves WHERE k = 'publicacion:pedida'");
+  globalThis.fetch = async () => new Response(null, { status: 422 });
+  await publicar({ proyecto: "asv-pub" }, envTok);
+  assert.equal(marca(), undefined);
+  globalThis.fetch = async () => new Response(null, { status: 503 });
+  assert.equal((await publicar({ proyecto: "asv-pub" }, envTok)).status, 502);
+  assert.ok(marca() > ANTES);
+  env.DB.sqlite.prepare("DELETE FROM claves WHERE k LIKE 'publicar:rl:%'").run();
 
   globalThis.fetch = async () => {
     throw new Error("fallo con ghp_SECRETO_DISPATCH_999");
@@ -887,12 +947,15 @@ test("deploy-cloudflare.yml: comprueba cf antes de npm ci y exporta D1 antes de 
   const idxCf = y.indexOf("id: cf");
   const idxCi = y.indexOf("npm ci");
   const idxExp = y.indexOf("Exportar registro de D1");
-  const idxVal = y.indexOf("node tools/proyecto-valido.mjs");
+  const idxVal = y.indexOf('node tools/proyecto-valido.mjs "$PROYECTO"');
   const idxCache = y.indexOf("actions/cache@");
   const idxBuild = y.indexOf("npm run build");
   assert.ok(idxCf > 0 && idxCi > idxCf, "comprobación cf antes de npm ci");
   assert.ok(idxExp > idxCi && idxVal > idxExp && idxCache > idxExp && idxBuild > idxExp, "exportación D1 tras npm ci y antes de validar/caché/build");
   assert.match(y, /wrangler d1 execute docs-site --remote --json --command/);
   assert.match(y, /\.registro-d1\.json/);
+  // Una base sin la tabla no corta el despliegue antes de las migraciones que la crean.
+  const idxTabla = y.indexOf("name = 'proyectos_registro'");
+  assert.ok(idxTabla > idxExp && idxTabla < idxCache && y.indexOf("d1 migrations apply") > idxBuild);
   assert.ok(PROYECTOS_REALES.length >= 1);
 });

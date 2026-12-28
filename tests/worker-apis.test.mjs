@@ -389,7 +389,7 @@ test("cores: sin @vercel/*, sin cliente Upstash (clienteRedis, /pipeline, KV_RES
 // ---------- Cliente del navegador ----------
 
 test("cliente: sube siempre directo al Worker (urlSubidaDirecta), sin upload() de @vercel/blob/client ni modo 'blob'", () => {
-  const src = leer("src/scripts/hardware-editor.ts");
+  const src = leer("src/scripts/hardware-editor.ts") + leer("src/scripts/hardware-subidas.ts");
   assert.match(src, /urlSubidaDirecta\(/, "modo directo con la URL de src/lib/hardware-editor.ts");
   assert.doesNotMatch(src, /@vercel\/blob/, "sin el SDK de Vercel Blob");
   assert.doesNotMatch(src, /\bupload\s*\(/, "sin upload() del SDK");

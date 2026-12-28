@@ -60,20 +60,20 @@ test("C1 [...slug].astro: .pagina-meta (data-pagina-meta) en el artículo, antes
   assert.ok(i > src.indexOf('class="prose"') && i < src.indexOf("<Content />"), "va dentro del artículo y antes de <Content /> (el script la coloca bajo el H1)");
 });
 
-test("C1 la línea lleva fecha (time datetime), afirmaciones solo si hay y el enlace a la fuente", () => {
+test("C1 la línea lleva fecha (time datetime), citas solo si hay y el enlace a la fuente", () => {
   const linea = bloque(read(SLUG), "data-pagina-meta");
   assert.match(linea, /<time datetime=\{entry\.data\.updated\}[^>]*data-hace/, "fecha relativa como hoy (data-hace)");
-  assert.match(linea, /entry\.data\.claims\s*>\s*0\s*&&/, "afirmaciones solo si hay");
-  assert.match(linea, /afirmaciones/i);
+  assert.match(linea, /entry\.data\.claims\s*>\s*0\s*&&/, "citas solo si hay");
+  assert.match(linea, /textoCitas\(entry\.data\.claims\)/);
   assert.match(linea, /href=\{entry\.data\.source\}/);
   assert.match(linea, /Fuente|GitHub/);
 });
 
 test("C1 la línea cabe en una línea a 1280 px: textos visibles cortos y nombres accesibles completos", () => {
   const linea = bloque(read(SLUG), "data-pagina-meta");
-  // Afirmaciones: visible «N afirmaciones verificadas»; «contra el código» solo para lector de pantalla.
-  assert.match(linea, /afirmaciones verificadas<span class="sr-only"> contra el código<\/span>/);
-  assert.doesNotMatch(linea, /verificadas contra el código/);
+  // Citas: «N citas al código», el mismo texto para la vista y para el lector de pantalla.
+  assert.match(linea, /<span>\{textoCitas\(entry\.data\.claims\)\}<\/span>/);
+  assert.doesNotMatch(linea, /verificadas/, "una cita dice dónde está el código, no que alguien lo haya verificado");
   // Fuente: visible «GitHub ↗» (flecha decorativa), nombre accesible completo y se abre en otra pestaña.
   const a = linea.match(/<a\b[^>]*href=\{entry\.data\.source\}[^>]*>[\s\S]*?<\/a>/)?.[0] ?? "";
   assert.ok(a, "falta el enlace a la fuente");
@@ -108,14 +108,14 @@ test("C2 [...slug].astro: botón ⋯ (disclosure) con aria-expanded=false, aria-
   assert.doesNotMatch(b, /role="menu"|aria-haspopup="menu"/, "patrón disclosure de enlaces, no role=menu");
 });
 
-test("C2 el panel #pagina-menu arranca oculto y tiene Editar, Reportar (data-reportar) e Historial", () => {
+test("C2 el panel #pagina-menu arranca oculto y tiene Reportar (data-reportar) e Historial; Editar se ve fuera, con su porqué", () => {
   const src = read(SLUG);
   const panel = bloque(src, 'id="pagina-menu"');
   assert.ok(panel, "falta id=\"pagina-menu\"");
   assert.match(tag(src, 'id="pagina-menu"'), /\bhidden\b/);
   assert.match(tag(src, 'id="pagina-menu"'), /data-pagefind-ignore/);
-  assert.match(panel, /href=\{editar\}/);
-  assert.match(panel, /Editar en GitHub/);
+  assert.doesNotMatch(panel, /href=\{editar\}/);
+  assert.match(src, /<p class="pagina-editar"[^>]*><a class="btn btn-primary" href=\{editar\}>Editar en GitHub<\/a> <span>[^<]*repositorio[^<]*<\/span><\/p>/);
   assert.match(panel, /data-reportar data-repo=\{p\.repo\}/);
   assert.match(panel, /Reportar un error/);
   assert.match(panel, /historial\.length\s*>\s*0\s*&&/);
@@ -148,6 +148,24 @@ test("C2 menuPagina: clic fuera y Tab fuera del panel cierran sin robar el foco"
   assert.equal(menuPagina(false, "fuera"), null);
   assert.equal(menuPagina(false, "salir"), null);
   assert.equal(menuPagina(true, "otra"), null, "evento desconocido: null");
+});
+
+test("C2 cancelar un diálogo abierto desde el menú no cierra el menú, que recibe el foco; un clic fuera sí", async () => {
+  const { buildSync } = await import("esbuild");
+  const { JSDOM } = await import("jsdom");
+  const js = buildSync({ entryPoints: ["src/scripts/menu-pagina.ts"], bundle: true, write: false, format: "iife" }).outputFiles[0].text;
+  const { window: w } = new JSDOM('<main><button data-pagina-menu-btn></button><div id="pagina-menu" hidden><button id="borrar"></button></div></main><dialog open><button id="no"></button></dialog>', { runScripts: "outside-only" });
+  w.eval(js);
+  const $ = (s) => w.document.querySelector(s);
+  $("[data-pagina-menu-btn]").click();
+  assert.equal($("#pagina-menu").hidden, false);
+  // Como preguntarEn: el diálogo ya está cerrado cuando el clic llega al documento.
+  $("#no").addEventListener("click", () => $("dialog").removeAttribute("open"));
+  $("#no").click();
+  assert.equal($("#pagina-menu").hidden, false);
+  $("main").click();
+  assert.equal($("#pagina-menu").hidden, true);
+  w.close();
 });
 
 test("C2 src/scripts/menu-pagina.ts: usa menuPagina, sincroniza aria-expanded/hidden, frena el Escape y coloca la línea bajo el H1", () => {

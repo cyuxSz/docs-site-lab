@@ -2,8 +2,10 @@
 // conflicto, avisos en texto llano, qué borrador se ofrece al reabrir el editor, el aviso antes de «Descartar» y el
 // pintado de las dos versiones de un conflicto. Todo se pinta con textContent (pintarTexto); nada de aquí lanza.
 import { MENSAJE_EN_COLA, MENSAJE_SESION, normalizarUsuario, pintarTexto, type Borrador } from "./borradores.ts";
+import { cerrarFrase } from "./frases.ts";
 
 export const MENSAJE_OTRA_CUENTA = "Hay otra cuenta abierta en este navegador. No se guardó; tu texto sigue en este dispositivo.";
+export const MENSAJE_BORRADOR_CAMBIO = "Tu borrador cambió en otra pestaña. Compara de nuevo y elige cuál se queda.";
 export const MENSAJE_CONFLICTO = "La página cambió en el servidor. Compara las dos versiones y elige cuál se queda.";
 export const MENSAJE_NO_ENVIABLE = "Un cambio no se pudo enviar y sigue en este dispositivo. Ábrelo en el editor para revisarlo.";
 export const MENSAJE_ENVIADOS = "Se enviaron los cambios que estaban en cola.";
@@ -115,7 +117,7 @@ const PRIORIDAD: Record<string, number> = { conflicto: 0, "no-enviable": 1, loca
 // El borrador de esta página que se ofrece al abrir el editor, o null. Nunca uno en cola (lo sube la cola).
 export function borradorParaOfrecer(
   lista: unknown,
-  filtro: { usuario?: unknown; proyecto?: unknown; disciplina?: unknown; pagina?: unknown; excluir?: unknown; mdActual?: unknown } | null | undefined,
+  filtro: { usuario?: unknown; proyecto?: unknown; disciplina?: unknown; pagina?: unknown; excluir?: unknown; mdActual?: unknown; tituloActual?: unknown } | null | undefined,
 ): Borrador | null {
   try {
     if (!Array.isArray(lista) || !esObjeto(filtro)) return null;
@@ -130,7 +132,7 @@ export function borradorParaOfrecer(
       if (normalizarUsuario(b.usuario) !== login) continue;
       if (b.proyecto !== filtro.proyecto || b.disciplina !== filtro.disciplina || b.pagina !== filtro.pagina) continue;
       if (b.estado !== "conflicto" && b.estado !== "no-enviable" && b.estado !== "local") continue;
-      if (b.estado === "local" && b.md === filtro.mdActual) continue;
+      if (b.estado === "local" && b.md === filtro.mdActual && (typeof b.titulo !== "string" || b.titulo === filtro.tituloActual)) continue;
       const p = PRIORIDAD[b.estado];
       const t = typeof b.actualizado === "number" && Number.isFinite(b.actualizado) ? b.actualizado : -Infinity;
       if (p < mejorP || (p === mejorP && t > mejorT)) {
@@ -166,7 +168,7 @@ export function textoOferta(b: unknown, formato: (ms: number) => string = format
   const de = f ? ` de ${f}` : "";
   if (b.estado === "conflicto") return `Tienes un borrador${de} en conflicto: la página cambió en el servidor. Compara las dos versiones.`;
   if (b.estado === "no-enviable") return `Tienes un borrador${de} que no se pudo enviar. ${textoMotivo(b.motivo)}`;
-  return `Tienes un borrador sin guardar${de}.`;
+  return cerrarFrase(`Tienes un borrador sin guardar${de}`);
 }
 
 export function textoBotonOferta(b: unknown): string {
@@ -210,7 +212,10 @@ export function pintarComparacion(els: { mia?: unknown; servidor?: unknown } | n
 
 export const MENSAJE_CARGANDO_SERVIDOR = "Cargando la versión del servidor…";
 export const MENSAJE_BORRADOR_PUBLICADO = "Se publicó tu borrador. Lo que tienes en el editor no cambió; si guardas, se comparará con la versión nueva.";
+export const MENSAJE_BORRADOR_PUBLICADO_EDITOR = "Se publicó tu borrador y el editor ya tiene esa versión.";
+export const MENSAJE_BORRADOR_PUBLICADO_LECTURA = "Se publicó tu versión.";
 export const MENSAJE_SERVIDOR_NO_CARGO = "No se pudo cargar la versión del servidor. Cierra con «Decidir después» y vuelve a abrir la comparación.";
+export const MENSAJE_RECONECTADO = "Ya hay conexión: guarda para subir tus cambios.";
 
 // ---------- qué hace el editor tras resolver un conflicto ----------
 
@@ -244,13 +249,49 @@ export function puedeOfrecer(args: unknown): boolean {
   }
 }
 
+export type AccionTrasUsarMia = "rebasar" | "repintar" | "nada";
+
+// Qué hace el editor tras publicar con «Usar la mía»: si viene de la oferta sobre la página abierta y sin cambios,
+// pasa el editor a la versión recién publicada; si no está abierto o cierra el editor, repinta; en otro caso, nada.
+export function trasUsarMia(args: unknown): AccionTrasUsarMia {
+  try {
+    if (!esObjeto(args)) return "nada";
+    const { efecto, resultado, slugActual, editando, hayCambios } = args;
+    if (!esObjeto(efecto) || !esObjeto(resultado) || resultado.tipo !== "enviado") return "nada";
+    const pag = resultado.pagina;
+    if (!esObjeto(pag) || typeof pag.slug !== "string" || !pag.slug || typeof pag.md !== "string") return "nada";
+    if (typeof pag.version !== "number" || !Number.isInteger(pag.version) || pag.version < 1) return "nada";
+    if (typeof slugActual !== "string" || !slugActual || pag.slug !== slugActual) return "nada";
+    if (typeof editando !== "boolean") return "nada";
+    if (efecto.cerrarEditor === true || !editando) return "repintar";
+    if (hayCambios === false) return "rebasar";
+    return "nada";
+  } catch {
+    return "nada";
+  }
+}
+
+// Avisa al volver la red si el editor sigue abierto con cambios sin guardar o pendientes de esta sesión. Nunca lanza.
+export function avisoAlReconectar(args: unknown): string {
+  try {
+    if (!esObjeto(args) || args.editando !== true) return "";
+    if (args.hayCambios === true) return MENSAJE_RECONECTADO;
+    if (Array.isArray(args.congelados) && args.congelados.some((c) => esObjeto(c) && c.estado === "pendiente")) return MENSAJE_RECONECTADO;
+    return "";
+  } catch {
+    return "";
+  }
+}
+
 // ---------- cuerpo del PUT manual de guardar ----------
 
-export function cuerpoGuardar({ pagina, md, version, usuario }: { pagina: unknown; md: unknown; version: unknown; usuario?: unknown }): {
+// `titulo` solo va si se cambió: así guardar el texto no deshace un cambio de nombre hecho por otra persona.
+export function cuerpoGuardar({ pagina, md, version, usuario, titulo }: { pagina: unknown; md: unknown; version: unknown; usuario?: unknown; titulo?: unknown }): {
   pagina: unknown;
   md: unknown;
   version: unknown;
   usuario?: string;
+  titulo?: string;
 } {
-  return { pagina, md, version, ...(typeof usuario === "string" && usuario ? { usuario } : {}) };
+  return { pagina, md, version, ...(typeof usuario === "string" && usuario ? { usuario } : {}), ...(typeof titulo === "string" && titulo ? { titulo } : {}) };
 }

@@ -12,6 +12,7 @@ const leer = (p) => {
 };
 const PAGINA = "src/pages/[project]/[disciplina].astro";
 const SCRIPT = "src/scripts/hardware-editor.ts";
+const SUBIDAS = "src/scripts/hardware-subidas.ts";
 
 // ---------- ruta ----------
 test("[disciplina].astro: getStaticPaths solo para proyectos construidos con disciplinas configuradas", () => {
@@ -45,8 +46,8 @@ test("[disciplina].astro: estados con aria-live, vacío con Inicializar, metadat
   assert.match(src, /<textarea[^>]*id="hw-md"/);
   assert.match(src, /<label[^>]*for="hw-md"/);
   assert.match(src, /<input[^>]*type="file"[^>]*id="hw-archivo"|<input[^>]*id="hw-archivo"[^>]*type="file"/);
-  // Lote a-editor-qol: el input ya no tiene <label>; lo abre la acción «Adjuntar archivo» del menú «Insertar».
-  assert.match(src, /<button[^>]*data-hw-adjuntar[^>]*>\s*Adjuntar archivo\s*<\/button>/);
+  // Lote a-editor-qol: el input ya no tiene <label>; lo abre la acción «Adjuntar archivos» del menú «Insertar».
+  assert.match(src, /<button[^>]*data-hw-adjuntar[^>]*>\s*Adjuntar archivos\s*<\/button>/);
   assert.match(leer(SCRIPT), /\[data-hw-adjuntar\]/, "el script conecta la acción con #hw-archivo");
   assert.match(src, /<progress\b/);
   assert.match(src, /data-hw-autor/);
@@ -70,13 +71,14 @@ test("[disciplina].astro: comentarios con clave por página que el script fija a
 
 // ---------- script ----------
 test("hardware-editor.ts: lógica en src/lib/hardware-editor.ts; fetch same-origin sin caché a /api/hardware/", () => {
-  const js = leer(SCRIPT);
+  const js = leer(SCRIPT) + leer("src/scripts/hardware-nueva.ts") + leer("src/scripts/hardware-historial.ts") + leer(SUBIDAS) + leer("src/scripts/hardware-indice.ts");
   assert.match(js, /from\s+["']\.\.\/lib\/hardware-editor(\.ts)?["']/);
   assert.match(js, /\/api\/hardware\//);
   assert.match(js, /credentials:\s*["']same-origin["']/);
   assert.match(js, /cache:\s*["']no-store["']/);
   assert.match(js, /\.editable\b/, "usa `editable` del índice");
-  assert.doesNotMatch(js, /editores/);
+  assert.equal((js.match(/editores/g) ?? []).length, 1, "los editores solo se usan para decir a quién pedir permiso");
+  assert.match(js, /pPermiso\.textContent = [^;]*textoPermiso\(r\.json\.editores\)/, "entran como texto");
   for (const a of ["inicializar", "crear", "reordenar", "restaurar"]) assert.match(js, new RegExp(`accion:\\s*["']${a}["']`), a);
   assert.match(js, /"PUT"/);
   assert.match(js, /"DELETE"/);
@@ -85,7 +87,7 @@ test("hardware-editor.ts: lógica en src/lib/hardware-editor.ts; fetch same-orig
 });
 
 test("hardware-editor.ts: DOM seguro; el HTML (renderizado y saneado en el navegador, M2b) entra en un único punto", () => {
-  const js = leer(SCRIPT);
+  const js = leer(SCRIPT) + leer("src/scripts/hardware-pintar.ts") + leer("src/scripts/hardware-insertar.ts") + leer("src/scripts/hardware-indice.ts") + leer("src/scripts/hardware-historial.ts") + leer(SUBIDAS) + leer("src/scripts/hardware-diagramas.ts") + leer("src/scripts/hardware-conflicto.ts");
   assert.doesNotMatch(js, /\.innerHTML\s*=|outerHTML|insertAdjacentHTML|document\.write|new DOMParser/);
   assert.equal((js.match(/\.fragmento\(/g) ?? []).length, 1, "un único punto de entrada de HTML");
   assert.match(js, /textContent/);
@@ -97,7 +99,7 @@ test("hardware-editor.ts: el error de guardado sale de resultadoGuardado (409 co
 });
 
 test("hardware-editor.ts: subida directa al Worker (XHR a urlSubidaDirecta, octet-stream, progreso), sin @vercel/blob ni rutaBlob", () => {
-  const js = leer(SCRIPT);
+  const js = leer(SCRIPT) + leer(SUBIDAS) + leer("src/scripts/hardware-insertar.ts");
   assert.doesNotMatch(js, /@vercel\/blob/, "sin el SDK de Vercel Blob");
   assert.doesNotMatch(js, /\bupload\(|handleUploadUrl|clientPayload|rutaBlob/, "sin la subida de Vercel Blob");
   assert.match(js, /urlSubidaDirecta\(/);
@@ -134,16 +136,16 @@ test("script: inicialización idempotente, listeners con señal de aborto y preg
   const src = leer(SCRIPT);
   assert.match(src, /__hwCtl\?\.abort\(\)/, "la instancia anterior se limpia");
   assert.match(src, /astro:before-swap/);
-  const fuera = src.split(/\r?\n/).filter((l) => !/const escuchar|astro:before-swap/.test(l)).join("\n").replace(/function preguntar[^]*?\r?\n  \}\r?\n/, "");
+  const fuera = src.split(/\r?\n/).filter((l) => !/const escuchar|astro:before-swap/.test(l)).join("\n");
   assert.doesNotMatch(fuera, /\.addEventListener\(/, "fuera de preguntar() todo listener pasa por escuchar()");
-  const preg = /function preguntar[^]*?\r?\n  \}\r?\n/.exec(src)?.[0] ?? "";
+  const preg = leer("src/scripts/hardware-preguntar.ts");
   assert.match(preg, /fin\(true\)/);
   assert.match(preg, /senal\.aborted/);
   assert.match(preg, /catch\s*\{\s*fin\(false\)/, "showModal que falla no deja la promesa colgada");
 });
 
 test("script: los cortes de subida usan alAbortar (escuchar con { signal } no dispara al abortar la propia señal)", () => {
-  const src = leer(SCRIPT);
+  const src = leer(SCRIPT) + leer(SUBIDAS);
   // Tras quitar Vercel Blob (criterio 8) quedan dos cortes: la señal de la página corta la subida
   // y el corte de la subida aborta el XHR directo al Worker.
   assert.equal((src.match(/alAbortar\((senal|corte|corte\.signal),/g) ?? []).length, 2, "dos puntos con alAbortar");
@@ -155,7 +157,7 @@ test("script: los cortes de subida usan alAbortar (escuchar con { signal } no di
 });
 
 test("script: cada acción limpia el estado aria-live al empezar", () => {
-  const src = leer(SCRIPT);
+  const src = leer(SCRIPT) + leer(SUBIDAS) + leer("src/scripts/hardware-indice.ts");
   for (const ancla of ['escuchar(form, "submit"', "escuchar(btnBorrar", 'accion: "reordenar"', "async function subir"]) {
     const i = src.indexOf(ancla);
     assert.ok(i > 0, ancla);
@@ -164,7 +166,7 @@ test("script: cada acción limpia el estado aria-live al empezar", () => {
 });
 
 test("script: la subida nunca falla en silencio (todo en try/catch, aborta sin avance, limpia progreso)", () => {
-  const src = leer(SCRIPT);
+  const src = leer(SCRIPT) + leer(SUBIDAS);
   const sub = /async function subir\(archivo[^]*?\r?\n  \}\r?\n/.exec(src)?.[0] ?? "";
   assert.match(sub, /try \{[^]*validarArchivo[^]*subirDirecto\([^]*catch \(err\)[^]*errorEditor\([^]*finally/);
   // Cancelar aborta la subida en curso: la señal de la página corta el controlador y su signal llega a subirDirecto().
@@ -192,7 +194,7 @@ test("hardware-editor.ts: el DELETE envía { pagina, version } y decide con resu
 
 // ---------- subida: capacidades y cancelación ----------
 test("hardware-editor: sube siempre directo (sin consultar capacidades ni modo 'blob'); subir() cancelable; abort previo a send", () => {
-  const src = leer(SCRIPT);
+  const src = leer(SCRIPT) + leer(SUBIDAS);
   assert.doesNotMatch(src, /modoDeSubida|modoSubida|capacidades=1/, "un solo modo de subida: ya no se pregunta al servidor");
   assert.doesNotMatch(src, /["']blob["']/, "sin el modo 'blob'");
   assert.match(src, /SIN_AVANCE_MS/, "la subida conserva el límite de inactividad");

@@ -1,12 +1,13 @@
 // Página de limpieza: casillas "revisado" (localStorage validado), resumen, filtro y exportación a Markdown local.
 // Todo el texto se pinta con textContent; sin red ni HTML crudo.
-import { almacenSeguro } from "../lib/rutas.ts";
+import { conCuenta } from "../lib/cuenta-lectura.ts";
+import { almacenSeguro, type Almacen } from "../lib/rutas.ts";
 import { alternarRevisado, claveRevisados, filasVisibles, leerRevisados, limpiezaMarkdown, nombreArchivoMd, progreso, serializarRevisados } from "../lib/limpieza.ts";
 import type { FilaLimpieza } from "../lib/limpieza.ts";
 
 const raiz = document.querySelector<HTMLElement>("[data-limpieza]");
 if (raiz) {
-  const alm = almacenSeguro(() => localStorage);
+  let propio: Almacen | null = null; // lo de esta cuenta; null hasta saber cuál es
   const proyecto = raiz.dataset.proyecto ?? "";
   const nombre = raiz.dataset.nombre ?? proyecto;
   const leerFila = (tr: HTMLElement): FilaLimpieza | null => {
@@ -31,7 +32,8 @@ if (raiz) {
     [...raiz.querySelectorAll<HTMLElement>(`[data-seccion="${clave}"] tr[data-fila]`)].map(leerFila).filter((x): x is FilaLimpieza => x !== null);
   const grupos = { sinUso: porSeccion("sinuso"), legado: porSeccion("legado") };
   const todas = [...grupos.sinUso, ...grupos.legado];
-  let revisados = leerRevisados(alm.get(claveRevisados(proyecto)), todas.map((f) => f.id));
+  let revisados = new Set<string>();
+  const tocados = new Map<string, boolean>(); // lo marcado o desmarcado antes de saber la cuenta
   const resumen = raiz.querySelector<HTMLElement>("[data-resumen]");
   const barra = raiz.querySelector<HTMLElement>("[data-barra]");
   const ocultar = raiz.querySelector<HTMLInputElement>("[data-ocultar]");
@@ -53,10 +55,14 @@ if (raiz) {
     }
   };
 
+  const guardar = (alm: Almacen) => alm.set(claveRevisados(proyecto), serializarRevisados(revisados));
+
   for (const c of cajas) {
     c.addEventListener("change", () => {
-      revisados = alternarRevisado(revisados, c.dataset.id ?? "", c.checked);
-      alm.set(claveRevisados(proyecto), serializarRevisados(revisados));
+      const id = c.dataset.id ?? "";
+      revisados = alternarRevisado(revisados, id, c.checked);
+      if (propio) guardar(propio);
+      else tocados.set(id, c.checked);
       pintar();
     });
   }
@@ -75,4 +81,11 @@ if (raiz) {
   });
 
   pintar();
+  conCuenta(document, almacenSeguro(() => localStorage), (alm) => {
+    propio = alm;
+    revisados = leerRevisados(alm.get(claveRevisados(proyecto)), todas.map((f) => f.id));
+    for (const [id, revisado] of tocados) revisados = alternarRevisado(revisados, id, revisado);
+    if (tocados.size) guardar(alm);
+    pintar();
+  });
 }

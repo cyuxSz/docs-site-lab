@@ -31,6 +31,7 @@ const ARCHIVOS_BASE_ESPERADOS = [
   ".github/workflows/notify-docs-site.yml",
   ".github/workflows/wiki-claims.yml",
   "PROMPT-WIKI.md",
+  "openwiki/COMPONENTES.md",
   "openwiki/INSTRUCTIONS.md",
   "openwiki/index.md",
   "tools/wiki_claims.py",

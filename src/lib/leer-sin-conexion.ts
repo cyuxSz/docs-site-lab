@@ -1,7 +1,7 @@
 // Página «Leer sin conexión» (/leer-sin-conexion/). Parte pura: tamaños, fechas y qué se muestra en cada estado
 // (vistaPara). Controlador: conectarLeerSinConexion conecta los botones con src/lib/descarga.ts y pinta solo con
 // textContent y atributos. Nada aquí lanza.
-import { borrarDescarga, consultarVersion, descargar, leerDescarga } from "./descarga.ts";
+import { borrarDescarga, consultarVersion, descargar, leerDescarga, medirFotos, type FotoFallida } from "./descarga.ts";
 import { leerMarca, venceDescarga } from "./caducidad.ts";
 
 const UNIDADES = ["B", "KB", "MB", "GB"];
@@ -56,6 +56,8 @@ type Entrada = {
   avance?: { hechas?: unknown; total?: unknown } | null;
   zona?: string;
   fallidas?: unknown;
+  // Cuántas fotos fallaron en una descarga «incompleta» (las de «parcial» van en su meta).
+  fotosFallidas?: unknown;
 };
 
 const ANTERIOR = "Tu descarga anterior sigue en este dispositivo.";
@@ -92,7 +94,7 @@ const ESTADOS: Record<string, { texto: string; tono: Tono; mensaje: string; desc
     conAnterior: true,
   },
   sesion: { texto: "Sesión vencida", tono: "warn", mensaje: "Tu sesión venció y se borró lo guardado. Entra de nuevo y vuelve a descargar.", descargar: null, conAnterior: false },
-  cancelada: { texto: "Cancelada", tono: "warn", mensaje: "La descarga se detuvo porque la sesión cambió en otra pestaña. Vuelve a descargar.", descargar: "Descargar", conAnterior: true },
+  cancelada: { texto: "Cancelada", tono: "warn", mensaje: "La descarga se detuvo porque la sesión o tus permisos cambiaron. Vuelve a descargar.", descargar: "Descargar", conAnterior: true },
 };
 
 const numero = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
@@ -100,12 +102,47 @@ const numero = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v
 // «No se pudieron descargar N archivos.» (en singular con 1). Pura.
 const mensajeFallidas = (n: number) => (n === 1 ? "No se pudo descargar 1 archivo." : `No se pudieron descargar ${n} archivos.`);
 
+// Fotos que faltan en una meta o en un resultado; lo que no tenga la forma esperada se descarta. Pura.
+export function fotosQueFaltan(x: any): FotoFallida[] {
+  const lista = x?.fotos?.fallidas;
+  return Array.isArray(lista) ? lista.filter((f) => f && typeof f.nombre === "string" && typeof f.pagina === "string") : [];
+}
+
+// Lo que falta en una descarga con fallos: archivos, fotos o las dos cosas. Pura.
+function mensajeFaltantes(archivos: number, fotos: number): string {
+  const partes = [];
+  if (archivos > 0 || fotos === 0) partes.push(mensajeFallidas(archivos));
+  if (fotos > 0) partes.push(fotos === 1 ? "Falta 1 foto." : `Faltan ${fotos} fotos.`);
+  return partes.join(" ");
+}
+
+const cuentaFotos = (n: number) => (n === 1 ? "1 foto" : `${n} fotos`);
+
+// Lo que ocupan las fotos según medirFotos. Pura.
+export function textoMedida(m: any): string {
+  if (m?.estado !== "lista") return "No se pudo calcular cuánto ocupan las fotos. Puedes descargar sin ellas o volver a marcar la casilla.";
+  const n = numero(m.cuantas);
+  if (n === 0) return m.aproximado === true ? "No se encontraron fotos, pero alguna página no se pudo leer." : "No hay fotos en las páginas que puedes leer.";
+  const texto = numero(m.bytes) > 0 ? `${cuentaFotos(n)}, ${formatearBytes(m.bytes)}` : cuentaFotos(n);
+  return m.aproximado === true ? `Al menos ${texto}` : texto;
+}
+
+// Con fotos ya guardadas: actualizar sin la casilla las quita. Pura.
+function avisoFotosGuardadas(meta: any): string {
+  const n = numero(meta?.fotos?.guardadas);
+  if (n > 0) return `Tu descarga tiene ${cuentaFotos(n)}. Si la actualizas sin marcar la casilla, se quitan.`;
+  return fotosQueFaltan(meta).length > 0 ? "Para volver a intentar las fotos, marca la casilla." : "";
+}
+
+const MOTIVOS: Record<string, string> = { espacio: "no hay espacio en el dispositivo", falta: "ya no existe", fallo: "no se pudo descargar", acceso: "se quitó porque cambiaron tus permisos" };
+
 function detallesDe(meta: any, marca: unknown, zona?: string): Array<[string, string]> {
   const d: Array<[string, string]> = [];
   d.push(["Ocupa", formatearBytes(meta.bytes)]);
   d.push(["Última descarga", formatearFecha(meta.fecha, zona)]);
   if (meta.paginas !== undefined && meta.paginas !== null) d.push(["Páginas", String(meta.paginas)]);
   else d.push(["Archivos", String(meta.guardadas ?? 0)]);
+  if (meta.fotos && typeof meta.fotos === "object") d.push(["Fotos", String(numero(meta.fotos.guardadas))]);
   if (numero(meta.fallidas) > 0) d.push(["Fallaron", String(numero(meta.fallidas))]);
   d.push(["Almacenamiento", meta.persistente === true ? "Persistente" : "Puede borrarse si el dispositivo necesita espacio"]);
   const vence = venceDescarga(marca);
@@ -114,13 +151,13 @@ function detallesDe(meta: any, marca: unknown, zona?: string): Array<[string, st
 }
 
 // Qué se muestra en cada estado. Pura.
-export function vistaPara({ estado, meta, marca, versionSitio, avance, zona, fallidas }: Entrada = {}): Vista {
+export function vistaPara({ estado, meta, marca, versionSitio, avance, zona, fallidas, fotosFallidas }: Entrada = {}): Vista {
   const clave = typeof estado === "string" && Object.hasOwn(ESTADOS, estado) ? estado : "fallo";
   const e = ESTADOS[clave];
   const hayMeta = !!meta && typeof meta === "object";
   let mensaje = e.mensaje;
-  if (clave === "parcial") mensaje = `${mensajeFallidas(hayMeta ? numero(meta.fallidas) : 0)} ${mensaje}`;
-  if (clave === "incompleta") mensaje = `${mensajeFallidas(numero(fallidas))} ${mensaje}`;
+  if (clave === "parcial") mensaje = `${mensajeFaltantes(hayMeta ? numero(meta.fallidas) : 0, fotosQueFaltan(meta).length)} ${mensaje}`;
+  if (clave === "incompleta") mensaje = `${mensajeFaltantes(numero(fallidas), numero(fotosFallidas))} ${mensaje}`;
   let detalles: Array<[string, string]> = [];
   let borrar = false;
   if ((clave === "lista" || clave === "sin-marca" || clave === "parcial") && hayMeta) {
@@ -154,6 +191,7 @@ type Acciones = {
   borrarDescarga: (caches: any) => Promise<void>;
   consultarVersion: (deps: any) => Promise<string | null>;
   leerMarca: (caches: any) => Promise<number | null>;
+  medirFotos: (deps: any) => Promise<any>;
 };
 
 type Deps = {
@@ -189,8 +227,12 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
       borrar: $("borrar"),
       entrar: $("entrar"),
       estado: $("estado"),
+      fotos: $("fotos"),
+      fotosOpcion: $("fotos-opcion"),
+      fotosTamano: $("fotos-tamano"),
+      fotosFaltan: $("fotos-faltan"),
     };
-    const a: Acciones = { descargar, leerDescarga, borrarDescarga, consultarVersion, leerMarca, ...(deps.acciones ?? {}) };
+    const a: Acciones = { descargar, leerDescarga, borrarDescarga, consultarVersion, leerMarca, medirFotos, ...(deps.acciones ?? {}) };
     const { caches, fetch, storage, origen, zona } = deps;
     const ahora = deps.ahora ?? Date.now;
 
@@ -201,9 +243,15 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
     let borradoFallido = false;
     // Archivos fallidos de la última descarga «incompleta» (la anterior completa sigue y es la que se muestra).
     let fallidasIncompleta = 0;
+    let fotosIncompleta: FotoFallida[] = [];
+    // Medida de las fotos en curso; null si no hay ninguna. La respuesta de otra medida no cuenta.
+    let midiendo: AbortController | null = null;
+    // La última medida falló: su aviso se queda hasta el siguiente cambio de la casilla o la siguiente descarga.
+    let fotosSinMedir = false;
     // Estado con que terminó el último clic en Descargar (null si no hubo o se borró después): la respuesta tardía de
     // la versión lo conserva en lugar de volver al estado base de lo guardado.
     let ultimoEstado: string | null = null;
+    let sesionVencida = false; // una medida dijo que la sesión venció mientras se descargaba o se borraba
 
     const anunciar = (texto: string) => {
       if (el.estado) el.estado.textContent = texto;
@@ -226,7 +274,25 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
       }
     };
 
-    const pintar = (v: Vista) => {
+    const decirFotos = (texto: string) => {
+      if (el.fotosTamano && el.fotosTamano.textContent !== texto) el.fotosTamano.textContent = texto;
+    };
+    const pintarFotos = (v: Vista, faltan: FotoFallida[]) => {
+      if (el.fotosOpcion) el.fotosOpcion.hidden = v.descargar === null && v.progreso === null;
+      if (el.fotos) el.fotos.disabled = v.progreso !== null;
+      if (el.fotos && !el.fotos.checked && !fotosSinMedir) decirFotos(avisoFotosGuardadas(meta));
+      if (!el.fotosFaltan) return;
+      const filas = faltan.map((f) => {
+        const li = doc.createElement("li");
+        li.textContent = `${f.nombre} · ${f.pagina}: ${MOTIVOS[f.motivo] ?? MOTIVOS.fallo}`;
+        return li;
+      });
+      el.fotosFaltan.replaceChildren(...filas);
+      el.fotosFaltan.hidden = filas.length === 0;
+    };
+
+    const pintar = (v: Vista, faltan: FotoFallida[] = []) => {
+      pintarFotos(v, faltan);
       if (el.insignia) {
         el.insignia.textContent = v.insignia.texto;
         el.insignia.dataset.tono = v.insignia.tono;
@@ -257,7 +323,7 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
           el.descargar.disabled = true;
           el.descargar.hidden = false;
         } else {
-          el.descargar.disabled = false;
+          el.descargar.disabled = midiendo !== null;
           el.descargar.hidden = v.descargar === null;
           if (v.descargar !== null) el.descargar.textContent = v.descargar;
         }
@@ -281,11 +347,15 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
       } catch {}
     };
 
-    const vistaActual = (estado: string) => vistaPara({ estado, meta, marca, versionSitio, zona, fallidas: fallidasIncompleta });
+    const vistaActual = (estado: string) => vistaPara({ estado, meta, marca, versionSitio, zona, fallidas: fallidasIncompleta, fotosFallidas: fotosIncompleta.length });
+    // Las fotos que faltan solo se nombran junto al mensaje que dice cuántas son.
+    const faltanEn = (estado: string) => (estado === "incompleta" ? fotosIncompleta : estado === "parcial" ? fotosQueFaltan(meta) : []);
     let sinMarca = false;
-    // Una descarga guardada con archivos fallidos nunca se muestra como «Lista».
-    const estadoBase = () => (sinMarca ? "sin-marca" : !meta ? "sin-descargar" : numero(meta.fallidas) > 0 ? "parcial" : "lista");
+    // Una descarga guardada a la que le faltan archivos o fotos nunca se muestra como «Lista».
+    const estadoBase = () => (sinMarca ? "sin-marca" : !meta ? "sin-descargar" : numero(meta.fallidas) > 0 || fotosQueFaltan(meta).length > 0 ? "parcial" : "lista");
 
+    // Siempre apagada al abrir, aunque el navegador recuerde el formulario.
+    if (el.fotos) el.fotos.checked = false;
     // Al abrir: neutro hasta saber qué hay (síncrono, antes del primer await).
     pintar(vistaPara({ estado: "comprobando" }));
     if (caches === undefined || caches === null) {
@@ -312,13 +382,63 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
       marca = await leerLaMarca();
       sinMarca = marca === null;
     }
-    pintar(vistaActual(estadoBase()));
+    pintar(vistaActual(estadoBase()), faltanEn(estadoBase()));
+
+    el.fotos?.addEventListener?.("change", async () => {
+      if (enCurso) return;
+      midiendo?.abort();
+      midiendo = null;
+      fotosSinMedir = false;
+      if (!el.fotos.checked) {
+        if (el.descargar) el.descargar.disabled = false;
+        decirFotos(avisoFotosGuardadas(meta));
+        return;
+      }
+      const esta = new AbortController();
+      midiendo = esta;
+      if (el.descargar) el.descargar.disabled = true;
+      decirFotos("Calculando…");
+      let medida: any = null;
+      try {
+        medida = await a.medirFotos({ caches, fetch, origen, signal: esta.signal });
+      } catch {}
+      // Una medida cancelada ya no cuenta, salvo que diga que la sesión venció: entonces lo guardado se borró de verdad.
+      if (midiendo !== esta && medida?.estado !== "sesion") return;
+      if (medida?.estado === "sesion" && enCurso) {
+        sesionVencida = true;
+        if (midiendo === esta) {
+          midiendo = null;
+          el.fotos.checked = false;
+        }
+        return;
+      }
+      if (midiendo !== esta) midiendo?.abort();
+      midiendo = null;
+      if (medida?.estado !== "lista") el.fotos.checked = false;
+      if (medida?.estado === "sesion") {
+        // medirFotos ya borró lo guardado.
+        const foco = doc.activeElement;
+        meta = null;
+        ultimoEstado = "sesion";
+        const v = vistaActual("sesion");
+        pintar(v);
+        anunciar(v.anuncio);
+        recolocarFoco(foco);
+        return;
+      }
+      fotosSinMedir = medida?.estado !== "lista";
+      if (el.descargar) el.descargar.disabled = false;
+      decirFotos(textoMedida(medida));
+    });
 
     el.descargar?.addEventListener?.("click", async () => {
-      if (enCurso || sinMarca) return;
+      if (enCurso || sinMarca || midiendo) return;
       enCurso = true;
       borradoFallido = false;
       const foco = doc.activeElement;
+      const conFotos = el.fotos?.checked === true;
+      fotosSinMedir = false;
+      sesionVencida = false;
       let estado = "fallo";
       try {
         pintar(vistaPara({ estado: "descargando", avance: { hechas: 0, total: 0 } }));
@@ -329,12 +449,13 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
         anunciar(vistaPara({ estado: "descargando" }).anuncio);
         let r: any;
         try {
-          r = await a.descargar({ caches, fetch, storage, origen, ahora, alAvanzar: (av: any) => pintarAvance(av) });
+          r = await a.descargar({ caches, fetch, storage, origen, ahora, alAvanzar: (av: any) => pintarAvance(av), ...(conFotos ? { fotos: true } : {}) });
         } catch {
           r = { estado: "fallo" };
         }
         estado = typeof r?.estado === "string" ? r.estado : "fallo";
         fallidasIncompleta = estado === "incompleta" ? numero(r.fallidas) : 0;
+        fotosIncompleta = estado === "incompleta" ? fotosQueFaltan(r) : [];
         if (estado === "lista" || estado === "parcial") {
           const { estado: _e, ...nueva } = r;
           meta = nueva;
@@ -356,9 +477,10 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
       } finally {
         enCurso = false;
       }
+      if (sesionVencida && !meta) estado = "sesion";
       ultimoEstado = estado;
       const v = vistaActual(estado);
-      pintar(v);
+      pintar(v, faltanEn(estado));
       anunciar(v.anuncio);
       recolocarFoco(foco);
     });
@@ -373,6 +495,7 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
       }
       if (!si) return;
       enCurso = true;
+      sesionVencida = false;
       try {
         await a.borrarDescarga(caches);
       } catch {}
@@ -382,20 +505,22 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
         meta = null;
       }
       enCurso = false;
-      ultimoEstado = null;
+      ultimoEstado = sesionVencida && !meta ? "sesion" : null;
       fallidasIncompleta = 0;
+      fotosIncompleta = [];
       borradoFallido = !!meta;
       if (meta) {
         // El borrado no se completó: se sigue mostrando lo que queda, con el error a la vista y el foco en Borrar.
-        pintar({ ...vistaActual(estadoBase()), mensaje: NO_SE_BORRO });
+        pintar({ ...vistaActual(estadoBase()), mensaje: NO_SE_BORRO }, faltanEn(estadoBase()));
         anunciar(NO_SE_BORRO);
         try {
           el.borrar?.focus?.();
         } catch {}
         return;
       }
-      pintar(vistaActual(estadoBase()));
-      anunciar("Se borró la descarga.");
+      const v = vistaActual(ultimoEstado ?? estadoBase());
+      pintar(v);
+      anunciar(ultimoEstado ? v.anuncio : "Se borró la descarga.");
       try {
         (visible(el.descargar) ? el.descargar : el.entrar)?.focus?.();
       } catch {}
@@ -408,8 +533,9 @@ export async function conectarLeerSinConexion(doc: any, deps: Deps = {}): Promis
       versionSitio = null;
     }
     if (!enCurso) {
-      const v = vistaActual(ultimoEstado ?? estadoBase());
-      pintar(borradoFallido ? { ...v, mensaje: NO_SE_BORRO } : v);
+      const estado = ultimoEstado ?? estadoBase();
+      const v = vistaActual(estado);
+      pintar(borradoFallido ? { ...v, mensaje: NO_SE_BORRO } : v, faltanEn(estado));
     }
   } catch {}
 }

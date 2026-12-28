@@ -77,11 +77,11 @@ Opciones:
 Autenticación:
   No recibe ni guarda tokens; utiliza únicamente la sesión local ya autenticada en gh.`;
 
-function redactarSecretos(texto) {
+export function redactarSecretos(texto) {
   return String(texto).replace(PATRON_TOKEN_GLOBAL, "[oculto]");
 }
 
-function validarRepo(repo) {
+export function validarRepo(repo) {
   if (typeof repo !== "string" || !RE_REPO.test(repo) || repo.includes("..") || repo.includes("\\")) {
     throw new Error("Repositorio inválido (usa el formato owner/nombre sin '..').");
   }
@@ -92,7 +92,7 @@ function validarRepo(repo) {
   return repo;
 }
 
-function inferirIdDeRepo(repo) {
+export function inferirIdDeRepo(repo) {
   const [, nombreRepo] = repo.split("/");
   const candidato = nombreRepo
     .toLowerCase()
@@ -102,7 +102,7 @@ function inferirIdDeRepo(repo) {
   return candidato;
 }
 
-function validarId(id) {
+export function validarId(id) {
   if (typeof id !== "string" || !RE_ID_PROYECTO.test(id)) {
     throw new Error("Identificador de proyecto inválido (usa minúsculas, números y guiones; 1 a 64 caracteres).");
   }
@@ -112,7 +112,7 @@ function validarId(id) {
   return id;
 }
 
-function validarNombre(nombre) {
+export function validarNombre(nombre) {
   if (typeof nombre !== "string") throw new Error("Nombre de proyecto inválido.");
   const limpio = nombre.trim();
   if (limpio.length < 1 || limpio.length > 100 || CONTROL_O_COMILLA.test(limpio)) {
@@ -417,13 +417,14 @@ export function aplicarKitEnDir(
   return { creados, sobrescritos, omitidos, sinCambios, acciones };
 }
 
-function ejecutarComandoPorDefecto(cmd, args, opts = {}) {
+export function ejecutarComandoPorDefecto(cmd, args, opts = {}) {
   try {
     return execFileSync(cmd, args, {
       cwd: opts.cwd,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+      maxBuffer: 64 * 1024 * 1024,
+      env: { ...(opts.env ?? process.env), GIT_TERMINAL_PROMPT: "0" },
     });
   } catch (err) {
     if (err && err.code === "ENOENT") {
@@ -443,7 +444,7 @@ async function intentarEjecutar(ejecutar, cmd, args, opts) {
   }
 }
 
-async function detectarRamaPrincipal(ejecutar, repoDir) {
+export async function detectarRamaPrincipal(ejecutar, repoDir) {
   const originHead = await intentarEjecutar(ejecutar, "git", [
     "-C",
     repoDir,
@@ -522,18 +523,51 @@ async function refBaseDe(ejecutar, workDir, rama) {
   return null;
 }
 
-// Aborta si docs/kit-portal lleva, sobre la base, cambios en rutas que no son del kit. Sin base no se comprueba.
+// Aborta si no se resuelve la rama base o si algún commit de docs/kit-portal sobre ella toca rutas que no son del kit.
 async function verificarRamaSoloKit(ejecutar, workDir, rama, dirPlantillas) {
   const refBase = await refBaseDe(ejecutar, workDir, rama);
-  if (!refBase) return;
-  const cambiadas = String(
-    await ejecutar("git", ["-C", workDir, "diff", "--name-only", "--no-renames", `${refBase}...refs/heads/${RAMA_KIT}`])
-  )
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
+  if (!refBase) {
+    throw new Error(
+      `No se encontró la referencia de la rama base '${rama}' (ni origin/${rama} ni ${rama}). No se publica nada para no arriesgar cambios ajenos en ${RAMA_KIT}.`
+    );
+  }
+  const refKit = `refs/heads/${RAMA_KIT}`;
+  const rutas = (salida) => String(salida).split("\0").filter(Boolean);
+  // Se publica el historial además del árbol final. Incluye también cambios
+  // introducidos únicamente al construir una fusión, incluso si se revierte después.
+  const rango = `${refBase}..${refKit}`;
+  const historial = new Set(rutas(await ejecutar("git", [
+    "-C", workDir, "log", "--no-merges", "--name-only", "--format=",
+    "--no-renames", "--ignore-submodules=none", "-z", rango, "--",
+  ])));
+  // Compara cada fusión con la versión de la base que ya incorporó, incluso
+  // si llegó por otra rama. Así un README heredado no se atribuye al kit.
+  const fusiones = String(await ejecutar("git", [
+    "-C", workDir, "rev-list", "--no-abbrev-commit", "--merges", rango, "--",
+  ])).trim().split(/\s+/).filter(Boolean);
+  for (const sha of fusiones) {
+    const comunes = await intentarEjecutar(ejecutar, "git", ["-C", workDir, "merge-base", "--all", refBase, sha]);
+    const bases = comunes.ok ? comunes.salida.split(/\s+/).filter(Boolean) : [];
+    // -c conserva una resolución nueva frente a TODOS los padres. Las
+    // comparaciones con la base detectan además si se descartó un cambio
+    // suyo eligiendo otro padre, aunque una fusión posterior lo restaure.
+    // Con bases múltiples exigimos que coincidan todas; sin base demostrable
+    // examinamos todos los padres (-m) sin dar nada por heredado.
+    const comparaciones = bases.length ? [["-c", sha], ...bases.map((base) => [base, sha])] : [["-m", sha]];
+    for (const refs of comparaciones) {
+      for (const ruta of rutas(await ejecutar("git", [
+        "-C", workDir, "diff-tree", "-r", "--no-commit-id", "--name-only",
+        "--no-renames", "--ignore-submodules=none", "-z", ...refs, "--",
+      ]))) historial.add(ruta);
+    }
+  }
+
+  const diferencia = rutas(await ejecutar("git", [
+    "-C", workDir, "diff", "--name-only", "--no-renames", "--ignore-submodules=none", "-z", `${refBase}...${refKit}`, "--",
+  ]));
+  const cambiadas = [...historial, ...diferencia];
   const permitidas = new Set(archivosDelKit({ ros: true, dirPlantillas }));
-  const ajenas = cambiadas.filter((r) => !permitidas.has(r));
+  const ajenas = [...new Set(cambiadas.filter((r) => !permitidas.has(r)))];
   if (ajenas.length === 0) return;
   const lista = ajenas.slice(0, 5).join(", ");
   const resto = ajenas.length > 5 ? ` y ${ajenas.length - 5} más` : "";

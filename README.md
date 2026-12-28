@@ -12,13 +12,14 @@ lib/                         login-core.mjs (login con GitHub), almacen-d1.mjs y
                              y el núcleo de las APIs de comentarios, hardware y archivos
 migrations/                  esquema de D1: 0001 almacén (comentarios, hardware, archivos), 0002 tokens,
                              0003 roles, 0004 proyectos (registro), 0005 auditoría de páginas, 0006 papelera de proyectos
-                             0007 (borra las filas de tokens de alcance completo, que ya no se admiten)
-                             y 0008 (índice de editores globales)
+                             0007 (borra las filas de tokens de alcance completo, que ya no se admiten),
+                             0008 (índice de editores globales) y 0009 (búsqueda de hardware)
 plantillas/                  plantillas de Electrónica y Mecánica
 plantillas/kit/              kit que se copia al repo de un proyecto: PROMPT-WIKI.md y skills de Claude Code
 tools/fetch.mjs              paso 1: clona solo openwiki/ y docs/arch/ de cada repo y deja todo en .content/
 tools/registro-proyectos.mjs une los proyectos activos de D1 a projects.json
 tools/kit-proyecto.mjs       instala el kit en un repo mediante un PR
+tools/vanttec-wiki.mjs       comando para crear, actualizar, revisar y ver la wiki de un repo (lógica en tools/wiki/)
 tools/importar-notion.mjs    exporta páginas de Notion a Markdown o a un .zip de hardware
 src/                         paso 2: sitio Astro estático (páginas ya renderizadas, sin fetch en el navegador)
   pages/index.astro          portada multi-proyecto
@@ -29,8 +30,9 @@ src/                         paso 2: sitio Astro estático (páginas ya renderiz
   lib/graph.ts               layout ForceAtlas2 calculado en el build, uno por configuración
 tools/postbuild.mjs          paso 3: copia los diagramas de Archify a dist/<id>/arch/
                              paso 4: pagefind indexa dist/ para la búsqueda
-.github/workflows/           build.yml (CI) y deploy-cloudflare.yml (despliegue)
-docs/                        notify-docs-site.cloudflare.yml.example (aviso desde el repo de código)
+.github/workflows/           build.yml (CI), deploy-cloudflare.yml (despliegue) y la copia semanal de D1
+docs/                        notify-docs-site.cloudflare.yml.example (aviso desde el repo de código),
+                             la guía para copiar y restaurar D1 y la de la GitHub App de la wiki
 ```
 
 ## Cómo se actualiza
@@ -40,6 +42,8 @@ docs/                        notify-docs-site.cloudflare.yml.example (aviso desd
 
 Un push a `main` (p. ej. al mergear un PR) construye todo y despliega.
 
+Además, cada día a las 09:17 UTC se reconstruye todo y se despliega, para que «Revisar» salga aunque nadie toque la wiki. Sin los secrets de Cloudflare o sin `DOCS_GITHUB_TOKEN`, esa construcción diaria no despliega nada.
+
 Para agregar un proyecto, un administrador lo da de alta en `/admin/proyectos/` (los pasos completos están en `/guia/agregar-proyecto/`), o se suma una entrada a `projects.json`. En los dos casos hay que dar acceso de lectura al token `DOCS_GITHUB_TOKEN`.
 
 El registro de proyectos vive en la tabla `proyectos_registro` de D1 (`migrations/0004_proyectos.sql`):
@@ -48,7 +52,9 @@ El registro de proyectos vive en la tabla `proyectos_registro` de D1 (`migration
 - Un proyecto solo de hardware no tiene repositorio en GitHub: solo usa las disciplinas de Electrónica y Mecánica.
 - Solo publica un admin, un editor global, un editor de todo el proyecto, alguien de `editoresDocs` de `projects.json` o alguien de `editores_docs` de un proyecto activo del registro (el Worker lo comprueba con `puedePublicar`; un editor de una sola disciplina no publica y los `editores_docs` de un borrador o de un proyecto en la papelera no cuentan). Con D1 caído falla cerrado.
 - Los editores que no son admin publican desde `/<id>/auditoria/`: el bloque «Publicar» solo aparece si `GET /api/proyectos/publicar?proyecto=<id>` responde `{ puedePublicar: true }`, y el botón llama a `POST /api/proyectos/publicar` con `{ proyecto }`. Las dos rutas solo admiten la cookie de sesión (un token `vts_` recibe 403), las escrituras exigen JSON y el mismo origen, y quien no puede publicar recibe siempre el mismo 403 («Solo los editores del proyecto pueden publicarlo») exista o no el proyecto, antes de mirar su estado. La consulta GET no mira si el proyecto existe. `POST /api/admin/proyectos/publicar` sigue siendo solo de admins; las dos rutas comparten el despacho y el límite de 10 por minuto y login.
-- Sin `DEPLOY_DISPATCH_TOKEN`, «Publicar» responde «Se publicará en el próximo despliegue». Con él, despacha `deploy-cloudflare.yml` con `inputs: { proyecto, origen: "portal", solicitante: <login> }` (`DEPLOY_REPO` y `DEPLOY_REF` son opcionales; por defecto `cyuxSz/docs-site-lab` y `main`). Si GitHub acepta el despacho responde `{ publicado: false, despachado: true, mensaje: "Despliegue solicitado: GitHub Actions lo valida y lo publica en unos minutos" }`: el workflow solo queda en cola y el portal no sabe si termina bien. Si GitHub falla, 502.
+- Sin `DEPLOY_DISPATCH_TOKEN`, «Publicar» responde «Se publicará en el próximo despliegue». Con él, despacha `deploy-cloudflare.yml` con `inputs: { proyecto, origen: "portal", solicitante: <login> }` (`DEPLOY_REPO` y `DEPLOY_REF` son opcionales; por defecto `cyuxSz/docs-site-lab` y `main`). Si GitHub acepta el despacho responde `{ publicado: false, despachado: true, mensaje: "Despliegue solicitado: GitHub Actions lo valida y lo publica en unos minutos" }`: el workflow solo queda en cola. La respuesta trae además `desde` (hora del servidor justo antes de despachar) y `ejecuciones` (la página del workflow en GitHub). Si GitHub falla, 502.
+- Cómo terminó: `GET /api/proyectos/publicar?proyecto=<id>&desde=<ISO>` responde `{ estado, hora, ejecuciones }` con `estado` `en-curso`, `termino`, `fallo` o `sin-comprobar` (sin token, sin permiso para leer o con GitHub caído). Pide los mismos permisos que publicar, admite un `desde` de hasta 24 h y tiene su propio límite de 30 por minuto y login. Toma la primera ejecución creada desde el clic, así que dos personas que publiquen en el mismo segundo ven la misma. «Terminó» es que el workflow acabó en verde: sin los secretos de Cloudflare también acaba en verde, pero no despliega.
+- Quién ve «Auditoría y publicar» en el menú: `GET /api/proyectos/publicar?proyecto=<id>&editar=1` responde `{ puedeEditar }`, que es `true` para quien puede publicar o edita alguna disciplina de ese proyecto. Editar una disciplina sigue sin permitir publicar.
 
 **Papelera de proyectos.** Desde la web ningún proyecto se borra de verdad: `DELETE /api/admin/proyectos` responde 405. Un proyecto del registro, borrador o activo, se manda a una papelera de la que se puede restaurar (`/api/borrado`, `lib/borrado-core.mjs`, `migrations/0006_borrado.sql`). Los proyectos de `projects.json` no pasan por ella.
 - Un administrador abre la solicitud y cuenta como la primera aprobación. Hacen falta 3 aprobaciones de personas distintas, entre administradores y editores de todo el proyecto (un editor de una sola disciplina no cuenta). La solicitud caduca a los 7 días y solo hay una abierta por proyecto.
@@ -61,11 +67,41 @@ El registro de proyectos vive en la tabla `proyectos_registro` de D1 (`migration
 
 Para dejar listo el repo de un proyecto de software:
 - `node tools/kit-proyecto.mjs <owner/repo> --id <id>` copia `plantillas/kit/` al repo (`PROMPT-WIKI.md` y las skills `generar-wiki` y `actualizar-docs`) y abre un PR desde la rama `docs/kit-portal`. Necesita `gh` autenticado en tu equipo (`gh auth status`); no acepta tokens. Opciones: `--nombre`, `--rama`, `--ros`, `--seco`, `--forzar` y `--dir`.
-- `node tools/importar-notion.mjs --pagina <id|url> --salida openwiki/importado` exporta Notion a Markdown. Con `--db <id|url> --zip <archivo>.zip` genera un paquete para el importador de hardware. El token va en `NOTION_TOKEN`, solo en el entorno: nunca como argumento.
+- `node tools/importar-notion.mjs --pagina <id|url> --salida openwiki/importado` exporta Notion a Markdown. Con `--db <id|url> --zip <archivo>.zip` genera un paquete para el importador de hardware. De una base salen las propiedades de cada página en una tabla y la base en un `.csv`, con sus primeras 500 filas como máximo (avisa si tiene más). También descarga los PDF y demás archivos que admite el portal, y al final lista los que falten (`--sin-archivos` los deja en Notion). El token va en `NOTION_TOKEN`, solo en el entorno: nunca como argumento.
+- Sin terminal: en Electrónica o Mecánica, «Importar» acepta el `.zip` que exporta Notion («Markdown y CSV»). Enseña qué páginas entran y qué se omite antes de guardar, sube los adjuntos que enlazan las páginas y pone las propiedades en una tabla. Las fórmulas no se dibujan: se avisa.
 
 **Estado de auditoría.** Una página de la wiki puede llevar `estado` en su frontmatter: `sin-auditar`, `en-revision` (sin tilde) o `auditada`. Ejemplo: `estado: sin-auditar`. Un valor inválido da un aviso en el build y la página sale sin insignia. Ningún agente pone `auditada`: la marca un editor. `/<id>/auditoria/` lista las páginas con su estado.
 
+**Proponer cambios a la wiki.** En el menú «⋯» de una página, «Proponer cambio» abre su Markdown original en el editor visual. Al enviar, el Worker crea una rama `portal/wiki-…`, un commit con ese único archivo y un PR; una persona lo revisa y lo fusiona (`/api/wiki`, `lib/wiki-core.mjs`).
+- Necesita una GitHub App (`docs/github-app-wiki.md`). Sin ella no sale el botón y `/admin/` dice qué falta. El token de la App se pide en cada petición para un solo repo y no se guarda.
+- Proponen los editores de la documentación: `editoresDocs`, editor de todo el proyecto, editor global y administradores. El repo y la rama salen del registro de proyectos.
+- Solo cambia archivos `.md` que ya existen en `openwiki/`: no crea, renombra ni borra páginas. Máximo 200 KB por página, 5 envíos por minuto y 20 propuestas al día por persona.
+- Lo que no se toca queda byte por byte (`src/lib/conservar-md.ts`). Si el editor visual no sabe representar una página, se edita como texto.
+- Antes de enviar se revisan el encabezado, los enlaces entre páginas y las citas (`tools/validar-wiki.mjs`, con las mismas reglas que `wiki_claims.py`). Lo que ya estaba mal en la página solo avisa, aunque la revisión del repositorio (`wiki_claims.py check`) sigue fallando hasta que se corrija.
+- Si la página cambió en GitHub, responde 409 y se comparan las dos versiones. Repetir el mismo envío no crea otro PR.
+
+**«Revisar» cuando cambia el código.** El build compara cada cita de `openwiki/.claims/claims.json` con las líneas de hoy (`tools/revision-citas.mjs`). La página dice «Revisar: 2 citas cambiaron» y cuáles, y sale en `/<id>/auditoria/`. Sin `claims.json` o sin acceso al repo dice que no se pudo comprobar.
+
+**Bloques de la wiki.** Cada `##` de una página es un bloque cerrado. Bajo el título, el autor escribe su idea en una frase, `> **Idea:** …`, que se lee sin abrirlo (en GitHub se ve como una cita). Si el bloque termina con una lista o un párrafo de solo citas al código, van en «Ver evidencia». El build avisa de los bloques sin idea y no falla. El formato completo está en `plantillas/kit/openwiki/INSTRUCTIONS.md`.
+
+**Buscador.** Pagefind busca en la wiki; `GET /api/hardware?buscar=<texto>` busca en Electrónica y Mecánica (D1), solo en los proyectos que la persona puede leer, con un tope de páginas revisadas, de 8 resultados y de 30 búsquedas por minuto y login (`lib/buscar-hardware.mjs`). Las dos búsquedas se cuentan juntas, y «sin resultados» solo sale si ninguna encontró nada. Si Electrónica y Mecánica no tienen nada, se sugieren hasta tres títulos que se escriben casi igual en cada lado: los suyos los manda la API en `parecidas` y los de la wiki salen de `titulos`, en `/pagefind/codigos.json`. Se admite un error en palabras de 4 a 7 letras y dos en las más largas (`src/lib/parecidos.ts`).
+
+Con un solo código (`/pose`, `0x1F`, `uuv_control`, `INA219`), «Coincidencias exactas» enlaza a la sección que lo nombra. Los de la wiki salen de `dist/pagefind/codigos.json`, que escribe el build; los de Electrónica y Mecánica, de esa misma consulta a la API (`src/lib/codigos-hardware.ts`), así que siguen sus permisos y sus topes. Sin conexión se buscan en la descarga del dispositivo.
+
 Los comentarios de tipo `revision` los crean y los resuelven solo los editores; cualquiera con acceso responde.
+
+## Comando `vanttec-wiki`
+Prepara la wiki de un proyecto desde la carpeta de su clon. En el portal, una vez: `npm ci` y `npm link`. Después, dentro del proyecto:
+
+```bash
+vanttec-wiki              # menú
+vanttec-wiki crear        # copia el kit, abre Claude Code o Codex y revisa el resultado
+vanttec-wiki actualizar   # pone la wiki al día con el código
+vanttec-wiki revisar      # informe de citas, frontmatter, enlaces e ideas; código 1 si hay errores
+vanttec-wiki ver          # muestra la wiki en local, con los cambios sin commit
+```
+
+Sin `npm link` también funciona `node <portal>/tools/vanttec-wiki.mjs`. `revisar` necesita Python 3 para comprobar las citas. `crear` y `actualizar` no hacen commit por su cuenta. Si la wiki está escrita y la revisión no tiene errores, ofrecen abrir un PR: si aceptas, crean una rama, hacen commit y la suben. Ese PR solo lleva `openwiki/` y archivos del kit y necesita `gh` con sesión. No lo ofrecen si entrarían cambios ajenos a la wiki, y explican por qué.
 
 ## Acceso
 Todo pasa por el login del Worker (`lib/login-core.mjs`); los contenidos nunca se sirven sin sesión. Entra quien está en `ALLOWED_USERS` o pertenece a la org `ALLOWED_ORG`.
@@ -78,7 +114,7 @@ Todo pasa por el login del Worker (`lib/login-core.mjs`); los contenidos nunca s
 
 **Administradores y editores.** Los administradores salen del secret `ADMIN_USERS` (logins separados por coma) o del rol «Administrador general» en la tabla `roles` de D1 (`migrations/0003_roles.sql`). Solo ellos entran a `/admin/`, donde asignan el rol «Editor de proyecto», por proyecto o por disciplina, a un usuario de GitHub. Los `editoresDocs` y los `editores` de `projects.json` siguen valiendo.
 
-**Enlace «Administración».** Con la cookie de sesión, `GET /auth/me` responde `{ login, admin }`: `admin` es `true` solo si el login es administrador (`ADMIN_USERS` o rol de D1, sin distinguir mayúsculas) y `false` en cualquier otro caso, también con D1 caído. Con un Bearer `vts_` la respuesta no cambia (`{ login }`, sin `admin` y sin consultar roles). La cabecera del portal usa ese campo para mostrar el enlace «Administración» (a `/admin/`) solo a los admins; en pantallas estrechas se ve solo su icono. Es un atajo visual: `/admin*` y `/api/admin*` siguen exigiendo admin en el Worker.
+**Enlace «Administración».** Con la cookie de sesión, `GET /auth/me` responde `{ login, admin }`: `admin` es `true` solo si el login es administrador (`ADMIN_USERS` o rol de D1, sin distinguir mayúsculas) y `false` en cualquier otro caso, también si no se pueden leer los roles. Con un Bearer `vts_` la respuesta no cambia (`{ login }`, sin `admin` y sin consultar roles). La cabecera del portal usa ese campo para mostrar el enlace «Administración» (a `/admin/`) solo a los admins; en pantallas estrechas se ve solo su icono. Es un atajo visual: `/admin*` y `/api/admin*` siguen exigiendo admin en el Worker. Si la base no responde y no se puede saber si la sesión se cerró, contesta 503: ni confirma la cuenta ni la saca.
 
 **Editor global.** En `/admin/` también se puede dar el rol «Editor global (todo el portal)» (`POST /api/admin/roles` con `{ login, rol: "editor-global" }`, sin proyecto ni disciplina). Se guarda en `roles` como `rol='editor'` con `proyecto=''` y `disciplina=''` (`migrations/0008_editor_global.sql` añade un índice para esas filas). Un editor global vale como editor en cualquier proyecto y disciplina: edita hardware y su estado de auditoría, archivos y comentarios de revisión, abre y aprueba envíos a la papelera (su aprobación deja de contar si pierde el rol) y puede publicar. No es admin: no entra a `/admin*` ni a `/api/admin*`, y no recibe tokens de subida si no es editor de alguna disciplina. La migración 0008 hay que aplicarla en remoto (`npx wrangler d1 migrations apply docs-site --remote`); el despliegue también la aplica.
 
@@ -103,6 +139,7 @@ El Worker `docs` (`worker/index.mjs`, `wrangler.jsonc`) sirve los assets de `dis
 | `ALLOWED_USERS` | Logins con acceso, separados por coma |
 | `ADMIN_USERS` | Administradores del portal, logins separados por coma (opcional; ver «Acceso») |
 | `PROPIETARIO_PORTAL` | Opcional. Un solo login: el propietario del portal, que manda un proyecto a la papelera sin esperar aprobaciones. No da permisos de administración (tiene que estar además en `ADMIN_USERS` o tener el rol de administrador). Vacío o con un valor que no sea un único login, nadie es propietario |
+| `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` | Opcionales. GitHub App de «Proponer cambio» (`docs/github-app-wiki.md`). Sin las dos, la función queda apagada |
 | `GITHUB_API_TOKEN` | Opcional. Solo autentica la consulta `GET https://api.github.com/users/<login>` al buscar un usuario en `/admin/` y da más cuota |
 | `DEPLOY_DISPATCH_TOKEN` | Opcional. Lo usa «Publicar» para lanzar `deploy-cloudflare.yml`; necesita permiso Actions: Read and write. Sin él, la publicación espera al próximo despliegue |
 
@@ -114,7 +151,9 @@ El Worker `docs` (`worker/index.mjs`, `wrangler.jsonc`) sirve los assets de `dis
 | `CLOUDFLARE_ACCOUNT_ID` | Cuenta de Cloudflare |
 | `DOCS_GITHUB_TOKEN` | Token *fine-grained* de solo lectura (Contents: Read) sobre los repos privados de `projects.json`; también lo usa `build.yml` en push a `main` |
 
-La base D1 ya existe (se creó con `npx wrangler d1 create docs-site`) y su `database_id` está en `d1_databases` de `wrangler.jsonc` (no es un secreto). El workflow aplica las migraciones (`d1 migrations apply docs-site --remote`) antes de cada deploy. Para probar en local, `npm run cf:dev` con `.dev.vars` (ver «CI y probar en local»). En local, antes de `wrangler dev`: `npx wrangler d1 migrations apply docs-site --local`.
+La base D1 ya existe (se creó con `npx wrangler d1 create docs-site`) y su `database_id` está en `d1_databases` de `wrangler.jsonc` (no es un secreto). El workflow aplica las migraciones (`d1 migrations apply docs-site --remote`) después de un build correcto y justo antes de cada deploy. Para probar en local, `npm run cf:dev` con `.dev.vars` (ver «CI y probar en local»). En local, antes de `wrangler dev`: `npx wrangler d1 migrations apply docs-site --local`.
+
+La migración `0009_indice_hardware.sql` guarda en `indice_hardware` el texto, los códigos, los enlaces y las piezas de cada página de Electrónica y Mecánica. La búsqueda, «Mencionada en» y el tablero revisan todas las páginas visibles. Cada consulta prepara una tanda de las que faltan y devuelve `parcial: true` mientras queden pendientes. Sin la migración se mantiene la lectura anterior de hasta 200 páginas.
 
 **Tokens de subida** (para clientes que no son un navegador, como la CLI de dibujo). La tabla `tokens` (`migrations/0002_tokens.sql`) solo guarda el SHA-256 del token. El token (`vts_…`, `tipo='subida'`, `alcance='subida'`) sirve para subir adjuntos de hardware, leer hardware y guardar diagramas, y para nada más. No hay otra credencial de Bearer: cualquier otro valor responde 401.
 
@@ -151,10 +190,12 @@ El Markdown de hardware se renderiza en el navegador con marked + DOMPurify (car
 Cada proyecto puede documentar disciplinas de hardware con contenido guardado solo en la web (no en el GitHub del proyecto). Se activan con la clave opcional `disciplinas` de `projects.json`: `"disciplinas": { "electronica": { "plantilla": "electronica", "editores": ["login"] } }`. `plantilla` es un archivo de `plantillas/` y `editores` son los únicos logins que pueden escribir; todos los que ven el proyecto leen. No se usa `secciones` (es del grafo).
 
 - **Páginas** (`/api/hardware/`): Markdown con versiones, revisiones y papelera, guardado en D1 (binding `DB`).
-- **Auditoría**: la acción `auditoria` de `/api/hardware` (`{ proyecto, disciplina, accion: "auditoria", pagina, estado }`) la usan solo los editores de la disciplina. En la web es el selector «Estado de auditoría» de cada página. El estado se guarda en la tabla `auditoria_paginas` (`migrations/0005_auditoria.sql`).
+- **Sección del tablero**: los editores la eligen en «Nueva página» o en cada página, y se guarda en el índice de la disciplina (acción `seccion`). Las secciones de cada área están en `src/lib/secciones-hardware.ts`; sin elegir, las páginas de plantilla van a la suya y el resto, a «Otras páginas».
+- **Auditoría**: la acción `auditoria` de `/api/hardware` (`{ proyecto, disciplina, accion: "auditoria", pagina, estado, version }`) la usan solo los editores de la disciplina. `version` es la que se leyó: si alguien guardó otra después, responde 409 y no cambia el estado. En la web es el selector «Estado de auditoría» del menú «Más» de cada página. El estado se guarda en la tabla `auditoria_paginas` (`migrations/0005_auditoria.sql`).
 - **Archivos** (`/api/archivos/`): se suben directo al Worker (`POST /api/archivos/`, binario) y se guardan en el bucket R2 privado `ARCHIVOS` (`docs-hardware`); sus metadatos van en D1. Sin el binding `ARCHIVOS` responde 503. Se sirven siempre por el portal, con sesión; el bucket no tiene acceso público.
+- **Archivos sin usar**: antes de listar o borrar se mira D1 y `dist/archivos-software.json`, que el build escribe con los archivos que nombra la wiki. Si falta, está incompleta (algún proyecto no se pudo leer) o es anterior a la última publicación pedida en el portal, no se borra nada.
 - **Interfaz**: cada disciplina configurada añade una pestaña (`/<proyecto>/electronica/?p=<pagina>`). Los editores ven Editar, Nueva página, Subir/Bajar, Borrar, Historial y Adjuntar; el resto solo lee.
-- **PDF y BOM (D1a)**: ```` ```pdf ```` (`archivo: <uuid>`, `titulo:` opcional) muestra el PDF en un `<iframe>` del mismo origen (solo `/api/archivos` de tipo PDF responde con `frame-ancestors 'self'` y `X-Frame-Options: SAMEORIGIN`) y siempre deja el enlace "Abrir PDF". ```` ```bom ```` lleva un CSV en línea (referencia, descripcion, cantidad, costo_unitario; opcionales proveedor y enlace) y se ve como tabla con totales y "Exportar CSV" (celdas neutralizadas contra inyección de fórmulas). El editor los inserta con "Insertar PDF" e "Insertar BOM".
+- **PDF y BOM (D1a)**: ```` ```pdf ```` (`archivo: <uuid>`, `titulo:` opcional) muestra el PDF en un `<iframe>` del mismo origen (solo `/api/archivos` de tipo PDF responde con `frame-ancestors 'self'` y `X-Frame-Options: SAMEORIGIN`) y siempre deja el enlace "Abrir PDF". ```` ```bom ```` lleva un CSV en línea (referencia, descripcion y cantidad; opcionales costo_unitario, proveedor y enlace; las demás columnas se conservan y se muestran, y se aceptan los nombres que exporta KiCad; si falta algún costo el total dice que está incompleto; máximo 500 filas, 100 columnas y 20 000 celdas por lista, y 40 000 celdas dibujadas entre todas las de la página: la que no cabe se queda a la vista como código) y se ve como tabla con totales y "Exportar CSV" (celdas neutralizadas contra inyección de fórmulas). El editor los inserta con "Insertar PDF" e "Insertar BOM". En la lista de materiales, una columna «Precio» cuenta como costo por unidad si todas sus celdas son importes, y la coma decimal vale (`1,50`); `1,500` se rechaza porque también puede ser mil quinientos.
 - **Diagramas**: un bloque ```` ```diagrama ```` (`editor: excalidraw|drawio`, `fuente: <uuid>`, `svg: <uuid>`, `titulo:` opcional) muestra un SVG editable; los editores lo crean con "Insertar diagrama" y lo editan desde la lectura (Excalidraw 0.18.0, cargado solo al editar y con sus fuentes en `dist/excalidraw/fonts/`; diagrams.net en un iframe de `embed.diagrams.net`). Cada guardado sube dos archivos nuevos (fuente y SVG). La CSP `<meta>` añade solo `frame-src 'self' https://embed.diagrams.net` (el `'self'` es para el visor de PDF, ver abajo): las cabeceras CSP globales (las del Worker) no deben definir directivas de carga.
 - **Editor**: vista previa en vivo (lado a lado en escritorio, por pestañas en móvil), Ctrl/Cmd+S para guardar sin salir, aviso de cambios sin guardar y papelera con interfaz (botón Papelera, solo editores) para restaurar páginas borradas.
 - **Probar en un navegador**: `npm run build` y `npm run cf:dev` (ver «CI y probar en local»); D1 y R2 locales viven en `.wrangler/state`.
@@ -208,7 +249,9 @@ Enlace: [Hardware](../operations/hardware.md#probar-motores)
 Hecho cuando: identificas el pin de cada uno de los 6 motores.
 ```
 
-`Enlace:` admite uno por paso: una página de la wiki (ruta relativa a un `.md` de `openwiki/`, con `#ancla` opcional), `grafo:?node=<id>&config=<id>&seccion=<id>` (solo esos parámetros) o `hardware:<disciplina>/<slug>` (disciplina de `projects.json`, slug `[a-z0-9-]`). Cualquier otro enlace, y los pasos sin `Objetivo:`, `Enlace:` o `Hecho cuando:`, se ignoran con un aviso en el build. Un tutorial sin pasos válidos o sin disciplina válida no sale en la lista ni como checklist, pero su archivo se sigue publicando como página normal de la wiki. El nombre de archivo no puede ser `index` ni llevar `:`.
+`Enlace:` admite uno por paso: una página de la wiki (ruta relativa a un `.md` de `openwiki/`, con `#ancla` opcional), `grafo:?node=<id>&config=<id>&seccion=<id>` (solo esos parámetros) o `hardware:<disciplina>/<slug>` (disciplina de `projects.json`, slug `[a-z0-9-]`; sin `/<slug>` abre el área). Cualquier otro enlace, y los pasos sin `Objetivo:`, `Enlace:` o `Hecho cuando:`, se ignoran con un aviso en el build. Un tutorial sin pasos válidos o sin disciplina válida no sale en la lista ni como checklist, pero su archivo se sigue publicando como página normal de la wiki. El nombre de archivo no puede ser `index` ni llevar `:`.
+
+El portal añade a los proyectos con Electrónica o Mecánica el tutorial `plantillas/tutoriales/editar-paginas.md` (`/<id>/rutas/editar-paginas/`; si tiene las dos áreas, el de Mecánica va en `/<id>/rutas/editar-paginas-mecanica/`), en el mismo formato; `{area}` y `{pagina}` se rellenan en el build. Si la wiki trae un archivo con ese nombre, gana el de la wiki.
 
 ## Proyectos restringidos
 `access.config.js` es la única fuente de verdad (`RESTRICTED`, `isRestricted`, `canAccess`); lo importan el login (`lib/login-core.mjs`), las APIs y el build. Hoy no hay proyectos restringidos: `RESTRICTED = {}`. Para restringir uno, se añade `{ "<id>": ["<login>"] }` (id de `projects.json`, logins de GitHub sin distinguir mayúsculas). Los demás miembros reciben un 403 "Este proyecto es privado", su contenido no entra al índice de Pagefind y su tarjeta en la portada solo muestra nombre e insignia. **Ojo:** esto solo protege el portal; si el repo fuente es público o tiene su propio despliegue, hay que protegerlo aparte.
@@ -228,7 +271,8 @@ El portal se puede instalar como app desde el navegador. Los pasos para cada sis
 - **Qué es**: el mismo portal como PWA, con manifest, iconos y un service worker en `public/sw.js`.
 - **Instalación**: Edge y Chrome en escritorio, Chrome en Android y Safari en iOS. Firefox de escritorio no la instala.
 - **Sin conexión hoy**: se ven las páginas que ya abriste con red. Lo demás avisa en `/sin-conexion/`.
-- **Descarga completa**: en `/leer-sin-conexion/` se descarga la documentación para leerla sin red. Ocupa unos 30 a 80 MB, según la página.
+- **Descarga completa**: en `/leer-sin-conexion/` se descarga la documentación para leerla sin red. El tamaño depende del contenido del build.
+- **Fotos sin conexión**: con la casilla «Incluir fotos» (apagada al abrir) se guardan también las fotos PNG, JPG y WebP que usan las páginas de Electrónica y Mecánica, en la misma caché que el texto. La página dice antes cuánto ocupan y después cuáles faltan. SVG, PDF y modelos 3D siguen necesitando red.
 - **Manifest e iconos**: son públicos y los sirve el Worker sin pasar por el login.
 - **Chip**: sin red, la página muestra el chip «Sin conexión».
 - **Caché**: el service worker versiona sus cachés con `VERSION`. Súbela en `public/sw.js` cuando cambie lo que guarda.
@@ -237,7 +281,11 @@ El portal se puede instalar como app desde el navegador. Los pasos para cada sis
 - **Reloj**: los plazos de las copias usan el reloj del dispositivo; si va atrasado, siguen disponibles más tiempo del previsto.
 
 ## CI y probar en local
+Con Node 26, ejecuta `npm run probar` para abrir el portal con datos inventados y cambiar entre Administrador y Solo lectura desde los enlaces de la terminal. El comando instala las dependencias si falta Wrangler y rehace `.content/` y `dist/`. Pulsa Ctrl+C para cerrar el portal y borrar los datos temporales.
+
 `.github/workflows/build.yml` corre `npm test`, la comprobación de sintaxis y el build (`DOCS_STRICT=1`) en cada PR y en push a `main`. `DOCS_GITHUB_TOKEN` se pasa solo en push a `main`; en un PR los repos privados solo avisan.
+
+Los registros de Actions de este repo son públicos: ahí el build no escribe rutas de páginas, errores de git ni proyectos que solo están en D1, y dice cuántos avisos no detalló. El despliegue tampoco: Wrangler solo escribe avisos y errores. Para verlos, construye en local.
 
 ```bash
 npm ci
@@ -247,10 +295,17 @@ npx wrangler d1 migrations apply docs-site --local   # crea las tablas de D1 loc
 npm run cf:dev                    # o `npx wrangler dev`: http://localhost:8787
 npm test
 ```
+`npm run test:navegador` recorre el portal con el teclado en el Chrome instalado (`CHROME_PATH` si no lo encuentra), en escritorio y a 390 px. Usa una wiki inventada y una carpeta temporal: no lee `.dev.vars` ni toca `.wrangler/`, pero rehace `.content/` y `dist/`, así que después vuelve a correr `npm run build`. La CI lo corre en cada PR.
+
 El login sí corre en local (es el del Worker); la OAuth App necesita el callback `http://localhost:8787/auth/callback`. Los builds que hacen `git fetch` pueden usar `DOCS_LOCAL_REPOS="<id>=<ruta>,..."` para tomar repos ya clonados. D1 y R2 son locales en `wrangler dev`.
 
+## Copias de seguridad
+Cada domingo, y a mano desde la pestaña *Actions*, un workflow guarda una copia comprimida y verificada de la base en un bucket R2 privado, distinto del de archivos. Hay que crear ese bucket una vez; sin él, o sin los secrets de Cloudflare, el workflow falla. Cómo prepararlo, comprobar una copia y restaurarla está explicado en [`docs/`](docs/). Después copia los archivos de R2 que falten.
+
+**Aviso si algo se detiene.** `/admin/` enseña de cuándo son la última publicación (la fecha del build que se está viendo) y las últimas copias de la base y de los archivos (las apunta el workflow en las claves `mantenimiento:*` de D1; se leen con `GET /api/admin/roles?estado=1`). Si pasan más de 3 días sin publicar o más de 10 sin copia, la portada también lo avisa, solo a los administradores. Qué cuentas y secretos pasar al equipo siguiente está en [`docs/relevo.md`](docs/relevo.md).
+
 ## Despliegue en Cloudflare
-`.github/workflows/deploy-cloudflare.yml` construye el portal, aplica las migraciones de D1 y despliega con `wrangler-action`. Solo despliega desde `main`. Se dispara con:
+`.github/workflows/deploy-cloudflare.yml` corre `npm test`, construye el portal, aplica las migraciones de D1 y despliega con Wrangler; si algo falla, no pasa al siguiente paso. El registro se exporta con el esquema previo a las migraciones: si una migración añade una columna a `proyectos_registro`, despliégala antes de usarla en la consulta del workflow. Solo despliega desde `main`. Se dispara con:
 - push a `main` (build completo). Con `concurrency`, un deploy pendiente sustituye al anterior (que aparece como cancelado);
 - a mano, por proyecto: `gh workflow run deploy-cloudflare.yml --ref main -f proyecto=uuv`;
 - `repository_dispatch` tipo `docs-actualizados` (con `client_payload: { proyecto, sha }`; solo corre desde la rama por defecto).

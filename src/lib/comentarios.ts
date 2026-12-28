@@ -111,8 +111,8 @@ export const etiquetaComentarios = (n: number | null): string => (n === null ? "
 
 export function mensajeError(codigo: number | string, opts: { retryAfter?: string | number | null; servidor?: unknown } = {}): string {
   switch (codigo) {
-    case 503: return "Comentarios no configurados";
-    case "red": return "Comentarios no disponibles en local";
+    case 503: return "Los comentarios no responden ahora. Inténtalo de nuevo en unos minutos.";
+    case "red": return "No hay conexión con el portal: los comentarios no se pueden cargar ni enviar ahora.";
     case 401: return "Tu sesión no es válida: inicia sesión de nuevo para comentar.";
     case 403: return "No tienes permiso para hacer esto.";
     case 404: return "El comentario ya no existe.";
@@ -127,6 +127,7 @@ export function mensajeError(codigo: number | string, opts: { retryAfter?: strin
       const e = opts.servidor;
       return typeof e === "string" && e.length > 0 && e.length <= 200 ? e : "No se pudo guardar el comentario.";
     }
+    // También "respuesta": el servidor contestó algo que no se entiende.
     default: return "Algo falló; intenta de nuevo en unos minutos.";
   }
 }

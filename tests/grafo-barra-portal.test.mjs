@@ -3,22 +3,23 @@
 // 375 px sin desborde, temas, foco) va a la verificación en navegador.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { FUENTE_GRAFO } from "./fuente-grafo.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const read = (p) => readFileSync(join(ROOT, p), "utf8");
-const TSX = read("src/components/RoboticsGraph.tsx");
+const TSX = FUENTE_GRAFO;
 const CSS = read("src/components/RoboticsGraph.css");
 const reglas = (sel) => CSS.split("}").filter((r) => r.split("{")[0].includes(sel)).join("}\n");
 
 test("menús: botones 'Vista' y 'Más' con aria-haspopup=menu y aria-expanded, y role=menu", () => {
-  assert.match(TSX, />\s*Mostrar\s*▾\s*</, "botón Mostrar");
-  assert.match(TSX, />\s*Guardadas\s*▾\s*</, "botón Guardadas");
-  assert.doesNotMatch(TSX, />\s*Vistas?\s*▾\s*</, "sin los nombres viejos Vista/Vistas");
-  assert.match(TSX, />\s*Más\s*▾?\s*</, "botón Más");
-  assert.ok((TSX.match(/aria-haspopup="menu"/g) ?? []).length >= 2, "al menos dos botones con aria-haspopup=menu");
+  assert.match(TSX, /etiqueta="Mostrar"/, "botón Mostrar");
+  assert.match(TSX, /etiqueta="Guardadas"/, "botón Guardadas");
+  assert.doesNotMatch(TSX, /etiqueta="Vistas?"/, "sin los nombres viejos Vista/Vistas");
+  assert.match(TSX, /etiqueta="Más"/, "botón Más");
+  assert.match(TSX, /aria-haspopup="menu"/);
   assert.match(TSX, /aria-expanded=\{/);
   assert.match(TSX, /role="menu"/);
   assert.match(TSX, /from "\.\.\/lib\/menu(\.ts)?"/);
@@ -41,7 +42,8 @@ test("menú Más: presentación, pantalla completa, exportar PNG y copiar enlace
   assert.match(TSX, /Exportar PNG/);
   assert.match(TSX, /Copiar enlace/);
   // Copiar enlace desde el menú no depende de tener un nodo abierto.
-  assert.ok((TSX.match(/onClick=\{copyLink\}|copyLink\(\)/g) ?? []).length >= 2, "copiar enlace en el panel y en el menú Más");
+  assert.match(read("src/components/DetalleNodo.tsx"), /onClick=\{onCopiar\}/);
+  assert.ok((TSX.match(/onCopiar=\{copyLink\}|copyLink\(\)/g) ?? []).length >= 2, "copiar enlace en el panel y en el menú Más");
 });
 
 test("menús: Esc para la propagación y devuelve el foco al botón; clic fuera cierra con listener que se limpia", () => {
@@ -61,7 +63,8 @@ test("leyenda plegada por defecto en todas las pantallas (sin depender del ancho
   assert.match(TSX, /const \[leyendaOn, setLeyendaOn\] = useState\(false\)/);
   assert.doesNotMatch(TSX, /setLeyendaOn\(\s*innerWidth/);
   assert.match(TSX, /aria-expanded=\{leyendaOn\}/);
-  assert.match(TSX, /hidden=\{!leyendaOn \|\| Boolean\(comparar\)\}/);
+  assert.match(TSX, /hidden=\{oculta\}/);
+  assert.match(TSX, /oculta=\{!leyendaOn \|\| Boolean\(comparar\)\}/);
 });
 
 test("chip Roto: misma estructura que los demás y sin solaparse (nowrap, sin posición absoluta en la leyenda)", () => {
@@ -79,10 +82,12 @@ test("Panorama: al abrir, el foco pasa a la primera caja; cajas con aria-label '
 
 test("vistas guardadas: usa src/lib/vistas con almacenSeguro y clave por proyecto; aplicar/renombrar/borrar", () => {
   assert.match(TSX, /from "\.\.\/lib\/vistas(\.ts)?"/);
-  for (const f of ["claveVistas(", "leerVistas(", "serializarVistas(", "agregarVista(", "renombrarVista(", "borrarVista(", "vistaAplicable("]) {
+  for (const f of ["leerVistasProyecto(", "guardarVistasProyectoSerializado(", "agregarVista(", "renombrarVista(", "borrarVista(", "vistaAplicable("]) {
     assert.ok(TSX.includes(f), `usa ${f}`);
   }
-  assert.match(TSX, /claveVistas\(projectId\)/);
+  assert.match(TSX, /leerVistasProyecto\(propio, projectId, principalId\)/);
+  assert.match(TSX, /await guardarVistasProyectoSerializado\(propio, projectId, principalId \?\? null, lista, vistas\)/);
+  assert.match(TSX, /storage\s*=\s*almacenSeguro\(/);
   assert.match(TSX, /Guardar vista/);
   assert.doesNotMatch(TSX, /localStorage\.(get|set|remove)Item/, "localStorage solo vía almacenSeguro (try/catch)");
   assert.doesNotMatch(TSX, /window\.prompt|\bprompt\(/, "sin prompt(): el nombre se escribe en un campo propio");

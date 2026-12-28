@@ -22,9 +22,9 @@ test("[...slug].astro incluye <Comentarios> con la ruta de la página e importa 
   assert.match(src, /<script>[^]*import\s+["']\.\.\/\.\.\/scripts\/comentarios(\.ts)?["'][^]*<\/script>/);
 });
 
-test("solo en la wiki: grafo, novedades e índice del proyecto no tienen comentarios", () => {
+test("solo la wiki incrusta comentarios; el tablero puede enlazar los comentarios abiertos", () => {
   for (const f of ["src/pages/[project]/grafo.astro", "src/pages/[project]/novedades.astro", "src/pages/[project]/index.astro", "src/pages/[project]/software.astro"]) {
-    assert.doesNotMatch(read(f), /Comentarios|scripts\/comentarios/, f);
+    assert.doesNotMatch(read(f), /<Comentarios\b|scripts\/comentarios\b|data-comentarios-form\b/, f);
   }
 });
 
@@ -109,8 +109,8 @@ test("comentarios.ts: foco al abrir respuesta o edición y de vuelta al cerrar; 
   assert.match(src, /aria-label|setAttribute\(\s*["']aria-/, "los campos de respuesta y edición tienen nombre accesible");
 });
 
-test("CSP: la CSP sigue con solo el hash del tema", () => {
-  assert.match(read("astro.config.mjs"), /hashes:\s*\[\s*temaHash\s*\]/);
+test("CSP: la CSP sigue solo con los hashes en línea permitidos", () => {
+  assert.match(read("astro.config.mjs"), /hashes:\s*\[\s*temaHash,\s*tableroHash\s*\]/);
   assert.doesNotMatch(read(SLUG), /is:inline/);
 });
 

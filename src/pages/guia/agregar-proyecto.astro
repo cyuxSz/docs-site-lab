@@ -7,11 +7,22 @@ import Base from "../../layouts/Base.astro";
       <h1>Agregar un proyecto</h1>
       <p class="lead">Esta guía sigue el orden de la lista de pasos que muestra <a href="/admin/proyectos/">/admin/proyectos/</a>. En los comandos, <code>&lt;owner/repo&gt;</code>, <code>&lt;id&gt;</code> y <code>&lt;url&gt;</code> son datos que reemplazas por los tuyos.</p>
 
+      <p><strong>El camino corto.</strong> Con un clon de tu proyecto y el portal en tu equipo, un solo comando prepara la wiki:</p>
+      <ol>
+        <li>En la carpeta del portal corre <code>npm ci</code> y después <code>npm link</code>. Solo se hace una vez.</li>
+        <li>En la carpeta de tu proyecto corre <code>vanttec-wiki crear</code>. Contesta las preguntas y elige tu IA.</li>
+        <li>Corrige lo que indique <code>vanttec-wiki revisar</code> y mira el resultado con <code>vanttec-wiki ver</code>.</li>
+        <li>Si hubo errores, al terminar corre <code>vanttec-wiki actualizar</code>: vuelve a abrir tu IA, revisa y ofrece el PR. Los otros dos comandos no lo ofrecen.</li>
+      </ol>
+      <pre><code>vanttec-wiki crear</code></pre>
+      <p>Cuando la wiki está escrita y la revisión no tiene errores, puede abrir el PR por ti, si le dices que sí. Si prefieres hacerlo a mano o no tienes <code>gh</code>, sube <code>openwiki/</code> y también los archivos del kit que añadió el comando (los ves con <code>git status</code>). Reemplaza los pasos 2 y 3, menos el secret <code>DOCS_SITE_DISPATCH_TOKEN</code> del paso 2: créalo igual, porque sin él el portal no se entera de los cambios posteriores. El resto de la lista sigue igual.</p>
+
       <h2 id="alta">1. Dar de alta el proyecto</h2>
       <p>El alta la hace un administrador en <a href="/admin/proyectos/">/admin/proyectos/</a>. Ahí se escribe el nombre, el id y el repositorio de GitHub.</p>
       <p>El id usa minúsculas, números y guiones, y empieza por una letra o un número. Algunos ids están reservados porque el portal ya los usa como ruta: <code>admin</code>, <code>api</code>, <code>auth</code>, <code>acerca</code> y <code>guia</code>, entre otros.</p>
       <p>Un proyecto nuevo nace en estado «Borrador» y no se publica. Cuando esté listo, pásalo a «Activo» y pulsa «Publicar». Si el panel no puede lanzar el despliegue, la publicación espera al próximo despliegue.</p>
       <p>Si el proyecto es solo de hardware y no tiene repositorio en GitHub, marca la casilla del formulario y salta los pasos 2 y 3.</p>
+      <p>El token <code>DOCS_GITHUB_TOKEN</code> (fine-grained, Contents: Read) necesita acceso de lectura al repo nuevo. Sin eso, el build no lo puede leer.</p>
 
       <h2 id="kit">2. Instalar el kit en el repositorio</h2>
       <p>El kit copia al repositorio del proyecto el prompt y las skills que generan y validan la wiki. Corre este comando desde la raíz del portal:</p>
@@ -24,6 +35,7 @@ import Base from "../../layouts/Base.astro";
         <li><code>--nombre</code> fija el nombre legible, <code>--rama</code> la rama base del PR, <code>--forzar</code> sobrescribe los archivos del kit que ya existan y <code>--dir</code> usa un clon local en vez de uno temporal.</li>
       </ul>
       <p>Revisa y mergea el PR en el repositorio del proyecto.</p>
+      <p>El kit incluye el workflow <code>notify-docs-site</code>, que avisa al portal en cada cambio. Para que funcione, crea en el repo del proyecto el secret <code>DOCS_SITE_DISPATCH_TOKEN</code>: un token fine-grained solo sobre <code>docs-site-lab</code> con permiso <code>Actions: Read and write</code> (ver <code>docs/notify-docs-site.cloudflare.yml.example</code>).</p>
 
       <h2 id="wiki">3. Generar la wiki en local</h2>
       <p>La wiki se genera en tu equipo, dentro de un clon del repositorio del proyecto. No se genera desde la web.</p>
@@ -46,6 +58,7 @@ import Base from "../../layouts/Base.astro";
 
       <h2 id="editores">6. Dar acceso a los editores</h2>
       <p>Los administradores dan permisos en <a href="/admin/">/admin/</a>. Se busca a la persona por su usuario de GitHub y se le asigna el rol «Editor de proyecto». El permiso puede ser para todo el proyecto o solo para una disciplina.</p>
+      <p>El rol «Editor global (todo el portal)» vale como editor en cualquier proyecto y disciplina, y no es admin.</p>
       <p>Los administradores generales salen del secret <code>ADMIN_USERS</code>, con logins separados por coma, o del rol «Administrador general» en esa misma página.</p>
 
       <h2 id="auditar">7. Auditar</h2>
@@ -53,7 +66,7 @@ import Base from "../../layouts/Base.astro";
       <pre><code>/actualizar-docs validar</code></pre>
       <p>La skill da un veredicto por cada afirmación: Confirmada, Parcial, Falsa, No verificable o No documentado.</p>
       <p>Cada página lleva un estado en su encabezado: <code>sin-auditar</code>, <code>en-revision</code> o <code>auditada</code>. Escríbelo sin tilde. Ningún agente pone <code>auditada</code>: solo la pone un editor, cuando revisó la página.</p>
-      <p>En una disciplina de hardware, el editor cambia el estado con el selector «Estado de auditoría» de cada página. La lista de lo que falta auditar y de las revisiones abiertas está en <code>/&lt;id&gt;/auditoria/</code>.</p>
+      <p>En una disciplina de hardware, el editor cambia el estado con el selector «Estado de auditoría», en el menú «Más» de cada página. La lista de lo que falta auditar y de las revisiones abiertas está en <code>/&lt;id&gt;/auditoria/</code>.</p>
 
       <h2 id="revision">8. Pedir revisión</h2>
       <p>En software, pide la revisión en el PR. Si el repositorio tiene un archivo CODEOWNERS, GitHub la pide solo a las personas que figuran ahí.</p>
