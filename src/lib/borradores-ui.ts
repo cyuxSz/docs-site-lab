@@ -9,6 +9,7 @@ export const MENSAJE_BORRADOR_CAMBIO = "Tu borrador cambió en otra pestaña. Co
 export const MENSAJE_CONFLICTO = "La página cambió en el servidor. Compara las dos versiones y elige cuál se queda.";
 export const MENSAJE_NO_ENVIABLE = "Un cambio no se pudo enviar y sigue en este dispositivo. Ábrelo en el editor para revisarlo.";
 export const MENSAJE_ENVIADOS = "Se enviaron los cambios que estaban en cola.";
+export const MENSAJE_ENVIADOS_SIN_ARCHIVO = "Se enviaron los cambios que estaban en cola, pero alguna página usa un archivo que ya se borró. Ábrela y vuelve a subirlo.";
 export const MENSAJE_ALMACEN_CERRADO = "Los borradores se cerraron en otra pestaña. Recarga la página para seguir guardándolos.";
 export const MENSAJE_ALMACEN_BORRADO =
   "Los borradores de este dispositivo se borraron desde otra pestaña o al cambiar de usuario. Recarga la página para seguir guardándolos.";
@@ -93,6 +94,7 @@ export function avisoCola(r: unknown): string {
   if (r.sesion === true) return MENSAJE_SESION;
   if (entero(r.conflictos) > 0) return MENSAJE_CONFLICTO;
   if (entero(r.bloqueados) > 0) return MENSAJE_NO_ENVIABLE;
+  if (entero(r.conArchivosBorrados) > 0) return MENSAJE_ENVIADOS_SIN_ARCHIVO;
   if (entero(r.enviados) > 0) return MENSAJE_ENVIADOS;
   return "";
 }

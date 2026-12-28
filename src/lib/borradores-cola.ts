@@ -97,6 +97,8 @@ export interface ResultadoCola {
   bloqueados: number;
   sesion: boolean;
   pendientes: number;
+  // Páginas enviadas que usan un archivo que ya se borró; solo si hay alguna.
+  conArchivosBorrados?: number;
   // Ms hasta el siguiente intento automático, o null si no hay que reintentar.
   reintentoMs: number | null;
 }
@@ -263,6 +265,7 @@ export async function procesarCola(deps: DepsCola): Promise<ResultadoCola> {
       const c = clasificarRespuesta(res, json);
       if (c.tipo === "enviado") {
         r.enviados++;
+        if (json.pagina.archivosBorrados > 0) r.conArchivosBorrados = (r.conArchivosBorrados ?? 0) + 1;
         await cerrarEnviado(almacen, b, c.version);
       } else if (c.tipo === "conflicto") {
         r.conflictos++;

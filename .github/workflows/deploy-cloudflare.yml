@@ -120,6 +120,8 @@ jobs:
       - name: Build
         env:
           DOCS_STRICT: "1"
+          # Si se va a desplegar, un proyecto sin leer detiene el build: publicarlo quitaría su wiki.
+          DOCS_DESPLIEGA: ${{ steps.cf.outputs.listo == 'true' && '1' || '' }}
           DOCS_GITHUB_TOKEN: ${{ secrets.DOCS_GITHUB_TOKEN }}
           DOCS_SOLO_PROYECTO: ${{ inputs.proyecto || github.event.client_payload.proyecto || '' }}
         run: npm run build

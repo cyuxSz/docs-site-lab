@@ -212,6 +212,15 @@ export function resultadoGuardado(status: number, extra?: { json?: any; fallo?: 
   return { conservarTexto: status !== 200, mensaje: status === 200 ? "" : mensajeRespuesta(status, extra) };
 }
 
+// Lo que se dice al terminar de guardar. `archivosBorrados`: archivos de la página que alguien borró antes de que se guardara.
+export function avisoGuardado(texto: string, pagina: unknown): string {
+  const n = (pagina as { archivosBorrados?: unknown } | null | undefined)?.archivosBorrados;
+  if (typeof n !== "number" || n < 1) return texto;
+  return n === 1
+    ? `${texto}, pero la página usa un archivo que ya se borró. Vuelve a subirlo.`
+    : `${texto}, pero la página usa ${n} archivos que ya se borraron. Vuelve a subirlos.`;
+}
+
 export const MENSAJE_PAPELERA_EXISTE = "Ya hay una página con ese nombre. Renombra o borra la actual antes de restaurar esta.";
 export const MENSAJE_PAPELERA_404 = "Esa entrada ya no está en la papelera (puede que otra persona la restaurara).";
 

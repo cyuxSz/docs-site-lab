@@ -120,7 +120,8 @@ export function crearImportacion({ plan, proyecto, disciplina, fetch, esperar, u
       try {
         json = await res.json();
       } catch (e) {
-        if (ctl.signal.aborted) throw e; // cortada a media respuesta: cuenta como sin respuesta
+        // Cortada a media respuesta: cuenta como sin respuesta. Si llegó entera y no es JSON, decide quien llama.
+        if (ctl.signal.aborted || !(e instanceof SyntaxError)) throw e;
       }
       return { status: res.status, json, retryAfter: res.headers.get("retry-after") };
     } catch {
@@ -195,8 +196,8 @@ export function crearImportacion({ plan, proyecto, disciplina, fetch, esperar, u
     const eraDudosa = pagina.dudosa;
     const r = await escribir(pagina, "POST", { accion: "crear", pagina: pagina.slug, titulo: pagina.titulo }, senal);
     let version: unknown = r.status === 201 ? r.json?.pagina?.version : null;
-    if (r.status === 409 && eraDudosa) {
-      // Puede que el crear cortado sí llegara: solo se adopta la página si es el esbozo recién creado por mí.
+    if ((r.status === 409 && eraDudosa) || (r.status === 201 && typeof version !== "number")) {
+      // Puede que el crear cortado sí llegara, o que su respuesta llegara incompleta: solo se adopta la página si es el esbozo recién creado por mí.
       const c = await consultar(pagina.slug, senal);
       const actual = c.status === 200 ? c.json?.pagina : null;
       if (actual && actual.md === `# ${pagina.titulo}\n` && typeof c.json.yo === "string" && actual.autor === c.json.yo) version = actual.version;

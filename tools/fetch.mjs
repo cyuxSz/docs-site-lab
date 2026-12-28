@@ -8,6 +8,7 @@
 //   .content/projects.json         portada: proyectos, estado y avisos
 // No llama a ningún LLM. Para repos privados necesita DOCS_GITHUB_TOKEN con permiso de lectura de contenido.
 // DOCS_STRICT=1 (CI) termina con error si algún proyecto falla, salvo repos privados cuando no hay token.
+// DOCS_DESPLIEGA=1 (deploy-cloudflare.yml) no admite esa excepción: lo construido se va a publicar.
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, relative, sep } from "node:path";
@@ -37,6 +38,7 @@ const OUT = join(ROOT, ".content");
 const WORK = join(ROOT, ".build");
 const TOKEN = process.env.DOCS_GITHUB_TOKEN || "";
 const STRICT = process.env.DOCS_STRICT === "1";
+const DESPLIEGA = process.env.DOCS_DESPLIEGA === "1";
 const SOLO = process.env.DOCS_SOLO_PROYECTO || "";
 const LOCAL = Object.fromEntries((process.env.DOCS_LOCAL_REPOS || "").split(",").filter(Boolean).map((p) => p.split("=")));
 
@@ -632,9 +634,10 @@ writeFileSync(join(OUT, "projects.json"), JSON.stringify({ builtAt: new Date().t
 rmSync(WORK, { recursive: true, force: true });
 
 // Sin token, los repos privados fallan por autenticación: eso solo avisa (ver tools/salida.mjs).
-const salida = codigoSalida(summary, { token: TOKEN, strict: STRICT });
+const salida = codigoSalida(summary, { token: TOKEN, strict: STRICT, despliega: DESPLIEGA });
 if (salida) {
   const blocking = summary.filter((p) => p.error && !(p.auth && !TOKEN));
-  console.error(blocking.length && STRICT ? `Modo estricto: ${blocking.length} proyecto(s) con error.` : "Todos los proyectos fallaron.");
+  if (DESPLIEGA && !TOKEN && !blocking.length) console.error("Falta DOCS_GITHUB_TOKEN: publicar ahora quitaría las wikis privadas.");
+  else console.error(blocking.length && STRICT ? `Modo estricto: ${blocking.length} proyecto(s) con error.` : "Todos los proyectos fallaron.");
   process.exit(salida);
 }

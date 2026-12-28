@@ -4,6 +4,7 @@ import { MENSAJE_EN_COLA, MENSAJE_SESION, pintarTexto, type Almacen, type Borrad
 import { resolverConflicto, type ResultadoConflicto } from "../lib/borradores-cola";
 import { efectoConflicto, MENSAJE_BORRADOR_CAMBIO, MENSAJE_BORRADOR_PUBLICADO, MENSAJE_BORRADOR_PUBLICADO_EDITOR, MENSAJE_BORRADOR_PUBLICADO_LECTURA, MENSAJE_CARGANDO_SERVIDOR, MENSAJE_CONFLICTO, MENSAJE_SERVIDOR_NO_CARGO, pintarComparacion, textoMotivo, trasUsarMia } from "../lib/borradores-ui";
 import { compararVersiones, pintarDiferencias } from "../lib/comparar-versiones";
+import { avisoGuardado } from "../lib/hardware-editor";
 import type { PaginaHw, Respuesta } from "./hardware-editor";
 
 interface OpcionesConflicto {
@@ -155,12 +156,12 @@ export function conectarConflicto({ senal, ed, api, msg, idsSesion, hayCambios, 
         avisar(MENSAJE_BORRADOR_PUBLICADO_EDITOR);
       } else if (accion === "repintar") {
         await aplicarPaginaServidor(r.pagina);
-        if (ef.cerrarEditor) mostrarEstado("Guardado");
+        if (ef.cerrarEditor) mostrarEstado(avisoGuardado("Guardado", r.pagina));
         else avisar(MENSAJE_BORRADOR_PUBLICADO_LECTURA);
       } else {
         if (ef.cerrarEditor) {
           await aplicarPaginaServidor(r.pagina);
-          mostrarEstado("Guardado");
+          mostrarEstado(avisoGuardado("Guardado", r.pagina));
         } else avisar(MENSAJE_BORRADOR_PUBLICADO);
       }
       refrescarHistorial();

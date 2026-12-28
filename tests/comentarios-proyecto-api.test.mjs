@@ -43,6 +43,7 @@ function fakeRedis() {
       case "HSETSI": { const h = data.get(a[0]); if (!(h instanceof Map) || h.get(a[3]) !== a[4]) return 0; h.set(a[1], String(a[2])); return 1; }
       case "HDELSI": { const h = data.get(a[0]); if (!(h instanceof Map) || h.get(a[1]) !== a[2] || [...h.values()].some((v) => v.includes(a[3]))) return 0; h.delete(a[1]); if (h.size === 0) data.delete(a[0]); return 1; }
       case "SADD": { const s = set(a[0]); let n = 0; for (const m of a.slice(1)) if (!s.has(String(m))) { s.add(String(m)); n++; } return n; }
+      case "SREMSI": { const s = data.get(a[0]); if (data.has(a[2]) || !(s instanceof Set) || !s.delete(String(a[1]))) return 0; if (s.size === 0) data.delete(a[0]); return 1; }
       case "SREM": { const s = data.get(a[0]); let n = 0; for (const m of a.slice(1)) if (s instanceof Set && s.delete(String(m))) n++; if (s instanceof Set && s.size === 0) data.delete(a[0]); return n; }
       case "SMEMBERS": return data.get(a[0]) instanceof Set ? [...data.get(a[0])] : [];
       case "SCARD": return data.get(a[0]) instanceof Set ? data.get(a[0]).size : 0;
@@ -133,7 +134,7 @@ test("índice: escrituras rechazadas (400, 403, 415, CSRF) no tocan el índice",
   assert.ok(!redis.comandos.some(([c]) => /^SADD$/i.test(c)));
 });
 
-test("índice: al borrar el último comentario de una página sale del índice (SREM); si quedan comentarios, sigue", async () => {
+test("índice: al borrar el último comentario de una página sale del índice; si quedan comentarios, sigue", async () => {
   const { handler, redis } = await montar();
   const a = (await crear(handler, "ana", PAG)).json.comentario.id;
   const b = (await crear(handler, "ana", PAG)).json.comentario.id;
@@ -143,7 +144,7 @@ test("índice: al borrar el último comentario de una página sale del índice (
   assert.equal((await handler(escribir("DELETE", { login: "ana", body: { pagina: PAG, id: b } }))).status, 200);
   assert.equal((await handler(escribir("DELETE", { login: "ana", body: { pagina: PAG2, id: c } }))).status, 200);
   assert.deepEqual(idx(redis, "uuv"), [], "sin comentarios no queda ninguna página indexada");
-  assert.ok(redis.comandos.some(([c]) => /^SREM$/i.test(c)));
+  assert.ok(redis.comandos.some(([c]) => /^SREMSI$/i.test(c)));
 });
 
 // ---------- 2. Validación y acceso ----------
@@ -272,7 +273,7 @@ test("límites: lee como máximo 100 páginas (orden alfabético) en un solo exe
   assert.deepEqual(body.paginas.map((p) => p.pagina), paginas.slice(0, 100));
   assert.ok(redis.comandos.filter(([c]) => /^HGETALL$/i.test(c)).length <= 100);
   assert.ok(redis.lotes.length <= 2, `a lo sumo 2 llamadas al almacén (índice + hashes), hubo ${redis.lotes.length}`);
-  assert.ok(!redis.comandos.some(([c]) => /^(INCR|EXPIRE|SADD|SREM|HSET|HDEL)$/i.test(c)), "leer no escribe ni gasta el límite de escritura");
+  assert.ok(!redis.comandos.some(([c]) => /^(INCR|EXPIRE|SADD|SREM|SREMSI|HSET|HDEL)$/i.test(c)), "leer no escribe ni gasta el límite de escritura");
 });
 
 test("límites: como máximo 200 hilos en total → truncado; abiertos sigue contando todos los de la página", async () => {
