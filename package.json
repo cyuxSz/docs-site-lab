@@ -31,7 +31,7 @@
     "dompurify": "3.5.2",
     "graphology": "0.26.0",
     "graphology-layout-forceatlas2": "0.10.1",
-    "marked": "16.4.2",
+    "marked": "18.4.4",
     "mdast-util-to-markdown": "2.2.3",
     "mermaid": "11.17.2",
     "pagefind": "1.4.0",
