@@ -393,3 +393,11 @@ test("f1a · A11 · D4: la limpieza de /auth/signed-out deja personal:* y vt:kic
   assert.ok(matches.length > 0, "hay al menos una cabecera Clear-Site-Data");
   for (const m of matches) assert.doesNotMatch(m[1], /storage|\*/, "Clear-Site-Data no incluye storage ni *");
 });
+
+test("f1a · A8 · tras actualizar la descarga, ?p= usa la página de la disciplina nueva y no la visitada antes, que pide archivos ya borrados", async () => {
+  const sw = cargarSW();
+  const antes = new Response("exacta vieja", { status: 200, headers: { "content-type": "text/html; charset=utf-8", date: new Date(DESCARGA_MS - DIA).toUTCString() } });
+  await sembrar(sw, { descarga: { "/uuv/electronica/": "shell-nueva" } });
+  await (await sw.caches.api.open(sw.leer("CACHE_PAGINAS"))).put(abs("/uuv/electronica/?p=pcb"), antes);
+  assert.equal((await pedirSinRed(sw, "/uuv/electronica/?p=pcb")).texto, "shell-nueva");
+});

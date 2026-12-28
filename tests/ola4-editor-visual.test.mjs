@@ -120,3 +120,25 @@ test("lectura: cada tabla va en una caja deslizable con teclado; la de materiale
   }
   assert.match(readFileSync(new URL("../src/styles/global.css", import.meta.url), "utf8"), /\.hw-tabla \{[^}]*overflow-x: auto/);
 });
+
+test("renombrar no toca un encabezado con enlace o imagen: el cambio de título no borra lo que contiene", async () => {
+  for (const md of ["# [Motor](https://example.org/manual)\n\nDatos\n", `# Motor ![pin](/api/archivos/?proyecto=uuv&id=${A})\n\nDatos\n`]) {
+    const { ed } = await montar(md);
+    const antes = ed.getMarkdown();
+    ed.cambiarEncabezado("Motor", "Propulsor");
+    assert.equal(ed.getMarkdown(), antes);
+    await ed.destruir();
+  }
+});
+
+test("recuperar un borrador en el editor visual lo conserva byte a byte aunque el editor no enseñe todo", async () => {
+  const codigo = readFileSync(new URL("../src/scripts/hardware-editor.ts", import.meta.url), "utf8");
+  const [, cuerpo] = codigo.match(/function ponerEnEditor\(md: string\) \{([\s\S]*?)\r?\n  \}\r?\n/);
+  const poner = new Function("visual", "md", "fijarReferencia", `let modoMarkdown = false, generacionEditor = 0, textarea = {}; const mostrarModo = () => {}, previaViva = () => {}, actualizarSinGuardar = () => {};${cuerpo.replaceAll("visual!", "visual")}`);
+  const borrador = "Motor\n\n[manual]: https://example.org/hoja\n";
+  const { ed } = await montar("Motor\n");
+  let ref = { origen: "Motor\n", inicialEditor: ed.getMarkdown() };
+  poner(ed, borrador, (r) => (ref = r));
+  assert.equal(markdownParaGuardar({ actual: ed.getMarkdown(), ...ref }), borrador);
+  await ed.destruir();
+});

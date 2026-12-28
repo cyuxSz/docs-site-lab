@@ -13,6 +13,7 @@ const html = leer("pages/[project]/[disciplina].astro")
   .replace("data-hw-disciplina={disciplina}", 'data-hw-disciplina="electronica"')
   .replace("data-hw-etiqueta={etiqueta}", 'data-hw-etiqueta="Electrónica"')
   .replace("data-hw-usado-por={JSON.stringify(usado)}", 'data-hw-usado-por="{}"')
+  .replace(/<HwImportar[^>]*\/>/, () => leer("components/HwImportar.astro"))
   .replace("<HwDescargar />", () => leer("components/HwDescargar.astro"))
   .replace(/<HwEnlazar [^>]*\/>/, () =>
     leer("components/HwEnlazar.astro")

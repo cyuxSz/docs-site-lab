@@ -206,3 +206,26 @@ test("cambiar: si la decisión falla se aborta y no cambia nada; undefined no to
   assert.equal(visto, null);
   assert.equal(idb.datos.size, 1);
 });
+
+test("dos pestañas: descartar una oferta antigua no borra lo que la otra guardó después", async () => {
+  const visto = base({ estado: "local", md: "inicial" });
+  for (const nuevo of [{ md: "nuevo", estado: "pendiente" }, { md: "nuevo" }, { titulo: "Otro" }, { estado: "pendiente" }]) {
+    const p = await pestanas({ ...visto, ...nuevo });
+    assert.equal(await descartarBorrador(p.a, "b1", "ana", visto), false);
+    assert.ok(p.idb.datos.has("b1"), JSON.stringify(nuevo));
+  }
+  const p = await pestanas({ ...visto, actualizado: 9 });
+  assert.equal(await descartarBorrador(p.a, "b1", "ana", visto), true, "el mismo texto sí se descarta");
+});
+
+test("dos pestañas: cancelar la que retomó un borrador no borra lo que la otra siguió escribiendo en él", async () => {
+  for (const [md, queda] of [["nuevo de la otra", true], ["inicial", false]]) {
+    const visto = base({ estado: "local", md: "inicial" });
+    const p = await pestanas(visto);
+    const auto = crearAutoguardado({ almacen: p.a, usuario: "ana", proyecto: "uuv", disciplina: "electronica", intervalo: { iniciar: () => 1, parar() {} } });
+    auto.iniciar({ pagina: "pcb", version: 1, base: "publicado", leer: () => "inicial", desde: visto });
+    await p.b.guardar({ ...visto, md });
+    await auto.terminar({ borrar: true });
+    assert.equal(p.idb.datos.has("b1"), queda, md);
+  }
+});

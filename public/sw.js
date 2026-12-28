@@ -236,18 +236,17 @@ function urlSinRama(entrada) {
 // en la visitada gana la visitada. Lo vencido no entra en la comparación. Nunca de cachés ajenas ni de otra versión de
 // las páginas.
 async function copiaVigente(url, vig) {
+  return (await copiaConFecha(url, vig)).copia;
+}
+
+async function copiaConFecha(url, vig) {
   let visitada;
   if (vig.paginas && (await caches.has(CACHE_PAGINAS))) visitada = await (await caches.open(CACHE_PAGINAS)).match(url);
   const descargada = vig.descarga ? await copiaDeDescargaConNombre(url) : undefined;
-  if (visitada && descargada) {
-    const fechaVisitada = fechaDe(visitada);
-    if (fechaVisitada === null) return visitada;
-    const fechaDescargada = fechaDe(descargada.copia) ?? msDeCache(descargada.nombre);
-    return fechaDescargada > fechaVisitada ? descargada.copia : visitada;
-  }
-  if (visitada) return visitada;
-  if (descargada) return descargada.copia;
-  return deLaBase(url);
+  const deVisita = visitada && { copia: visitada, fecha: fechaDe(visitada) };
+  const deDescarga = descargada && { copia: descargada.copia, fecha: fechaDe(descargada.copia) ?? msDeCache(descargada.nombre) };
+  if (deVisita && deDescarga) return deVisita.fecha !== null && deDescarga.fecha > deVisita.fecha ? deDescarga : deVisita;
+  return deVisita || deDescarga || { copia: await deLaBase(url), fecha: null };
 }
 
 // Fecha (ms) de la cabecera Date de una respuesta, o null si falta o no es válida.
@@ -475,10 +474,17 @@ async function navegar(event) {
   let copia = null;
   if (!red) {
     vig = await vigenciaActual();
-    copia = (await copiaVigente(url, vig)) || null;
-    if (!copia) {
-      const urlRespaldo = urlSinPaginaHardware(url) || urlSinRama(url);
-      if (urlRespaldo) copia = (await copiaVigente(urlRespaldo, vig)) || null;
+    const exacta = await copiaConFecha(url, vig);
+    copia = exacta.copia || null;
+    // La página de la disciplina es la misma con ?p= y sin él. Si se guardó después, vale más: la visitada antes puede pedir
+    // archivos que ya se borraron al actualizar la descarga.
+    const sinPagina = urlSinPaginaHardware(url);
+    if (sinPagina) {
+      const otra = await copiaConFecha(sinPagina, vig);
+      if (otra.copia && (!copia || (exacta.fecha !== null && otra.fecha > exacta.fecha))) copia = otra.copia;
+    } else if (!copia) {
+      const sinRama = urlSinRama(url);
+      if (sinRama) copia = (await copiaVigente(sinRama, vig)) || null;
     }
   }
   const decision = decidirNavegacion(red, copia);
