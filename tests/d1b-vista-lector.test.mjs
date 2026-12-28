@@ -6,7 +6,8 @@ import { readFileSync } from "node:fs";
 
 const leer = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), "utf8");
 const pagina = leer("src/pages/[project]/[disciplina].astro");
-const script = leer("src/scripts/hardware-editor.ts");
+const editor = leer("src/scripts/hardware-editor.ts");
+const script = leer("src/scripts/hardware-vista-lector.ts");
 const css = leer("src/styles/global.css").replace(/\/\*[\s\S]*?\*\//g, "");
 
 // Cuerpo de `function nombre(...) { ... }` (llaves balanceadas).
@@ -58,7 +59,7 @@ test("C17 script: entrar/salir alternan el atributo en <html> y no tocan hidden 
     assert.doesNotMatch(b, /\.hidden\s*=/, `${n}: nada de hidden por control`);
     assert.doesNotMatch(b, /localStorage|sessionStorage|document\.cookie|fetch\(/, `${n}: sin persistencia ni API`);
   }
-  assert.match(entrar, /if\s*\(\s*editando\b[^)]*\)\s*return/, "no disponible mientras se edita");
+  assert.match(entrar, /if\s*\(\s*estaEditando\(\)\s*\)\s*return/, "no disponible mientras se edita");
   assert.match(entrar, /aria-pressed/);
   assert.match(salir, /closest\("\[hidden\]"\) \? \$\("\[data-pagina-menu-btn\]"\) : btnVerLector\)\.focus\(\)/, "salir devuelve el foco al botón, o al del menú si ya se cerró");
   assert.match(entrar, /btnSalirLector\.focus\(\)/, "entrar lleva el foco al botón de salida del aviso");
@@ -67,9 +68,9 @@ test("C17 script: entrar/salir alternan el atributo en <html> y no tocan hidden 
 });
 
 test("C17 script: abrir el editor no es posible en vista de lector, y la vista no se persiste", () => {
-  const abrir = cuerpo(script, "abrirEditor");
+  const abrir = cuerpo(editor, "abrirEditor");
   assert.match(abrir, /data-vista-lector|dataset\.vistaLector|vistaLector/, "abrirEditor debe salir o ignorar la vista de lector");
-  assert.doesNotMatch(script, /(localStorage|sessionStorage)[^\n]*(vista|lector)/i);
+  assert.doesNotMatch(editor + script, /(localStorage|sessionStorage)[^\n]*(vista|lector)/i);
 });
 
 // C24 (lote CR58): salir debe eliminar el atributo de verdad. `dataset.vistaLector = undefined` lo deja como "undefined".
@@ -78,8 +79,8 @@ test("C24 script: tras entrar y salir, <html> no tiene data-vista-lector (ejecuc
   const win = new JSDOM('<!doctype html><html><body><button id="v"></button><button id="s"></button></body></html>').window;
   const entrar = cuerpo(script, "entrarVistaLector");
   const salir = cuerpo(script, "salirVistaLector");
-  const crear = (b) => new Function("document", "editando", "btnVerLector", "btnSalirLector", b);
-  const args = [win.document, false, win.document.getElementById("v"), win.document.getElementById("s")];
+  const crear = (b) => new Function("document", "estaEditando", "btnVerLector", "btnSalirLector", b);
+  const args = [win.document, () => false, win.document.getElementById("v"), win.document.getElementById("s")];
   crear(entrar)(...args);
   assert.equal(win.document.documentElement.hasAttribute("data-vista-lector"), true);
   crear(salir)(...args);

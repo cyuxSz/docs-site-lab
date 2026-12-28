@@ -452,8 +452,10 @@ test("cliente: hardware-md.ts usa marked y DOMPurify (sin eval ni new Function) 
 // 4. Cliente: integración en hardware-editor.ts y carga diferida
 // ======================================================================================================
 
+const leerCliente = () => ["editor", "pintar", "lectura", "referencias", "vista-lector"].map((nombre) => leer(`src/scripts/hardware-${nombre}.ts`)).join("\n");
+
 test("cliente: hardware-editor.ts carga el render con import() diferido y no importa marked/dompurify de forma estática", () => {
-  const js = `${leer("src/scripts/hardware-editor.ts")}\n${leer("src/scripts/hardware-pintar.ts")}`;
+  const js = leerCliente();
   assert.match(js, /import\(\s*["']\.\.\/lib\/hardware-md(\.ts)?["']\s*\)/, "import() dinámico de ../lib/hardware-md");
   assert.doesNotMatch(js, /^\s*import\s[^;]*from\s+["'](marked|dompurify|\.\.\/lib\/hardware-md(\.ts)?)["']/m, "sin import estático");
   assert.match(js.replace(/^\s*\/\/.*$/gm, ""), /crearRenderizador\(window\s*(\)|,\s*\{)/, "crearRenderizador(window) o crearRenderizador(window, { ...opciones })");
@@ -461,7 +463,7 @@ test("cliente: hardware-editor.ts carga el render con import() diferido y no imp
 });
 
 test("cliente: el HTML entra al DOM por un único punto (pintarMd) y la vista previa ya no va al servidor", () => {
-  const js = `${leer("src/scripts/hardware-editor.ts")}\n${leer("src/scripts/hardware-pintar.ts")}`;
+  const js = leerCliente();
   assert.doesNotMatch(js, /\.innerHTML\s*=|outerHTML|insertAdjacentHTML|document\.write|new DOMParser/);
   assert.equal((js.match(/\.fragmento\(/g) ?? []).length, 1, "un único punto de entrada de HTML");
   assert.match(js, /pintarMd\(lectura,\s*p\.md,\s*p\.titulo\)/);

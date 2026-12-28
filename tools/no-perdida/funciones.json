@@ -454,7 +454,7 @@
   {
     "id": "editor-borradores",
     "nombre": "Editor de hardware: borradores locales y cola sin conexión",
-    "ubicacion": "src/lib/borradores-ui.ts:254",
+    "ubicacion": "src/lib/borradores-ui.ts:39",
     "codigo": [
       {
         "archivo": "src/lib/borradores-ui.ts",
@@ -860,7 +860,7 @@
   {
     "id": "editor-hw-vista-lector",
     "nombre": "Editor de hardware: vista de lector y barra de edición",
-    "ubicacion": "src/pages/[project]/[disciplina].astro:74",
+    "ubicacion": "src/scripts/hardware-vista-lector.ts:21",
     "codigo": [
       {
         "archivo": "src/pages/[project]/[disciplina].astro",
@@ -869,6 +869,14 @@
       {
         "archivo": "src/pages/[project]/[disciplina].astro",
         "patron": "data-hw-salir-lector"
+      },
+      {
+        "archivo": "src/scripts/hardware-vista-lector.ts",
+        "patron": "export function conectarVistaLector("
+      },
+      {
+        "archivo": "src/scripts/hardware-editor.ts",
+        "patron": "conectarVistaLector({"
       }
     ],
     "dist": [
